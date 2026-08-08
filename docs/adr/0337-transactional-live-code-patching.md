@@ -23,8 +23,11 @@ Alignment: Not implemented
 
 Date: 2026-07-12
 
+Last amended: 2026-08-08
+
 Decision owner: patch-candidate authenticity, the runtime live-code transaction, native patch
-policy, irreversible engine apply, state restoration, and restart classification.
+policy, the conditional all-Window structural-reconstruction coordinator, irreversible engine
+apply, state restoration, and restart classification.
 
 Implementation status is maintained only in
 [`IMPLEMENTATION_ALIGNMENT.md`](IMPLEMENTATION_ALIGNMENT.md). Execution state belongs to the
@@ -39,7 +42,7 @@ constraints hold, or that all old typed values, futures, vtables, callbacks, and
 quiesced. Applying a patch before those proofs creates an irreversible mixed epoch.
 
 Fret therefore owns candidate authenticity, lifecycle closure, state migration, failure semantics,
-and supervised recovery. Subsecond is an injected native patch engine only. ADR 0336 supplies safe
+and mode-neutral recovery coordination. Subsecond is an injected native patch engine only. ADR 0336 supplies safe
 point, quiescence, teardown, and old-epoch-zero capabilities; ADR 0335 supplies Resource and
 Extension migration; ADR 0338 supplies target hosts and supervision.
 
@@ -55,11 +58,36 @@ fingerprint, static/TLS classification, or Subsecond.
 
 The in-process patch coordinator composes on top of that recovery substrate. Its safety and latency
 disposition is mandatory work for this plan, while exposing an enabled profile is optional. It may escalate any
-unsupported, timed-out, post-`Closing`, or ambiguous outcome to supervised recovery, but the native
+unsupported, timed-out, post-`Closing`, or ambiguous outcome to mode-neutral recovery, but the native
 host, web host, and public restart loop never depend on patch preparation. A failed native or web
 build leaves the current process or page running; only a successful replacement build may request
 the bounded checkpoint/shutdown handoff. This dependency direction remains true even when the
 Subsecond adapter is permanently disabled by the latency or safety disposition.
+
+### One conditional structural-reconstruction coordinator
+
+An in-process code-epoch rebuild and an in-process Extension departure that intersects retained
+Window UI need the same structural operation: enumerate every managed Window, capture only eligible
+code-free interaction state, retire the exact old products, cross the destructive owner or epoch
+boundary, rebuild every required product, publish and present one coherent replacement set, and
+perform final liveness validation before reopening dispatch. Fret has one private runtime-owned
+coordinator for that operation. Extension transactions and live-code transactions may enter it only
+through distinct single-use capabilities; neither owns a second Window head, safe point, or
+reconstruction state machine.
+
+This coordinator is conditional and is not a dependency of ordinary same-epoch publication, the
+public Application lifecycle, TestApp, native/web first Window, or mandatory recovery. Without an
+enabled and fully proven coordinator, a replacement, uninstall, or cascade that intersects retained
+Window UI returns runtime `RestartRequired` before the departing owner enters `Closing`; the public
+lifecycle maps that disposition to `RecoveryRequired`. Fresh install,
+UI-free transactions, and complete disjoint transactions remain eligible for their ordinary
+in-process paths.
+
+Private retirement, reconstruction, acknowledgement, or finalization types may exist before the
+coordinator is enabled. Their existence and unit coverage are substrate evidence only: they do not
+authorize production reachability, satisfy the complete interaction matrix, prove renderer/surface
+presentation, advance CodeEpoch, or change the restart-only V1 disposition. Concrete typestate
+names and implementation progress belong in the active workstream, not this ADR.
 
 ### Authoritative producer and private session
 
@@ -279,8 +307,11 @@ Alignment requires reproducible evidence that:
 3. Fake-engine testing covers every state transition, pre-close rejection, post-close failure,
    timeout, race, duplicate, stale epoch, and unknown commit outcome.
 4. Source policy proves one runtime coordinator and one raw engine-apply call site.
-5. Structural rebuild recreates Resources, Extensions, Entities, handlers, work, and first frame
-   while satisfying the full retention matrix and old-epoch-zero proof.
+5. The shared structural coordinator recreates Resources, Extensions, Entities, handlers, work,
+   and the first presented frame while satisfying the full retention matrix and old-epoch-zero
+   proof for a patch. The same coordinator completes a UI-bearing Extension replacement without an
+   engine call or CodeEpoch advance; absent coordinator authority, that Extension path requests
+   recovery before `Closing`.
 6. Session budgets force a supervised restart without entering `Closing`.
 7. Exact dependency/source consistency is checked for every adapter build and upgrade.
 8. A single post-deletion native campaign alternates restart and patch samples on the same source,

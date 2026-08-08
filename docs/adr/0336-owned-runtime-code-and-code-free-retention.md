@@ -123,171 +123,41 @@ declaring completion without that exhaustive proof violates the sibling integrat
 complete proof is non-cloneable and must be consumed once by the exact prepared publication and
 sibling product it audited; a proof for one product cannot authorize another through a safe API. Any
 incomplete product conservatively blocks every Extension departure. A complete product blocks only
-the departing Extension generations it names, so a disjoint product is not a departure blocker. An
-exact intersecting product must be retired and acknowledged before owner close; until an all-Window
-pre-close coordinator can do so, the operation is restart-only. Carrier unregister and index removal
-are one panic-isolated accounting boundary: failure poisons admission and cannot expose owner zero.
-The index is admission evidence, not by itself an owner-zero proof.
+the departing Extension generations it names, so a disjoint product is not a departure blocker. In
+the V1 baseline an exact intersecting product causes runtime `RestartRequired` before owner close;
+the public lifecycle maps that disposition to `RecoveryRequired`. Only ADR 0337's later conditional
+all-Window coordinator may retire and acknowledge every intersecting
+product and then authorize the destructive boundary. Carrier unregister and index removal are one
+panic-isolated accounting boundary: failure poisons admission and cannot expose owner zero. The
+index is admission evidence, not by itself an owner-zero proof.
 
-The production UI owner may mark the runtime-derived inventory complete only after an exhaustive
-outer-field audit of the detached sibling product. The current audit explicitly destructures the
-publication, retained tree and node products, the Window frame, every element-instance variant, and
-Window element state, so adding a retained field requires a new classification before compilation
-succeeds. A sealed default product can therefore publish a complete inventory. Test behavior trait
-objects, legacy typed state, legacy model/application-wide observation or model-backed element
-bindings, static SVG sources, and diagnostics builds that retain author callsite static pointers
-remain explicitly incomplete and continue to block every Extension departure.
+The production UI owner may mark the runtime-derived inventory complete only through a
+compiler-exhaustive outer-field classification of the detached sibling product, including the
+publication, retained tree and node products, Window frame, every element-instance variant, and
+Window element state. Adding a retained field without classifying its code/drop provenance must fail
+compilation. A sealed default product may publish a complete inventory only after that proof.
+Products containing behavior trait objects, unclassified typed state, application-wide observation
+or model-backed bindings, static code pointers, or author callsite pointers remain explicitly
+incomplete and block every Extension departure.
 
-The runtime-side pre-close handoff is represented by a private, move-only batch protocol. An exact
-intersection enters `RequestAvailable` and then `AwaitingProof`; the UI-side participant consumes
-each exact `(Window, publication)` target only after the current runtime head and its publication
-products have been retired, and returns one item acknowledgement through the matching retention
-receipt. Only a sealed all-product proof can enter `ProofAccepted`; the departing Extension owner
-remains `Open` until the next transaction poll crosses that boundary. Duplicate, foreign, partial,
-stale, or failed-cleanup acknowledgements request the named restart reason and cannot forge owner
-zero. This typestate currently proves the runtime substrate with complete synthetic products while
-the sealed all-Window participant remains open. Production code-free products may now be complete
-and disjoint from an unrelated departure, but any incomplete product remains a global blocker and
-any exact intersection remains restart-only until the participant retires and reconstructs every
-affected Window.
+ADR 0337's conditional structural coordinator may consume one private, move-only pre-close
+authority for an exact retained-UI intersection. That authority is bound to the runtime, transaction,
+graph revision, departing owner generations, and complete affected/preserved/absent Window set. It
+cannot be cloned, reconstructed from IDs, or produced by author or host code. The V1 ordinary path
+does not issue it and instead returns runtime `RestartRequired` before `Closing`.
 
-The reversible participant phase is explicit. While ordinary dispatch is closed, a
-runtime-issued preparation capability enumerates every UI-managed Window in stable `ScopeKey`
-order, validates its platform binding and current head, and marks the exact retirement subset from
-the originating request. `fret-ui` then verifies that every runtime head has one matching sibling
-product and captures only code-free reconstruction coordinates: platform Window, Window scope,
-source publication, last successful bounds, root name, and `InteractionSnapshot`. Preparation does
-not take a retirement target, remove a head, release a receipt, or create a proof. Any mismatch
-leaves every old product intact and requests the named restart; dropping the prepared batch has the
-same fail-closed result.
+When enabled, the coordinator must keep every old head coherent through reversible preflight, then
+close ordinary admission and destroy every affected code-bearing product under owner/epoch accounting
+before owner close or CodeEpoch advancement. Only code-free descriptors may cross that boundary.
+Fresh products, handlers, sources, placements, and typed state are constructed under the new owner or
+epoch; batch publication, presentation, final liveness validation, and commit complete before
+dispatch reopens. Partial cleanup continues fail-closed, the first precise fault remains sticky, and
+no post-`Closing` edge resumes old user code or claims rollback.
 
-The destructive continuation now consumes that complete preflight as one all-Window typestate. It
-revalidates every prepared runtime/UI/platform coordinate before the first mutation, then consumes
-exact retirement targets in stable `ScopeKey` order. Runtime retirement removes the matching head,
-handlers, sources, dependencies, and placement owners while preserving Window enrollment and
-platform binding. The sibling product is removed and every code-bearing field is destroyed before
-its receipt may acknowledge the target. A field cleanup panic does not short-circuit later targets:
-all remaining old products are attempted, no sealed proof is produced, and the first exact runtime
-or UI fault remains sticky. Full success retains only the code-free descriptors across departing
-owner close and graph apply. Dropping that retired batch, or binding a foreign reconstruction
-request, requests `WindowUiReconstructionIncomplete` and cannot reopen admission.
-
-The runtime-owned irreversible half is now a mandatory second typestate rather than an implicit
-success after retirement. Once the retirement proof permits owner close and graph apply, the runtime
-retains the close guard and a code-free pending commit, issues one reconstruction target for every
-retired Window, and keeps ordinary dispatch closed. Opening Extension activation sessions and their
-deadlines do not start in this interval. Only a sealed proof from the originating runtime, revision,
-and target set starts those sessions, returns the final `ExtensionCommit`, and releases the close
-guard. Dropped requests, forgotten handles, bounded deadline expiry, foreign proofs, panic, and
-runtime shutdown cannot reopen admission or replace the sticky first fault; incomplete work records
-`WindowUiReconstructionIncomplete`. The runtime now consumes each target into a private admission
-bound to the exact transaction expectation, revision, Window, retired source publication, draft,
-and render attempt. That admission alone may read the post-apply Resource graph while ordinary
-dispatch remains closed. Preparation transfers the runtime publication products into an owned,
-inactive candidate without retaining `Application`; several Window candidates can therefore coexist
-without installing a head, activating a source, or acknowledging reconstruction. Candidate failure
-or drop aborts its publication, releases installed products and attempt pins, and only then records
-the generic reconstruction failure so a more precise cleanup fault remains first. A reconstruction
-candidate may bind one exact registered-but-unpublished sibling retention. The UI side now builds
-that sibling as an owned detached product under the same exact cleanup barrier as the runtime draft,
-render attempts, pending declarations, installed products, and prepared candidate. Preparation and
-retention-registration typestates keep the sibling ahead of runtime rollback in their Drop order.
-Failure therefore destroys every UI field first, including legacy typed values, then releases
-runtime products and only then releases the cleanup barrier. Registration rollback is also
-mutation-safe: after a root carrier, any Extension carriers, or the product-index row has been
-inserted, a sibling pre-cleanup guard still destroys the UI product before the staged accounting
-mutations are undone. A successful registration transfers both halves plus the exact cleanup guard;
-no independently droppable weak-runtime/raw-ID/user-value triple is introduced.
-
-The runtime wrapper issues one move-only cleanup request. After complete sibling field destruction,
-consuming the receipt and request unregisters exact root/Extension carriers and the product-index
-entry and yields an identity-bound proof. The wrapper accepts only that proof for explicit clean
-abort; wrapper Drop still aborts runtime products fail-closed. Published retirement and unpublished
-abort have distinct terminal states, so this path cannot clean-abort an ordinary prepared
-publication. Before cleanup completes, request or receipt loss fences the exact retention, wrapper
-loss leaves it counted, and carrier or index failure retains the blocker and poisons accounting.
-After successful cleanup, proof loss cannot recreate released carriers or the removed index row;
-wrapper Drop instead records the generic reconstruction failure.
-
-Both ordinary publication and reconstruction execute an explicit owner-reap checkpoint after
-runtime preparation and again after external-retention registration, before the UI product map or
-Window head can make the pair reachable. The ordinary guard admits that checkpoint only while the
-runtime is open. A reconstruction guard freezes the exact target-derived permission to checkpoint
-while `ExtensionClosing`; no other caller gains that authority. Its owner-reap deferral is destroyed
-before the generic reconstruction barrier, so a precise reaper panic is recorded before the generic
-fallback. Flushing temporarily releases one depth token and restores it relative to the then-current
-depth, preserving a nested deferral created and retained by user `Drop` during the reaper. Checkpoint
-failure destroys both inactive siblings and prevents head publication or candidate success.
-
-A runtime-owned code-free pending restart reason survives gate-borrow contention and flushes before
-later admission or diagnostic reads, preserving the first exact fault ahead of generic reconstruction
-fallback. Every draft, render attempt, pending Handler/Subscription declaration, and prepared runtime
-candidate carries one exact shared cleanup barrier. Draft drop or preparation seals that barrier;
-fallible declaration entry rejects after sealing and does so before registering a carrier, returning
-the original closure or declaration tuple so an uncounted runtime path never chooses where user Drop
-runs. The move-only accepted user value and its original ledger lease remain one transferable
-carrier, while the barrier retains the exact reconstruction target until every derived holder has
-cleaned its value, runtime product, sibling product, and pin. When an infallible assertion path must
-destroy rejected values, it holds one outer owner-reap deferral across every Handler/Subscription
-sibling, catches each destructor separately, and runs one final reaper only after the complete sibling
-set releases; destructor and reaper faults share the same precise first-fault arbitration. Request
-abandonment, a retained participant failure capability, and individual candidate failure mark one
-generic fault pending on the shared transaction identity, but do not emit it until every checked-out
-target finishes. Cleanup of a later candidate can therefore report a precise Handler, Subscription,
-UI-field, carrier, or reaper fault before the generic fallback, even when another candidate, the
-participant, or the request failed first. Once failure is pending, the batch cannot accept an item or
-seal a success proof. Raw target and barrier finalization isolate restart-bookkeeping panic and run no
-owner reaper. This is a runtime-enforced linear cleanup lifetime, not a Rust borrow: forgetting a
-holder can delay the target, so the bounded transaction deadline remains the final fail-closed
-fallback.
-
-Participant preparation is itself single-use: one pristine retirement request issues one move-only
-all-Window participant, which must consume the exact reconstruction request into a bound batch. Only
-that batch can seal a production proof, and seal consumes the participant so successful
-reconstruction leaves no stale generic-failure capability. The test-only raw-request seal is not a
-production ownership path. Reconstruction snapshots now retain only a code-free source occurrence
-map, and a candidate may rebase a retired View placement only through one unique
-`GlobalElementId + EntityId` match. The old placement remains retired; changed Entity identity,
-missing occurrences, or ambiguous placement ownership fails the interaction target closed. The UI
-snapshot's first Scroll subset likewise retains only stable target provenance, exact ordinary-Scroll
-axis, and a finite non-negative offset. The candidate receiver is a publication-owned internal
-`ScrollState` slot inside the exclusively borrowed detached product. `ScrollHandle`, `Rc`, pointer
-identity, node identity, and geometry never cross in the snapshot. Author-supplied/shared handles
-and VirtualList pixel offsets are excluded until mounted-state isolation/all-product alias auditing
-and ADR 0343's stable anchor product exist.
-
-The UI participant now has one consuming precommit transition that requires the complete code-free
-descriptor set and one paired inactive candidate for every exact runtime target. Incomplete
-preparation consumes and aborts the whole batch fail-closed. The resulting move-only typestate may
-enter only one batch-wide admission. Admission validates the exact reconstruction identity and every
-pending source origin/platform Window, and owns all executor permits before any activator or managed
-Subscription registration can run. The final commit holds the runtime publication store's exclusive
-borrow while every audited sibling UI product enters its pre-reserved map and every prepared head
-swaps without further allocation, callback execution, user-value destruction, or owner reaping. The
-committed typestate retains the exact source permits, attempt pins, and cleanup barriers and can
-consume the exact source batch through the sealed source-bound protocol described below.
-
-After the kernel-ready checkpoint, reconstruction acknowledgement transfers its proof, exact active
-source witness, cleanup barriers, and a fresh finalization/liveness Entity-pin batch into the
-Extension transaction ledger. The finalization identity covers every managed Window as affected,
-preserved, or absent and binds exact scope keys, attachment coordinates, platform Windows, source
-heads, and replacement heads. Preserved current publications receive the same placement-owner,
-Entity-dependency, and active-source validation as replacements. The sibling UI store remains
-outside the runtime, so producing its finalization proof is an explicit unsafe owner-crate
-attestation wrapped by the private UI typestate; safe downstream code cannot self-seal that proof.
-The attestation must establish an exact bijection: every affected or preserved Window has exactly
-its declared product, every absent Window has no product, and the store contains no extra product
-or mismatched publication identity.
-The UI typestate retains its exclusive `WindowUiRuntime` borrow while one runtime call accepts the
-proof and commits the Extension transaction. Inside that call the ledger guard releases all
-finalization pins under one owner-reap deferral, runs one reaper, re-enumerates the exact all-Window
-set, and revalidates heads, attachments, sources, placements, owners, and Entity revisions before
-opening Extension sessions or dispatch. No caller-observable interval exists between that final
-validation and commit. Abandonment does not pretend to roll back visibility: it retires active
-sources, retains committed UI products and heads for supervised recovery, and releases every
-barrier fail-closed. This boundary is durable through transaction commit, but it is not renderer
-submission, surface acquisition, presentation, or final old-epoch-zero coordination. Exact
-production intersections therefore remain supervised-restart-only.
+The participant, receipts, pins, cleanup barriers, and any sibling UI attestation remain sealed
+owner-crate integration types. Their concrete states and implementation progress belong in the active
+workstream. They do not widen the public authoring vocabulary, substitute for old-epoch-zero, or make
+the conditional capability production-reachable.
 
 ### Owner, placement owner, epoch, and origin
 
@@ -499,51 +369,22 @@ the same bucket. A destructor, accounting, or final-reaper failure keeps the com
 activation, and reports restart-required; it cannot turn a pre-commit user-value Drop into apparent
 publication success.
 
-Extension reconstruction applies the same rule across the complete post-head source batch. The
-precommit admission owns every executor permit; after atomic head publication, a private
-single-use token binds the exact runtime, source ID, publication, platform Window, origin, driver
-kind, original activator, and executor permit. Only that sealed token may create the managed
-Subscription while ordinary dispatch remains closed, and successful registration returns the same
-activator and permit still paired with the reverse-index capability. No owner reaper runs between
-activators. On registration, activation, receipt, or cleanup failure, every started source is first
-represented by an active or cancelling managed record and reverse index, every remaining prepared
-source is removed, and every unused permit and activator value is released before the one final
-reaper. On apparent success, that final reaper runs after every activator carrier is gone, then the
-transaction revalidates every committed member and exact active source before accepting the
-Activated typestate. Any normal gate transition or identity mismatch after activation therefore
-cancels all started sources instead of leaking a false success state. Precise carrier, destructor,
-or reaper faults win before the generic placement restart. The committed heads and sibling UI
-products remain visible, ingress stays closed, and no acknowledgement or proof is produced. A
-source-free batch skips execution-port and platform-source work entirely.
+ADR 0337's conditional structural coordinator applies the same ownership rule to its complete
+post-publication source batch. Every executor permit, activator, reverse-index entry, and cleanup
+authority is reserved before visibility changes and bound to the exact runtime, Window publication,
+source identity, origin, and driver kind. After the atomic head swap, sources activate in deterministic
+order while ordinary dispatch remains closed. Partial activation first makes every started source
+cancellation-reachable, removes the unstarted tail, releases all unused permits and activators, and
+then runs the final owner-reap boundary. Precise carrier, destructor, or reaper faults win over a
+generic reconstruction failure; committed heads are never presented as successful while source
+membership is ambiguous.
 
-Activated reconstruction still retains every candidate render-attempt pin and an armed witness for
-the exact active source batch. Before a later proof stage may inspect candidate liveness without
-those pins, the runtime revalidates every committed member, exact source registration and origin,
-and sealed cleanup barrier; releases the complete pin set under one runtime-wide owner-reap
-deferral; consumes that deferral through exactly one final reaper checkpoint; and repeats the same
-validation after user destructors and owner close have run. After the final reaper, the transition
-also requires every committed replacement placement to remain fresh, current, and attached to its
-exact live `ViewPlacement` owner, and requires each owner Entity and recorded Entity dependency to
-retain an independent strong lease at its rendered revision. Primitive-only publications may have
-an empty placement set. A nested deferral retained by user Drop, an owner-reaper fault, a source
-owner entering `Closing`, a lost Entity lease, or any runtime/UI/source drift rejects the
-transition. The resulting `KernelReadyNoProof` state remains proof-free: it keeps the active source
-guard, cleanup barriers, and reconstruction targets armed, exposes no detached acknowledgement or
-proof value, and fails closed on Drop. This remains a point-in-time checkpoint because the typestate
-neither borrows nor owns ordinary Entity leases.
-
-Its production completion transition closes that interval without running author code. The UI side
-first revalidates the complete replacement-plus-preserved product and attachment set. The runtime
-then repeats the exact transaction, committed-member, active-source, cleanup-barrier, placement,
-owner-Entity, and dependency-Entity liveness checks for every candidate before consuming the first
-target. Only after the full batch passes does it acknowledge each exact replacement, seal the
-originating reconstruction request, and move the proof together with the armed source witness and
-every cleanup barrier into one private runtime-owned acceptance guard. That guard never escapes the
-same consuming runtime call and disarms only after the originating Extension transaction accepts
-the proof. Guard or proof loss requests supervised
-reconstruction recovery, and a proof accepted by the wrong or stale transaction cannot reopen
-dispatch. This is acknowledgement-time full-batch revalidation, not a durable lifetime authority
-beyond that non-reentrant boundary and not host-presentation or final-epoch authority.
+Before final commit, the coordinator revalidates the complete replacement and preserved Window set,
+active sources, cleanup authority, placements, owner Entities, Entity dependencies, attachments, and
+presentation acknowledgements after all candidate pins and resulting user destructors have been
+released under one runtime-wide deferral. No detached proof or caller-controlled interval may exist
+between that validation and commit. Failure leaves ingress closed and enters U10a's mode-neutral recovery handoff;
+success disarms cleanup only after the originating transaction commits and dispatch reopens.
 
 Source failure diagnostics are bounded, omit payloads and secret configuration, and remain until
 record retirement. Extension-source decoder and callback panics record distinct phases against the

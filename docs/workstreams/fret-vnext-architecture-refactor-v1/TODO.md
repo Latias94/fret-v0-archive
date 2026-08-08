@@ -20,7 +20,7 @@ scenario and Verification Contract gate in the plan has an observed result in
 - [x] **U6 - Make Task and Subscription quiescent**
 - [x] **U7 - Remove UiHost propagation and merge UI integration**
 - [x] **U8 - Land the sole View/RenderOnce/IntoElement path**
-- [ ] **U9a - Close vNext retained-code authority and fail closed on legacy retention** (partial)
+- [ ] **U9a - Close the mandatory retained-code and Window-publication safety floor** (partial)
 - [ ] **U8a - Close public authoring contracts before facade freeze**
 - [ ] **U9c - Land placement-owned virtual windowing and close retained scan debt**
 - [ ] **U10a - Establish mode-neutral runtime recovery coordination**
@@ -40,7 +40,7 @@ scenario and Verification Contract gate in the plan has an observed result in
 - [ ] **U22 - Migrate apps, scaffolds, gallery, and current docs**
 - [ ] **U9b - Retire the generic element-state generation**
 - [ ] **U25 - Produce trustworthy patch manifests**
-- [ ] **U10b - Add the runtime-owned in-process patch coordinator**
+- [ ] **U10b - Add the shared conditional structural-reconstruction coordinator**
 - [ ] **U20 - Delete the old host stack and aggregate dependents**
 - [ ] **U23 - Delete the old API generation and remaining crates**
 - [ ] **U11b - Adapt Subsecond behind the final safety gate**
@@ -78,6 +78,16 @@ publication rather than silently falling back to App scope. The token is invocat
 and a foreign Application is rejected before the update callback runs. Regression tests cover a
 Window override and a Workspace fallback. This does not yet remove the broad transitional
 `ActionCx`, add event-time Entity allocation, or implement typed outcomes, so U8a remains open.
+
+The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
+Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
+transfer, renderer/surface presentation, and final epoch advancement are conditional U10b work and
+no longer block U8a, U12, U13, or first-Window product evidence. Existing private reconstruction
+code remains tested production-shaped substrate only. U9a now closes after implementing an explicit
+ordinary-V1 disposition branch, proving that it makes the all-Window path unreachable for that mode,
+and completing a dedicated safety-floor audit plus a behavior gate showing that a retained-UI Extension departure returns runtime
+`RestartRequired` before `Closing`, while fresh, UI-free, and complete disjoint transactions retain their in-process
+paths.
 
 U9a has sealed concrete stores for framework kernel state, and the retained virtual-list host no
 longer uses generic `Any` or `TypeId` dispatch. Legacy `ElementContext` provider values have also
@@ -159,8 +169,8 @@ barrier, and restores depth relative to nested deferrals created by user Drop. A
 UI field before consuming the unpublished request/receipt, removing carriers/index state, and
 clean-aborting the runtime candidate. Batch cleanup continues after one sibling failure, while
 runtime-owned restart staging and checked-out-target ordering preserve the precise UI/carrier/reaper
-fault over the generic fallback. Exact intersecting production products remain restart-only because
-the success acknowledgement/publication path is still absent.
+fault over the generic fallback. This machinery is now conditional U10b substrate; the V1 ordinary
+path must not enter it for an exact retained-UI intersection.
 Complete inventory proofs are non-cloneable and require explicit unsafe consumption by their exact
 prepared product. Preparation now binds the exact Entity, resolved Resource-provider, Handler, and
 Subscription origins to one runtime/Window/publication inventory. The ordinary production path may
@@ -207,10 +217,12 @@ private UI finalizer keeps its complete descriptor set and exclusive store borro
 owner-crate attestation seals the proof. The same runtime call accepts it, releases pins under one
 reaper deferral, re-enumerates every managed Window, revalidates replacement and preserved
 Entity/source liveness, then commits and reopens dispatch. Guard or proof loss fails closed and
-source/barrier cleanup remains armed until commit. U9a still has generic-state deletion, frozen
-Window runtimes, legacy action hooks, complete interaction patches, renderer
-submission/presentation, and final old-epoch-zero coordination open. Pending Handler and
-Subscription values already move atomically with their original carrier leases. They now also share
+source/barrier cleanup remains armed until commit. Generic-state deletion belongs to U9b; complete
+ordinary interaction policy belongs to U14b and U9c; renderer/surface presentation and final epoch
+coordination belong to U10b and the target hosts. Those gaps no longer block U9a. U9a remains open
+only for the explicit ordinary-V1 disposition branch, the mandatory-floor exit audit, and the
+retained-UI recovery-before-`Closing` reachability gate.
+Pending Handler and Subscription values already move atomically with their original carrier leases. They now also share
 the exact draft cleanup barrier: close seals late declaration admission before carrier registration,
 fallible rejection returns the original values, and the infallible assertion path defers owner
 reaping across the complete rejected sibling set before one final reaper. Checked-out target
@@ -366,104 +378,23 @@ into the U14a/U14b owners.
    completed required-missing retry and operational `Migrate` rules: reversible failures return the
    incoming Extension without changing the installed generation; destructive failures return no
    runtime-owned opening values and never downgrade to `Reset`.
-2. U9a.4's ordinary focus sub-slice closed on 2026-08-05: the current publication captures only
-   code-free coordinates/provenance/kind, prepare validates an exact detached candidate, and a
-   candidate-bound move-only patch applies once before head publication. Fixed structural/name/View
-   placement identity may restore eligible Pressable/Semantics focus; arbitrary `Hash`, unkeyed
-   dynamic descendants, text editing targets, and pointer capture fail closed or reset. The
-   2026-08-07 publication-owned Scroll sub-slice now classifies owner/accessory bindings, mounts a
-   private state slot for `Scroll(None)`, retains only exact provenance/axis/finite offset, and binds
-   the single-use patch to the complete detached product. Exact matches restore into a fresh handle,
-   incompatible or ambiguous matches preserve the candidate baseline, later geometry clamps the
-   desired offset, and external/shared handles are never written. Reconstruction rebases the same
-   Entity into a fresh placement. VirtualList raw offsets remain excluded in favor of U9c's stable
-   anchor product. The 2026-08-07 attachment sub-slice now carries exact generational Window and
-   optional Workspace scopes, both stable keys, and the Window resolution stamp in a code-free,
-   non-serializable coordinate. Every target and preserved Window is revalidated before retirement,
-   after cleanup before proof sealing, around candidate construction, before
-   admission/publication/source activation, and around the kernel-ready reaper; A -> B -> A ABA
-   fails closed. Continue U9a.4 with ordered focus policy producers, caret/selection/IME,
-   external/shared Scroll mounted-state isolation, cross-process stable-key attachment
-   reconstruction, destructive all-Window retirement, exact Window close/removal, the
-   reconstruction barrier, named blockers, and one atomic head publication per Window. Preserve the
-   completed reversible all-Window prepare shell, Application/UI lifetime anchor, post-swap proof,
-   and validated single-use product index. The
-   2026-08-05 runtime slice adds the exact pre-close request/proof typestate and Window-preserving
-   current-head retirement for complete synthetic products; its focused proof covers two Windows,
-   partial/duplicate/foreign proof rejection, cleanup first-fault arbitration, and platform binding
-   preservation. The production retained-field/provenance inventory slice closed on 2026-08-05:
-   runtime preparation binds exact Entity, Resource-provider, Handler, and Subscription origins to
-   one runtime/Window/publication inventory, and `fret-ui` completes only the exhaustively audited
-   sealed product class. The participant now validates every managed Window before mutation,
-   destructively retires the exact subset in stable order, continues cleanup after the first fault,
-   retains only code-free descriptors across owner close, and binds the exact runtime reconstruction
-   request. The runtime already delays close-guard completion and activation through reconstruction
-   proof. The 2026-08-05 runtime candidate slice now binds a private admission to the exact live
-   transaction/revision/Window/source publication and draft/render attempt, admits only that attempt
-   to the post-apply Resource graph, and transfers prepared products into owned inactive candidates.
-   Multiple Window candidates coexist after releasing the `Application` borrow while every head is
-   absent and every source remains inactive; candidate Drop aborts products before recording generic
-   reconstruction failure. The declaration-cleanup slice now gives the draft, render attempts,
-   pending Handler/Subscription declarations, and prepared candidate one exact sealed barrier.
-   Late fallible declarations register no carrier and return their original values; the infallible
-   assertion path cleans all rejected siblings under one owner-reap deferral and one final reaper.
-   The 2026-08-06 success-typestate slice now permits one pristine retirement request to issue only
-   one all-Window participant. That move-only participant consumes the exact reconstruction request
-   into a bound batch, and only the bound batch can seal a production proof; successful seal leaves
-   no stale participant failure capability, while the raw request seal is test-only. Bound-batch
-   abandonment and an earlier clean candidate wait for every checked-out target, so later precise
-   cleanup faults remain first; failed batches cannot accept or seal success. The inactive-sibling
-   slice now owns each detached UI build with its runtime candidate, tears UI down before every
-   preparation or registration rollback, and handles faults after root-carrier and product-index
-   mutation without double unregister. Two explicit owner-reap checkpoints reject the candidate
-   before reachability, exact `ExtensionClosing` authority remains guard-bound, and relative depth
-   restoration preserves a nested deferral created by user Drop. Clean abort removes UI fields,
-   root/Extension carriers, the product index, and runtime products in order; a later candidate's
-   precise UI or reaper fault still wins over the generic fallback. Equal-descriptor Subscription
-   reuse also retains its otherwise-unused activator through commit, releases the full set no-reap,
-   and performs one final reaper before new-source activation; failure reports the committed head as
-   restart-required. Stable reconstruction placement rebasing now records code-free source
-   occurrence/Entity identity, allocates a fresh candidate placement, rewrites every placement
-   provenance segment for a unique same-Entity match, and fails closed across Entity changes without
-   publishing a head. The complete inactive candidate-set precommit transition now consumes the
-   batch only after both descriptor and paired-candidate counts equal the exact runtime target set;
-   partial preparation aborts fail-closed. Exact batch admission now revalidates all candidate/source
-   coordinates and reserves every executor permit before any activator runs. One exclusive runtime
-   store borrow spans pre-reserved UI-product insertion and all detached head swaps, so the complete
-   replacement product/head set becomes visible at one method boundary and disjoint Windows remain
-   unchanged. The published typestate now consumes sealed source-bound registration tokens and
-   every pre-reserved permit in stable order. Middle failure cancels started sources, removes the
-   unstarted tail, releases unused permits before one final reaper, and preserves committed
-   visibility. The final reaper is followed by complete member/source revalidation before Activated
-   can be produced; source-free batches need no execution ports. The activated typestate still
-   exposes no acknowledgement or proof authority and retains the armed exact-source witness. The
-   kernel-ready/no-proof slice now preflights the complete runtime/source/barrier and UI-product sets,
-   releases every render-attempt pin under one owned deferral and one consuming final reaper, then
-   revalidates after user Drop. Reaper panic, retained nested deferral, UI drift, and source-owner
-   closure fail closed. The final post-reap checkpoint checks fresh placements, live placement
-   owners, and exact owner/dependency Entity leases. Its consuming production acknowledgement now
-   transfers exact all-Window identity, affected/preserved pins, sources, and barriers into the
-   transaction ledger. A private UI typestate retains the external store borrow through one atomic
-   finalization-and-commit call; after final pin release and one reaper, runtime Window, attachment,
-   source, placement, owner, and Entity state is checked again before sessions or dispatch reopen.
-   Continue with complete interaction patches, renderer submission/presentation, and final epoch
-   coordination. Before final U9a acceptance, extend the post-ack negative matrix across every
-   managed-Window coordinate drift, direct unsafe finalization-proof misuse, preserved-source
-   failure, and commit-time reaper first-fault arbitration. A forgotten runtime holder remains
-   bounded-deadline fail-closed rather than type-level impossible.
-   Incomplete legacy/static/diagnostics products and every exact intersection must keep the
-   conservative restart-only gate until that full barrier closes. The 2026-08-06 active-IME slice
-   adds a code-free `Idle | Active` disposition to the interaction snapshot and rejects an active
-   preedit on an exact retirement target after structural validation but before target/head/product
-   mutation. A preserved non-retiring Window may remain active. After preparation, the
-   `ExtensionClosing` gate rejects ordinary Window event dispatch, so safe code cannot change the
-   frozen disposition before retirement. Host commit/cancel and coordinated caret/selection/preedit
-   transfer remain future work, and a resolved preedit requires a fresh participant.
-3. After U9a, land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed
+2. Close the U9a mandatory safety floor. Implement the explicit ordinary-V1 disposition branch so an
+   exact retained-UI intersection cannot receive the private retirement/reconstruction authority,
+   then add one production reachability test proving that an Extension replace/uninstall returns
+   runtime `RestartRequired` before any departing
+   owner enters `Closing`, while fresh, UI-free, and complete disjoint transactions keep their
+   in-process paths. Then run a goal-backward exit audit across code-free retention, transferable
+   declaration carriers, exact current-head/scope authority, ordinary detached prepare plus atomic
+   head swap, fail-forward retirement, required-missing retry, Application/UI accounting lifetime,
+   complete/incomplete attribution, and explicit legacy blockers. The existing all-Window
+   retirement/reconstruction/finalization code remains private U10b substrate; do not continue
+   focus/caret/IME/shared-Scroll/VirtualList, presentation, or final-epoch work under U9a.
+3. After the U9a safety floor, land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed
    stateful outcomes, fixed-versus-keyed child contracts, explicit conditional composition,
-   managed third-party Extension sessions, and one hidden Application lifecycle core. Exact
-   Extension attribution is a U9a exit gate: the current branch remains restart-only until U9a
-   closes, and U8a cannot treat that conservative path as completed replace/unload authoring.
+   managed third-party Extension sessions, exact Resource provider authority, and one hidden
+   Application lifecycle core. U8a must teach the two-mode Extension outcome honestly: UI-free and
+   complete disjoint transactions may finish in-process, while retained-UI intersections surface
+   `RecoveryRequired` until conditional U10b enablement.
 4. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with
    frame-local placement rendering and code-free `VirtualWindowProduct`; make keep-alive a bounded
    placement/list-binding bucket, then close the 10k identity scan and ready-queue debt. U9b later
@@ -472,9 +403,10 @@ into the U14a/U14b owners.
    consumers to existing legacy owner crates and removes the old generation from packaged `fret`;
    U24a then proves TestApp, a real native startup/restart executable, and a third-party Extension
    from package archives.
-6. Only after U24a passes may U25/U10b implement artifact manifests and the mandatory fake-engine
-   disposition for the optional in-process profile. In parallel, U19/U14b/U15c close web startup and
-   cross-target interaction parity.
+6. After U24a passes, U25 may implement artifact manifests while U19/U14b/U15c close web startup
+   and complete ordinary cross-target interaction parity. U10b starts only after U9c, U14b, and U25
+   have closed; it then implements the shared conditional all-Window coordinator with fake
+   engine/presentation ports for both patch-driven and Extension-driven reconstruction.
    U16/U21/U22 migrate broad consumers only after the native package proof, and U9b then deletes the
    generic APIs, both maps, retained mini-reconcile, ownerless keep-alive roots, `fret-ui-kit`, obsolete
    tests, and the temporary debt checker in one zero-consumer cut.

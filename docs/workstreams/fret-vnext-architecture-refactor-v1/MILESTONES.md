@@ -27,12 +27,13 @@ enforced.
 
 Units: U7, U8, U9a, U8a, U9c.
 
-U7 and U8 are complete. U9a is partial. Exit when Fret has one production authoring/lowering path,
-the vNext publication path retains only code-free products or counted carriers, every remaining
-legacy retained path blocks false old-epoch zero, and placement-owned virtual windowing replaces the
-vNext retained row lifecycle while the 10k scan/ready-queue debt closes. Provider values have moved
-to counted lexical frame carriers, and stateful/stateless listeners now share current-publication
-handler membership.
+U7 and U8 are complete. U9a is partial. Exit when Fret has one production authoring/lowering path;
+the vNext publication path retains only code-free products or counted/transferable carriers; exact
+current-head execution, ordinary publication, lifetime anchoring, required-missing retry, and
+Extension attribution fail closed; every remaining legacy retained path blocks false old-epoch
+zero; and a retained-UI Extension departure reaches runtime `RestartRequired` before `Closing`.
+U8a then closes the already-frozen public author contracts. U9c independently replaces the vNext
+retained row lifecycle and closes the 10k scan/ready-queue debt.
 Current publication layout and paint, recursive measurement, pointer/keyboard/timer and
 accessibility dispatch, stateless action-state mutation, semantics, command snapshots, platform
 text input, ManagedSurface state, and virtual-list diagnostics now use one borrowed exact-product
@@ -55,14 +56,15 @@ identity. The transaction timeout is independently finite even when owner quiesc
 and official native/web event loops consume it directly. Forgotten, never-polled, late-polled,
 sticky-restart, and runtime-shutdown paths converge without retaining the runtime, leaving a Busy
 slot, or pinning `ExtensionClosing`. Production Extension sessions/subscriptions, complete
-attribution, exact pre-close retirement, atomic all-Window reconstruction/source activation,
-kernel-ready liveness validation, and ledger-owned finalization through atomic commit now exist.
-Complete interaction transfer, renderer submission/presentation, and final old-epoch-zero
-coordination still block U9a closure. U8a then
-closes the already-frozen public author contracts before primitives or facade freeze.
+attribution, and a private all-Window retirement/reconstruction/finalization substrate now exist.
+That substrate is retained as conditional U10b evidence; complete cross-epoch interaction transfer,
+renderer/surface presentation, and final epoch coordination no longer block U9a or U8a. U9a still
+needs the explicit ordinary-V1 disposition branch, a dedicated mandatory-floor exit audit, and the
+recovery-before-`Closing` reachability gate.
 Legacy callback generation remains quarantined U9b debt. Target-host renderer submission and
-presentation belong to M3 rather than the UI publication head.
-Production in-process patching remains disabled until U9b.
+presentation belong to M3 for ordinary frames and U10b only for conditional structural
+reconstruction. Production in-process patching remains disabled until U9b, U10b, U11b, and U24b
+earn the final disposition.
 
 ## M3 - Mandatory recovery, renderers, and hosts (pending)
 
@@ -89,8 +91,9 @@ Units: U9b, U25, U10b, U20, U23, U11b, U24b, U17.
 
 Exit when the generic element-state generation, old hosts, aggregate crates, old APIs,
 compatibility features, remaining migration surface gates, and obsolete docs are deleted. After
-U24a, U25 must prove manifest authenticity and U10b must prove the artifact-bound fake-engine
-transaction model. Only after U23 closes the destructive source topology may U11b run the final
+U24a, U25 must prove manifest authenticity and U10b must prove the shared conditional all-Window
+coordinator with fake-engine and fake-presentation coverage for patch-driven and Extension-driven
+reconstruction. Only after U23 closes the destructive source topology may U11b run the final
 paired restart-versus-patch campaign and record an eligible-pending-final-validation or disabled
 Subsecond disposition. U24b then removes unproven
 root proposals, admits every remaining journey-backed root, derives the Cargo closure, freezes both,

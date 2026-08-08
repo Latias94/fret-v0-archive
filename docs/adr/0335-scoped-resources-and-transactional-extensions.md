@@ -105,9 +105,14 @@ value, and code-carrier record. `ResourceId` identifies a scoped slot, not a ref
 object. Multiple same-typed values require distinct declarations or Entities. `TypeId` may be an
 active-epoch index but never a persisted or cross-epoch identity.
 
-Only Runtime and Extension owners may provide Resources. Entity and Resource-scope owners are
-consumers, not provider authorities. Provision validates origin, declaration, scope, type, and
-duplicates before ownership transfers; rejection returns the original value and reason.
+Only Runtime and Extension owners may provide Resources, and each declaration names one exact
+provider authority: the Runtime root or one exact `ExtensionId`. An Extension-declared Resource is
+bound to that declaring Extension; another Extension cannot claim or shadow it merely by knowing the
+stable `ResourceId` and schema. Entity and Resource-scope owners are consumers, not provider
+authorities. A service intentionally supplied by multiple independent Extensions is an
+ExtensionPoint, not a wildcard Resource authority. Provision, restore, and migration validate the
+exact authority, origin, declaration, scope, type, and duplicates before ownership transfers;
+rejection returns the original value and reason.
 
 ### Required, optional, and missing observation
 
@@ -171,8 +176,13 @@ old-epoch drop glue. Old typed values are destroyed before patch application. Ne
 origin and schema, then reconstructs a new typed value. Origin is revalidated after decode and
 before publication.
 
-Snapshotting is a runtime-private, single-use batch operation coordinated by ADRs 0336 and 0337;
-per-slot serialization is not itself a safe point or patch transaction.
+The capture authority is runtime-private, move-only, and single-use under ADRs 0336 and 0337. It may
+emit a durable `ResourceSnapshot`: cloneable or serializable code-free data that grants no authority
+to close an owner, migrate a live slot, or install the same target twice. Restore revalidates the
+exact declaration-bound provider, target scope/generation, schema, transaction disposition, and
+duplicate-target state before publication. The separate `SealedResourceMigrationBatch` is the
+move-only, transaction-bound, single-consumption authority for destructive in-process migration;
+per-slot serialization and cloned snapshot bytes are not a safe point or patch transaction.
 
 ### Extension descriptors and points
 
@@ -207,9 +217,10 @@ crate integration machinery.
 
 Contribution identity is local to its provider Extension. The stable graph identity is
 `(ExtensionId, LocalContributionKey)`, so independent Extensions never coordinate one global
-contribution namespace. Duplicate local keys within one Extension fail staging. `ResourceId` and
-`ExtensionPointId` remain globally stable declaration identities because consumers resolve those
-contracts across providers.
+contribution namespace. Duplicate local keys within one Extension fail staging. `ResourceId` is
+stable across allowed scope instances and provider generations under its one declared provider
+authority; it is not a multi-provider rendezvous identity. `ExtensionPointId` is the globally stable
+contract identity used when consumers intentionally resolve contributions across providers.
 
 An executable declaration returns a typed, move-only `DeclaredSlot<K>` bound to the builder,
 Extension identity, and local contribution key. Commit maps it to an `ActivationSlot<K>` bound to the
@@ -251,7 +262,7 @@ An Extension Subscription carries only code-free source payloads across turns. I
 callback remain in one exact owner/epoch-counted route. A decoder or callback panic records the
 exact `(ExtensionId, LocalContributionKey, SubscriptionId)` target and distinct bounded phase before the
 original panic resumes. Diagnostics retain neither payload bytes nor author panic text, and the
-failed route plus active execution remain census blockers for supervised recovery.
+failed route plus active execution remain census blockers for mode-neutral recovery.
 
 Explicit Task or Subscription cancellation always reaches the underlying operation. Dropping an
 ordinary handle also requests cancellation, while a handle returned during Extension activation is
@@ -422,111 +433,34 @@ drop panic, nonzero census, activation failure, or any poison requires controlle
 runtime never claims to roll back cancellation or external unregistration. Fallible external work
 starts only after commit as owner-bound Tasks or Subscriptions.
 
-External Window UI products require the all-Window epoch barrier amended by ADR 0344. A fresh install
-has no departing owner and may proceed. A validated replacement, uninstall, or cascade with any
-outstanding unattributed Window UI product retirement obligation records the departing IDs and
-outstanding product count, keeps the old graph and owners open, closes ordinary admission, and
-requires supervised restart. The global count is conservative admission evidence, not proof that
-any particular Extension owner reached zero.
+External Window UI products follow a two-mode departure contract. A fresh install, UI-free
+transaction, or complete disjoint transaction may use the ordinary in-process path. A V1
+replacement, uninstall, or cascade that intersects retained Window UI keeps the old graph and owners
+open and returns runtime `ExtensionError::RestartRequired` before any departing owner enters
+`Closing`; U8a's public lifecycle maps that disposition to `RecoveryRequired`. An incomplete or
+unattributed product is always a conservative restart blocker; a global count is admission evidence,
+not proof that any particular Extension owner reached zero.
 
-When every intersecting product is exactly attributed, one runtime-issued retirement proof may
-permit destructive owner close and graph apply, but it is not transaction success. The runtime must
-retain `ExtensionClosing`, the close guard, and a code-free pending commit until one originating
-reconstruction proof accounts for a replacement publication for every retired Window. Opening
-activation sessions and their deadlines begin only after that proof; request loss, deadline expiry,
-foreign proof, panic, or shutdown stays fail-closed under the first restart fault. The private UI
-participant now revalidates every managed Window before the first mutation, retires the exact subset
-in deterministic `ScopeKey` order, destroys every matching sibling product through panic-isolated
-cleanup, and seals the retirement proof only after the complete target set succeeds. Cleanup
-continues after the first failure so later old products do not remain reachable, while the first
-precise fault remains sticky. Successful retirement retains only code-free Window reconstruction
-descriptors, crosses owner close and graph apply, and binds the originating runtime reconstruction
-request. The runtime now derives a private, transaction-bound publication admission from each
-move-only reconstruction target. It validates the exact runtime, graph revision, Window, source
-publication, live transaction expectation, preserved Window enrollment/platform binding, absent
-old head, and matching draft/render attempt before allowing the post-apply graph or Resource state
-to be observed. Ordinary publication and dispatch remain closed. A successful preparation now pairs
-an owned detached UI build with an inactive runtime publication candidate under one exact cleanup
-guard and without retaining an `Application` borrow, so multiple Window candidates may coexist
-without publishing a head or activating a source. Handler sealing, runtime preparation, and
-retention registration all own UI-first rollback. A mutation-after failure that has already inserted
-the root carrier, Extension carriers, or product-index row destroys the sibling UI fields before
-rolling those accounting mutations back.
+ADR 0337 owns the later conditional all-Window coordinator that may enable an intersecting
+in-process departure. It must reuse ADR 0344's publication/retirement authority and satisfy the full
+interaction, presentation, liveness, and failure contract. The private substrate below constrains
+that optional coordinator; it is not a U9a/U8a dependency and its existence does not enable the V1
+path.
 
-The paired candidate executes an explicit owner-reap checkpoint after preparation and again after
-retention registration. Only the exact target-derived guard may run it while `ExtensionClosing`.
-Its owner-reap deferral is released before the generic reconstruction barrier, so an Entity owner
-reaped because a UI field released the final handle can record its precise fault first. Relative
-depth restoration preserves a nested deferral created by user Drop. Checkpoint failure leaves every
-head absent and destroys both inactive halves; it cannot publish, activate, acknowledge, or prove
-success.
+If ADR 0337's conditional coordinator is enabled, exact attribution may admit one private,
+move-only reconstruction transaction bound to the originating runtime, graph revision, departing
+Extension generations, and complete managed-Window set. It must validate all affected, preserved,
+and absent Windows before mutation; retire every affected product and receipt before owner close;
+retain only code-free descriptors across close and graph apply; build fresh products and placements;
+reserve every source and presentation obligation; and atomically publish, present, revalidate, and
+commit the complete set before dispatch reopens. Opening Extension sessions and activation deadlines
+begin only after that final commit.
 
-After registration, the inactive UI epoch candidate owns the sibling product and runtime wrapper
-together. Abort destroys every code-bearing UI field first, consumes the move-only cleanup request
-and receipt, removes the root and Extension carriers plus product-index row, and only then
-clean-aborts the runtime candidate. Candidate Drop follows the same fail-closed order. Batch cleanup
-continues through later candidates after one sibling destructor fails, preserving the first precise
-UI, carrier, or reaper fault. Before cleanup finishes, request or receipt loss fences the exact
-retention, wrapper loss leaves it counted, and carrier or index failure preserves the blocker while
-poisoning accounting. Once cleanup has released those carriers and the index row, losing the returned
-proof cannot recreate them; wrapper Drop then records the generic reconstruction failure. A
-runtime-owned code-free pending slot preserves the first restart reason across runtime-gate borrow
-contention and flushes it before the next gate observation. A clean earlier abort likewise waits for
-a later precise candidate fault.
-
-Every checked-out target participates in one transaction identity:
-request abandonment, retained participant failure, or an earlier clean candidate failure defers the
-generic reconstruction fault until all checked-out targets have finished, so a later Handler or
-Subscription, UI-field, carrier, or reaper cleanup fault can remain first. A failed batch cannot
-accept or seal a success proof.
-One pristine retirement request may issue exactly one all-Window participant. After graph apply,
-that move-only participant consumes the exact reconstruction request into one bound batch; only the
-bound batch may seal a production reconstruction proof. Successful seal consumes both capabilities,
-so a stale participant cannot later replace the committed outcome with a generic reconstruction
-fault. An unbound-request seal exists only inside runtime tests and is not an integration path.
-Drafts, render attempts, pending declarations, and prepared runtime candidates share one exact
-cleanup barrier; closing the draft seals declaration admission before another code carrier can be
-registered, and fallible rejection returns the original user values. The infallible assertion path
-uses one outer owner-reap deferral for all rejected Handler/Subscription siblings, isolates each
-destructor, and runs at most one final reaper only after every sibling releases; a destructor or
-reaper fault enters the same precise first-fault order. This closes owned inactive sibling
-construction and its complete failure cleanup, not the final all-Window success proof. The
-code-free reconstruction snapshot now maps a source View occurrence to a replacement placement only
-through one exact `GlobalElementId + EntityId` match; the candidate receives a new placement ID, and
-missing, changed-Entity, duplicate, or ambiguous mappings reset that interaction target. The
-participant has one consuming precommit transition only after its code-free retirement descriptors
-and paired inactive candidates both match the exact runtime target count. Partial preparation
-consumes and aborts the batch fail-closed. The complete move-only set may next enter one exact
-batch admission that revalidates every reconstruction capability, source origin, and platform
-Window, then reserves every send/local executor permit before any activator or managed
-Subscription registration runs. After UI-map capacity and key disjointness are preflighted, one
-exclusive runtime-store reservation spans insertion of every sibling product and an allocation-free
-multi-Window head swap. Safe observers therefore see either no replacement products/heads or the
-complete replacement set; unrelated Window products and heads remain unchanged. The resulting
-published typestate can now consume the exact admitted source batch while `ExtensionClosing`
-remains active. Every source revalidates its committed head, reconstruction identity, platform
-Window, origin, and prepared metadata before consuming a sealed source-bound registration token.
-The token also owns the exact source ID, original activator, and pre-reserved executor permit, so
-there is no crate-wide raw `ExtensionClosing` registration seam and a managed Subscription cannot
-be detached from its Window reverse-index entry. Activation follows the already-frozen
-placement-rank/key order across the complete Window batch. A middle failure makes the failed and
-earlier started sources cancellation-reachable, removes every unstarted source, releases all unused
-permits before one final owner reaper, preserves a more precise cleanup/reaper fault over the
-generic placement restart, and never rolls back a committed head or UI product. After that final
-reaper, the transaction revalidates every committed Window member plus the exact active source set;
-any gate, transaction, head, platform, or source-state mismatch cancels all started sources and
-returns restart-required instead of producing an activated success state. A source-free batch
-requires neither execution ports nor a platform lookup during this phase. Complete activation
-returns a distinct kernel-ready typestate whose consuming production transition repeats complete
-UI/runtime liveness validation before taking any target, acknowledges every candidate, seals the
-originating proof, and keeps proof/source/barrier cleanup authority armed inside the same consuming
-runtime call until the exact Extension transaction accepts it. Dropping any post-commit typestate
-before that acceptance leaves committed visibility in place and fails reconstruction closed. This
-closes batch-wide managed Subscription
-registration, source activation, and guarded reconstruction proof acceptance, not the complete
-interaction patch, host presentation, durable lifetime authority beyond the immediate
-acknowledgement boundary, or final epoch coordination. Exact intersections therefore remain
-supervised-restart-only.
+Duplicate, foreign, partial, stale, abandoned, timed-out, cleanup-failed, interaction-ineligible, or
+presentation-failed transactions remain fail-closed under the first precise recovery reason. Failure
+before `Closing` preserves the installed generation. Failure after `Closing` never reports rollback
+or resumes old user code. No raw retirement, reconstruction, acknowledgement, or finalization proof
+is part of the public Extension authoring surface.
 
 Every Resource, handler, Task, Subscription, command, keymap, menu, panel, factory, and registry
 entry identifies its Extension owner and epoch. Removal rejects active dependents unless an
@@ -622,9 +556,12 @@ Alignment requires reproducible evidence that:
    commit schedules one new attempt, while stale, unrelated, rolled-back, detached, and retired
    cases schedule none.
 4. Mutation reentry, stale leases, panic restoration, rejected-value ownership, provider-drop
-   panic, and poison behavior preserve runtime invariants.
-5. Snapshot/restore rejects old typed values, stale owners, schema drift, duplicate replay, and
-   post-decode origin changes.
+   panic, unauthorized Extension provision/shadowing, and poison behavior preserve runtime
+   invariants. Restore and migration recheck the exact declaration-bound provider authority.
+5. Durable cloneable/serializable `ResourceSnapshot` bytes reject old typed values, stale owners,
+   schema drift, duplicate target installation, and post-decode origin changes. The destructive
+   in-process `SealedResourceMigrationBatch` and its tokens are move-only, transaction-bound, and
+   reject duplicate consumption or replay.
 6. Extension staging is side-effect-free through framework APIs, graph ordering is deterministic,
    and every validation failure leaves the live fingerprint unchanged.
 7. Replacement/uninstall proves close, unregister, callback drain, quiescence, reverse drop, and
@@ -656,10 +593,11 @@ Alignment requires reproducible evidence that:
     recovery; future-scope failure rejects that scope before publication; scope and Extension close
     tear down exact instances without residue or double-drop.
 15. Package-only third-party Extension evidence covers conflict, activation, replacement, and
-    uninstall without a mutable Application or owner-crate escape hatch. Normal replace/uninstall
-    evidence is accepted only after exact UI-product attribution, retirement, and one sealed
-    all-Window reconstruction proof. Before the production UI continuation can produce that proof,
-    the current conservative path remains restart-only.
+    uninstall without a mutable Application or owner-crate escape hatch. Fresh, UI-free, and
+    complete disjoint replacement/uninstall finish in-process. An intersecting retained-UI
+    transaction returns runtime `RestartRequired` before `Closing`. If ADR 0337's conditional coordinator
+    is later enabled, additional evidence must prove one sealed all-Window reconstruction and
+    presentation outcome through that shared coordinator.
 16. In-process replacement rejects same-version and downgrade transactions. A same-version source
     rebuild reaches only the code-epoch coordinator or supervised restart.
 17. `Reject`, missing migration support, and a clean migration encoder failure return the incoming
