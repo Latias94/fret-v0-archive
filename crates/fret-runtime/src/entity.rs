@@ -8,7 +8,7 @@ use slotmap::SlotMap;
 
 use crate::application::{Application, OwnerReapDeferralGuard, RuntimeInner, remember_first_panic};
 use crate::census::{CarrierId, CodeLease};
-use crate::owner::{CodeOrigin, OwnerError, RuntimeId};
+use crate::owner::{CodeOrigin, OwnerError, OwnerId, RuntimeId};
 use crate::resource::{Resource, ResourceError, ScopeId};
 use crate::restart::RuntimeEntryError;
 use crate::subscription::source::Source;
@@ -76,6 +76,10 @@ pub enum EntityError {
     RenderPinOverflow { entity: EntityId },
     #[error("handler invocation scope is stale, closing, or belongs to another application")]
     InvalidInvocationScope,
+    #[error("dynamic Entity allocation requires an Entity update target")]
+    InvalidAllocationTarget,
+    #[error("entity update target and executing code have unrelated lifetime domains")]
+    IncomparableLifetimeDomains,
     #[error(transparent)]
     Owner(#[from] OwnerError),
 }
@@ -218,6 +222,9 @@ impl EntityStore {
         validate: impl FnOnce(CodeOrigin) -> Result<(), OwnerError>,
     ) -> Result<u64, EntityError> {
         let entry = self.entry(entity)?;
+        if !entry.lease_alive {
+            return Err(EntityError::Stale { entity });
+        }
         validate(entry.origin)?;
         Ok(entry.revision)
     }
@@ -228,6 +235,9 @@ impl EntityStore {
         validate: impl FnOnce(CodeOrigin) -> Result<(), OwnerError>,
     ) -> Result<CodeOrigin, EntityError> {
         let entry = self.entry(entity)?;
+        if !entry.lease_alive {
+            return Err(EntityError::Stale { entity });
+        }
         validate(entry.origin)?;
         Ok(entry.origin)
     }
@@ -238,10 +248,10 @@ impl EntityStore {
         validate: impl FnOnce(CodeOrigin) -> Result<(), OwnerError>,
     ) -> Result<TakenEntity<T>, EntityError> {
         let entry = self.entry_mut(entity)?;
-        validate(entry.origin)?;
         if !entry.lease_alive {
             return Err(EntityError::Stale { entity });
         }
+        validate(entry.origin)?;
         let value = entry
             .value
             .take()
@@ -292,6 +302,60 @@ impl EntityStore {
             return Ok(None);
         }
         Ok(self.remove(entity))
+    }
+
+    pub(crate) fn fence_owners(&mut self, owners: &[OwnerId]) {
+        for entry in self.entries.values_mut() {
+            if owners.contains(&entry.origin.owner()) {
+                entry.lease_alive = false;
+            }
+        }
+    }
+
+    pub(crate) fn carrier_ids_for_owners(
+        &self,
+        owners: &[OwnerId],
+    ) -> Result<Vec<CarrierId>, OwnerId> {
+        let mut carriers = Vec::new();
+        for entry in self.entries.values() {
+            if !owners.contains(&entry.origin.owner()) {
+                continue;
+            }
+            if entry.value.is_none() || entry.render_pins != 0 {
+                return Err(entry.origin.owner());
+            }
+            carriers.push(entry.carrier);
+        }
+        Ok(carriers)
+    }
+
+    pub(crate) fn remove_owners(&mut self, owners: &[OwnerId]) -> Vec<RemovedEntity> {
+        let slots: Vec<_> = self
+            .entries
+            .iter()
+            .filter_map(|(slot, entry)| owners.contains(&entry.origin.owner()).then_some(slot))
+            .collect();
+        slots
+            .into_iter()
+            .filter_map(|slot| {
+                let entity = EntityId::new(self.runtime, slot);
+                let entry = self.entries.get(slot)?;
+                debug_assert!(
+                    entry.value.is_some(),
+                    "retired Entity must contain its value"
+                );
+                debug_assert_eq!(
+                    entry.render_pins, 0,
+                    "retired Entity must have no render pins"
+                );
+                self.remove(entity)
+            })
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
     }
 
     pub(crate) fn pin_render(&mut self, entity: EntityId) -> Result<(), EntityError> {
@@ -430,14 +494,47 @@ impl Application {
         label: &'static str,
         update: impl FnOnce(&mut T, &mut UpdateCx<'_, T>) -> R,
     ) -> Result<R, EntityError> {
+        self.update_entity_by_id_with_execution_origin(entity, None, scope, label, update)
+    }
+
+    pub(crate) fn update_entity_by_id_from_origin<T: Any, R>(
+        &mut self,
+        entity: EntityId,
+        execution_origin: CodeOrigin,
+        scope: ScopeId,
+        label: &'static str,
+        update: impl FnOnce(&mut T, &mut UpdateCx<'_, T>) -> R,
+    ) -> Result<R, EntityError> {
+        self.update_entity_by_id_with_execution_origin(
+            entity,
+            Some(execution_origin),
+            scope,
+            label,
+            update,
+        )
+    }
+
+    fn update_entity_by_id_with_execution_origin<T: Any, R>(
+        &mut self,
+        entity: EntityId,
+        execution_origin: Option<CodeOrigin>,
+        scope: ScopeId,
+        label: &'static str,
+        update: impl FnOnce(&mut T, &mut UpdateCx<'_, T>) -> R,
+    ) -> Result<R, EntityError> {
+        if let Some(execution_origin) = execution_origin {
+            self.validate_origin_for_activation(execution_origin)?;
+        }
         let runtime = Rc::clone(self.runtime());
         let (mut value, origin, _revision, active) = runtime.take_entity::<T>(entity, label)?;
+        let execution_origin = execution_origin.unwrap_or(origin);
         let reap_deferral = runtime.defer_owner_reaping();
         let result = catch_unwind(AssertUnwindSafe(|| {
             let mut cx = UpdateCx {
                 app: self,
                 entity,
                 origin,
+                execution_origin,
                 scope,
                 _type: PhantomData,
             };
@@ -715,6 +812,7 @@ pub struct UpdateCx<'a, T> {
     app: &'a mut Application,
     entity: EntityId,
     origin: CodeOrigin,
+    execution_origin: CodeOrigin,
     scope: ScopeId,
     _type: PhantomData<fn() -> T>,
 }
@@ -722,6 +820,20 @@ pub struct UpdateCx<'a, T> {
 impl<T> UpdateCx<'_, T> {
     pub fn entity_id(&self) -> EntityId {
         self.entity
+    }
+
+    /// Creates an independently owned Entity in the most restrictive active lifetime domain
+    /// shared by this update target and the code that entered the update.
+    ///
+    /// Rejection returns the original value without leaving an Entity slot, owner, or code carrier
+    /// behind. The new Entity is a sibling within the resolved Application or Extension-session
+    /// domain, so it may outlive this Entity but cannot outlive that domain or code epoch.
+    pub fn try_new_entity<U: 'static>(
+        &mut self,
+        value: U,
+    ) -> Result<Entity<U>, Box<RejectedEntity<U>>> {
+        self.app
+            .try_new_entity_from_update(self.origin, self.execution_origin, value)
     }
 
     /// Start one sendable Task owned by this Entity and deliver its result at a main-thread
@@ -811,8 +923,13 @@ impl<T> UpdateCx<'_, T> {
         update: impl FnOnce(&mut U, &mut UpdateCx<'_, U>) -> R,
     ) -> Result<R, EntityError> {
         entity.runtime_for(self.app)?;
-        self.app
-            .update_entity_by_id(entity.id(), self.scope, "nested entity update", update)
+        self.app.update_entity_by_id_from_origin(
+            entity.id(),
+            self.execution_origin,
+            self.scope,
+            "nested entity update",
+            update,
+        )
     }
 
     pub fn read_resource<U: 'static, R>(

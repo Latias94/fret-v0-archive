@@ -59,6 +59,8 @@ use crate::window_publication::{
 };
 use crate::{CommandId, CommandRegistry};
 
+#[cfg(test)]
+mod entity_allocation_tests;
 mod entity_subscription;
 mod entity_task;
 mod legacy_element_state;
@@ -841,7 +843,14 @@ impl Application {
             .owners
             .borrow()
             .closing_subtree_postorder(owner)?;
-        self.inner.preflight_owner_teardown(owner, &owners, &[])
+        let entity_carriers = self
+            .inner
+            .entities
+            .borrow()
+            .carrier_ids_for_owners(&owners)
+            .map_err(|owner| OwnerError::BusyCode { owner })?;
+        self.inner
+            .preflight_owner_teardown(owner, &owners, &entity_carriers)
     }
 
     pub(crate) fn preflight_immediate_owner_close_internal(
@@ -873,7 +882,14 @@ impl Application {
         {
             return Err(OwnerError::QuiescencePending { owner });
         }
-        self.inner.preflight_owner_teardown(owner, &owners, &[])?;
+        let entity_carriers = self
+            .inner
+            .entities
+            .borrow()
+            .carrier_ids_for_owners(&owners)
+            .map_err(|owner| OwnerError::BusyCode { owner })?;
+        self.inner
+            .preflight_owner_teardown(owner, &owners, &entity_carriers)?;
         Ok(owners)
     }
 
@@ -1048,12 +1064,78 @@ impl Application {
         &mut self,
         value: T,
     ) -> Result<Entity<T>, Box<RejectedEntity<T>>> {
+        let lifetime_domain = self.owner();
+        self.create_entity_in_lifetime_domain(lifetime_domain, value)
+    }
+
+    pub(crate) fn try_new_entity_from_update<T: 'static>(
+        &mut self,
+        target_origin: CodeOrigin,
+        execution_origin: CodeOrigin,
+        value: T,
+    ) -> Result<Entity<T>, Box<RejectedEntity<T>>> {
         if let Err(error) = self.require_user_dispatch_open() {
             return Err(Box::new(RejectedEntity::new(error.into(), value)));
         }
+        let lifetime_domain =
+            match self.resolve_dynamic_entity_lifetime_domain(target_origin, execution_origin) {
+                Ok(lifetime_domain) => lifetime_domain,
+                Err(error) => return Err(Box::new(RejectedEntity::new(error, value))),
+            };
+        self.create_entity_in_lifetime_domain_after_admission(lifetime_domain, value)
+    }
+
+    fn resolve_dynamic_entity_lifetime_domain(
+        &self,
+        target_origin: CodeOrigin,
+        execution_origin: CodeOrigin,
+    ) -> Result<OwnerId, EntityError> {
+        let (target_domain, execution_domain, lifetime_domain) = {
+            let owners = self.inner.owners.borrow();
+            owners.validate_user_origin(target_origin, self.code_epoch())?;
+            owners.validate_user_origin(execution_origin, self.code_epoch())?;
+            if owners.kind(target_origin.owner())? != OwnerKind::Entity {
+                return Err(EntityError::InvalidAllocationTarget);
+            }
+            let target_domain = owners.lifetime_domain(target_origin.owner())?;
+            let execution_domain = owners.lifetime_domain(execution_origin.owner())?;
+            let lifetime_domain = owners
+                .most_restrictive_comparable_lifetime_domain(
+                    target_origin.owner(),
+                    execution_origin.owner(),
+                )?
+                .ok_or(EntityError::IncomparableLifetimeDomains)?;
+            (target_domain, execution_domain, lifetime_domain)
+        };
+        let extensions = self.inner.extensions.borrow();
+        extensions.validate_session_admission(target_domain)?;
+        extensions.validate_session_admission(execution_domain)?;
+        Ok(lifetime_domain)
+    }
+
+    fn create_entity_in_lifetime_domain<T: 'static>(
+        &mut self,
+        lifetime_domain: OwnerId,
+        value: T,
+    ) -> Result<Entity<T>, Box<RejectedEntity<T>>> {
+        if let Err(error) = self.require_user_dispatch_open() {
+            return Err(Box::new(RejectedEntity::new(error.into(), value)));
+        }
+        self.create_entity_in_lifetime_domain_after_admission(lifetime_domain, value)
+    }
+
+    fn create_entity_in_lifetime_domain_after_admission<T: 'static>(
+        &mut self,
+        lifetime_domain: OwnerId,
+        value: T,
+    ) -> Result<Entity<T>, Box<RejectedEntity<T>>> {
+        debug_assert!(matches!(
+            self.owner_kind(lifetime_domain),
+            Ok(OwnerKind::Runtime | OwnerKind::Extension)
+        ));
         let owner = match self.inner.owners.borrow_mut().create(
             OwnerKind::Entity,
-            Some(self.owner()),
+            Some(lifetime_domain),
             self.code_epoch(),
         ) {
             Ok(owner) => owner,
@@ -1491,7 +1573,7 @@ impl Application {
         );
         let result = catch_unwind(AssertUnwindSafe(|| {
             let _active = active;
-            let mut cx = HandlerCx::new(self, route, scope, action_port);
+            let mut cx = HandlerCx::new(self, origin, route, scope, action_port);
             (entry.value)(&mut cx, &mut invocation)
         }));
         if result.is_err() {
@@ -2416,6 +2498,7 @@ impl RuntimeInner {
 
     fn begin_owner_close(&self, owner: OwnerId) -> Result<(), OwnerError> {
         let owners = self.owners.borrow_mut().begin_close_subtree(owner)?;
+        self.entities.borrow_mut().fence_owners(&owners);
         self.begin_async_owner_close(&owners);
         Ok(())
     }
@@ -2425,6 +2508,7 @@ impl RuntimeInner {
             .owners
             .borrow_mut()
             .begin_recovery_close_subtree(owner)?;
+        self.entities.borrow_mut().fence_owners(&owners);
         self.begin_async_owner_close(&owners);
         Ok(())
     }
@@ -2523,12 +2607,19 @@ impl RuntimeInner {
         {
             return Err(OwnerError::QuiescencePending { owner });
         }
+        let retained_entity_carriers = self
+            .entities
+            .borrow()
+            .carrier_ids_for_owners(&owners)
+            .map_err(|owner| OwnerError::BusyCode { owner })?;
         let entity_carriers = entities
             .iter()
             .map(|entity| entity.carrier)
+            .chain(retained_entity_carriers)
             .collect::<Vec<_>>();
         self.preflight_owner_teardown(owner, &owners, &entity_carriers)?;
         self.teardown_owner_entries(owner, &owners)?;
+        entities.extend(self.entities.borrow_mut().remove_owners(&owners));
 
         let mut first_panic = None;
         for entity in entities.drain(..) {

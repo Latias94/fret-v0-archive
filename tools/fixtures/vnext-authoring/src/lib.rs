@@ -4,6 +4,9 @@ mod action_context_app_mut;
 #[cfg(feature = "case-action-context-deref")]
 #[path = "../cases/action_context_deref/src/lib.rs"]
 mod action_context_deref;
+#[cfg(feature = "case-action-context-new-entity")]
+#[path = "../cases/action_context_new_entity/src/lib.rs"]
+mod action_context_new_entity;
 #[cfg(feature = "case-component-app-mut")]
 #[path = "../cases/component_app_mut/src/lib.rs"]
 mod component_app_mut;
@@ -22,6 +25,9 @@ mod component_extension_mutation;
 #[cfg(feature = "case-component-local-state")]
 #[path = "../cases/component_local_state/src/lib.rs"]
 mod component_local_state;
+#[cfg(feature = "case-component-new-entity")]
+#[path = "../cases/component_new_entity/src/lib.rs"]
+mod component_new_entity;
 #[cfg(feature = "case-component-platform")]
 #[path = "../cases/component_platform/src/lib.rs"]
 mod component_platform;
@@ -90,6 +96,9 @@ mod ui_host;
 #[cfg(feature = "case-update-context-app-mut")]
 #[path = "../cases/update_context_app_mut/src/lib.rs"]
 mod update_context_app_mut;
+#[cfg(feature = "case-update-new-entity")]
+#[path = "../cases/update_new_entity/src/lib.rs"]
+mod update_new_entity;
 #[cfg(feature = "case-update-subscribe")]
 #[path = "../cases/update_subscribe/src/lib.rs"]
 mod update_subscribe;
@@ -108,6 +117,9 @@ mod view_listener_borrow_escape;
 #[cfg(feature = "case-view-listener-send")]
 #[path = "../cases/view_listener_send/src/lib.rs"]
 mod view_listener_send;
+#[cfg(feature = "case-view-new-entity")]
+#[path = "../cases/view_new_entity/src/lib.rs"]
+mod view_new_entity;
 #[cfg(feature = "case-view-subscribe")]
 #[path = "../cases/view_subscribe/src/lib.rs"]
 mod view_subscribe;

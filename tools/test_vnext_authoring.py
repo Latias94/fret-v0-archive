@@ -16,6 +16,7 @@ REAL_FRET_UI_MANIFEST = (REPO_ROOT / "crates" / "fret-ui" / "Cargo.toml").resolv
 NEGATIVE_CASES = (
     ("action_context_app_mut", "E0599", "app_mut"),
     ("action_context_deref", "E0614", "ActionCx"),
+    ("action_context_new_entity", "E0599", "try_new_entity"),
     (
         "local_driver_construction",
         "E0624",
@@ -29,6 +30,7 @@ NEGATIVE_CASES = (
     ("component_entity_read", "E0599", "read_entity"),
     ("component_extension_mutation", "E0599", "install_extension"),
     ("component_local_state", "E0599", "local_state"),
+    ("component_new_entity", "E0599", "try_new_entity"),
     ("component_platform", "E0599", "platform"),
     ("component_renderer", "E0599", "renderer"),
     ("component_subscribe", "E0599", "subscribe"),
@@ -68,9 +70,15 @@ NEGATIVE_CASES = (
         "E0277",
         "Send",
     ),
+    ("view_new_entity", "E0599", "try_new_entity"),
 )
 
-POSITIVE_CASES = ("update_subscribe", "update_task", "view_subscribe")
+POSITIVE_CASES = (
+    "update_new_entity",
+    "update_subscribe",
+    "update_task",
+    "view_subscribe",
+)
 
 
 def case_feature(case: str) -> str:

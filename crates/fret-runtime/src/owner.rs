@@ -241,6 +241,26 @@ impl OwnerArena {
         Ok(None)
     }
 
+    pub(crate) fn lifetime_domain(&self, owner: OwnerId) -> Result<OwnerId, OwnerError> {
+        Ok(self.nearest_extension_ancestor(owner)?.unwrap_or(self.root))
+    }
+
+    pub(crate) fn most_restrictive_comparable_lifetime_domain(
+        &self,
+        first: OwnerId,
+        second: OwnerId,
+    ) -> Result<Option<OwnerId>, OwnerError> {
+        let first = self.lifetime_domain(first)?;
+        let second = self.lifetime_domain(second)?;
+        if self.is_ancestor_or_self(first, second)? {
+            Ok(Some(second))
+        } else if self.is_ancestor_or_self(second, first)? {
+            Ok(Some(first))
+        } else {
+            Ok(None)
+        }
+    }
+
     pub(crate) fn begin_close_subtree(
         &mut self,
         owner: OwnerId,
@@ -507,6 +527,26 @@ impl OwnerArena {
         Ok(())
     }
 
+    fn is_ancestor_or_self(
+        &self,
+        ancestor: OwnerId,
+        descendant: OwnerId,
+    ) -> Result<bool, OwnerError> {
+        self.record(ancestor)?;
+        let mut candidate = Some(self.record(descendant).map(|_| descendant.slot)?);
+        while let Some(slot) = candidate {
+            if slot == ancestor.slot {
+                return Ok(true);
+            }
+            candidate = self
+                .owners
+                .get(slot)
+                .expect("a linked owner ancestor must remain live")
+                .parent;
+        }
+        Ok(false)
+    }
+
     fn record(&self, owner: OwnerId) -> Result<&OwnerRecord, OwnerError> {
         if owner.runtime != self.runtime {
             return Err(OwnerError::Stale { owner });
@@ -624,6 +664,44 @@ mod tests {
         assert_eq!(
             owners.nearest_extension_ancestor(extension),
             Err(OwnerError::Stale { owner: extension })
+        );
+    }
+
+    #[test]
+    fn lifetime_domain_resolution_prefers_the_deeper_comparable_extension() {
+        let epoch = CodeEpoch::initial();
+        let mut owners = OwnerArena::new(RuntimeId::allocate(), epoch);
+        let outer = owners.create(OwnerKind::Extension, None, epoch).unwrap();
+        let inner = owners
+            .create(OwnerKind::Extension, Some(outer), epoch)
+            .unwrap();
+        let outer_entity = owners
+            .create(OwnerKind::Entity, Some(outer), epoch)
+            .unwrap();
+        let app_entity = owners.create(OwnerKind::Entity, None, epoch).unwrap();
+
+        assert_eq!(owners.lifetime_domain(outer_entity), Ok(outer));
+        assert_eq!(owners.lifetime_domain(inner), Ok(inner));
+        assert_eq!(
+            owners.most_restrictive_comparable_lifetime_domain(app_entity, outer_entity,),
+            Ok(Some(outer))
+        );
+        assert_eq!(
+            owners.most_restrictive_comparable_lifetime_domain(outer, inner),
+            Ok(Some(inner))
+        );
+    }
+
+    #[test]
+    fn lifetime_domain_resolution_rejects_unrelated_extensions() {
+        let epoch = CodeEpoch::initial();
+        let mut owners = OwnerArena::new(RuntimeId::allocate(), epoch);
+        let first = owners.create(OwnerKind::Extension, None, epoch).unwrap();
+        let second = owners.create(OwnerKind::Extension, None, epoch).unwrap();
+
+        assert_eq!(
+            owners.most_restrictive_comparable_lifetime_domain(first, second),
+            Ok(None)
         );
     }
 }

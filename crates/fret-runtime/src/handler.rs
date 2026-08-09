@@ -142,6 +142,7 @@ pub enum HandlerError {
 pub struct HandlerCx<'a> {
     pub(crate) app: &'a mut Application,
     pub(crate) action_port: Option<crate::ui_integration::HandlerActionPort<'a>>,
+    origin: CodeOrigin,
     route: HandlerRoute,
     scope: ScopeId,
 }
@@ -149,6 +150,7 @@ pub struct HandlerCx<'a> {
 impl<'a> HandlerCx<'a> {
     pub(crate) fn new(
         app: &'a mut Application,
+        origin: CodeOrigin,
         route: HandlerRoute,
         scope: ScopeId,
         action_port: Option<crate::ui_integration::HandlerActionPort<'a>>,
@@ -156,6 +158,7 @@ impl<'a> HandlerCx<'a> {
         Self {
             app,
             action_port,
+            origin,
             route,
             scope,
         }
@@ -163,6 +166,10 @@ impl<'a> HandlerCx<'a> {
 
     pub(crate) fn invocation_scope(&self) -> ScopeId {
         self.scope
+    }
+
+    pub(crate) fn invocation_origin(&self) -> CodeOrigin {
+        self.origin
     }
 
     pub fn read<T: 'static, R>(
@@ -179,8 +186,13 @@ impl<'a> HandlerCx<'a> {
         entity: &Entity<T>,
         update: impl FnOnce(&mut T, &mut UpdateCx<'_, T>) -> R,
     ) -> Result<R, EntityError> {
-        self.app
-            .update_entity_by_id(entity.id(), self.scope, "handler entity update", update)
+        self.app.update_entity_by_id_from_origin(
+            entity.id(),
+            self.origin,
+            self.scope,
+            "handler entity update",
+            update,
+        )
     }
 
     pub fn read_target<T: 'static, R>(
@@ -203,7 +215,13 @@ impl<'a> HandlerCx<'a> {
             return Err(HandlerError::TargetMismatch);
         };
         self.app
-            .update_entity_by_id(entity, self.scope, "handler target update", update)
+            .update_entity_by_id_from_origin(
+                entity,
+                self.origin,
+                self.scope,
+                "handler target update",
+                update,
+            )
             .map_err(HandlerError::from)
     }
 

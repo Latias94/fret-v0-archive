@@ -71,13 +71,24 @@ assembles raw Application, scope, and Window UI authority. U8a owns those amendm
 safety prerequisites and before U14a or U15a. U5 and U8 remain complete only for their originally
 accepted graph-mechanism and lowering scopes; no amended authoring clause is marked implemented.
 
-The first U8a correctness prerequisite is now closed without widening the author surface. A
-stateless Window listener carries an opaque runtime-created invocation-scope token into its
-captured-Entity update, so `UpdateCx` resolves Window and Workspace Resources through the admitted
-publication rather than silently falling back to App scope. The token is invocation-lifetime-bound,
-and a foreign Application is rejected before the update callback runs. Regression tests cover a
-Window override and a Workspace fallback. This does not yet remove the broad transitional
-`ActionCx`, add event-time Entity allocation, or implement typed outcomes, so U8a remains open.
+The first U8a correctness prerequisite is closed without widening the author surface. A stateless
+Window listener carries an opaque runtime-created invocation-scope token into its captured-Entity
+update, so `UpdateCx` resolves Window and Workspace Resources through the admitted publication
+rather than silently falling back to App scope. The token is invocation-lifetime-bound, and a
+foreign Application is rejected before the update callback runs. Regression tests cover a Window
+override, a Workspace fallback, and execution-origin propagation into dynamic Entity allocation.
+
+On 2026-08-09 the first event-time Entity slice landed. `UpdateCx::try_new_entity` is now the only
+direct dynamic allocator in the ordinary update capability: target and execution origins resolve
+the most restrictive comparable Application/Extension lifetime domain, the new Entity is a sibling
+of its creator, and unrelated Extension domains reject with the original value and zero owner/
+Entity/carrier residue. Nested updates and Handler/stateless Window ingress preserve the execution
+origin. Domain close fences surviving strong handles before controlled carrier teardown, and a
+later author panic does not roll back an accepted allocation. A real press activation creates and
+releases a child Entity, while compiler-backed fixtures reject direct allocation from ViewCx,
+ComponentCx, and ActionCx. U8a remains open: typed outcomes, keyed/static children, explicit
+conditionals, the third-party Extension author boundary, and the shared startup lifecycle are not
+implemented yet.
 
 The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
@@ -391,8 +402,8 @@ into the U14a/U14b owners.
    retirement/reconstruction/finalization code remains conditional U10b substrate behind an explicit
    unsafe runtime-bound owner-crate test seam; do not continue
    focus/caret/IME/shared-Scroll/VirtualList, presentation, or final-epoch work under U9a.
-3. Land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed
-   stateful outcomes, fixed-versus-keyed child contracts, explicit conditional composition,
+3. Continue U8a before U14a or U15a: the owner-bound dynamic Entity allocation slice is now landed;
+   add typed stateful outcomes, fixed-versus-keyed child contracts, explicit conditional composition,
    managed third-party Extension sessions, exact Resource provider authority, and one hidden
    Application lifecycle core. U8a must teach the two-mode Extension outcome honestly: UI-free and
    complete disjoint transactions may finish in-process, while retained-UI intersections surface

@@ -13,6 +13,7 @@ use crate::TimerToken;
 use crate::census::FrameCodeCarrier;
 use crate::entity::{Entity, EntityError, UpdateCx};
 use crate::handler::HandlerCx;
+use crate::owner::CodeOrigin;
 use crate::resource::{ScopeId, ScopeKind};
 use fret_core::AppWindowId;
 
@@ -25,13 +26,15 @@ use fret_core::AppWindowId;
 #[derive(Debug, PartialEq, Eq)]
 pub struct HandlerInvocationScope<'a> {
     scope: ScopeId,
+    origin: CodeOrigin,
     _invocation: PhantomData<&'a mut ()>,
 }
 
 impl HandlerInvocationScope<'_> {
-    fn new(scope: ScopeId) -> Self {
+    fn new(scope: ScopeId, origin: CodeOrigin) -> Self {
         Self {
             scope,
+            origin,
             _invocation: PhantomData,
         }
     }
@@ -110,12 +113,14 @@ pub fn update_entity_in_handler_scope<T: Any, R>(
 ) -> Result<R, EntityError> {
     if app.scope_kind(scope.scope) != Ok(ScopeKind::Window)
         || app.ensure_scope_open(scope.scope).is_err()
+        || app.validate_origin_for_activation(scope.origin).is_err()
     {
         return Err(EntityError::InvalidInvocationScope);
     }
     entity.runtime_for(app)?;
-    app.update_entity_by_id(
+    app.update_entity_by_id_from_origin(
         entity.id(),
+        scope.origin,
         scope.scope,
         "stateless handler entity update",
         update,
@@ -128,7 +133,7 @@ pub fn with_handler_application_and_action_port<'a, R>(
     cx: &'a mut HandlerCx<'_>,
     callback: impl FnOnce(&'a mut Application, HandlerActionPort<'a>, HandlerInvocationScope<'a>) -> R,
 ) -> R {
-    let scope = HandlerInvocationScope::new(cx.invocation_scope());
+    let scope = HandlerInvocationScope::new(cx.invocation_scope(), cx.invocation_origin());
     let action_port = cx
         .action_port
         .as_mut()
@@ -141,6 +146,7 @@ pub fn with_handler_application_and_action_port<'a, R>(
 mod tests {
     use std::cell::Cell;
 
+    use crate::owner::OwnerKind;
     use crate::resource::ScopeKey;
 
     use super::*;
@@ -151,7 +157,7 @@ mod tests {
         let first_scope = first
             .create_window_scope(ScopeKey::from_u128(0x3410_0001), "first", None)
             .unwrap();
-        let scope = HandlerInvocationScope::new(first_scope);
+        let scope = HandlerInvocationScope::new(first_scope, first.origin());
 
         let mut second = Application::new();
         let entity = second.new_entity(0_u32).unwrap();
@@ -166,5 +172,33 @@ mod tests {
         assert_eq!(error, EntityError::InvalidInvocationScope);
         assert!(!invoked.get());
         assert_eq!(entity.read(&second, |value| *value).unwrap(), 0);
+    }
+
+    #[test]
+    fn handler_scope_preserves_the_executing_extension_lifetime_domain() {
+        let mut app = Application::new();
+        let root = app.owner();
+        let extension = app
+            .create_owner_internal(OwnerKind::Extension, Some(root))
+            .unwrap();
+        let extension_origin = app.owner_origin(extension).unwrap();
+        let window = app
+            .create_window_scope(ScopeKey::from_u128(0x3410_0002), "window", None)
+            .unwrap();
+        let scope = HandlerInvocationScope::new(window, extension_origin);
+        let target = app.new_entity(()).unwrap();
+
+        let child = update_entity_in_handler_scope(&mut app, &scope, &target, |_, cx| {
+            cx.try_new_entity(7_u32)
+        })
+        .unwrap()
+        .unwrap();
+        let child_origin = app.entity_origin(child.id()).unwrap();
+
+        assert_eq!(
+            app.runtime()
+                .nearest_extension_ancestor(child_origin.owner()),
+            Ok(Some(extension))
+        );
     }
 }

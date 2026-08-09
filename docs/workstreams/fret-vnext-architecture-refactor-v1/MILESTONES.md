@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-08
+Last updated: 2026-08-09
 
 The authoritative unit contract is the vNext plan. This file is only a compact phase view; current
 work belongs in `TODO.md` and observed results belong in `EVIDENCE_AND_GATES.md`.
@@ -27,7 +27,8 @@ enforced.
 
 Units: U7, U8, U9a, U8a, U9c.
 
-U7, U8, and U9a are complete. Exit when Fret has one production authoring/lowering path;
+U7, U8, and U9a are complete. The first U8a dynamic-Entity/lifetime-domain slice landed on
+2026-08-09, but U8a remains open. Exit when Fret has one production authoring/lowering path;
 the vNext publication path retains only code-free products or counted/transferable carriers; exact
 current-head execution, ordinary publication, lifetime anchoring, required-missing retry, and
 Extension attribution fail closed; every remaining legacy retained path blocks false old-epoch
