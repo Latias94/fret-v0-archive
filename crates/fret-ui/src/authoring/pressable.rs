@@ -1,13 +1,14 @@
 use crate::action::ActivateReason;
 use crate::element::{ElementKind, PressableProps};
 
+use super::activation::{ActionFailure, ActivateOutcome};
 use super::handler::Listener;
 use super::{Element, ElementLoweringCx, ElementOutput, IntoElement, ParentElement, children};
 
 /// Typed advanced Pressable that binds View listeners during frame lowering.
 pub struct Pressable<C = children::Empty> {
     props: PressableProps,
-    on_activate: Option<Listener<ActivateReason, ()>>,
+    on_activate: Option<Listener<ActivateReason, Result<ActivateOutcome, ActionFailure>>>,
     children: C,
 }
 
@@ -22,7 +23,10 @@ pub fn pressable(props: PressableProps) -> Pressable {
 
 impl<C> Pressable<C> {
     /// Bind activation to a listener from the enclosing View or stateless component.
-    pub fn on_activate(mut self, listener: Listener<ActivateReason, ()>) -> Self {
+    pub fn on_activate(
+        mut self,
+        listener: Listener<ActivateReason, Result<ActivateOutcome, ActionFailure>>,
+    ) -> Self {
         self.on_activate = Some(listener);
         self
     }

@@ -171,7 +171,6 @@ pub(crate) fn mark_notify_requested(
 
 enum ActionStatePort<'a> {
     Phase(crate::window_phase::WindowUiPhase<'a>),
-    Handler(fret_runtime::ui_integration::HandlerActionPort<'a>),
 }
 
 impl ActionStatePort<'_> {
@@ -186,14 +185,6 @@ impl ActionStatePort<'_> {
             Self::Phase(phase) => {
                 crate::elements::record_timer_target_in_phase(phase, app, window, token, target)
             }
-            Self::Handler(port) => port.apply(
-                app,
-                fret_runtime::ui_integration::HandlerActionStateMutation::RecordTimerTarget {
-                    window,
-                    token,
-                    target: target.0,
-                },
-            ),
         }
     }
 
@@ -207,13 +198,6 @@ impl ActionStatePort<'_> {
             Self::Phase(phase) => {
                 crate::elements::clear_timer_target_in_phase(phase, app, window, token);
             }
-            Self::Handler(port) => port.apply(
-                app,
-                fret_runtime::ui_integration::HandlerActionStateMutation::ClearTimerTarget {
-                    window,
-                    token,
-                },
-            ),
         }
     }
 
@@ -228,14 +212,6 @@ impl ActionStatePort<'_> {
             Self::Phase(phase) => phase.with_window_state(app, window, |state| {
                 state.record_transient_event(target, key);
             }),
-            Self::Handler(port) => port.apply(
-                app,
-                fret_runtime::ui_integration::HandlerActionStateMutation::RecordTransientEvent {
-                    window,
-                    target: target.0,
-                    key,
-                },
-            ),
         }
     }
 }
@@ -243,7 +219,6 @@ impl ActionStatePort<'_> {
 struct ActionRuntime<'a> {
     app: &'a mut Application,
     state: ActionStatePort<'a>,
-    handler_scope: Option<fret_runtime::ui_integration::HandlerInvocationScope<'a>>,
     identity: ActionIdentity,
     source_test_id: Option<Arc<str>>,
     notify: NotifyRequest<'a>,
@@ -281,30 +256,6 @@ impl<'a> ActionRuntime<'a> {
         Self {
             app,
             state: ActionStatePort::Phase(phase),
-            handler_scope: None,
-            identity: ActionIdentity { window, target },
-            source_test_id,
-            notify: NotifyRequest {
-                requested: notify_requested,
-                location: notify_location,
-            },
-        }
-    }
-
-    fn new_with_handler_port(
-        app: &'a mut Application,
-        port: fret_runtime::ui_integration::HandlerActionPort<'a>,
-        handler_scope: fret_runtime::ui_integration::HandlerInvocationScope<'a>,
-        window: AppWindowId,
-        target: crate::GlobalElementId,
-        source_test_id: Option<Arc<str>>,
-        notify_requested: Option<&'a mut bool>,
-        notify_location: Option<&'a mut Option<crate::widget::UiSourceLocation>>,
-    ) -> Self {
-        Self {
-            app,
-            state: ActionStatePort::Handler(port),
-            handler_scope: Some(handler_scope),
             identity: ActionIdentity { window, target },
             source_test_id,
             notify: NotifyRequest {
@@ -366,11 +317,6 @@ impl<'a> ActionRuntime<'a> {
         entity: &Entity<T>,
         update: impl FnOnce(&mut T, &mut UpdateCx<'_, T>) -> R,
     ) -> Result<R, EntityError> {
-        if let Some(scope) = self.handler_scope.as_ref() {
-            return fret_runtime::ui_integration::update_entity_in_handler_scope(
-                self.app, scope, entity, update,
-            );
-        }
         entity.update(self.app, update)
     }
 
@@ -382,12 +328,6 @@ impl<'a> ActionRuntime<'a> {
         let Some(entity) = entity.upgrade() else {
             return Ok(None);
         };
-        if let Some(scope) = self.handler_scope.as_ref() {
-            return fret_runtime::ui_integration::update_entity_in_handler_scope(
-                self.app, scope, &entity, update,
-            )
-            .map(Some);
-        }
         entity.update(self.app, update).map(Some)
     }
 
@@ -863,30 +803,6 @@ impl<'a> ActionCx<'a> {
             runtime: ActionRuntime::new_in_phase(
                 app,
                 phase,
-                window,
-                target,
-                source_test_id,
-                notify_requested,
-                notify_location,
-            ),
-        }
-    }
-
-    pub(crate) fn new_with_handler_port(
-        app: &'a mut Application,
-        port: fret_runtime::ui_integration::HandlerActionPort<'a>,
-        handler_scope: fret_runtime::ui_integration::HandlerInvocationScope<'a>,
-        window: AppWindowId,
-        target: crate::GlobalElementId,
-        source_test_id: Option<Arc<str>>,
-        notify_requested: Option<&'a mut bool>,
-        notify_location: Option<&'a mut Option<crate::widget::UiSourceLocation>>,
-    ) -> Self {
-        Self {
-            runtime: ActionRuntime::new_with_handler_port(
-                app,
-                port,
-                handler_scope,
                 window,
                 target,
                 source_test_id,

@@ -7,6 +7,9 @@ mod action_context_deref;
 #[cfg(feature = "case-action-context-new-entity")]
 #[path = "../cases/action_context_new_entity/src/lib.rs"]
 mod action_context_new_entity;
+#[cfg(feature = "case-handler-invocation-context-app-mut")]
+#[path = "../cases/handler_invocation_context_app_mut/src/lib.rs"]
+mod handler_invocation_context_app_mut;
 #[cfg(feature = "case-component-app-mut")]
 #[path = "../cases/component_app_mut/src/lib.rs"]
 mod component_app_mut;
@@ -78,6 +81,57 @@ mod published_retirement_requires_proof;
 #[cfg(feature = "case-published-swap-overlap")]
 #[path = "../cases/published_swap_overlap/src/lib.rs"]
 mod published_swap_overlap;
+#[cfg(feature = "case-stateful-action-failure-contract")]
+#[path = "../cases/stateful_action_failure_contract/src/lib.rs"]
+mod stateful_action_failure_contract;
+#[cfg(feature = "case-stateless-action-context-app-mut")]
+#[path = "../cases/stateless_action_context_app_mut/src/lib.rs"]
+mod stateless_action_context_app_mut;
+#[cfg(feature = "case-stateless-action-context-borrow-escape")]
+#[path = "../cases/stateless_action_context_borrow_escape/src/lib.rs"]
+mod stateless_action_context_borrow_escape;
+#[cfg(feature = "case-stateless-action-context-clipboard")]
+#[path = "../cases/stateless_action_context_clipboard/src/lib.rs"]
+mod stateless_action_context_clipboard;
+#[cfg(feature = "case-stateless-action-context-deref")]
+#[path = "../cases/stateless_action_context_deref/src/lib.rs"]
+mod stateless_action_context_deref;
+#[cfg(feature = "case-stateless-action-context-dispatcher")]
+#[path = "../cases/stateless_action_context_dispatcher/src/lib.rs"]
+mod stateless_action_context_dispatcher;
+#[cfg(feature = "case-stateless-action-context-effect")]
+#[path = "../cases/stateless_action_context_effect/src/lib.rs"]
+mod stateless_action_context_effect;
+#[cfg(feature = "case-stateless-action-context-model")]
+#[path = "../cases/stateless_action_context_model/src/lib.rs"]
+mod stateless_action_context_model;
+#[cfg(feature = "case-stateless-action-context-new-entity")]
+#[path = "../cases/stateless_action_context_new_entity/src/lib.rs"]
+mod stateless_action_context_new_entity;
+#[cfg(feature = "case-stateless-action-context-payload")]
+#[path = "../cases/stateless_action_context_payload/src/lib.rs"]
+mod stateless_action_context_payload;
+#[cfg(feature = "case-stateless-action-context-scope")]
+#[path = "../cases/stateless_action_context_scope/src/lib.rs"]
+mod stateless_action_context_scope;
+#[cfg(feature = "case-stateless-action-context-send")]
+#[path = "../cases/stateless_action_context_send/src/lib.rs"]
+mod stateless_action_context_send;
+#[cfg(feature = "case-stateless-action-context-subscribe")]
+#[path = "../cases/stateless_action_context_subscribe/src/lib.rs"]
+mod stateless_action_context_subscribe;
+#[cfg(feature = "case-stateless-action-context-task")]
+#[path = "../cases/stateless_action_context_task/src/lib.rs"]
+mod stateless_action_context_task;
+#[cfg(feature = "case-stateless-action-context-timer")]
+#[path = "../cases/stateless_action_context_timer/src/lib.rs"]
+mod stateless_action_context_timer;
+#[cfg(feature = "case-stateless-action-context-url")]
+#[path = "../cases/stateless_action_context_url/src/lib.rs"]
+mod stateless_action_context_url;
+#[cfg(feature = "case-stateless-action-contract")]
+#[path = "../cases/stateless_action_contract/src/lib.rs"]
+mod stateless_action_contract;
 #[cfg(feature = "case-subscription-detach")]
 #[path = "../cases/subscription_detach/src/lib.rs"]
 mod subscription_detach;

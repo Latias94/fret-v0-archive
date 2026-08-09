@@ -8,7 +8,7 @@ use fret_core::AppWindowId;
 use crate::application::{Application, RuntimeInner};
 use crate::code_registry::TakeCodeError;
 use crate::entity::EntityId;
-use crate::handler::{HandlerError, HandlerId};
+use crate::handler::{HandlerError, HandlerId, HandlerRoute, HandlerTarget};
 use crate::owner::{OwnerId, OwnerKind};
 use crate::resource::{
     ResourceDependency, ResourceId, ResourceObservationState, ScopeError, ScopeId, ScopeKind,
@@ -977,6 +977,38 @@ impl Application {
         payload: P,
     ) -> Result<R, WindowPublicationError> {
         self.require_user_dispatch_open()?;
+        let (handler, scope, route) =
+            self.resolve_current_window_handler_invocation(binding, expected_kind)?;
+        self.invoke_window_typed_handler_admitted(handler, route, scope, binding, payload)
+            .map_err(WindowPublicationError::from)
+    }
+
+    /// Invoke one current Window handler with runtime-issued recovery attribution for the callback.
+    #[doc(hidden)]
+    pub fn invoke_window_typed_handler_with_admission<P: 'static, R: 'static>(
+        &mut self,
+        binding: WindowHandlerBinding,
+        expected_kind: WindowHandlerKindId,
+        admission: &mut crate::ui_integration::HandlerRequestAdmission,
+        payload: P,
+    ) -> Result<R, WindowPublicationError> {
+        self.require_user_dispatch_open()?;
+        let (handler, scope, route) =
+            self.resolve_current_window_handler_invocation(binding, expected_kind)?;
+        let recovery = admission
+            .claim_reporter_for(self.runtime(), scope, binding)
+            .ok_or(WindowPublicationError::StaleHandlerBinding { binding })?;
+        self.invoke_window_typed_handler_admitted_with_recovery(
+            handler, route, scope, binding, recovery, payload,
+        )
+        .map_err(WindowPublicationError::from)
+    }
+
+    fn resolve_current_window_handler_invocation(
+        &self,
+        binding: WindowHandlerBinding,
+        expected_kind: WindowHandlerKindId,
+    ) -> Result<(HandlerId, ScopeId, HandlerRoute), WindowPublicationError> {
         let (handler, scope) = self
             .runtime()
             .window_publications
@@ -997,26 +1029,21 @@ impl Application {
             metadata.require_window_binding(binding)?;
             metadata.route()
         };
-        self.invoke_window_typed_handler_admitted(handler, route, scope, binding, payload)
-            .map_err(WindowPublicationError::from)
+        Ok((handler, scope, route))
     }
 
-    /// Invoke one current Window handler with a stack-borrowed UI action-state port.
-    #[doc(hidden)]
-    pub fn invoke_window_typed_handler_with_action_port<'a, P: 'static, R: 'static>(
-        &'a mut self,
+    pub(crate) fn validate_current_window_handler_for_ui_requests(
+        &self,
         binding: WindowHandlerBinding,
         expected_kind: WindowHandlerKindId,
-        action_port: crate::ui_integration::HandlerActionPort<'a>,
-        payload: P,
-    ) -> Result<R, WindowPublicationError> {
+    ) -> Result<ScopeId, WindowPublicationError> {
         self.require_user_dispatch_open()?;
         let (handler, scope) = self
             .runtime()
             .window_publications
             .borrow()
             .resolve_current_handler(binding, expected_kind)?;
-        let route = {
+        let metadata = {
             let handlers = self.runtime().handlers.borrow();
             let (origin, metadata) =
                 handlers
@@ -1029,17 +1056,16 @@ impl Application {
                 return Err(HandlerError::Stale { handler }.into());
             }
             metadata.require_window_binding(binding)?;
-            metadata.route()
+            metadata
         };
-        self.invoke_window_typed_handler_admitted_with_action_port(
-            handler,
-            route,
-            scope,
-            binding,
-            action_port,
-            payload,
-        )
-        .map_err(WindowPublicationError::from)
+        self.validate_origin(handler.origin())
+            .map_err(HandlerError::Owner)?;
+        match metadata.route().target() {
+            HandlerTarget::Application => {}
+            HandlerTarget::Entity(entity) if self.runtime().entity_is_live(entity) => {}
+            HandlerTarget::Entity(_) => return Err(HandlerError::TargetStale.into()),
+        }
+        Ok(scope)
     }
 
     #[doc(hidden)]

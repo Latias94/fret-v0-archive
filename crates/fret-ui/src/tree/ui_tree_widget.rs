@@ -37,7 +37,7 @@ impl UiTree {
             let bound = match advertisement.kind {
                 UiHandlerKind::Activate => self.bind_activation_handler(
                     advertisement.element,
-                    UiHandlerBinding::from_prepared(prepared),
+                    UiHandlerBinding::from_prepared(prepared, advertisement.element),
                 ),
             };
             if !bound {

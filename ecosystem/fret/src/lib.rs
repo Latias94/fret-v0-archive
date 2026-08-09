@@ -21,7 +21,7 @@ pub use fret_ui::{ComponentCx, IntoElement, RenderOnce, View, ViewCx};
 
 /// Focused composition helpers for vNext declarative authoring.
 pub mod authoring {
-    pub use fret_ui::{AuthoringError, Fragment, ParentElement};
+    pub use fret_ui::{ActionFailure, ActivateOutcome, AuthoringError, Fragment, ParentElement};
 }
 
 /// Safe external event sources for Entity-owned subscriptions.

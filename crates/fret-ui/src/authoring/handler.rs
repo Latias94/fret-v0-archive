@@ -1,20 +1,23 @@
 use fret_core::AppWindowId;
-use fret_runtime::Application;
 use fret_runtime::handler::{HandlerCategory, HandlerProtocolId};
 use fret_runtime::window_publication::{
     PendingEntityHandler, PendingWindowHandler, PendingWindowRootHandler,
     PreparedWindowHandlerBinding, PreparedWindowHandlerInvocation, RenderAttemptId,
     WindowHandlerBinding, WindowHandlerKindId, WindowHandlerSiteId, WindowPublicationError,
 };
+use fret_runtime::{Application, Effect};
 
 use crate::GlobalElementId;
 use crate::action::ActivateReason;
+use crate::authoring::AuthoringError;
+
+use super::activation::{ActionFailure, ActivateOutcome};
 pub(crate) const ACTIVATE_HANDLER_KIND: WindowHandlerKindId =
     WindowHandlerKindId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0001);
 const ACTIVATE_HANDLER_PROTOCOL: HandlerProtocolId =
-    HandlerProtocolId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0002);
+    HandlerProtocolId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0004);
 const STATELESS_ACTIVATE_HANDLER_PROTOCOL: HandlerProtocolId =
-    HandlerProtocolId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0003);
+    HandlerProtocolId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0005);
 
 pub(crate) struct StatelessActionInvocation<P> {
     payload: P,
@@ -83,7 +86,7 @@ impl<P: 'static, R: 'static> Listener<P, R> {
     }
 }
 
-impl Listener<ActivateReason, ()> {
+impl Listener<ActivateReason, Result<ActivateOutcome, ActionFailure>> {
     pub(crate) fn bind_activate(self) -> PendingWindowHandler {
         match self.membership {
             ListenerMembership::Entity(pending) => pending.bind(
@@ -129,6 +132,7 @@ const fn prepared_window_handler_invocation_retained_product_is_code_free(
 pub(crate) struct UiHandlerBinding {
     runtime: WindowHandlerBinding,
     invocation: PreparedWindowHandlerInvocation,
+    target: GlobalElementId,
 }
 
 impl UiHandlerBinding {
@@ -136,16 +140,22 @@ impl UiHandlerBinding {
         let Self {
             runtime,
             invocation,
+            target,
         } = self;
+        let _: &GlobalElementId = target;
 
         window_handler_binding_retained_product_is_code_free(runtime)
             && prepared_window_handler_invocation_retained_product_is_code_free(invocation)
     }
 
-    pub(crate) const fn from_prepared(prepared: PreparedWindowHandlerBinding) -> Self {
+    pub(crate) const fn from_prepared(
+        prepared: PreparedWindowHandlerBinding,
+        target: GlobalElementId,
+    ) -> Self {
         Self {
             runtime: prepared.binding(),
             invocation: prepared.invocation(),
+            target,
         }
     }
 
@@ -156,10 +166,18 @@ impl UiHandlerBinding {
         _window: AppWindowId,
         _target: GlobalElementId,
         reason: ActivateReason,
-    ) -> Result<(), WindowPublicationError> {
+    ) -> Result<Result<ActivateOutcome, ActionFailure>, WindowPublicationError> {
+        if _target != self.target {
+            return Err(WindowPublicationError::StaleHandlerBinding {
+                binding: self.runtime,
+            });
+        }
         match self.invocation {
             PreparedWindowHandlerInvocation::Entity => app
-                .invoke_window_typed_handler::<ActivateReason, ()>(
+                .invoke_window_typed_handler::<
+                    ActivateReason,
+                    Result<ActivateOutcome, ActionFailure>,
+                >(
                     self.runtime,
                     ACTIVATE_HANDLER_KIND,
                     reason,
@@ -177,51 +195,251 @@ impl UiHandlerBinding {
         window: AppWindowId,
         target: GlobalElementId,
         reason: ActivateReason,
-    ) -> Result<(), WindowPublicationError> {
-        match self.invocation {
-            PreparedWindowHandlerInvocation::Entity => app
-                .invoke_window_typed_handler::<ActivateReason, ()>(
-                    self.runtime,
-                    ACTIVATE_HANDLER_KIND,
-                    reason,
-                ),
-            PreparedWindowHandlerInvocation::WindowRoot => {
-                use fret_runtime::ui_integration::HandlerActionStateMutation as Mutation;
+        context_outcome: ActivateOutcome,
+        requested_focus_target: &mut Option<GlobalElementId>,
+    ) -> Result<(), AuthoringError> {
+        self.invoke_activate_in_phase_with_drain_probe(
+            app,
+            phase,
+            window,
+            target,
+            reason,
+            context_outcome,
+            requested_focus_target,
+            |_| Ok(()),
+        )
+    }
 
-                let mut phase = phase;
-                let mut apply = |app: &mut Application, mutation| match mutation {
-                    Mutation::RecordTimerTarget {
-                        window,
-                        token,
-                        target,
-                    } => crate::elements::record_timer_target_in_phase(
-                        &mut phase,
-                        app,
-                        window,
-                        token,
-                        GlobalElementId(target),
+    #[cfg(test)]
+    pub(crate) fn invoke_activate_in_phase_with_test_drain_probe<'a>(
+        self,
+        app: &'a mut Application,
+        phase: crate::window_phase::WindowUiPhase<'a>,
+        window: AppWindowId,
+        target: GlobalElementId,
+        reason: ActivateReason,
+        context_outcome: ActivateOutcome,
+        requested_focus_target: &mut Option<GlobalElementId>,
+        after_command_effect: impl FnOnce(&mut Application) -> Result<(), ()>,
+    ) -> Result<(), AuthoringError> {
+        self.invoke_activate_in_phase_with_drain_probe(
+            app,
+            phase,
+            window,
+            target,
+            reason,
+            context_outcome,
+            requested_focus_target,
+            after_command_effect,
+        )
+    }
+
+    fn invoke_activate_in_phase_with_drain_probe<'a>(
+        self,
+        app: &'a mut Application,
+        phase: crate::window_phase::WindowUiPhase<'a>,
+        window: AppWindowId,
+        target: GlobalElementId,
+        reason: ActivateReason,
+        context_outcome: ActivateOutcome,
+        requested_focus_target: &mut Option<GlobalElementId>,
+        after_command_effect: impl FnOnce(&mut Application) -> Result<(), ()>,
+    ) -> Result<(), AuthoringError> {
+        let mut pre_admission = self.validate_invocation_admission(app, &phase, window, target)?;
+        let invocation: Result<Result<ActivateOutcome, ActionFailure>, WindowPublicationError> =
+            match self.invocation {
+                PreparedWindowHandlerInvocation::Entity => app
+                    .invoke_window_typed_handler_with_admission(
+                        self.runtime,
+                        ACTIVATE_HANDLER_KIND,
+                        &mut pre_admission,
+                        reason,
                     ),
-                    Mutation::ClearTimerTarget { window, token } => {
-                        crate::elements::clear_timer_target_in_phase(&mut phase, app, window, token)
-                    }
-                    Mutation::RecordTransientEvent {
+                PreparedWindowHandlerInvocation::WindowRoot => app
+                    .invoke_window_typed_handler_with_admission(
+                        self.runtime,
+                        ACTIVATE_HANDLER_KIND,
+                        &mut pre_admission,
+                        StatelessActionInvocation::new(reason, window, self.target),
+                    ),
+            };
+        let response = match invocation {
+            Ok(response) => response,
+            Err(error) => {
+                if let Some(failure) = pre_admission.runtime_failure() {
+                    return Err(runtime_failure_error(
+                        failure,
                         window,
+                        pre_admission.publication_id(),
                         target,
-                        key,
-                    } => phase.with_window_state(app, window, |state| {
-                        state.record_transient_event(GlobalElementId(target), key);
-                    }),
-                };
-                let port = fret_runtime::ui_integration::HandlerActionPort::new(&mut apply);
-                app.invoke_window_typed_handler_with_action_port::<
-                    StatelessActionInvocation<ActivateReason>,
-                    (),
-                >(
-                    self.runtime,
-                    ACTIVATE_HANDLER_KIND,
-                    port,
-                    StatelessActionInvocation::new(reason, window, target),
+                    ));
+                }
+                return Err(error.into());
+            }
+        };
+
+        if let Some(failure) = pre_admission.runtime_failure() {
+            return Err(runtime_failure_error(
+                failure,
+                window,
+                pre_admission.publication_id(),
+                target,
+            ));
+        }
+
+        let admission = self.validate_invocation_admission(app, &phase, window, target)?;
+        let outcome = match response {
+            Ok(outcome) => outcome,
+            Err(failure) => {
+                return Err(AuthoringError::ActionFailed {
+                    window,
+                    publication: admission.publication_id(),
+                    target,
+                    failure,
+                });
+            }
+        };
+        let requests = context_outcome
+            .merge_for_target(target, outcome)
+            .map_err(|failure| AuthoringError::ActionFailed {
+                window,
+                publication: admission.publication_id(),
+                target,
+                failure,
+            })?;
+        let command = if let Some(command) = requests.command {
+            if !crate::action::command_dispatch_is_enabled(app, window, &command) {
+                return Err(AuthoringError::ActionFailed {
+                    window,
+                    publication: admission.publication_id(),
+                    target,
+                    failure: ActionFailure::command_disabled(&command),
+                });
+            }
+            Some(command)
+        } else {
+            None
+        };
+        let focus = requests.focus;
+        if let Some(focus) = focus
+            && phase
+                .current_published_node_for_element(window, focus)
+                .is_none()
+        {
+            return Err(AuthoringError::ActionFailed {
+                window,
+                publication: admission.publication_id(),
+                target,
+                failure: ActionFailure::focus_target_unavailable(focus),
+            });
+        }
+
+        let drain_failed = |app: &Application| {
+            fret_runtime::ui_integration::request_handler_request_drain_restart(app, &admission);
+            AuthoringError::ActionRequestDrainRestartRequired {
+                window,
+                publication: admission.publication_id(),
+                target,
+            }
+        };
+        if let Some(command) = command {
+            if !crate::action::record_pending_command_dispatch_source_if_enabled(
+                app, window, target, &command, reason, None,
+            ) {
+                return Err(drain_failed(app));
+            }
+            if app
+                .emit_effect(
+                    app.origin(),
+                    Effect::Command {
+                        window: Some(window),
+                        command,
+                    },
                 )
+                .is_err()
+            {
+                return Err(drain_failed(app));
+            }
+            if after_command_effect(app).is_err() {
+                return Err(drain_failed(app));
+            }
+        }
+        if let Some(focus) = focus {
+            *requested_focus_target = Some(focus);
+        }
+        Ok(())
+    }
+
+    fn validate_invocation_admission(
+        &self,
+        app: &Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
+        window: AppWindowId,
+        target: GlobalElementId,
+    ) -> Result<fret_runtime::ui_integration::HandlerRequestAdmission, AuthoringError> {
+        if target != self.target {
+            return Err(WindowPublicationError::StaleHandlerBinding {
+                binding: self.runtime,
+            }
+            .into());
+        }
+        let admission = fret_runtime::ui_integration::validate_handler_request_admission(
+            app,
+            self.runtime,
+            ACTIVATE_HANDLER_KIND,
+        )
+        .map_err(AuthoringError::from)?;
+        if !phase.matches_publication(window, admission.publication_id())
+            || phase
+                .current_published_node_for_element(window, self.target)
+                .is_none()
+        {
+            return Err(WindowPublicationError::StaleHandlerBinding {
+                binding: self.runtime,
+            }
+            .into());
+        }
+        Ok(admission)
+    }
+}
+
+fn runtime_failure_error(
+    failure: fret_runtime::ui_integration::HandlerRuntimeFailure,
+    window: AppWindowId,
+    publication: fret_runtime::window_publication::WindowPublicationId,
+    target: GlobalElementId,
+) -> AuthoringError {
+    match failure {
+        fret_runtime::ui_integration::HandlerRuntimeFailure::Entity(error) => {
+            AuthoringError::ActionEntityRuntimeRestartRequired {
+                window,
+                publication,
+                target,
+                error,
+            }
+        }
+        fret_runtime::ui_integration::HandlerRuntimeFailure::Resource(error) => {
+            AuthoringError::ActionResourceRuntimeRestartRequired {
+                window,
+                publication,
+                target,
+                error,
+            }
+        }
+        fret_runtime::ui_integration::HandlerRuntimeFailure::Task(error) => {
+            AuthoringError::ActionTaskRuntimeRestartRequired {
+                window,
+                publication,
+                target,
+                error,
+            }
+        }
+        fret_runtime::ui_integration::HandlerRuntimeFailure::Subscription(error) => {
+            AuthoringError::ActionSubscriptionRuntimeRestartRequired {
+                window,
+                publication,
+                target,
+                error,
             }
         }
     }
@@ -253,9 +471,9 @@ mod tests {
         let draft = app.begin_window_publication(&authority, window).unwrap();
         let placement = app.create_view_placement(&draft, entity.id()).unwrap();
         let attempt = app.begin_view_render(&draft, placement).unwrap();
-        let listener = Listener::new(
-            attempt.listener(|_target: &mut HandlerTarget, _reason: ActivateReason, _cx| {}),
-        );
+        let listener = Listener::new(attempt.listener(
+            |_target: &mut HandlerTarget, _reason: ActivateReason, _cx| Ok(ActivateOutcome::none()),
+        ));
         let prepared = app
             .prepare_window_publication_with_handlers(
                 &authority,
@@ -264,7 +482,8 @@ mod tests {
                 vec![listener.bind_activate()],
             )
             .unwrap();
-        let binding = UiHandlerBinding::from_prepared(prepared.handler_bindings()[0]);
+        let binding =
+            UiHandlerBinding::from_prepared(prepared.handler_bindings()[0], GlobalElementId(1));
 
         assert!(binding.retained_product_is_code_free());
         drop(prepared);

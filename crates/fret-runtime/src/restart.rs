@@ -57,6 +57,14 @@ pub enum RuntimeRestartReason {
         owner: OwnerId,
     },
     UiPlacementWorkFailed,
+    UiActionRequestDrainFailed {
+        window: ScopeId,
+        publication: WindowPublicationId,
+    },
+    UiActionRuntimeFailed {
+        window: ScopeId,
+        publication: WindowPublicationId,
+    },
     UiPublicationRetirementFailed {
         window: ScopeId,
         publication: WindowPublicationId,
@@ -101,6 +109,8 @@ impl RuntimeRestartReason {
             | Self::UiFrameCarrierDropPanicked { owner } => Some(*owner),
             Self::Extension(_)
             | Self::UiPlacementWorkFailed
+            | Self::UiActionRequestDrainFailed { .. }
+            | Self::UiActionRuntimeFailed { .. }
             | Self::UiPublicationRetirementFailed { .. }
             | Self::UiPublicationPinReleasePanicked { .. }
             | Self::UiPublicationHandlerCleanupPanicked { .. }

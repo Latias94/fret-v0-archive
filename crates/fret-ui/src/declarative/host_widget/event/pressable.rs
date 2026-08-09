@@ -1,4 +1,5 @@
 use super::ElementKernelState;
+use crate::authoring::ActivateOutcome;
 use crate::declarative::prelude::*;
 
 fn position_local(bounds: Rect, mapped: Point) -> Point {
@@ -18,13 +19,22 @@ fn invoke_pressable_activation(
 ) {
     let element = this.record.element();
     if let Some(binding) = activation_handler {
-        if let Err(error) = binding.invoke_activate_in_phase(
+        let context_outcome = if cx.requested_focus == Some(cx.node) {
+            cx.requested_focus = None;
+            ActivateOutcome::none().focus_self()
+        } else {
+            ActivateOutcome::none()
+        };
+        let result = binding.invoke_activate_in_phase(
             &mut *cx.app,
             cx.phase.reborrow(),
             window,
             element,
             reason,
-        ) {
+            context_outcome,
+            &mut cx.requested_focus_target,
+        );
+        if let Err(error) = result {
             cx.phase.reject_dispatch(error);
             cx.stop_propagation();
         }

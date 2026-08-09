@@ -1,21 +1,24 @@
 use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
 use std::rc::Rc;
-use std::time::Duration;
 
 use fret_core::{
-    AppWindowId, Event, KeyCode, Point, Px, Rect, SemanticsAction, SemanticsActionOutcome,
-    SemanticsActionRejectReason, SemanticsActionRequest, Size, TimerToken,
+    AppWindowId, Event, KeyCode, MouseButton, Point, PointerEvent, PointerId, PointerType, Px,
+    Rect, SemanticsAction, SemanticsActionOutcome, SemanticsActionRejectReason,
+    SemanticsActionRequest, Size, TimerToken,
 };
 use fret_runtime::census::CodeCarrierKind;
 use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeId, ScopeKey};
 use fret_runtime::restart::{RuntimeRestartReason, UiWindowExecutionPhase};
-use fret_runtime::{Application, Entity};
+use fret_runtime::{Application, Effect, Entity};
 use fret_ui::action::ActivateReason;
 use fret_ui::authoring::{ElementNode, pressable};
 use fret_ui::element::{ElementKind, LayoutStyle, Length, PressableProps, ScrollProps, SizeStyle};
 use fret_ui::publication::WindowUiRuntime;
-use fret_ui::{ComponentCx, ElementRuntime, IntoElement, ParentElement, RenderOnce, View, ViewCx};
+use fret_ui::{
+    ActionFailure, ActivateOutcome, AuthoringError, ComponentCx, ElementRuntime, IntoElement,
+    ParentElement, RenderOnce, View, ViewCx,
+};
 
 mod support;
 use support::{FakeUiServices, click_window};
@@ -56,6 +59,7 @@ impl RenderOnce for StatelessButton {
             assert_eq!(reason, ActivateReason::Pointer);
             calls.set(calls.get() + 1);
             *target.borrow_mut() = Some(action_cx.target());
+            Ok(ActivateOutcome::none())
         }))
     }
 }
@@ -83,7 +87,14 @@ struct PointerButton {
 
 struct ActionStateButton {
     calls: Rc<Cell<u32>>,
-    timer: Rc<Cell<Option<TimerToken>>>,
+}
+
+struct AuthorFailureButton {
+    calls: Rc<Cell<u32>>,
+}
+
+struct ConflictingOutcomeButton {
+    calls: Rc<Cell<u32>>,
 }
 
 struct ScopedListenerState {
@@ -135,6 +146,7 @@ impl RenderOnce for PointerButton {
         pressable(pressable_props()).on_activate(cx.listener(move |reason, _| {
             assert_eq!(reason, ActivateReason::Pointer);
             capture.calls.set(capture.calls.get() + 1);
+            Ok(ActivateOutcome::none())
         }))
     }
 }
@@ -142,12 +154,40 @@ impl RenderOnce for PointerButton {
 impl RenderOnce for ActionStateButton {
     fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
         let calls = self.calls;
-        let timer = self.timer;
         pressable(pressable_props()).on_activate(cx.listener(move |reason, action_cx| {
             assert_eq!(reason, ActivateReason::Pointer);
             calls.set(calls.get() + 1);
-            timer.set(Some(action_cx.set_timer(Duration::from_millis(10), None)));
-            action_cx.record_transient_event(0x3444_6004);
+            action_cx.dispatch("tests.stateless-outcome");
+            action_cx.focus_self();
+            Ok(ActivateOutcome::none())
+        }))
+    }
+}
+
+impl RenderOnce for AuthorFailureButton {
+    fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
+        let calls = self.calls;
+        pressable(pressable_props()).on_activate(cx.listener(move |reason, action_cx| {
+            assert_eq!(reason, ActivateReason::Pointer);
+            calls.set(calls.get() + 1);
+            action_cx.dispatch("tests.must-not-escape-author-failure");
+            action_cx.focus_self();
+            Err(ActionFailure::new(
+                "tests.stateless-author-failure",
+                "the simulated stateless action failed",
+            ))
+        }))
+    }
+}
+
+impl RenderOnce for ConflictingOutcomeButton {
+    fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
+        let calls = self.calls;
+        pressable(pressable_props()).on_activate(cx.listener(move |reason, action_cx| {
+            assert_eq!(reason, ActivateReason::Pointer);
+            calls.set(calls.get() + 1);
+            action_cx.dispatch("tests.context-command");
+            Ok(ActivateOutcome::dispatch("tests.returned-command"))
         }))
     }
 }
@@ -165,6 +205,7 @@ impl RenderOnce for ScopedEntityButton {
                     *state.seen.borrow_mut() = Some(value);
                 })
                 .expect("the captured Entity should remain live");
+            Ok(ActivateOutcome::none())
         }))
     }
 }
@@ -178,6 +219,7 @@ impl RenderOnce for AccessibleButton {
         pressable(pressable_props()).on_activate(cx.listener(move |reason, _| {
             assert_eq!(reason, ActivateReason::Keyboard);
             capture.calls.set(capture.calls.get() + 1);
+            Ok(ActivateOutcome::none())
         }))
     }
 }
@@ -186,9 +228,12 @@ impl RenderOnce for KeyboardButton {
     fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
         let pointer_calls = self.pointer_calls;
         let keyboard_calls = self.keyboard_calls;
-        pressable(pressable_props()).on_activate(cx.listener(move |reason, _| match reason {
-            ActivateReason::Pointer => pointer_calls.set(pointer_calls.get() + 1),
-            ActivateReason::Keyboard => keyboard_calls.set(keyboard_calls.get() + 1),
+        pressable(pressable_props()).on_activate(cx.listener(move |reason, _| {
+            match reason {
+                ActivateReason::Pointer => pointer_calls.set(pointer_calls.get() + 1),
+                ActivateReason::Keyboard => keyboard_calls.set(keyboard_calls.get() + 1),
+            }
+            Ok(ActivateOutcome::none())
         }))
     }
 }
@@ -243,6 +288,44 @@ fn setup_scoped(
         Size::new(Px(320.0), Px(180.0)),
     );
     (app, window, workspace_scope, window_scope, windows, bounds)
+}
+
+fn click_window_result(
+    windows: &mut WindowUiRuntime,
+    app: &mut Application,
+    window: AppWindowId,
+    bounds: Rect,
+    services: &mut FakeUiServices,
+) -> Result<(), AuthoringError> {
+    windows.layout_window(app, window, services, bounds, 1.0)?;
+    let position = Point::new(Px(24.0), Px(24.0));
+    windows.dispatch_window_event(
+        app,
+        window,
+        services,
+        &Event::Pointer(PointerEvent::Down {
+            position,
+            button: MouseButton::Left,
+            modifiers: Default::default(),
+            click_count: 1,
+            pointer_id: PointerId(1),
+            pointer_type: PointerType::Mouse,
+        }),
+    )?;
+    windows.dispatch_window_event(
+        app,
+        window,
+        services,
+        &Event::Pointer(PointerEvent::Up {
+            position,
+            button: MouseButton::Left,
+            modifiers: Default::default(),
+            is_click: true,
+            click_count: 1,
+            pointer_id: PointerId(1),
+            pointer_type: PointerType::Mouse,
+        }),
+    )
 }
 
 fn current_invoke_request(
@@ -505,10 +588,9 @@ fn published_pointer_dispatch_is_independent_of_the_legacy_element_runtime_lease
 }
 
 #[test]
-fn published_action_state_writes_are_independent_of_the_legacy_element_runtime_lease() {
+fn published_typed_outcome_requests_are_independent_of_the_legacy_element_runtime_lease() {
     let (mut app, window, mut windows, bounds) = setup(10);
     let calls = Rc::new(Cell::new(0));
-    let timer = Rc::new(Cell::new(None));
     let mut services = FakeUiServices;
 
     windows
@@ -519,26 +601,103 @@ fn published_action_state_writes_are_independent_of_the_legacy_element_runtime_l
             "published-action-state-root",
             ActionStateButton {
                 calls: calls.clone(),
-                timer: timer.clone(),
             },
         )
         .unwrap();
 
     app.with_global_mut_untracked(ElementRuntime::new, |_legacy, app| {
         click_window(&mut windows, app, window, bounds, &mut services);
-        windows
-            .dispatch_window_event(
-                app,
-                window,
-                &mut services,
-                &Event::Timer {
-                    token: timer.get().expect("listener timer"),
-                },
-            )
-            .unwrap();
     });
 
     assert_eq!(calls.get(), 1);
+    assert!(app.flush_effects().into_iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::Command {
+                window: Some(effect_window),
+                command,
+            } if effect_window == window && command.as_str() == "tests.stateless-outcome"
+        )
+    }));
+    windows.close_window(&mut app, window).unwrap();
+}
+
+#[test]
+fn author_failure_discards_context_built_requests_without_runtime_recovery() {
+    let (mut app, window, mut windows, bounds) = setup(11);
+    let calls = Rc::new(Cell::new(0));
+    let mut services = FakeUiServices;
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "stateless-author-failure-root",
+            AuthorFailureButton {
+                calls: Rc::clone(&calls),
+            },
+        )
+        .unwrap();
+
+    let error =
+        click_window_result(&mut windows, &mut app, window, bounds, &mut services).unwrap_err();
+
+    assert_eq!(calls.get(), 1);
+    assert!(matches!(
+        error,
+        AuthoringError::ActionFailed { failure, .. }
+            if failure.code() == "tests.stateless-author-failure"
+    ));
+    assert!(!app.flush_effects().into_iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::Command { command, .. }
+                if command.as_str() == "tests.must-not-escape-author-failure"
+        )
+    }));
+    assert_eq!(app.restart_reason(), None);
+
+    windows.close_window(&mut app, window).unwrap();
+}
+
+#[test]
+fn conflicting_context_and_returned_requests_fail_before_acceptance() {
+    let (mut app, window, mut windows, bounds) = setup(12);
+    let calls = Rc::new(Cell::new(0));
+    let mut services = FakeUiServices;
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "stateless-conflicting-outcome-root",
+            ConflictingOutcomeButton {
+                calls: Rc::clone(&calls),
+            },
+        )
+        .unwrap();
+
+    let error =
+        click_window_result(&mut windows, &mut app, window, bounds, &mut services).unwrap_err();
+
+    assert_eq!(calls.get(), 1);
+    assert!(matches!(
+        error,
+        AuthoringError::ActionFailed { failure, .. }
+            if failure.code() == "activation.request-conflict"
+    ));
+    assert!(!app.flush_effects().into_iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::Command { command, .. }
+                if matches!(
+                    command.as_str(),
+                    "tests.context-command" | "tests.returned-command"
+                )
+        )
+    }));
+    assert_eq!(app.restart_reason(), None);
+
     windows.close_window(&mut app, window).unwrap();
 }
 

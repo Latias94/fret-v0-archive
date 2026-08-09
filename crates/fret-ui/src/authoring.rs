@@ -3,7 +3,11 @@ use std::hash::Hash;
 use std::panic::Location;
 use std::sync::Arc;
 
+use fret_core::AppWindowId;
 use fret_runtime::entity::{Entity, EntityError, EntityId};
+use fret_runtime::resource::ResourceError;
+use fret_runtime::subscription::SubscriptionError;
+use fret_runtime::task::TaskError;
 use fret_runtime::window_publication::{
     PendingWindowHandler, PendingWindowSubscription, SealedViewRenderAttempt, ViewPlacementId,
     WindowPublicationDraft, WindowPublicationError, WindowPublicationId,
@@ -18,9 +22,11 @@ use crate::elements::{ElementContext, GlobalElementId};
 use crate::interaction_snapshot::InteractionTargetCatalog;
 use crate::view::{View, ViewCx, ViewRenderCore};
 
+mod activation;
 mod handler;
 mod pressable;
 
+pub use activation::{ActionFailure, ActivateOutcome};
 pub use handler::Listener;
 pub(crate) use handler::{
     ACTIVATE_HANDLER_KIND, StatelessActionInvocation, UiHandlerAdvertisement, UiHandlerBinding,
@@ -63,6 +69,59 @@ pub enum AuthoringError {
     #[error("runtime handler bindings do not match the lowered UI advertisements")]
     HandlerBindingMismatch,
     #[error(
+        "activation failed in Window {window:?}, publication {publication:?}, target {target:?}: {failure}"
+    )]
+    ActionFailed {
+        window: AppWindowId,
+        publication: WindowPublicationId,
+        target: GlobalElementId,
+        failure: ActionFailure,
+    },
+    #[error(
+        "activation encountered a recovery-grade Entity failure in Window {window:?}, publication {publication:?}, target {target:?}: {error}"
+    )]
+    ActionEntityRuntimeRestartRequired {
+        window: AppWindowId,
+        publication: WindowPublicationId,
+        target: GlobalElementId,
+        error: EntityError,
+    },
+    #[error(
+        "activation encountered a recovery-grade Resource failure in Window {window:?}, publication {publication:?}, target {target:?}: {error}"
+    )]
+    ActionResourceRuntimeRestartRequired {
+        window: AppWindowId,
+        publication: WindowPublicationId,
+        target: GlobalElementId,
+        error: ResourceError,
+    },
+    #[error(
+        "activation encountered a recovery-grade Task failure in Window {window:?}, publication {publication:?}, target {target:?}: {error}"
+    )]
+    ActionTaskRuntimeRestartRequired {
+        window: AppWindowId,
+        publication: WindowPublicationId,
+        target: GlobalElementId,
+        error: TaskError,
+    },
+    #[error(
+        "activation encountered a recovery-grade Subscription failure in Window {window:?}, publication {publication:?}, target {target:?}: {error}"
+    )]
+    ActionSubscriptionRuntimeRestartRequired {
+        window: AppWindowId,
+        publication: WindowPublicationId,
+        target: GlobalElementId,
+        error: SubscriptionError,
+    },
+    #[error(
+        "activation request draining failed in Window {window:?}, publication {publication:?}, target {target:?}; supervised restart is required"
+    )]
+    ActionRequestDrainRestartRequired {
+        window: AppWindowId,
+        publication: WindowPublicationId,
+        target: GlobalElementId,
+    },
+    #[error(
         "Window UI publication {publication:?} committed, but Window Subscription activation requires a supervised restart"
     )]
     WindowSubscriptionActivationRestartRequired { publication: WindowPublicationId },
@@ -81,6 +140,7 @@ impl AuthoringError {
             self,
             Self::WindowSubscriptionActivationRestartRequired { .. }
                 | Self::WindowPublicationRetirementRestartRequired { .. }
+                | Self::ActionRequestDrainRestartRequired { .. }
         )
     }
 }
@@ -296,7 +356,7 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
 
     pub(crate) fn bind_activate_listener(
         &mut self,
-        listener: Listener<crate::action::ActivateReason, ()>,
+        listener: Listener<crate::action::ActivateReason, Result<ActivateOutcome, ActionFailure>>,
     ) -> bool {
         self.bind_listener(listener, UiHandlerKind::Activate, |listener| {
             listener.bind_activate()

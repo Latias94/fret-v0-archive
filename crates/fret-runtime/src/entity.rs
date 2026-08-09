@@ -494,9 +494,10 @@ impl Application {
         label: &'static str,
         update: impl FnOnce(&mut T, &mut UpdateCx<'_, T>) -> R,
     ) -> Result<R, EntityError> {
-        self.update_entity_by_id_with_execution_origin(entity, None, scope, label, update)
+        self.update_entity_by_id_with_execution_origin(entity, None, scope, None, label, update)
     }
 
+    #[cfg(test)]
     pub(crate) fn update_entity_by_id_from_origin<T: Any, R>(
         &mut self,
         entity: EntityId,
@@ -509,6 +510,26 @@ impl Application {
             entity,
             Some(execution_origin),
             scope,
+            None,
+            label,
+            update,
+        )
+    }
+
+    pub(crate) fn update_entity_by_id_from_origin_with_recovery<T: Any, R>(
+        &mut self,
+        entity: EntityId,
+        execution_origin: CodeOrigin,
+        scope: ScopeId,
+        recovery: Option<crate::ui_integration::HandlerRuntimeFailureReporter>,
+        label: &'static str,
+        update: impl FnOnce(&mut T, &mut UpdateCx<'_, T>) -> R,
+    ) -> Result<R, EntityError> {
+        self.update_entity_by_id_with_execution_origin(
+            entity,
+            Some(execution_origin),
+            scope,
+            recovery,
             label,
             update,
         )
@@ -519,6 +540,7 @@ impl Application {
         entity: EntityId,
         execution_origin: Option<CodeOrigin>,
         scope: ScopeId,
+        recovery: Option<crate::ui_integration::HandlerRuntimeFailureReporter>,
         label: &'static str,
         update: impl FnOnce(&mut T, &mut UpdateCx<'_, T>) -> R,
     ) -> Result<R, EntityError> {
@@ -536,6 +558,7 @@ impl Application {
                 origin,
                 execution_origin,
                 scope,
+                recovery,
                 _type: PhantomData,
             };
             update(&mut value, &mut cx)
@@ -814,10 +837,52 @@ pub struct UpdateCx<'a, T> {
     origin: CodeOrigin,
     execution_origin: CodeOrigin,
     scope: ScopeId,
+    recovery: Option<crate::ui_integration::HandlerRuntimeFailureReporter>,
     _type: PhantomData<fn() -> T>,
 }
 
 impl<T> UpdateCx<'_, T> {
+    fn report_entity_result<R>(&self, result: Result<R, EntityError>) -> Result<R, EntityError> {
+        if let (Some(recovery), Err(error)) = (&self.recovery, &result) {
+            recovery.report_entity_error(error);
+        }
+        result
+    }
+
+    fn report_resource_result<R>(
+        &self,
+        result: Result<R, ResourceError>,
+    ) -> Result<R, ResourceError> {
+        if let (Some(recovery), Err(error)) = (&self.recovery, &result) {
+            recovery.report_resource_error(error);
+        }
+        result
+    }
+
+    fn report_task_result<R>(
+        &self,
+        restart_was_pending: bool,
+        result: Result<R, TaskError>,
+    ) -> Result<R, TaskError> {
+        if let (Some(recovery), Err(error)) = (&self.recovery, &result) {
+            let recovery_started = !restart_was_pending && self.app.restart_reason().is_some();
+            recovery.report_task_error(error, recovery_started);
+        }
+        result
+    }
+
+    fn report_subscription_result<R>(
+        &self,
+        restart_was_pending: bool,
+        result: Result<R, SubscriptionError>,
+    ) -> Result<R, SubscriptionError> {
+        if let (Some(recovery), Err(error)) = (&self.recovery, &result) {
+            let recovery_started = !restart_was_pending && self.app.restart_reason().is_some();
+            recovery.report_subscription_error(error, recovery_started);
+        }
+        result
+    }
+
     pub fn entity_id(&self) -> EntityId {
         self.entity
     }
@@ -832,8 +897,13 @@ impl<T> UpdateCx<'_, T> {
         &mut self,
         value: U,
     ) -> Result<Entity<U>, Box<RejectedEntity<U>>> {
-        self.app
-            .try_new_entity_from_update(self.origin, self.execution_origin, value)
+        let result = self
+            .app
+            .try_new_entity_from_update(self.origin, self.execution_origin, value);
+        if let (Some(recovery), Err(rejected)) = (&self.recovery, &result) {
+            recovery.report_entity_error(rejected.reason());
+        }
+        result
     }
 
     /// Start one sendable Task owned by this Entity and deliver its result at a main-thread
@@ -855,13 +925,15 @@ impl<T> UpdateCx<'_, T> {
         Fut: Future<Output = O> + Send + 'static,
         C: for<'cx> FnOnce(&mut T, O, &mut UpdateCx<'cx, T>) + 'static,
     {
-        self.app.start_entity_task::<T, O, Fut, C>(
+        let restart_was_pending = self.app.restart_reason().is_some();
+        let result = self.app.start_entity_task::<T, O, Fut, C>(
             self.entity,
             self.origin,
             label,
             future,
             complete,
-        )
+        );
+        self.report_task_result(restart_was_pending, result)
     }
 
     /// Start one main-thread Task owned by this Entity and deliver its result at a runtime
@@ -883,13 +955,15 @@ impl<T> UpdateCx<'_, T> {
         Fut: Future<Output = O> + 'static,
         C: for<'cx> FnOnce(&mut T, O, &mut UpdateCx<'cx, T>) + 'static,
     {
-        self.app.start_local_entity_task::<T, O, Fut, C>(
+        let restart_was_pending = self.app.restart_reason().is_some();
+        let result = self.app.start_local_entity_task::<T, O, Fut, C>(
             self.entity,
             self.origin,
             label,
             future,
             complete,
-        )
+        );
+        self.report_task_result(restart_was_pending, result)
     }
 
     /// Start one Entity-owned external source and deliver its typed events at runtime boundaries.
@@ -908,13 +982,15 @@ impl<T> UpdateCx<'_, T> {
         S: Source,
         C: for<'cx> FnMut(&mut T, S::Event, &mut UpdateCx<'cx, T>) + 'static,
     {
-        self.app.start_entity_subscription::<T, S, C>(
+        let restart_was_pending = self.app.restart_reason().is_some();
+        let result = self.app.start_entity_subscription::<T, S, C>(
             self.entity,
             self.origin,
             label,
             source,
             callback,
-        )
+        );
+        self.report_subscription_result(restart_was_pending, result)
     }
 
     pub fn update<U: Any, R>(
@@ -922,14 +998,18 @@ impl<T> UpdateCx<'_, T> {
         entity: &Entity<U>,
         update: impl FnOnce(&mut U, &mut UpdateCx<'_, U>) -> R,
     ) -> Result<R, EntityError> {
-        entity.runtime_for(self.app)?;
-        self.app.update_entity_by_id_from_origin(
-            entity.id(),
-            self.execution_origin,
-            self.scope,
-            "nested entity update",
-            update,
-        )
+        let result = (|| {
+            entity.runtime_for(self.app)?;
+            self.app.update_entity_by_id_from_origin_with_recovery(
+                entity.id(),
+                self.execution_origin,
+                self.scope,
+                self.recovery.clone(),
+                "nested entity update",
+                update,
+            )
+        })();
+        self.report_entity_result(result)
     }
 
     pub fn read_resource<U: 'static, R>(
@@ -937,7 +1017,8 @@ impl<T> UpdateCx<'_, T> {
         resource: Resource<U>,
         read: impl FnOnce(&U) -> R,
     ) -> Result<R, ResourceError> {
-        self.app.read_resource(self.scope, resource, read)
+        let result = self.app.read_resource(self.scope, resource, read);
+        self.report_resource_result(result)
     }
 
     pub fn read_optional_resource<U: 'static, R>(
@@ -945,7 +1026,8 @@ impl<T> UpdateCx<'_, T> {
         resource: Resource<U>,
         read: impl FnOnce(&U) -> R,
     ) -> Result<Option<R>, ResourceError> {
-        self.app.read_optional_resource(self.scope, resource, read)
+        let result = self.app.read_optional_resource(self.scope, resource, read);
+        self.report_resource_result(result)
     }
 
     pub fn update_resource<U: 'static, R>(
@@ -953,7 +1035,9 @@ impl<T> UpdateCx<'_, T> {
         resource: Resource<U>,
         update: impl FnOnce(&mut U) -> R,
     ) -> Result<R, ResourceError> {
-        self.app
-            .update_resource(self.scope, resource, |value, _| update(value))
+        let result = self
+            .app
+            .update_resource(self.scope, resource, |value, _| update(value));
+        self.report_resource_result(result)
     }
 }

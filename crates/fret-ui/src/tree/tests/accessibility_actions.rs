@@ -1075,6 +1075,41 @@ fn policy_binding_and_lifetime_rejections_are_fail_closed() {
 }
 
 #[test]
+fn typed_activation_accessibility_focus_request_obeys_active_focus_barrier() {
+    let mut app = Application::new();
+    let (mut ui, base, _, _, _) = tree_with_probes(&mut app);
+    let window = window(1);
+
+    let base_element = ui.node_element(base).expect("base probe element");
+    let overlay_element = crate::GlobalElementId(0x3444_4102);
+    let overlay_target_element = crate::GlobalElementId(0x3444_4103);
+    let overlay = ui.create_node_for_element(overlay_element, TestStack);
+    let overlay_target = ui.create_node_for_element(overlay_target_element, TestStack);
+    ui.add_child(overlay, overlay_target);
+    ui.push_overlay_root(overlay, true);
+    ui.set_focus(Some(overlay));
+
+    let mut phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
+    ui.apply_accessibility_focus_request_in_phase(&mut app, &mut phase, Some(base_element));
+    assert_eq!(
+        ui.focus(),
+        Some(overlay),
+        "an accessibility activation must not move focus below the active barrier",
+    );
+
+    ui.apply_accessibility_focus_request_in_phase(
+        &mut app,
+        &mut phase,
+        Some(overlay_target_element),
+    );
+    assert_eq!(
+        ui.focus(),
+        Some(overlay_target),
+        "an accessibility activation may move focus within the active focus layer",
+    );
+}
+
+#[test]
 fn disabled_read_only_composition_and_barrier_rejections_are_typed() {
     for (disabled, read_only, composing, action, expected) in [
         (

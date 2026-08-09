@@ -1493,17 +1493,13 @@ impl Application {
         )
     }
 
-    pub(crate) fn invoke_window_typed_handler_admitted_with_action_port<
-        'a,
-        P: 'static,
-        R: 'static,
-    >(
-        &'a mut self,
+    pub(crate) fn invoke_window_typed_handler_admitted_with_recovery<P: 'static, R: 'static>(
+        &mut self,
         handler: HandlerId,
         route: HandlerRoute,
         scope: ScopeId,
         binding: crate::window_publication::WindowHandlerBinding,
-        action_port: crate::ui_integration::HandlerActionPort<'a>,
+        recovery: crate::ui_integration::HandlerRuntimeFailureReporter,
         payload: P,
     ) -> Result<R, HandlerError> {
         self.invoke_typed_handler_in_scope_with_binding(
@@ -1511,18 +1507,18 @@ impl Application {
             route,
             scope,
             Some(binding),
-            Some(action_port),
+            Some(recovery),
             payload,
         )
     }
 
-    fn invoke_typed_handler_in_scope_with_binding<'a, P: 'static, R: 'static>(
-        &'a mut self,
+    fn invoke_typed_handler_in_scope_with_binding<P: 'static, R: 'static>(
+        &mut self,
         handler: HandlerId,
         route: HandlerRoute,
         scope: ScopeId,
         binding: Option<crate::window_publication::WindowHandlerBinding>,
-        action_port: Option<crate::ui_integration::HandlerActionPort<'a>>,
+        recovery: Option<crate::ui_integration::HandlerRuntimeFailureReporter>,
         payload: P,
     ) -> Result<R, HandlerError> {
         self.require_user_dispatch_open()?;
@@ -1573,7 +1569,7 @@ impl Application {
         );
         let result = catch_unwind(AssertUnwindSafe(|| {
             let _active = active;
-            let mut cx = HandlerCx::new(self, origin, route, scope, action_port);
+            let mut cx = HandlerCx::new(self, origin, route, scope, recovery);
             (entry.value)(&mut cx, &mut invocation)
         }));
         if result.is_err() {

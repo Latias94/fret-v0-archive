@@ -1,15 +1,111 @@
 use std::marker::PhantomData;
 use std::rc::Rc;
 
+use fret_runtime::CommandId;
+use fret_runtime::entity::Entity;
 use fret_runtime::resource::Resource;
+use fret_runtime::ui_integration::HandlerInvocationContext;
 use fret_runtime::window_publication::WindowPublicationDraft;
 
-use crate::action::ActionCx;
+use crate::GlobalElementId;
 use crate::authoring::{
-    AuthoringError, Element, ElementLoweringCx, ElementOutput, IntoElement, Listener,
-    StatelessActionInvocation,
+    ActionFailure, ActivateOutcome, AuthoringError, Element, ElementLoweringCx, ElementOutput,
+    IntoElement, Listener, StatelessActionInvocation,
 };
 use crate::view::ViewRenderCore;
+
+/// Narrow event-scoped authority for a stateless component activation.
+///
+/// This context can read scoped data, update an explicitly captured Entity, and build semantic
+/// activation requests. It exposes no Application, raw scope, Model, timer, clipboard, URL,
+/// payload, renderer, host, or arbitrary effect authority.
+pub struct StatelessActionCx<'a> {
+    invocation: HandlerInvocationContext<'a>,
+    target: GlobalElementId,
+    requests: ActivateOutcome,
+    _main_thread: PhantomData<Rc<()>>,
+}
+
+impl<'a> StatelessActionCx<'a> {
+    fn new(invocation: HandlerInvocationContext<'a>, target: GlobalElementId) -> Self {
+        Self {
+            invocation,
+            target,
+            requests: ActivateOutcome::none(),
+            _main_thread: PhantomData,
+        }
+    }
+
+    /// Return the exact element that received this activation.
+    pub const fn target(&self) -> GlobalElementId {
+        self.target
+    }
+
+    /// Read one explicitly captured Entity.
+    pub fn read_entity<T: 'static, R>(
+        &mut self,
+        entity: &Entity<T>,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<R, ActionFailure> {
+        self.invocation
+            .read_entity(entity, read)
+            .map_err(ActionFailure::from_entity_error)
+    }
+
+    /// Update one explicitly captured Entity through this invocation's checked Window scope.
+    pub fn update_entity<T: 'static, R>(
+        &mut self,
+        entity: &Entity<T>,
+        update: impl FnOnce(&mut T, &mut fret_runtime::UpdateCx<'_, T>) -> R,
+    ) -> Result<R, ActionFailure> {
+        let result = self.invocation.update_entity(entity, update);
+        result.map_err(ActionFailure::from_entity_error)
+    }
+
+    /// Read one required Resource through the admitted Window -> Workspace -> App scope chain.
+    pub fn read_resource<T: 'static, R>(
+        &mut self,
+        resource: Resource<T>,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<R, ActionFailure> {
+        let result = self.invocation.read_resource(resource, read);
+        result.map_err(ActionFailure::from_resource_error)
+    }
+
+    /// Read one optional Resource through the admitted Window -> Workspace -> App scope chain.
+    pub fn read_optional_resource<T: 'static, R>(
+        &mut self,
+        resource: Resource<T>,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<Option<R>, ActionFailure> {
+        let result = self.invocation.read_optional_resource(resource, read);
+        result.map_err(ActionFailure::from_resource_error)
+    }
+
+    /// Add one command request to this invocation's pending semantic batch.
+    pub fn dispatch(&mut self, command: impl Into<CommandId>) {
+        self.requests = std::mem::take(&mut self.requests).and_dispatch(command);
+    }
+
+    /// Add one focus request for an exact element in the admitted publication.
+    pub fn focus(&mut self, target: GlobalElementId) {
+        self.requests = std::mem::take(&mut self.requests).focus(target);
+    }
+
+    /// Add one focus request for the receiving element.
+    pub fn focus_self(&mut self) {
+        self.requests = std::mem::take(&mut self.requests).focus_self();
+    }
+
+    fn finish(
+        self,
+        returned: Result<ActivateOutcome, ActionFailure>,
+    ) -> Result<ActivateOutcome, ActionFailure> {
+        let returned = returned?;
+        let requests = self.requests.merge_for_target(self.target, returned)?;
+        Ok(ActivateOutcome::from_requests(requests))
+    }
+}
 
 /// Capability-scoped context for identity-free stateless components.
 ///
@@ -63,31 +159,28 @@ impl<'a> ComponentCx<'a> {
         self.core()?.read_optional_resource(resource, read)
     }
 
-    /// Create a stateless listener owned by the current Window publication.
+    /// Create a typed stateless activation listener owned by the current Window publication.
     ///
-    /// The callback receives event-scoped [`ActionCx`] authority and no persistent component
-    /// state. Capture an [`fret_runtime::Entity`] when independently owned mutable state is needed.
-    pub fn listener<P: 'static, R: 'static>(
+    /// The callback receives narrow event-scoped [`StatelessActionCx`] authority and no persistent
+    /// component state. Capture an [`fret_runtime::Entity`] when independently owned mutable state
+    /// is needed.
+    pub fn listener<P: 'static>(
         &mut self,
-        mut listener: impl for<'cx> FnMut(P, &mut ActionCx<'cx>) -> R + 'static,
-    ) -> Listener<P, R> {
+        mut listener: impl for<'cx> FnMut(
+            P,
+            &mut StatelessActionCx<'cx>,
+        ) -> Result<ActivateOutcome, ActionFailure>
+        + 'static,
+    ) -> Listener<P, Result<ActivateOutcome, ActionFailure>> {
         Listener::window_root(self.draft.stateless_handler(
             move |handler_cx, invocation: StatelessActionInvocation<P>| {
-                let (payload, window, target) = invocation.into_parts();
-                fret_runtime::ui_integration::with_handler_application_and_action_port(
+                let (payload, _window, target) = invocation.into_parts();
+                fret_runtime::ui_integration::with_handler_invocation_context(
                     handler_cx,
-                    |app, port, handler_scope| {
-                        let mut action_cx = ActionCx::new_with_handler_port(
-                            app,
-                            port,
-                            handler_scope,
-                            window,
-                            target,
-                            None,
-                            None,
-                            None,
-                        );
-                        listener(payload, &mut action_cx)
+                    |invocation| {
+                        let mut action_cx = StatelessActionCx::new(invocation, target);
+                        let returned = listener(payload, &mut action_cx);
+                        action_cx.finish(returned)
                     },
                 )
             },

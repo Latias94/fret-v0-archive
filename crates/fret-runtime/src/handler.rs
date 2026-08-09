@@ -7,6 +7,7 @@ use crate::owner::{CodeOrigin, OwnerError};
 use crate::resource::{Resource, ResourceError, ScopeId};
 use crate::restart::RuntimeEntryError;
 use crate::stable_id::define_stable_id;
+use crate::ui_integration::HandlerRuntimeFailureReporter;
 use crate::window_publication::{WindowHandlerBinding, WindowPublicationId};
 use crate::{ClipboardToken, ShareSheetToken, TimerToken};
 
@@ -141,10 +142,10 @@ pub enum HandlerError {
 
 pub struct HandlerCx<'a> {
     pub(crate) app: &'a mut Application,
-    pub(crate) action_port: Option<crate::ui_integration::HandlerActionPort<'a>>,
     origin: CodeOrigin,
     route: HandlerRoute,
     scope: ScopeId,
+    recovery: Option<HandlerRuntimeFailureReporter>,
 }
 
 impl<'a> HandlerCx<'a> {
@@ -153,14 +154,14 @@ impl<'a> HandlerCx<'a> {
         origin: CodeOrigin,
         route: HandlerRoute,
         scope: ScopeId,
-        action_port: Option<crate::ui_integration::HandlerActionPort<'a>>,
+        recovery: Option<HandlerRuntimeFailureReporter>,
     ) -> Self {
         Self {
             app,
-            action_port,
             origin,
             route,
             scope,
+            recovery,
         }
     }
 
@@ -172,13 +173,34 @@ impl<'a> HandlerCx<'a> {
         self.origin
     }
 
+    pub(crate) fn invocation_recovery_reporter(&self) -> Option<HandlerRuntimeFailureReporter> {
+        self.recovery.clone()
+    }
+
+    fn report_entity_error(&self, error: &EntityError) {
+        if let Some(recovery) = &self.recovery {
+            recovery.report_entity_error(error);
+        }
+    }
+
+    fn report_resource_error(&self, error: &ResourceError) {
+        if let Some(recovery) = &self.recovery {
+            recovery.report_resource_error(error);
+        }
+    }
+
     pub fn read<T: 'static, R>(
         &self,
         entity: &Entity<T>,
         read: impl FnOnce(&T) -> R,
     ) -> Result<R, EntityError> {
-        self.app
-            .read_entity_by_id(entity.id(), "handler entity read", read)
+        let result = self
+            .app
+            .read_entity_by_id(entity.id(), "handler entity read", read);
+        if let Err(error) = &result {
+            self.report_entity_error(error);
+        }
+        result
     }
 
     pub fn update<T: 'static, R>(
@@ -186,13 +208,18 @@ impl<'a> HandlerCx<'a> {
         entity: &Entity<T>,
         update: impl FnOnce(&mut T, &mut UpdateCx<'_, T>) -> R,
     ) -> Result<R, EntityError> {
-        self.app.update_entity_by_id_from_origin(
+        let result = self.app.update_entity_by_id_from_origin_with_recovery(
             entity.id(),
             self.origin,
             self.scope,
+            self.recovery.clone(),
             "handler entity update",
             update,
-        )
+        );
+        if let Err(error) = &result {
+            self.report_entity_error(error);
+        }
+        result
     }
 
     pub fn read_target<T: 'static, R>(
@@ -202,9 +229,14 @@ impl<'a> HandlerCx<'a> {
         let HandlerTarget::Entity(entity) = self.route.target() else {
             return Err(HandlerError::TargetMismatch);
         };
-        self.app
+        let result = self
+            .app
             .read_entity_by_id(entity, "handler target read", read)
-            .map_err(HandlerError::from)
+            .map_err(HandlerError::from);
+        if let Err(HandlerError::Entity(error)) = &result {
+            self.report_entity_error(error);
+        }
+        result
     }
 
     pub fn update_target<T: 'static, R>(
@@ -214,15 +246,21 @@ impl<'a> HandlerCx<'a> {
         let HandlerTarget::Entity(entity) = self.route.target() else {
             return Err(HandlerError::TargetMismatch);
         };
-        self.app
-            .update_entity_by_id_from_origin(
+        let result = self
+            .app
+            .update_entity_by_id_from_origin_with_recovery(
                 entity,
                 self.origin,
                 self.scope,
+                self.recovery.clone(),
                 "handler target update",
                 update,
             )
-            .map_err(HandlerError::from)
+            .map_err(HandlerError::from);
+        if let Err(HandlerError::Entity(error)) = &result {
+            self.report_entity_error(error);
+        }
+        result
     }
 
     pub fn read_resource<T: 'static, R>(
@@ -230,7 +268,11 @@ impl<'a> HandlerCx<'a> {
         resource: Resource<T>,
         read: impl FnOnce(&T) -> R,
     ) -> Result<R, ResourceError> {
-        self.app.read_resource(self.scope, resource, read)
+        let result = self.app.read_resource(self.scope, resource, read);
+        if let Err(error) = &result {
+            self.report_resource_error(error);
+        }
+        result
     }
 
     pub fn read_optional_resource<T: 'static, R>(
@@ -238,7 +280,11 @@ impl<'a> HandlerCx<'a> {
         resource: Resource<T>,
         read: impl FnOnce(&T) -> R,
     ) -> Result<Option<R>, ResourceError> {
-        self.app.read_optional_resource(self.scope, resource, read)
+        let result = self.app.read_optional_resource(self.scope, resource, read);
+        if let Err(error) = &result {
+            self.report_resource_error(error);
+        }
+        result
     }
 
     /// Reserve a timer token without publishing a timer request.

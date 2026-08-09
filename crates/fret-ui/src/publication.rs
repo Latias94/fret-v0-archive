@@ -1647,7 +1647,7 @@ impl WindowUiRuntime {
             Ok(value) => {
                 inventory_result?;
                 match dispatch_error {
-                    Some(error) => Err(error.into()),
+                    Some(error) => Err(error),
                     None => Ok(Some(value)),
                 }
             }
@@ -1852,13 +1852,12 @@ mod tests {
     use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
     use std::rc::Rc;
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
 
     use fret_core::{
         AppWindowId, MaterialDescriptor, MaterialId, MaterialRegistrationError, MouseButton,
         NodeId, PathCommand, PathConstraints, PathId, PathMetrics, PathStyle, Point, PointerEvent,
         PointerId, PointerType, Px, Rect, Scene, Size, SvgId, TextBlobId, TextConstraints,
-        TextInput, TextMetrics, TimerToken,
+        TextInput, TextMetrics,
     };
     use fret_runtime::census::CodeCarrierKind;
     use fret_runtime::execution::{
@@ -1866,23 +1865,25 @@ mod tests {
         FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
     };
     use fret_runtime::handler::{HandlerCategory, HandlerProtocolId, HandlerRoute, HandlerTarget};
-    use fret_runtime::owner::OwnerState;
-    use fret_runtime::resource::ScopeKey;
+    use fret_runtime::owner::{OwnerError, OwnerState};
+    use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeKey};
     use fret_runtime::restart::{RuntimeEntryError, RuntimeRestartReason, UiWindowExecutionPhase};
     use fret_runtime::subscription::SubscriptionUnregisterError;
     use fret_runtime::subscription::source::{SourceActivationReceipt, SourceDecodeError};
     use fret_runtime::window_publication::{WindowHandlerKindId, WindowPublicationError};
     use fret_runtime::{
-        Application, Entity, PlatformTextInputQuery, PlatformTextInputQueryResult, Utf16Range,
+        Application, CommandDispatchSourceKindV1, CommandId, ContributionId, Effect, Entity,
+        ExtensionId, ExtensionManifest, ExtensionRegistrar, ExtensionScopeTarget, ExtensionVersion,
+        PlatformTextInputQuery, PlatformTextInputQueryResult, Utf16Range,
     };
 
     use crate::action::{ActivateReason, TextInputRegionActionHooks};
     use crate::authoring::{
-        AuthoringError, Element, ElementLoweringCx, ElementNode, ElementOutput, Listener,
-        UiHandlerAdvertisement, UiHandlerKind, pressable,
+        ActivateOutcome, AuthoringError, Element, ElementLoweringCx, ElementNode, ElementOutput,
+        Listener, UiHandlerAdvertisement, UiHandlerKind, pressable,
     };
     use crate::canvas::CanvasPaintHooks;
-    use crate::declarative::frame::ElementInstance;
+    use crate::declarative::frame::{ElementInstance, WindowFrame};
     use crate::declarative::{ElementRecord, KernelElementKind};
     use crate::element::{
         CanvasProps, ElementKind, InteractivityGateProps, LayoutStyle, Length, ManagedSurfaceProps,
@@ -2165,13 +2166,62 @@ mod tests {
 
     struct PublishedActionStateButton {
         calls: Rc<Cell<u32>>,
-        timer: Rc<Cell<Option<TimerToken>>>,
+    }
+
+    struct RuntimeFailureButton {
+        calls: Rc<Cell<u32>>,
+    }
+
+    struct RuntimeFailureThenPanicButton {
+        calls: Rc<Cell<u32>>,
+    }
+
+    #[derive(Debug)]
+    struct RuntimeFailurePanicMarker;
+
+    struct DrainFailureButton;
+
+    const ACTION_FAILURE_PROBE: Resource<u64> = Resource::transient(
+        ResourceId::from_u128(0x3444_4f10),
+        "tests.stateless-action-failure-probe",
+        ResourceScopes::APP,
+    );
+    const ACTION_FAILURE_EXTENSION: ExtensionId = ExtensionId::from_u128(0x3444_4f11);
+    const ACTION_FAILURE_CONTRIBUTION: ContributionId = ContributionId::from_u128(0x3444_4f12);
+
+    fn install_action_failure_probe(app: &mut Application) {
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            ACTION_FAILURE_EXTENSION,
+            "stateless-action-failure-probe",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        registrar
+            .provide_resource(
+                ACTION_FAILURE_CONTRIBUTION,
+                ExtensionScopeTarget::App,
+                ACTION_FAILURE_PROBE,
+                7_u64,
+            )
+            .unwrap();
+        let _commit = app.install_extension(registrar.finish()).unwrap();
+    }
+
+    fn poison_action_failure_probe(app: &mut Application) -> fret_runtime::resource::ResourceError {
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = app.update_resource(app.app_scope(), ACTION_FAILURE_PROBE, |_, _| -> () {
+                panic!("poison stateless action Resource probe")
+            });
+        }));
+        assert!(panic.is_err());
+        assert_eq!(app.restart_reason(), None);
+        app.read_resource(app.app_scope(), ACTION_FAILURE_PROBE, |_| ())
+            .unwrap_err()
     }
 
     impl RenderOnce for PublishedActionStateButton {
         fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
             let calls = self.calls;
-            let timer = self.timer;
             pressable(PressableProps {
                 layout: LayoutStyle {
                     size: SizeStyle {
@@ -2185,8 +2235,76 @@ mod tests {
             })
             .on_activate(cx.listener(move |_reason, action_cx| {
                 calls.set(calls.get() + 1);
-                timer.set(Some(action_cx.set_timer(Duration::from_millis(10), None)));
-                action_cx.record_transient_event(0x3444_501a);
+                action_cx.dispatch("tests.current-head-stateless-outcome");
+                action_cx.focus_self();
+                Ok(ActivateOutcome::none())
+            }))
+        }
+    }
+
+    impl RenderOnce for RuntimeFailureButton {
+        fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
+            let calls = self.calls;
+            pressable(PressableProps {
+                layout: LayoutStyle {
+                    size: SizeStyle {
+                        width: Length::Px(Px(120.0)),
+                        height: Length::Px(Px(48.0)),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .on_activate(cx.listener(move |_reason, action_cx| {
+                calls.set(calls.get() + 1);
+                action_cx.dispatch("tests.must-not-escape-runtime-failure");
+                action_cx.focus_self();
+                let failure = action_cx
+                    .read_resource(ACTION_FAILURE_PROBE, |_| ())
+                    .expect_err("the Extension-owned Resource must remain poisoned");
+                Err(failure)
+            }))
+        }
+    }
+
+    impl RenderOnce for RuntimeFailureThenPanicButton {
+        fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
+            let calls = self.calls;
+            pressable(PressableProps {
+                layout: LayoutStyle {
+                    size: SizeStyle {
+                        width: Length::Px(Px(120.0)),
+                        height: Length::Px(Px(48.0)),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .on_activate(cx.listener(move |_reason, action_cx| {
+                calls.set(calls.get() + 1);
+                let _ = action_cx.read_resource(ACTION_FAILURE_PROBE, |_| ());
+                panic_any(RuntimeFailurePanicMarker)
+            }))
+        }
+    }
+
+    impl RenderOnce for DrainFailureButton {
+        fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
+            pressable(PressableProps {
+                layout: LayoutStyle {
+                    size: SizeStyle {
+                        width: Length::Px(Px(120.0)),
+                        height: Length::Px(Px(48.0)),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .on_activate(cx.listener(|_reason, _action_cx| {
+                Ok(ActivateOutcome::dispatch("tests.typed-outcome-drain-prefix").focus_self())
             }))
         }
     }
@@ -2278,6 +2396,7 @@ mod tests {
             pressable(PressableProps::default()).on_activate(cx.listener(
                 move |_view, _reason, _cx| {
                     let _ = &handler_drop;
+                    Ok(ActivateOutcome::none())
                 },
             ))
         }
@@ -3612,7 +3731,7 @@ mod tests {
     }
 
     #[test]
-    fn current_head_stateless_action_writes_only_published_product_state() {
+    fn current_head_stateless_typed_outcome_uses_published_product_and_root_effect_queue() {
         let mut app = Application::new();
         let window = AppWindowId::default();
         let scope = app
@@ -3628,7 +3747,6 @@ mod tests {
             Size::new(Px(320.0), Px(180.0)),
         );
         let calls = Rc::new(Cell::new(0));
-        let timer = Rc::new(Cell::new(None));
         let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
         windows
             .publish_window(
@@ -3638,7 +3756,6 @@ mod tests {
                 "stateless-action-state-root",
                 PublishedActionStateButton {
                     calls: calls.clone(),
-                    timer: timer.clone(),
                 },
             )
             .unwrap();
@@ -3689,62 +3806,303 @@ mod tests {
         });
 
         assert_eq!(calls.get(), 1);
-        let timer = timer.get().expect("listener timer");
+        assert!(app.flush_effects().into_iter().any(|effect| {
+            matches!(
+                effect,
+                Effect::Command {
+                    window: Some(effect_window),
+                    command,
+                } if effect_window == window
+                    && command.as_str() == "tests.current-head-stateless-outcome"
+            )
+        }));
         let product = windows.current_product_mut(&app, window).unwrap().unwrap();
-        assert!(
-            product
-                ._element_state
-                .take_transient_event(element, 0x3444_501a)
-        );
-        let mut dispatch_error = None;
-        let mut phase = crate::window_phase::WindowUiPhase::published(
-            window,
-            product.id,
-            &product.candidate.frame,
-            &mut product._element_state,
-            &mut dispatch_error,
-        );
+        let focused = product
+            .candidate
+            .tree
+            .focus()
+            .expect("the typed focus-self request must be applied");
         assert_eq!(
-            crate::elements::timer_target_in_phase(&mut phase, &mut app, window, timer),
-            Some(crate::elements::TimerTarget::Element(element))
+            product
+                .candidate
+                .frame
+                .instances
+                .get(focused)
+                .unwrap()
+                .element,
+            element
         );
-        assert!(dispatch_error.is_none());
 
-        windows
+        windows.close_window(&mut app, window).unwrap();
+    }
+
+    #[test]
+    fn drain_failure_preserves_command_prefix_and_exact_first_fault() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        let window_scope = app.window_scope_for_platform_window(window).unwrap();
+        let publication = windows
             .publish_window(
                 &mut app,
                 window,
                 bounds,
-                "stateless-action-state-root",
-                PublishedActionStateButton {
-                    calls: Rc::new(Cell::new(0)),
-                    timer: Rc::new(Cell::new(None)),
-                },
+                "typed-outcome-drain-failure-root",
+                DrainFailureButton,
             )
             .unwrap();
-        let replacement_element = windows
+        let element = windows
             .current_snapshot(&app, window)
             .unwrap()
             .unwrap()
             .child_elements()[0]
-            .expect("replacement Pressable element");
-        assert_eq!(replacement_element, element);
-        let product = windows.current_product_mut(&app, window).unwrap().unwrap();
-        let mut dispatch_error = None;
-        let mut phase = crate::window_phase::WindowUiPhase::published(
-            window,
-            product.id,
-            &product.candidate.frame,
-            &mut product._element_state,
-            &mut dispatch_error,
+            .expect("published Pressable element");
+        let applied_prefix = Rc::new(RefCell::new(Vec::new()));
+
+        let applied_prefix_for_probe = Rc::clone(&applied_prefix);
+        let (error, requested_focus_target) = windows
+            .with_current_product_phase(
+                &mut app,
+                window,
+                UiWindowExecutionPhase::Dispatch,
+                |tree, app, phase| {
+                    let node = phase
+                        .current_published_node_for_element(window, element)
+                        .expect("the current frame must contain the Pressable");
+                    let binding = tree
+                        .activation_handler_for_node(node)
+                        .expect("the Pressable must retain its activation binding");
+                    let mut requested_focus_target = None;
+                    let error = binding
+                        .invoke_activate_in_phase_with_test_drain_probe(
+                            app,
+                            phase.reborrow(),
+                            window,
+                            element,
+                            ActivateReason::Pointer,
+                            ActivateOutcome::none(),
+                            &mut requested_focus_target,
+                            move |app| {
+                                applied_prefix_for_probe
+                                    .borrow_mut()
+                                    .extend(app.flush_effects());
+                                Err(())
+                            },
+                        )
+                        .unwrap_err();
+                    (error, requested_focus_target)
+                },
+            )
+            .unwrap()
+            .unwrap();
+
+        assert!(matches!(
+            error,
+            AuthoringError::ActionRequestDrainRestartRequired {
+                publication: failed_publication,
+                target,
+                ..
+            } if failed_publication == publication && target == element
+        ));
+        assert_eq!(
+            requested_focus_target, None,
+            "later focus work must remain unapplied after the command prefix fails",
         );
         assert_eq!(
-            crate::elements::timer_target_in_phase(&mut phase, &mut app, window, timer),
-            None
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiActionRequestDrainFailed {
+                window: window_scope,
+                publication,
+            })
         );
-        assert!(dispatch_error.is_none());
 
-        windows.close_window(&mut app, window).unwrap();
+        let command = CommandId::from("tests.typed-outcome-drain-prefix");
+        let emitted_commands = applied_prefix
+            .borrow()
+            .iter()
+            .filter(|effect| {
+                matches!(
+                    effect,
+                    Effect::Command {
+                        window: Some(effect_window),
+                        command: effect_command,
+                    } if *effect_window == window && effect_command == &command
+                )
+            })
+            .count();
+        assert_eq!(
+            emitted_commands, 1,
+            "the accepted command prefix remains applied after drain failure",
+        );
+        let source = app.with_global_mut(
+            fret_runtime::WindowPendingCommandDispatchSourceService::default,
+            |service, app| service.consume(window, app.tick_id(), &command),
+        );
+        let source = source.expect("the applied command prefix must retain exact provenance");
+        assert_eq!(source.kind, CommandDispatchSourceKindV1::Pointer);
+        assert_eq!(source.element, Some(element.0));
+
+        let status = windows.shutdown(&mut app).unwrap();
+        assert_eq!(status.closed_windows(), 1);
+        assert_eq!(status.retired_publications(), 1);
+    }
+
+    #[test]
+    fn recovery_grade_action_failure_is_not_reported_as_an_author_failure() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        install_action_failure_probe(&mut app);
+        let expected_error = poison_action_failure_probe(&mut app);
+        let window_scope = app.window_scope_for_platform_window(window).unwrap();
+        let calls = Rc::new(Cell::new(0));
+        let publication = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "runtime-action-failure-root",
+                RuntimeFailureButton {
+                    calls: Rc::clone(&calls),
+                },
+            )
+            .unwrap();
+        let mut services = LayoutPanicServices;
+        windows
+            .layout_window(&mut app, window, &mut services, bounds, 1.0)
+            .unwrap();
+        let position = Point::new(Px(24.0), Px(24.0));
+        windows
+            .dispatch_window_event(
+                &mut app,
+                window,
+                &mut services,
+                &fret_core::Event::Pointer(PointerEvent::Down {
+                    position,
+                    button: MouseButton::Left,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                    pointer_id: PointerId(1),
+                    pointer_type: PointerType::Mouse,
+                }),
+            )
+            .unwrap();
+        let error = windows
+            .dispatch_window_event(
+                &mut app,
+                window,
+                &mut services,
+                &fret_core::Event::Pointer(PointerEvent::Up {
+                    position,
+                    button: MouseButton::Left,
+                    modifiers: Default::default(),
+                    is_click: true,
+                    click_count: 1,
+                    pointer_id: PointerId(1),
+                    pointer_type: PointerType::Mouse,
+                }),
+            )
+            .unwrap_err();
+
+        assert_eq!(calls.get(), 1);
+        assert!(matches!(
+            error,
+            AuthoringError::ActionResourceRuntimeRestartRequired {
+                publication: failed_publication,
+                error,
+                ..
+            } if failed_publication == publication && error == expected_error
+        ));
+        assert!(matches!(
+            expected_error,
+            fret_runtime::resource::ResourceError::Owner(OwnerError::Poisoned { .. })
+                | fret_runtime::resource::ResourceError::PoisonedSlot { .. }
+        ));
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiActionRuntimeFailed {
+                window: window_scope,
+                publication,
+            })
+        );
+        assert!(!app.flush_effects().into_iter().any(|effect| {
+            matches!(
+                effect,
+                Effect::Command { command, .. }
+                    if command.as_str() == "tests.must-not-escape-runtime-failure"
+            )
+        }));
+
+        let status = windows.shutdown(&mut app).unwrap();
+        assert_eq!(status.closed_windows(), 1);
+        assert_eq!(status.retired_publications(), 1);
+    }
+
+    #[test]
+    fn stateless_runtime_failure_wins_before_a_later_callback_panic() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        install_action_failure_probe(&mut app);
+        let _expected_error = poison_action_failure_probe(&mut app);
+        let window_scope = app.window_scope_for_platform_window(window).unwrap();
+        let calls = Rc::new(Cell::new(0));
+        let publication = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "runtime-failure-then-panic-root",
+                RuntimeFailureThenPanicButton {
+                    calls: Rc::clone(&calls),
+                },
+            )
+            .unwrap();
+        let mut services = LayoutPanicServices;
+        windows
+            .layout_window(&mut app, window, &mut services, bounds, 1.0)
+            .unwrap();
+        let position = Point::new(Px(24.0), Px(24.0));
+        windows
+            .dispatch_window_event(
+                &mut app,
+                window,
+                &mut services,
+                &fret_core::Event::Pointer(PointerEvent::Down {
+                    position,
+                    button: MouseButton::Left,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                    pointer_id: PointerId(1),
+                    pointer_type: PointerType::Mouse,
+                }),
+            )
+            .unwrap();
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = windows.dispatch_window_event(
+                &mut app,
+                window,
+                &mut services,
+                &fret_core::Event::Pointer(PointerEvent::Up {
+                    position,
+                    button: MouseButton::Left,
+                    modifiers: Default::default(),
+                    is_click: true,
+                    click_count: 1,
+                    pointer_id: PointerId(1),
+                    pointer_type: PointerType::Mouse,
+                }),
+            );
+        }))
+        .unwrap_err();
+
+        assert!(panic.downcast_ref::<RuntimeFailurePanicMarker>().is_some());
+        assert_eq!(calls.get(), 1);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiActionRuntimeFailed {
+                window: window_scope,
+                publication,
+            })
+        );
+
+        let status = windows.shutdown(&mut app).unwrap();
+        assert_eq!(status.closed_windows(), 1);
+        assert_eq!(status.retired_publications(), 1);
     }
 
     #[test]
@@ -4743,6 +5101,7 @@ mod tests {
         let listener = Listener::new(attempt.listener(
             move |_target: &mut ListenerTarget, _reason: ActivateReason, _cx| {
                 let _ = &handler_drop;
+                Ok(ActivateOutcome::none())
             },
         ));
         build.install_runtime_parts(
@@ -5428,11 +5787,13 @@ mod tests {
         let first = Listener::new(attempt.listener(
             |target: &mut ListenerTarget, _reason: ActivateReason, _cx| {
                 target.last_handler = 1;
+                Ok(ActivateOutcome::none())
             },
         ));
         let second = Listener::new(attempt.listener(
             |target: &mut ListenerTarget, _reason: ActivateReason, _cx| {
                 target.last_handler = 2;
+                Ok(ActivateOutcome::none())
             },
         ));
         let first_site = first.site_id();
@@ -5475,15 +5836,91 @@ mod tests {
         // exists for this publication.
         drop(unsafe { prepared.publish_code_free() });
 
-        tree.activation_handler_for_node(nodes[&first_element])
-            .expect("the first Pressable must retain its sealed binding")
+        let first_binding = tree
+            .activation_handler_for_node(nodes[&first_element])
+            .expect("the first Pressable must retain its sealed binding");
+        let platform_window = fret_core::AppWindowId::default();
+        let mut requested_focus_target = None;
+        let stale_phase = first_binding
+            .invoke_activate_in_phase(
+                &mut app,
+                crate::window_phase::WindowUiPhase::legacy(Some(platform_window)),
+                platform_window,
+                first_element,
+                ActivateReason::Pointer,
+                ActivateOutcome::none(),
+                &mut requested_focus_target,
+            )
+            .unwrap_err();
+        assert!(matches!(
+            stale_phase,
+            AuthoringError::WindowPublication(WindowPublicationError::StaleHandlerBinding { .. })
+        ));
+        assert_eq!(
+            entity.read(&app, |target| target.last_handler).unwrap(),
+            0,
+            "a stale phase must reject before executing the listener",
+        );
+
+        let publication = app.window_publication_head(window).unwrap().unwrap();
+        let frame_without_target = WindowFrame::default();
+        let mut retained_element_state = WindowElementState::default();
+        let mut dispatch_error = None;
+        let missing_current_member = first_binding
+            .invoke_activate_in_phase(
+                &mut app,
+                crate::window_phase::WindowUiPhase::published(
+                    platform_window,
+                    publication,
+                    &frame_without_target,
+                    &mut retained_element_state,
+                    &mut dispatch_error,
+                ),
+                platform_window,
+                first_element,
+                ActivateReason::Pointer,
+                ActivateOutcome::none(),
+                &mut requested_focus_target,
+            )
+            .unwrap_err();
+        assert!(matches!(
+            missing_current_member,
+            AuthoringError::WindowPublication(WindowPublicationError::StaleHandlerBinding { .. })
+        ));
+        assert_eq!(
+            entity.read(&app, |target| target.last_handler).unwrap(),
+            0,
+            "retained element state cannot admit a target missing from the current frame",
+        );
+
+        let mismatch = first_binding
             .invoke_activate(
                 &mut app,
-                fret_core::AppWindowId::default(),
+                platform_window,
+                second_element,
+                ActivateReason::Pointer,
+            )
+            .unwrap_err();
+        assert!(matches!(
+            mismatch,
+            WindowPublicationError::StaleHandlerBinding { .. }
+        ));
+        assert_eq!(
+            entity.read(&app, |target| target.last_handler).unwrap(),
+            0,
+            "a handler must reject another live element before executing its callback",
+        );
+
+        let outcome = first_binding
+            .invoke_activate(
+                &mut app,
+                platform_window,
                 first_element,
                 ActivateReason::Pointer,
             )
+            .unwrap()
             .unwrap();
+        drop(outcome);
         assert_eq!(
             entity.read(&app, |target| target.last_handler).unwrap(),
             1,
@@ -5517,12 +5954,18 @@ mod tests {
         let draft = app.begin_window_publication(&authority, window).unwrap();
         let placement = app.create_view_placement(&draft, entity.id()).unwrap();
         let attempt = app.begin_view_render(&draft, placement).unwrap();
-        let first = Listener::new(
-            attempt.listener(|_target: &mut ListenerTarget, _reason: ActivateReason, _cx| {}),
-        );
-        let second = Listener::new(
-            attempt.listener(|_target: &mut ListenerTarget, _reason: ActivateReason, _cx| {}),
-        );
+        let first =
+            Listener::new(attempt.listener(
+                |_target: &mut ListenerTarget, _reason: ActivateReason, _cx| {
+                    Ok(ActivateOutcome::none())
+                },
+            ));
+        let second =
+            Listener::new(attempt.listener(
+                |_target: &mut ListenerTarget, _reason: ActivateReason, _cx| {
+                    Ok(ActivateOutcome::none())
+                },
+            ));
         let wrong_kind =
             attempt.listener(|_target: &mut ListenerTarget, _reason: ActivateReason, _cx| {});
         let first_site = first.site_id();

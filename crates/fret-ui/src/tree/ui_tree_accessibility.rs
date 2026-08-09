@@ -212,16 +212,20 @@ impl UiTree {
                 else {
                     return reject(SemanticsActionRejectReason::StaleHandler);
                 };
+                let mut requested_focus_target = None;
                 if let Err(error) = handler.invoke_activate_in_phase(
                     app,
                     phase.reborrow(),
                     window,
                     element,
                     crate::action::ActivateReason::Keyboard,
+                    crate::authoring::ActivateOutcome::none(),
+                    &mut requested_focus_target,
                 ) {
                     phase.reject_dispatch(error);
                     return reject(SemanticsActionRejectReason::StaleHandler);
                 }
+                self.apply_accessibility_focus_request_in_phase(app, phase, requested_focus_target);
             }
             _ => {
                 let Some((element, bounds)) = self
@@ -260,6 +264,42 @@ impl UiTree {
         SemanticsActionOutcome::Handled
     }
 
+    pub(in crate::tree) fn apply_accessibility_focus_request_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+        requested_focus_target: Option<crate::GlobalElementId>,
+    ) {
+        let Some(element) = requested_focus_target else {
+            return;
+        };
+        let Some(node) =
+            self.resolve_live_attached_node_for_element_in_phase(app, phase, self.window, element)
+        else {
+            return;
+        };
+        let (active_roots, _) = self.active_focus_layers();
+        if !self.focus_request_is_allowed_in_phase(
+            app,
+            self.window,
+            active_roots.as_slice(),
+            node,
+            None,
+            phase,
+        ) {
+            return;
+        }
+
+        let previous = self.focus;
+        self.set_focus(Some(node));
+        if self.focus == Some(node) && previous != Some(node) {
+            if let Some(previous) = previous {
+                self.mark_invalidation(previous, Invalidation::Paint);
+            }
+            self.mark_invalidation(node, Invalidation::Paint);
+        }
+    }
+
     fn apply_accessibility_action_effects(
         &mut self,
         app: &mut fret_runtime::Application,
@@ -282,23 +322,7 @@ impl UiTree {
                 UiDebugInvalidationSource::Notify,
             );
         }
-        if let Some(element) = effects.requested_focus_target
-            && let Some(node) = self.resolve_live_attached_node_for_element_in_phase(
-                app,
-                phase,
-                self.window,
-                element,
-            )
-        {
-            let previous = self.focus;
-            self.set_focus(Some(node));
-            if self.focus == Some(node) && previous != Some(node) {
-                if let Some(previous) = previous {
-                    self.mark_invalidation(previous, Invalidation::Paint);
-                }
-                self.mark_invalidation(node, Invalidation::Paint);
-            }
-        }
+        self.apply_accessibility_focus_request_in_phase(app, phase, effects.requested_focus_target);
         if effects.redraw_requested {
             self.request_redraw_coalesced(app);
         }

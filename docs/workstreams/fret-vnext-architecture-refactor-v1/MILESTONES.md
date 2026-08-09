@@ -27,8 +27,15 @@ enforced.
 
 Units: U7, U8, U9a, U8a, U9c.
 
-U7, U8, and U9a are complete. The first U8a dynamic-Entity/lifetime-domain slice landed on
-2026-08-09, but U8a remains open. Exit when Fret has one production authoring/lowering path;
+U7, U8, and U9a are complete. The first two U8a slices landed on 2026-08-09: owner-bound event-time
+Entity allocation and the fixed typed activation outcome with narrow stateless authority. The
+activation path canonicalizes receiving-control and returned requests against the exact target,
+routes pointer and accessibility focus requests through the same active focus-layer policy,
+binds runtime recovery to the actual Entity/Resource/Task/Subscription operation and admitted
+handler rather than to replayable author error data, and exposes no raw Application through the
+sibling runtime/UI bridge. U8a remains open for
+structural/keyed/conditional composition, exact Resource provider authority, third-party Extension
+authoring, and the shared lifecycle core. Exit when Fret has one production authoring/lowering path;
 the vNext publication path retains only code-free products or counted/transferable carriers; exact
 current-head execution, ordinary publication, lifetime anchoring, required-missing retry, and
 Extension attribution fail closed; every remaining legacy retained path blocks false old-epoch

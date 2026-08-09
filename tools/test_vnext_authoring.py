@@ -17,6 +17,38 @@ NEGATIVE_CASES = (
     ("action_context_app_mut", "E0599", "app_mut"),
     ("action_context_deref", "E0614", "ActionCx"),
     ("action_context_new_entity", "E0599", "try_new_entity"),
+    ("handler_invocation_context_app_mut", "E0599", "app_mut"),
+    ("stateless_action_context_app_mut", "E0599", "app_mut"),
+    (
+        "stateless_action_context_clipboard",
+        "E0599",
+        "read_clipboard_text",
+    ),
+    (
+        "stateless_action_context_borrow_escape",
+        "E0521",
+        "escapes",
+    ),
+    ("stateless_action_context_deref", "E0614", "StatelessActionCx"),
+    ("stateless_action_context_dispatcher", "E0599", "dispatcher"),
+    ("stateless_action_context_effect", "E0599", "emit_effect"),
+    ("stateless_action_context_model", "E0599", "model_context"),
+    (
+        "stateless_action_context_new_entity",
+        "E0599",
+        "try_new_entity",
+    ),
+    (
+        "stateless_action_context_payload",
+        "E0599",
+        "record_pending_action_payload",
+    ),
+    ("stateless_action_context_scope", "E0599", "scope"),
+    ("stateless_action_context_send", "E0277", "Send"),
+    ("stateless_action_context_subscribe", "E0599", "subscribe"),
+    ("stateless_action_context_task", "E0599", "task"),
+    ("stateless_action_context_timer", "E0599", "set_timer"),
+    ("stateless_action_context_url", "E0599", "open_url"),
     (
         "local_driver_construction",
         "E0624",
@@ -74,6 +106,8 @@ NEGATIVE_CASES = (
 )
 
 POSITIVE_CASES = (
+    "stateless_action_contract",
+    "stateful_action_failure_contract",
     "update_new_entity",
     "update_subscribe",
     "update_task",

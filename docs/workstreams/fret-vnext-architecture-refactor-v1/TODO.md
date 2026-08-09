@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-08
+Last updated: 2026-08-09
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -62,14 +62,14 @@ cold-author judgment belongs to U24a; complete hosts, consumer migration, and ol
 belong to their later units and did not block U8 closure. No second prelude, feature-gated vNext
 facade, or old-to-new forwarding layer was added.
 
-The 2026-08-04 public-author audit found that U8's existing compile fixtures prove name availability
-and base lowering, but not a complete editor-author journey. `UpdateCx` cannot dynamically allocate
-an Entity; Pressable activation still fixes a unit result; unkeyed runtime iterators can drift child
-identity; optional composition is only an accidental `Option::IntoIterator` path; third-party
-Extension construction still requires maintainer plumbing; and the runnable vNext fixture manually
-assembles raw Application, scope, and Window UI authority. U8a owns those amendments after U9a's
-safety prerequisites and before U14a or U15a. U5 and U8 remain complete only for their originally
-accepted graph-mechanism and lowering scopes; no amended authoring clause is marked implemented.
+The 2026-08-04 public-author audit found that U8's existing compile fixtures proved name availability
+and base lowering, but not a complete editor-author journey. At that checkpoint `UpdateCx` could not
+dynamically allocate an Entity, Pressable activation still fixed a unit result, unkeyed runtime
+iterators could drift child identity, optional composition was only an accidental
+`Option::IntoIterator` path, third-party Extension construction still required maintainer plumbing,
+and the runnable vNext fixture manually assembled raw Application, scope, and Window UI authority.
+U8a owns those amendments after U9a's safety prerequisites and before U14a or U15a. U5 and U8 remain
+complete only for their originally accepted graph-mechanism and lowering scopes.
 
 The first U8a correctness prerequisite is closed without widening the author surface. A stateless
 Window listener carries an opaque runtime-created invocation-scope token into its captured-Entity
@@ -86,9 +86,35 @@ Entity/carrier residue. Nested updates and Handler/stateless Window ingress pres
 origin. Domain close fences surviving strong handles before controlled carrier teardown, and a
 later author panic does not roll back an accepted allocation. A real press activation creates and
 releases a child Entity, while compiler-backed fixtures reject direct allocation from ViewCx,
-ComponentCx, and ActionCx. U8a remains open: typed outcomes, keyed/static children, explicit
-conditionals, the third-party Extension author boundary, and the shared startup lifecycle are not
-implemented yet.
+ComponentCx, and ActionCx.
+
+The second U8a author-contract slice now gives stateful and stateless Pressable activation one fixed
+`Result<ActivateOutcome, ActionFailure>` protocol. Exact target/publication admission runs before and
+after the callback; stale ingress executes no author code. Context-built and returned command/focus
+requests merge after focus targets are resolved against the receiving element, so equivalent
+receiving-control and returned focus requests coalesce while distinct targets fail before
+acceptance. Pointer and accessibility activation apply accepted focus requests through the same
+active focus-layer and trap policy. Author failure preserves ordinary mutation and revision
+without emitting either batch.
+Public Entity/Resource/Task/Subscription conversion creates owned diagnostics only. The runtime
+records the first recovery-grade failure where the actual operation executes,
+using a one-shot proof bound to the exact runtime, Window, publication, and handler binding;
+author-created or replayed error values cannot manufacture that authority. For ambiguous source
+activation errors, the checked operation also observes whether it started runtime recovery rather
+than classifying the freely replayable error value. Stateful and stateless callbacks use the same
+proof, so swallowing or rewrapping the returned error cannot downgrade recovery, while a later
+callback panic still resumes its original payload without replacing the first fault. Drain-time
+failure preserves an already consumed command prefix plus the first exact restart reason. Stateless
+components receive only captured-Entity update, admitted scoped-Resource read, command, and focus
+authority through an opaque runtime-issued invocation context; the sibling integration seam no
+longer exposes `&mut Application`. Task/Subscription creation remains available only inside the
+owner-bound `UpdateCx`. A deliberately wrong Subscription activation receipt proves that an actual
+operation-started restart survives author swallowing. Compiler-backed downstream cases reject raw
+Application/scope, direct Task/Subscription creation, allocation, Model, timer, clipboard, URL,
+payload, Effect, and dispatcher access, plus Application deref, thread transfer, and
+invocation-borrow escape. U8a remains open: keyed/static children, explicit conditionals, exact
+Resource provider authority, the third-party Extension author boundary, and the shared startup
+lifecycle are not implemented yet.
 
 The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
@@ -402,12 +428,12 @@ into the U14a/U14b owners.
    retirement/reconstruction/finalization code remains conditional U10b substrate behind an explicit
    unsafe runtime-bound owner-crate test seam; do not continue
    focus/caret/IME/shared-Scroll/VirtualList, presentation, or final-epoch work under U9a.
-3. Continue U8a before U14a or U15a: the owner-bound dynamic Entity allocation slice is now landed;
-   add typed stateful outcomes, fixed-versus-keyed child contracts, explicit conditional composition,
-   managed third-party Extension sessions, exact Resource provider authority, and one hidden
-   Application lifecycle core. U8a must teach the two-mode Extension outcome honestly: UI-free and
-   complete disjoint transactions may finish in-process, while retained-UI intersections surface
-   `RecoveryRequired` until conditional U10b enablement.
+3. Continue U8a before U14a or U15a: owner-bound dynamic Entity allocation and fixed typed
+   activation outcomes are now landed. Next close fixed-versus-keyed child contracts, explicit
+   conditional composition, managed third-party Extension sessions, exact Resource provider
+   authority, and one hidden Application lifecycle core. U8a must teach the two-mode Extension
+   outcome honestly: UI-free and complete disjoint transactions may finish in-process, while
+   retained-UI intersections surface `RecoveryRequired` until conditional U10b enablement.
 4. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with
    frame-local placement rendering and code-free `VirtualWindowProduct`; make keep-alive a bounded
    placement/list-binding bucket, then close the 10k identity scan and ready-queue debt. U9b later

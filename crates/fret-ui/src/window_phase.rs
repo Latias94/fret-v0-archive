@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use fret_core::{AppWindowId, FrameId, NodeId};
-use fret_runtime::window_publication::{WindowPublicationError, WindowPublicationId};
+use fret_runtime::window_publication::WindowPublicationId;
 use fret_runtime::{Application, LegacyGlobalId, ModelId};
 use slotmap::SecondaryMap;
 
@@ -23,7 +23,7 @@ pub(crate) enum WindowUiPhase<'a> {
         publication: WindowPublicationId,
         frame: &'a WindowFrame,
         elements: &'a mut WindowElementState,
-        dispatch_error: &'a mut Option<WindowPublicationError>,
+        dispatch_error: &'a mut Option<crate::AuthoringError>,
     },
     Legacy {
         window: Option<AppWindowId>,
@@ -36,7 +36,7 @@ impl<'a> WindowUiPhase<'a> {
         publication: WindowPublicationId,
         frame: &'a WindowFrame,
         elements: &'a mut WindowElementState,
-        dispatch_error: &'a mut Option<WindowPublicationError>,
+        dispatch_error: &'a mut Option<crate::AuthoringError>,
     ) -> Self {
         Self::Published {
             window,
@@ -70,7 +70,8 @@ impl<'a> WindowUiPhase<'a> {
         }
     }
 
-    pub(crate) fn reject_dispatch(&mut self, error: WindowPublicationError) {
+    pub(crate) fn reject_dispatch(&mut self, error: impl Into<crate::AuthoringError>) {
+        let error = error.into();
         match self {
             Self::Published { dispatch_error, .. } => {
                 if dispatch_error.is_none() {
@@ -83,6 +84,46 @@ impl<'a> WindowUiPhase<'a> {
                     "a legacy UI dispatch path rejected a typed Window handler"
                 );
             }
+        }
+    }
+
+    pub(crate) fn matches_publication(
+        &self,
+        window: AppWindowId,
+        publication: WindowPublicationId,
+    ) -> bool {
+        matches!(
+            self,
+            Self::Published {
+                window: phase_window,
+                publication: phase_publication,
+                ..
+            } if *phase_window == window && *phase_publication == publication
+        )
+    }
+
+    /// Resolve an element only from the exact current published frame.
+    ///
+    /// The legacy retained element cache is intentionally not an admission oracle for typed
+    /// handler requests. A stale retained node must never make a callback executable.
+    pub(crate) fn current_published_node_for_element(
+        &self,
+        window: AppWindowId,
+        element: crate::GlobalElementId,
+    ) -> Option<NodeId> {
+        match self {
+            Self::Published {
+                window: phase_window,
+                frame,
+                ..
+            } => {
+                assert_eq!(
+                    *phase_window, window,
+                    "a published UI phase cannot access another Window's frame"
+                );
+                frame.instances.node_for_element(element)
+            }
+            Self::Legacy { .. } => None,
         }
     }
 

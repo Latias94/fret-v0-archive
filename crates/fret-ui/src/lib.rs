@@ -78,8 +78,10 @@ pub mod window_subscription;
 #[allow(dead_code)]
 pub(crate) mod windowed_surface_host;
 
-pub use authoring::{AuthoringError, Fragment, IntoElement, ParentElement};
-pub use component::{ComponentCx, RenderOnce};
+pub use authoring::{
+    ActionFailure, ActivateOutcome, AuthoringError, Fragment, IntoElement, ParentElement,
+};
+pub use component::{ComponentCx, RenderOnce, StatelessActionCx};
 pub use elements::{ElementContext, ElementContextAccess, ElementRuntime, GlobalElementId};
 pub use frame_cx::{UiFrameContext, UiFrameCx};
 pub use pending_shortcut::PendingShortcutOverlayState;

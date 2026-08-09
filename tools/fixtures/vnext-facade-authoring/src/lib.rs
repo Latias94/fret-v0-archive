@@ -1,4 +1,6 @@
-use fret::authoring::{AuthoringError, Fragment, ParentElement};
+use fret::authoring::{
+    ActionFailure, ActivateOutcome, AuthoringError, Fragment, ParentElement,
+};
 use fret::sources::{ByteChannelSender, byte_channel};
 use fret::{
     ComponentCx, Entity, Extension, ExtensionPoint, IntoElement, RenderOnce, Resource,
@@ -86,6 +88,12 @@ fn authoring_error_is_nameable(result: Result<(), AuthoringError>) -> bool {
         Err(AuthoringError::ComponentOutsideView) => true,
         Err(_) => false,
     }
+}
+
+#[allow(dead_code)]
+fn typed_activation_outcome_is_available_from_the_focused_facade_support()
+-> Result<ActivateOutcome, ActionFailure> {
+    Ok(ActivateOutcome::dispatch("fixture.facade-action").focus_self())
 }
 
 pub struct OwnedWorkState {
