@@ -49,6 +49,7 @@ use crate::element::{
     TextAreaProps, TextInputProps, TextProps, ViewportSurfaceProps, VirtualListOptions,
     VirtualListProps, VisualTransformProps,
 };
+use crate::element_key::ElementKey;
 use crate::interaction_snapshot::{
     InteractionIdentityLineage, InteractionIdentitySegment, InteractionPlacement,
     InteractionTargetCatalog,
@@ -905,20 +906,71 @@ impl<'a> ElementContext<'a> {
         )
     }
 
-    pub(crate) fn unkeyed_collection_at<R>(
+    pub(crate) fn reserve_structural_callsite_at(&mut self, loc: &'static Location<'static>) {
+        let callsite = callsite_hash(loc);
+        let counters = self
+            .callsite_counters
+            .last_mut()
+            .expect("callsite counters exist");
+        let _ = bump_callsite_counter(counters, callsite);
+    }
+
+    pub(crate) fn canonical_keyed_child_id_at(
+        &self,
+        loc: &'static Location<'static>,
+        fingerprint: u64,
+    ) -> GlobalElementId {
+        derive_child_id(self.root_id(), callsite_hash(loc), fingerprint)
+    }
+
+    pub(crate) fn record_canonical_key_identity(
+        &mut self,
+        element: GlobalElementId,
+        identity: crate::element_key::CanonicalElementKeyIdentity,
+    ) {
+        self.window_state
+            .record_canonical_key_identity(element, identity);
+    }
+
+    pub(crate) fn canonical_keyed_at<R>(
         &mut self,
         loc: &'static Location<'static>,
+        element: GlobalElementId,
+        key: &ElementKey,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        let callsite = callsite_hash(loc);
-        self.enter_with_callsite(
-            loc,
-            callsite,
-            None,
-            None,
-            InteractionCallsiteKind::Poison,
-            f,
-        )
+        let parent = self.root_id();
+        self.window_state.mark_authoring_identity_seen(element);
+        self.window_state
+            .record_retained_authoring_identity(element, parent);
+        #[cfg(feature = "diagnostics")]
+        self.window_state.record_debug_child(
+            self.frame_id,
+            parent,
+            element,
+            loc.file(),
+            loc.line(),
+            loc.column(),
+            Some(key.fingerprint()),
+            Some("canonical-keyed-child"),
+            0,
+        );
+        self.stack.push(element);
+        self.push_interaction_identity(
+            element,
+            InteractionIdentityStep::StableName(InteractionIdentitySegment::CanonicalKey {
+                file: Arc::from(loc.file()),
+                line: loc.line(),
+                column: loc.column(),
+                key: key.clone(),
+            }),
+        );
+        self.callsite_counters.push(CallsiteCounters::new());
+        let out = f(self);
+        self.callsite_counters.pop();
+        self.stack.pop();
+        self.pop_interaction_identity();
+        out
     }
 
     #[track_caller]

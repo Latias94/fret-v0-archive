@@ -112,9 +112,23 @@ owner-bound `UpdateCx`. A deliberately wrong Subscription activation receipt pro
 operation-started restart survives author swallowing. Compiler-backed downstream cases reject raw
 Application/scope, direct Task/Subscription creation, allocation, Model, timer, clipboard, URL,
 payload, Effect, and dispatcher access, plus Application deref, thread transfer, and
-invocation-borrow escape. U8a remains open: keyed/static children, explicit conditionals, exact
-Resource provider authority, the third-party Extension author boundary, and the shared startup
-lifecycle are not implemented yet.
+invocation-borrow escape.
+
+The third U8a author-contract slice replaces the temporary child-identity model. `.children(...)`
+now accepts only sealed fixed arrays and heterogeneous tuples; `Vec`, mapped iterators, `Option`,
+and downstream accumulator implementations cannot enter that structural lane. Dynamic collections
+must use `.keyed_children(...)` with a canonical `ElementKey`: exact owned bytes define equality,
+the stable fingerprint is diagnostic/lookup data only, and same-batch or cross-publication hash
+collisions fail before any child lowering or head mutation. Duplicate diagnostics include the
+author callsite, non-value fingerprint, and first/duplicate indexes. Surviving keyed Entities keep
+their `GlobalElementId`, `ViewPlacementId`, and eligible focus across head insertion/reorder; removal
+retires the exact placement, while later reinsertion receives a fresh placement under the same
+logical element coordinate. `optional_child` publishes no phantom placement for `None` and does not
+shift later siblings, while sealed `EitherElement` gives Left/Right distinct branch identities and
+retires the old branch before the replacement becomes current. There is deliberately no blanket
+`Option<T>: IntoElement`. Runtime/UI tests, positive and negative rustc fixtures, and the facade-only
+fixture cover these contracts. U8a remains open for exact Resource provider authority, the managed
+third-party Extension author boundary, and the shared startup lifecycle core.
 
 The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
@@ -428,10 +442,10 @@ into the U14a/U14b owners.
    retirement/reconstruction/finalization code remains conditional U10b substrate behind an explicit
    unsafe runtime-bound owner-crate test seam; do not continue
    focus/caret/IME/shared-Scroll/VirtualList, presentation, or final-epoch work under U9a.
-3. Continue U8a before U14a or U15a: owner-bound dynamic Entity allocation and fixed typed
-   activation outcomes are now landed. Next close fixed-versus-keyed child contracts, explicit
-   conditional composition, managed third-party Extension sessions, exact Resource provider
-   authority, and one hidden Application lifecycle core. U8a must teach the two-mode Extension
+3. Continue U8a before U14a or U15a: owner-bound dynamic Entity allocation, fixed typed activation
+   outcomes, canonical fixed/keyed child identity, and explicit conditional composition are now
+   landed. Next close managed third-party Extension sessions, exact Resource provider authority,
+   and one hidden Application lifecycle core. U8a must teach the two-mode Extension
    outcome honestly: UI-free and complete disjoint transactions may finish in-process, while
    retained-UI intersections surface `RecoveryRequired` until conditional U10b enablement.
 4. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with

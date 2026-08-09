@@ -7,9 +7,15 @@ mod action_context_deref;
 #[cfg(feature = "case-action-context-new-entity")]
 #[path = "../cases/action_context_new_entity/src/lib.rs"]
 mod action_context_new_entity;
-#[cfg(feature = "case-handler-invocation-context-app-mut")]
-#[path = "../cases/handler_invocation_context_app_mut/src/lib.rs"]
-mod handler_invocation_context_app_mut;
+#[cfg(feature = "case-arbitrary-hash-element-key")]
+#[path = "../cases/arbitrary_hash_element_key/src/lib.rs"]
+mod arbitrary_hash_element_key;
+#[cfg(feature = "case-children-mapped-iterator")]
+#[path = "../cases/children_mapped_iterator/src/lib.rs"]
+mod children_mapped_iterator;
+#[cfg(feature = "case-children-vec")]
+#[path = "../cases/children_vec/src/lib.rs"]
+mod children_vec;
 #[cfg(feature = "case-component-app-mut")]
 #[path = "../cases/component_app_mut/src/lib.rs"]
 mod component_app_mut;
@@ -43,14 +49,32 @@ mod component_subscribe;
 #[cfg(feature = "case-component-task")]
 #[path = "../cases/component_task/src/lib.rs"]
 mod component_task;
+#[cfg(feature = "case-conditional-children-contract")]
+#[path = "../cases/conditional_children_contract/src/lib.rs"]
+mod conditional_children_contract;
+#[cfg(feature = "case-custom-element-key-input")]
+#[path = "../cases/custom_element_key_input/src/lib.rs"]
+mod custom_element_key_input;
+#[cfg(feature = "case-custom-static-children")]
+#[path = "../cases/custom_static_children/src/lib.rs"]
+mod custom_static_children;
 #[cfg(feature = "case-update-subscribe")]
 mod entity_source_adapter;
+#[cfg(feature = "case-handler-invocation-context-app-mut")]
+#[path = "../cases/handler_invocation_context_app_mut/src/lib.rs"]
+mod handler_invocation_context_app_mut;
+#[cfg(feature = "case-keyed-children-contract")]
+#[path = "../cases/keyed_children_contract/src/lib.rs"]
+mod keyed_children_contract;
 #[cfg(feature = "case-local-driver-construction")]
 #[path = "../cases/local_driver_construction/src/lib.rs"]
 mod local_driver_construction;
 #[cfg(feature = "case-multiple-roots")]
 #[path = "../cases/multiple_roots/src/lib.rs"]
 mod multiple_roots;
+#[cfg(feature = "case-option-into-element")]
+#[path = "../cases/option_into_element/src/lib.rs"]
+mod option_into_element;
 #[cfg(feature = "case-overlap")]
 #[path = "../cases/overlap/src/lib.rs"]
 mod overlap;
@@ -132,6 +156,9 @@ mod stateless_action_context_url;
 #[cfg(feature = "case-stateless-action-contract")]
 #[path = "../cases/stateless_action_contract/src/lib.rs"]
 mod stateless_action_contract;
+#[cfg(feature = "case-static-children-contract")]
+#[path = "../cases/static_children_contract/src/lib.rs"]
+mod static_children_contract;
 #[cfg(feature = "case-subscription-detach")]
 #[path = "../cases/subscription_detach/src/lib.rs"]
 mod subscription_detach;

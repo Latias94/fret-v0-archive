@@ -27,6 +27,8 @@ use crate::interaction_snapshot::{
 };
 use crate::{Theme, UiTree};
 
+#[cfg(test)]
+mod authoring_composition_tests;
 #[cfg_attr(not(test), allow(dead_code))]
 mod epoch_participant;
 
@@ -971,6 +973,10 @@ fn build_detached_window_ui<R>(
     cleanup_guard: WindowPublicationSiblingCleanupGuard,
     root: R,
     current_placements: &HashMap<crate::GlobalElementId, ViewPlacementBinding>,
+    current_key_identities: &HashMap<
+        crate::GlobalElementId,
+        crate::element_key::CanonicalElementKeyIdentity,
+    >,
 ) -> Result<DetachedWindowUiBuild, AuthoringError>
 where
     R: IntoElement,
@@ -989,7 +995,13 @@ where
             root_name,
             build.element_state_mut(),
         );
-        lower_window_root_at(root, &mut elements, draft, current_placements)?
+        lower_window_root_at(
+            root,
+            &mut elements,
+            draft,
+            current_placements,
+            current_key_identities,
+        )?
     };
 
     let WindowLoweringProduct {
@@ -1072,21 +1084,28 @@ impl WindowUiRuntime {
             authority.validate(app)?;
             let window_scope = app.window_scope_for_platform_window(window)?;
             let empty_placements = HashMap::new();
+            let empty_key_identities = HashMap::new();
             let current_publication = app.window_publication_head(window_scope)?;
-            let (current_placements, interaction_snapshot) = match current_publication {
-                Some(current) => {
-                    let product = self.publications.get(&current).ok_or(
-                        AuthoringError::MissingWindowPublication {
-                            publication: current,
-                        },
-                    )?;
-                    (
-                        &product.placements,
-                        Some(product.capture_interaction_snapshot(window, window_scope, current)),
-                    )
-                }
-                None => (&empty_placements, None),
-            };
+            let (current_placements, current_key_identities, interaction_snapshot) =
+                match current_publication {
+                    Some(current) => {
+                        let product = self.publications.get(&current).ok_or(
+                            AuthoringError::MissingWindowPublication {
+                                publication: current,
+                            },
+                        )?;
+                        (
+                            &product.placements,
+                            product._element_state.canonical_key_identities(),
+                            Some(product.capture_interaction_snapshot(
+                                window,
+                                window_scope,
+                                current,
+                            )),
+                        )
+                    }
+                    None => (&empty_placements, &empty_key_identities, None),
+                };
 
             let draft = app.begin_window_publication(authority, window_scope)?;
             let cleanup_guard = draft.sibling_cleanup_guard_from_frame_scope(&mut frame_scope)?;
@@ -1101,6 +1120,7 @@ impl WindowUiRuntime {
                 cleanup_guard,
                 root,
                 current_placements,
+                current_key_identities,
             )?;
             self.publications
                 .try_reserve(1)
@@ -2583,7 +2603,7 @@ mod tests {
         structural_element_root(ElementKind::Spacer(SpacerProps::default()))
     }
 
-    fn unkeyed_pressable_batch(labels: [&'static str; 2]) -> impl IntoElement {
+    fn static_pressable_batch(labels: [&'static str; 2]) -> impl IntoElement {
         Fragment::new().children(
             labels.map(|label| pressable(PressableProps::default()).child(TextProps::new(label))),
         )
@@ -3122,7 +3142,7 @@ mod tests {
     }
 
     #[test]
-    fn unkeyed_dynamic_batch_never_transfers_positional_focus() {
+    fn fixed_array_children_preserve_positional_focus() {
         let (mut app, window, mut windows, bounds) = interaction_publication_setup();
         windows
             .publish_window(
@@ -3130,10 +3150,10 @@ mod tests {
                 window,
                 bounds,
                 "interaction-root",
-                unkeyed_pressable_batch(["first", "second"]),
+                static_pressable_batch(["first", "second"]),
             )
             .unwrap();
-        focus_current_pressable(&mut windows, &app, window);
+        let focused_element = focus_current_pressable(&mut windows, &app, window);
 
         windows
             .publish_window(
@@ -3141,19 +3161,24 @@ mod tests {
                 window,
                 bounds,
                 "interaction-root",
-                unkeyed_pressable_batch(["second", "first"]),
+                static_pressable_batch(["second", "first"]),
             )
             .unwrap();
 
-        assert_eq!(current_focus_record(&windows, &app, window), None);
+        assert_eq!(
+            current_focus_record(&windows, &app, window)
+                .expect("fixed child position should remain focus eligible")
+                .element(),
+            focused_element
+        );
         windows.shutdown(&mut app).unwrap();
     }
 
-    struct UnkeyedBatchView {
+    struct StaticBatchView {
         labels: [&'static str; 2],
     }
 
-    impl View for UnkeyedBatchView {
+    impl View for StaticBatchView {
         fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
             let labels = self.labels;
             Fragment::new().children(
@@ -3164,17 +3189,17 @@ mod tests {
     }
 
     #[test]
-    fn view_placement_cannot_override_unkeyed_dynamic_descendant_poison() {
+    fn view_placement_and_fixed_children_preserve_focus() {
         let (mut app, window, mut windows, bounds) = interaction_publication_setup();
         let view = app
-            .new_entity(UnkeyedBatchView {
+            .new_entity(StaticBatchView {
                 labels: ["first", "second"],
             })
             .unwrap();
         windows
             .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
             .unwrap();
-        focus_current_pressable(&mut windows, &app, window);
+        let focused_element = focus_current_pressable(&mut windows, &app, window);
 
         view.update(&mut app, |view, _cx| {
             view.labels = ["second", "first"];
@@ -3184,35 +3209,45 @@ mod tests {
             .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
             .unwrap();
 
-        assert_eq!(current_focus_record(&windows, &app, window), None);
+        assert_eq!(
+            current_focus_record(&windows, &app, window)
+                .expect("fixed child position should transfer through a stable View placement")
+                .element(),
+            focused_element
+        );
         windows.shutdown(&mut app).unwrap();
     }
 
-    struct ArbitraryHashKeyView;
+    struct CanonicalKeyView;
 
-    impl View for ArbitraryHashKeyView {
+    impl View for CanonicalKeyView {
         fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
             Fragment::new().keyed_child(
-                "temporary-hash-key",
-                pressable(PressableProps::default()).child(TextProps::new("hash-key target")),
+                "canonical-key",
+                pressable(PressableProps::default()).child(TextProps::new("keyed target")),
             )
         }
     }
 
     #[test]
-    fn arbitrary_hash_key_is_fail_closed_until_canonical_element_keys_land() {
+    fn canonical_key_preserves_focus_across_republication() {
         let (mut app, window, mut windows, bounds) = interaction_publication_setup();
-        let view = app.new_entity(ArbitraryHashKeyView).unwrap();
+        let view = app.new_entity(CanonicalKeyView).unwrap();
         windows
             .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
             .unwrap();
-        focus_current_pressable(&mut windows, &app, window);
+        let focused_element = focus_current_pressable(&mut windows, &app, window);
 
         windows
             .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
             .unwrap();
 
-        assert_eq!(current_focus_record(&windows, &app, window), None);
+        assert_eq!(
+            current_focus_record(&windows, &app, window)
+                .expect("canonical key should transfer eligible focus")
+                .element(),
+            focused_element
+        );
         windows.shutdown(&mut app).unwrap();
     }
 
@@ -4957,6 +4992,7 @@ mod tests {
             cleanup_guard,
             entity.clone(),
             &HashMap::new(),
+            &HashMap::new(),
         )
         .unwrap();
         let state_kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
@@ -5186,6 +5222,7 @@ mod tests {
             draft.sibling_cleanup_guard().unwrap(),
             entity.clone(),
             &HashMap::new(),
+            &HashMap::new(),
         )
         .unwrap();
         let state_kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
@@ -5295,6 +5332,7 @@ mod tests {
             "registration-rejection-sibling-root",
             draft.sibling_cleanup_guard().unwrap(),
             entity.clone(),
+            &HashMap::new(),
             &HashMap::new(),
         )
         .unwrap();

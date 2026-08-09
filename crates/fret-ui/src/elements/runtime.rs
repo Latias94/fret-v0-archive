@@ -18,6 +18,7 @@ use smallvec::SmallVec;
 #[cfg(feature = "diagnostics")]
 use std::sync::Arc as StdArc;
 
+use crate::element_key::CanonicalElementKeyIdentity;
 #[cfg(feature = "diagnostics")]
 use crate::overlay_placement::{AnchoredPanelLayoutTrace, Side};
 use crate::widget::Invalidation;
@@ -1739,6 +1740,7 @@ pub struct WindowElementState {
     scratch_view_cache_keep_alive_stack: Vec<GlobalElementId>,
     transient_events: HashMap<(GlobalElementId, u64), FrameId>,
     authoring_identities_current_frame: HashSet<GlobalElementId>,
+    canonical_key_identities: HashMap<GlobalElementId, CanonicalElementKeyIdentity>,
     nodes: HashMap<GlobalElementId, NodeEntry>,
     root_bounds: HashMap<GlobalElementId, Rect>,
     element_root_bounds: HashMap<GlobalElementId, ElementRootBounds>,
@@ -2134,6 +2136,7 @@ impl WindowElementState {
             scratch_view_cache_keep_alive_stack: _,
             transient_events: _,
             authoring_identities_current_frame: _,
+            canonical_key_identities,
             nodes,
             root_bounds: _,
             element_root_bounds,
@@ -2226,6 +2229,9 @@ impl WindowElementState {
             && active_text_selection
                 .as_ref()
                 .is_none_or(ActiveTextSelection::retained_product_is_code_free)
+            && canonical_key_identities
+                .values()
+                .all(CanonicalElementKeyIdentity::retained_product_is_code_free)
     }
 
     pub(crate) fn prepare_detached_for_frame(
@@ -2454,6 +2460,20 @@ impl WindowElementState {
             .record_element_membership(element);
         #[cfg(feature = "diagnostics")]
         self.touch_debug_identity_for_element(self.prepared_frame, element);
+    }
+
+    pub(crate) fn record_canonical_key_identity(
+        &mut self,
+        element: GlobalElementId,
+        identity: CanonicalElementKeyIdentity,
+    ) {
+        self.canonical_key_identities.insert(element, identity);
+    }
+
+    pub(crate) fn canonical_key_identities(
+        &self,
+    ) -> &HashMap<GlobalElementId, CanonicalElementKeyIdentity> {
+        &self.canonical_key_identities
     }
 
     pub(crate) fn element_identity_is_live_in_current_frame(

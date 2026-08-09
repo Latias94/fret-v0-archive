@@ -9,6 +9,7 @@ use fret_runtime::window_publication::{ViewPlacementId, WindowPublicationId};
 use crate::GlobalElementId;
 use crate::declarative::KernelElementKind;
 use crate::element::ScrollAxis;
+use crate::element_key::ElementKey;
 
 /// Code-free ownership coordinate for one interaction target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -55,6 +56,12 @@ pub(crate) enum InteractionIdentitySegment {
         column: u32,
         name: Arc<str>,
     },
+    CanonicalKey {
+        file: Arc<str>,
+        line: u32,
+        column: u32,
+        key: ElementKey,
+    },
 }
 
 impl InteractionIdentitySegment {
@@ -83,6 +90,15 @@ impl InteractionIdentitySegment {
                 let _: &Arc<str> = file;
                 let _: &Arc<str> = name;
                 true
+            }
+            Self::CanonicalKey {
+                file,
+                line: _,
+                column: _,
+                key,
+            } => {
+                let _: &Arc<str> = file;
+                key.retained_product_is_code_free()
             }
         }
     }
@@ -291,6 +307,22 @@ impl InteractionTargetCatalog {
         element: GlobalElementId,
     ) -> Option<InteractionTargetProvenance> {
         self.transferable.get(&element).cloned()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn target_is_within_canonical_key(
+        &self,
+        element: GlobalElementId,
+        expected: &ElementKey,
+    ) -> bool {
+        self.transferable.get(&element).is_some_and(|provenance| {
+            provenance.path.0.iter().any(|segment| {
+                matches!(
+                    segment,
+                    InteractionIdentitySegment::CanonicalKey { key, .. } if key == expected
+                )
+            })
+        })
     }
 }
 

@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::hash::Hash;
 use std::panic::Location;
 use std::sync::Arc;
 
@@ -18,6 +17,7 @@ use crate::element::{
     ScrollProps, SelectableTextProps, StyledTextProps, SvgIconProps, SvgImageProps, TextProps,
     ViewportSurfaceProps,
 };
+use crate::element_key::CanonicalElementKeyIdentity;
 use crate::elements::{ElementContext, GlobalElementId};
 use crate::interaction_snapshot::InteractionTargetCatalog;
 use crate::view::{View, ViewCx, ViewRenderCore};
@@ -26,6 +26,7 @@ mod activation;
 mod handler;
 mod pressable;
 
+pub use crate::element_key::{ElementKey, IntoElementKey};
 pub use activation::{ActionFailure, ActivateOutcome};
 pub use handler::Listener;
 pub(crate) use handler::{
@@ -52,6 +53,27 @@ pub enum AuthoringError {
     DuplicateViewOccurrence { element: GlobalElementId },
     #[error("element identity {element:?} occurs more than once in one Window publication")]
     DuplicateElementId { element: GlobalElementId },
+    #[error(
+        "duplicate dynamic child key at {file}:{line}:{column}: fingerprint {fingerprint:#018x}, first index {first_index}, duplicate index {duplicate_index}"
+    )]
+    DuplicateElementKey {
+        file: Arc<str>,
+        line: u32,
+        column: u32,
+        fingerprint: u64,
+        first_index: usize,
+        duplicate_index: usize,
+    },
+    #[error(
+        "canonical dynamic child identity collision at {file}:{line}:{column}: requested fingerprint {fingerprint:#018x} conflicts with fingerprint {conflicting_fingerprint:#018x}"
+    )]
+    ElementKeyCollision {
+        file: Arc<str>,
+        line: u32,
+        column: u32,
+        fingerprint: u64,
+        conflicting_fingerprint: u64,
+    },
     #[error("runtime publication {publication:?} has no matching UI product")]
     MissingWindowPublication { publication: WindowPublicationId },
     #[error("unable to reserve storage for another Window UI publication")]
@@ -174,7 +196,9 @@ pub(crate) struct WindowLoweringProduct {
 struct ViewBuildState<'draft> {
     draft: &'draft WindowPublicationDraft,
     current_placements: &'draft HashMap<GlobalElementId, ViewPlacementBinding>,
+    current_key_identities: &'draft HashMap<GlobalElementId, CanonicalElementKeyIdentity>,
     candidate_placements: HashMap<GlobalElementId, ViewPlacementBinding>,
+    candidate_key_identities: HashMap<GlobalElementId, (CanonicalElementKeyIdentity, usize)>,
     attempts: Vec<SealedViewRenderAttempt>,
     active_cores: Vec<ViewRenderCore>,
     pending_handlers: Vec<PendingWindowHandler>,
@@ -188,11 +212,14 @@ impl<'draft> ViewBuildState<'draft> {
     fn new(
         draft: &'draft WindowPublicationDraft,
         current_placements: &'draft HashMap<GlobalElementId, ViewPlacementBinding>,
+        current_key_identities: &'draft HashMap<GlobalElementId, CanonicalElementKeyIdentity>,
     ) -> Self {
         Self {
             draft,
             current_placements,
+            current_key_identities,
             candidate_placements: HashMap::new(),
+            candidate_key_identities: HashMap::new(),
             attempts: Vec::new(),
             active_cores: Vec::new(),
             pending_handlers: Vec::new(),
@@ -207,6 +234,48 @@ impl<'draft> ViewBuildState<'draft> {
         if self.error.is_none() {
             self.error = Some(error);
         }
+    }
+
+    fn admit_key_identity(
+        &mut self,
+        callsite: &'static Location<'static>,
+        element: GlobalElementId,
+        identity: CanonicalElementKeyIdentity,
+        index: usize,
+    ) -> Result<(), AuthoringError> {
+        if let Some(current) = self.current_key_identities.get(&element)
+            && current != &identity
+        {
+            return Err(AuthoringError::ElementKeyCollision {
+                file: Arc::from(callsite.file()),
+                line: callsite.line(),
+                column: callsite.column(),
+                fingerprint: identity.key().fingerprint(),
+                conflicting_fingerprint: current.key().fingerprint(),
+            });
+        }
+        if let Some((existing, first_index)) = self.candidate_key_identities.get(&element) {
+            if existing == &identity {
+                return Err(AuthoringError::DuplicateElementKey {
+                    file: Arc::from(callsite.file()),
+                    line: callsite.line(),
+                    column: callsite.column(),
+                    fingerprint: identity.key().fingerprint(),
+                    first_index: *first_index,
+                    duplicate_index: index,
+                });
+            }
+            return Err(AuthoringError::ElementKeyCollision {
+                file: Arc::from(callsite.file()),
+                line: callsite.line(),
+                column: callsite.column(),
+                fingerprint: identity.key().fingerprint(),
+                conflicting_fingerprint: existing.key().fingerprint(),
+            });
+        }
+        self.candidate_key_identities
+            .insert(element, (identity, index));
+        Ok(())
     }
 }
 
@@ -456,18 +525,23 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
         });
     }
 
-    fn lower_unkeyed_batch_at<T>(
+    fn lower_optional_at<T>(
         &mut self,
         callsite: &'static Location<'static>,
-        value: T,
+        value: Option<T>,
         output: &mut Vec<AnyElement>,
     ) where
         T: IntoElement,
     {
-        let build = &mut *self.build;
-        self.elements.unkeyed_collection_at(callsite, |elements| {
-            ElementLoweringCx::new(elements, build).lower_current(value, output);
-        });
+        match value {
+            Some(value) => {
+                let build = &mut *self.build;
+                self.elements.scope_at(callsite, |elements| {
+                    ElementLoweringCx::new(elements, build).lower_current(value, output);
+                });
+            }
+            None => self.elements.reserve_structural_callsite_at(callsite),
+        }
     }
 
     fn lower_keyed_at<K, T>(
@@ -477,13 +551,79 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
         value: T,
         output: &mut Vec<AnyElement>,
     ) where
-        K: Hash,
+        K: IntoElementKey,
+        T: IntoElement,
+    {
+        let key = key.into_element_key();
+        let Some(prepared) = self.prepare_keyed_at(callsite, key, 0) else {
+            return;
+        };
+        self.lower_prepared_keyed_at(callsite, prepared, value, output);
+    }
+
+    fn lower_keyed_batch_at<I, K, T>(
+        &mut self,
+        callsite: &'static Location<'static>,
+        values: I,
+        output: &mut Vec<AnyElement>,
+    ) where
+        I: IntoIterator<Item = (K, T)>,
+        K: IntoElementKey,
+        T: IntoElement,
+    {
+        let mut prepared = Vec::new();
+        for (index, (key, value)) in values.into_iter().enumerate() {
+            let key = key.into_element_key();
+            let Some(key) = self.prepare_keyed_at(callsite, key, index) else {
+                return;
+            };
+            prepared.push((key, value));
+        }
+        for (key, value) in prepared {
+            self.lower_prepared_keyed_at(callsite, key, value, output);
+            if self.has_failed() {
+                break;
+            }
+        }
+    }
+
+    fn prepare_keyed_at(
+        &mut self,
+        callsite: &'static Location<'static>,
+        key: ElementKey,
+        index: usize,
+    ) -> Option<PreparedElementKey> {
+        let parent = self.elements.root_id();
+        let element = self
+            .elements
+            .canonical_keyed_child_id_at(callsite, key.fingerprint());
+        let identity = CanonicalElementKeyIdentity::new(parent, callsite, key.clone());
+        if let Err(error) =
+            self.build
+                .admit_key_identity(callsite, element, identity.clone(), index)
+        {
+            self.fail(error);
+            return None;
+        }
+        self.elements
+            .record_canonical_key_identity(element, identity);
+        Some(PreparedElementKey { element, key })
+    }
+
+    fn lower_prepared_keyed_at<T>(
+        &mut self,
+        callsite: &'static Location<'static>,
+        prepared: PreparedElementKey,
+        value: T,
+        output: &mut Vec<AnyElement>,
+    ) where
         T: IntoElement,
     {
         let build = &mut *self.build;
-        self.elements.keyed_at(callsite, key, |elements| {
-            ElementLoweringCx::new(elements, build).lower_current(value, output);
-        });
+        self.elements
+            .canonical_keyed_at(callsite, prepared.element, &prepared.key, |elements| {
+                ElementLoweringCx::new(elements, build).lower_current(value, output);
+            });
     }
 
     pub(crate) fn lower_render_once<T>(&mut self, component: T, output: &mut ElementOutput<'_>)
@@ -574,6 +714,11 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
     }
 }
 
+struct PreparedElementKey {
+    element: GlobalElementId,
+    key: ElementKey,
+}
+
 /// A layout- and semantics-transparent explicit multi-root element.
 ///
 /// `View::render` and `RenderOnce::render_once` still return one value. A `Fragment` is that one
@@ -593,6 +738,37 @@ impl Fragment {
 impl Default for Fragment {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// One statically typed choice between two exclusive element branches.
+///
+/// The branch carrier is frame-local and preserves the concrete type of both branches. Switching
+/// branches changes the authored identity below the surrounding structural coordinate, so the old
+/// branch retires before the replacement becomes current.
+#[must_use]
+pub struct EitherElement<A, B> {
+    branch: EitherBranch<A, B>,
+}
+
+enum EitherBranch<A, B> {
+    Left(A),
+    Right(B),
+}
+
+impl<A, B> EitherElement<A, B> {
+    /// Construct the left branch.
+    pub fn left(value: A) -> Self {
+        Self {
+            branch: EitherBranch::Left(value),
+        }
+    }
+
+    /// Construct the right branch.
+    pub fn right(value: B) -> Self {
+        Self {
+            branch: EitherBranch::Right(value),
+        }
     }
 }
 
@@ -648,18 +824,22 @@ pub trait ParentElement: IntoElement {
     }
 
     #[track_caller]
+    /// Append one fixed structural sequence.
+    ///
+    /// Arrays and heterogeneous tuples are accepted because their arity and order are part of the
+    /// parent structure. Runtime-sized or reorderable collections must use
+    /// [`Self::keyed_children`] instead.
     fn children<I>(
         self,
         children: I,
-    ) -> Self::WithChildren<children::Append<Self::Children, children::Batch<I>>>
+    ) -> Self::WithChildren<children::Append<Self::Children, children::Static<I>>>
     where
-        I: IntoIterator,
-        I::Item: IntoElement,
+        I: children::StaticChildren,
     {
         let callsite = Location::caller();
         self.map_children(|previous| children::Append {
             previous,
-            entry: children::Batch {
+            entry: children::Static {
                 callsite,
                 values: children,
             },
@@ -667,13 +847,36 @@ pub trait ParentElement: IntoElement {
     }
 
     #[track_caller]
+    /// Append one explicit zero-or-one structural child.
+    ///
+    /// `None` reserves the structural coordinate for later siblings without publishing a live
+    /// element, placement, handler, observation, or interaction target.
+    fn optional_child<T>(
+        self,
+        child: Option<T>,
+    ) -> Self::WithChildren<children::Append<Self::Children, children::Optional<T>>>
+    where
+        T: IntoElement,
+    {
+        let callsite = Location::caller();
+        self.map_children(|previous| children::Append {
+            previous,
+            entry: children::Optional {
+                callsite,
+                value: child,
+            },
+        })
+    }
+
+    #[track_caller]
+    /// Append one child under a canonical author-owned identity.
     fn keyed_child<K, T>(
         self,
         key: K,
         child: T,
     ) -> Self::WithChildren<children::Append<Self::Children, children::KeyedSingle<K, T>>>
     where
-        K: Hash,
+        K: IntoElementKey,
         T: IntoElement,
     {
         let callsite = Location::caller();
@@ -688,13 +891,18 @@ pub trait ParentElement: IntoElement {
     }
 
     #[track_caller]
+    /// Append one runtime-sized collection whose members have canonical stable identities.
+    ///
+    /// Every key is preflighted before any child is lowered. Duplicate exact keys and distinct keys
+    /// with colliding fingerprints reject the detached candidate without replacing the current
+    /// Window publication.
     fn keyed_children<I, K, T>(
         self,
         children: I,
     ) -> Self::WithChildren<children::Append<Self::Children, children::KeyedBatch<I>>>
     where
         I: IntoIterator<Item = (K, T)>,
-        K: Hash,
+        K: IntoElementKey,
         T: IntoElement,
     {
         let callsite = Location::caller();
@@ -759,6 +967,44 @@ where
         if let Some(elements) = output.begin_fragment() {
             self.children.lower(cx, elements);
         }
+    }
+}
+
+impl<A, B> IntoElement for EitherElement<A, B>
+where
+    A: IntoElement,
+    B: IntoElement,
+{
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl<A, B> Element for EitherElement<A, B>
+where
+    A: IntoElement,
+    B: IntoElement,
+{
+    fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, output: &mut ElementOutput<'_>) {
+        let (namespace, branch): (&'static str, EitherBranch<A, B>) = match self.branch {
+            EitherBranch::Left(value) => {
+                ("fret-ui.either-element.left.v1", EitherBranch::Left(value))
+            }
+            EitherBranch::Right(value) => (
+                "fret-ui.either-element.right.v1",
+                EitherBranch::Right(value),
+            ),
+        };
+        let build = &mut *cx.build;
+        cx.elements.framework_scope(namespace, |elements| {
+            let mut cx = ElementLoweringCx::new(elements, build);
+            match branch {
+                EitherBranch::Left(value) => cx.lower_forward(value, output),
+                EitherBranch::Right(value) => cx.lower_forward(value, output),
+            }
+        });
     }
 }
 
@@ -856,11 +1102,12 @@ pub(crate) fn lower_window_root_at<T>(
     elements: &mut ElementContext<'_>,
     draft: &WindowPublicationDraft,
     current_placements: &HashMap<GlobalElementId, ViewPlacementBinding>,
+    current_key_identities: &HashMap<GlobalElementId, CanonicalElementKeyIdentity>,
 ) -> Result<WindowLoweringProduct, AuthoringError>
 where
     T: IntoElement,
 {
-    let mut build = ViewBuildState::new(draft, current_placements);
+    let mut build = ViewBuildState::new(draft, current_placements, current_key_identities);
     let mut lowered = Vec::new();
     elements.framework_scope("fret-ui.window-root-content.v1", |elements| {
         ElementLoweringCx::new(elements, &mut build).lower_current(value, &mut lowered);
@@ -904,9 +1151,14 @@ pub mod children {
         pub(super) value: T,
     }
 
-    pub struct Batch<I> {
+    pub struct Static<S> {
         pub(super) callsite: &'static Location<'static>,
-        pub(super) values: I,
+        pub(super) values: S,
+    }
+
+    pub struct Optional<T> {
+        pub(super) callsite: &'static Location<'static>,
+        pub(super) value: Option<T>,
     }
 
     pub struct KeyedSingle<K, T> {
@@ -920,15 +1172,40 @@ pub mod children {
         pub(super) values: I,
     }
 
+    mod children_sealed {
+        pub trait Children {}
+        pub trait Entry {}
+    }
+
     /// A frame-local child sequence that can lower into one parent or [`super::Fragment`].
-    pub trait Children {
+    pub trait Children: children_sealed::Children {
         fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, out: &mut Vec<AnyElement>);
     }
 
+    mod static_sealed {
+        pub trait Sealed {}
+    }
+
+    /// A sealed fixed-arity child family accepted by [`super::ParentElement::children`].
+    ///
+    /// Arrays and tuples are supported. Runtime-sized collections and arbitrary iterators must use
+    /// [`super::ParentElement::keyed_children`] instead.
+    pub trait StaticChildren: static_sealed::Sealed {
+        #[doc(hidden)]
+        fn lower_static(
+            self,
+            callsite: &'static Location<'static>,
+            cx: &mut ElementLoweringCx<'_, '_, '_>,
+            out: &mut Vec<AnyElement>,
+        );
+    }
+
     #[doc(hidden)]
-    pub trait Entry {
+    pub trait Entry: children_sealed::Entry {
         fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, out: &mut Vec<AnyElement>);
     }
+
+    impl children_sealed::Children for Empty {}
 
     impl Children for Empty {
         fn lower(self, _cx: &mut ElementLoweringCx<'_, '_, '_>, _out: &mut Vec<AnyElement>) {}
@@ -947,6 +1224,15 @@ pub mod children {
         }
     }
 
+    impl<C, E> children_sealed::Children for Append<C, E>
+    where
+        C: Children,
+        E: Entry,
+    {
+    }
+
+    impl<T> children_sealed::Entry for Single<T> where T: IntoElement {}
+
     impl<T> Entry for Single<T>
     where
         T: IntoElement,
@@ -956,24 +1242,38 @@ pub mod children {
         }
     }
 
-    impl<I> Entry for Batch<I>
+    impl<S> children_sealed::Entry for Static<S> where S: StaticChildren {}
+
+    impl<S> Entry for Static<S>
     where
-        I: IntoIterator,
-        I::Item: IntoElement,
+        S: StaticChildren,
     {
         fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, out: &mut Vec<AnyElement>) {
-            for value in self.values {
-                cx.lower_unkeyed_batch_at(self.callsite, value, out);
-                if cx.has_failed() {
-                    break;
-                }
-            }
+            self.values.lower_static(self.callsite, cx, out);
         }
+    }
+
+    impl<T> children_sealed::Entry for Optional<T> where T: IntoElement {}
+
+    impl<T> Entry for Optional<T>
+    where
+        T: IntoElement,
+    {
+        fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, out: &mut Vec<AnyElement>) {
+            cx.lower_optional_at(self.callsite, self.value, out);
+        }
+    }
+
+    impl<K, T> children_sealed::Entry for KeyedSingle<K, T>
+    where
+        K: IntoElementKey,
+        T: IntoElement,
+    {
     }
 
     impl<K, T> Entry for KeyedSingle<K, T>
     where
-        K: Hash,
+        K: IntoElementKey,
         T: IntoElement,
     {
         fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, out: &mut Vec<AnyElement>) {
@@ -981,19 +1281,81 @@ pub mod children {
         }
     }
 
+    impl<I, K, T> children_sealed::Entry for KeyedBatch<I>
+    where
+        I: IntoIterator<Item = (K, T)>,
+        K: IntoElementKey,
+        T: IntoElement,
+    {
+    }
+
     impl<I, K, T> Entry for KeyedBatch<I>
     where
         I: IntoIterator<Item = (K, T)>,
-        K: Hash,
+        K: IntoElementKey,
         T: IntoElement,
     {
         fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, out: &mut Vec<AnyElement>) {
-            for (key, value) in self.values {
-                cx.lower_keyed_at(self.callsite, key, value, out);
+            cx.lower_keyed_batch_at(self.callsite, self.values, out);
+        }
+    }
+
+    impl<T, const N: usize> static_sealed::Sealed for [T; N] where T: IntoElement {}
+
+    impl<T, const N: usize> StaticChildren for [T; N]
+    where
+        T: IntoElement,
+    {
+        fn lower_static(
+            self,
+            callsite: &'static Location<'static>,
+            cx: &mut ElementLoweringCx<'_, '_, '_>,
+            out: &mut Vec<AnyElement>,
+        ) {
+            for value in self {
+                cx.lower_at(callsite, value, out);
                 if cx.has_failed() {
                     break;
                 }
             }
         }
     }
+
+    macro_rules! impl_static_tuple {
+        ($($name:ident),+ $(,)?) => {
+            impl<$($name),+> static_sealed::Sealed for ($($name,)+)
+            where
+                $($name: IntoElement,)+
+            {}
+
+            impl<$($name),+> StaticChildren for ($($name,)+)
+            where
+                $($name: IntoElement,)+
+            {
+                #[allow(non_snake_case)]
+                fn lower_static(
+                    self,
+                    callsite: &'static Location<'static>,
+                    cx: &mut ElementLoweringCx<'_, '_, '_>,
+                    out: &mut Vec<AnyElement>,
+                ) {
+                    let ($($name,)+) = self;
+                    $(
+                        if !cx.has_failed() {
+                            cx.lower_at(callsite, $name, out);
+                        }
+                    )+
+                }
+            }
+        };
+    }
+
+    impl_static_tuple!(A);
+    impl_static_tuple!(A, B);
+    impl_static_tuple!(A, B, C);
+    impl_static_tuple!(A, B, C, D);
+    impl_static_tuple!(A, B, C, D, E);
+    impl_static_tuple!(A, B, C, D, E, F);
+    impl_static_tuple!(A, B, C, D, E, F, G);
+    impl_static_tuple!(A, B, C, D, E, F, G, H);
 }

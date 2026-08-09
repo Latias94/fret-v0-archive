@@ -17,6 +17,11 @@ NEGATIVE_CASES = (
     ("action_context_app_mut", "E0599", "app_mut"),
     ("action_context_deref", "E0614", "ActionCx"),
     ("action_context_new_entity", "E0599", "try_new_entity"),
+    ("arbitrary_hash_element_key", "E0277", "IntoElementKey"),
+    ("children_mapped_iterator", "E0277", "StaticChildren"),
+    ("children_vec", "E0277", "StaticChildren"),
+    ("custom_element_key_input", "E0277", "Sealed"),
+    ("custom_static_children", "E0277", "Sealed"),
     ("handler_invocation_context_app_mut", "E0599", "app_mut"),
     ("stateless_action_context_app_mut", "E0599", "app_mut"),
     (
@@ -56,6 +61,7 @@ NEGATIVE_CASES = (
     ),
     ("overlap", "E0119", "ConflictingElement"),
     ("multiple_roots", "E0277", "IntoElement"),
+    ("option_into_element", "E0277", "IntoElement"),
     ("component_app_mut", "E0599", "app_mut"),
     ("component_deref", "E0614", "ComponentCx"),
     ("component_element_context", "E0599", "elements"),
@@ -106,6 +112,9 @@ NEGATIVE_CASES = (
 )
 
 POSITIVE_CASES = (
+    "conditional_children_contract",
+    "keyed_children_contract",
+    "static_children_contract",
     "stateless_action_contract",
     "stateful_action_failure_contract",
     "update_new_entity",

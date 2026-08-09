@@ -27,6 +27,7 @@ mod component;
 pub mod declarative;
 mod drag_route;
 pub mod element;
+mod element_key;
 pub mod elements;
 pub mod focus_visible;
 mod frame_cx;
@@ -79,7 +80,8 @@ pub mod window_subscription;
 pub(crate) mod windowed_surface_host;
 
 pub use authoring::{
-    ActionFailure, ActivateOutcome, AuthoringError, Fragment, IntoElement, ParentElement,
+    ActionFailure, ActivateOutcome, AuthoringError, EitherElement, ElementKey, Fragment,
+    IntoElement, ParentElement,
 };
 pub use component::{ComponentCx, RenderOnce, StatelessActionCx};
 pub use elements::{ElementContext, ElementContextAccess, ElementRuntime, GlobalElementId};

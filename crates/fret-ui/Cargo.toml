@@ -15,6 +15,7 @@ default = []
 diagnostics = []
 
 [dependencies]
+blake3.workspace = true
 fret-core = { version = "0.1.0", path = "../fret-core" }
 fret-perf = { version = "0.1.0", path = "../fret-perf" }
 fret-runtime = { version = "0.1.0", path = "../fret-runtime" }

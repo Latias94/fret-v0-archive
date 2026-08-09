@@ -1,5 +1,6 @@
 use fret::authoring::{
-    ActionFailure, ActivateOutcome, AuthoringError, Fragment, ParentElement,
+    ActionFailure, ActivateOutcome, AuthoringError, EitherElement, ElementKey, Fragment,
+    ParentElement,
 };
 use fret::sources::{ByteChannelSender, byte_channel};
 use fret::{
@@ -75,10 +76,17 @@ fn entity_view_is_direct_element(entity: Entity<ExampleView>) -> impl IntoElemen
 
 #[allow(dead_code)]
 fn facade_only_composition(entity: Entity<ExampleView>) -> impl IntoElement {
+    let branch: EitherElement<&'static str, &'static str> = EitherElement::left("conditional leaf");
     Fragment::new()
         .child(entity)
         .child(Badge)
-        .keyed_child("footer", "fragment leaf")
+        .children(("fixed one", "fixed two"))
+        .keyed_child(
+            ElementKey::from_stable_bytes("fixture.facade", b"footer"),
+            "fragment leaf",
+        )
+        .optional_child(Some("optional leaf"))
+        .child(branch)
 }
 
 #[allow(dead_code)]

@@ -1,0 +1,678 @@
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use fret_core::{AppWindowId, Point, Px, Rect, Size};
+use fret_runtime::resource::ScopeKey;
+use fret_runtime::window_publication::{ViewPlacementId, WindowPublicationError};
+use fret_runtime::{Application, Entity};
+
+use super::{WindowUiPublication, WindowUiRuntime};
+use crate::action::ActivateReason;
+use crate::authoring::{
+    ActivateOutcome, AuthoringError, EitherElement, Fragment, ParentElement, pressable,
+};
+use crate::element::{PressableProps, TextProps};
+use crate::element_key::IntoElementKey;
+use crate::{ComponentCx, ElementKey, GlobalElementId, IntoElement, RenderOnce, View, ViewCx};
+
+const WINDOW_KEY: ScopeKey = ScopeKey::from_u128(0x8a_c11d_0001);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ViewCoordinate {
+    element: GlobalElementId,
+    placement: ViewPlacementId,
+}
+
+fn setup() -> (Application, AppWindowId, WindowUiRuntime, Rect) {
+    let mut app = Application::new();
+    let window = AppWindowId::default();
+    let scope = app
+        .create_window_scope(WINDOW_KEY, "authoring composition", None)
+        .unwrap();
+    app.bind_platform_window(window, scope).unwrap();
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(640.0), Px(480.0)),
+    );
+    let windows = WindowUiRuntime::attach(&mut app).unwrap();
+    (app, window, windows, bounds)
+}
+
+fn current_product<'a>(
+    windows: &'a WindowUiRuntime,
+    app: &Application,
+    window: AppWindowId,
+) -> &'a WindowUiPublication {
+    windows.current_product(app, window).unwrap().unwrap()
+}
+
+fn coordinate_for_key(
+    product: &WindowUiPublication,
+    expected: impl IntoElementKey,
+) -> ViewCoordinate {
+    let expected = expected.into_element_key();
+    let element = product
+        ._element_state
+        .canonical_key_identities()
+        .iter()
+        .find_map(|(element, identity)| (identity.key() == &expected).then_some(*element))
+        .expect("the current publication retains the expected canonical key");
+    let placement = product
+        .placements
+        .get(&element)
+        .expect("the canonical keyed Entity has one placement")
+        .placement;
+    ViewCoordinate { element, placement }
+}
+
+fn coordinate_for_entity<V: 'static>(
+    product: &WindowUiPublication,
+    entity: &Entity<V>,
+) -> Option<ViewCoordinate> {
+    product.placements.iter().find_map(|(element, binding)| {
+        (binding.entity == entity.id()).then_some(ViewCoordinate {
+            element: *element,
+            placement: binding.placement,
+        })
+    })
+}
+
+fn keyed_coordinates(
+    product: &WindowUiPublication,
+    keys: &[&'static str],
+) -> HashMap<&'static str, ViewCoordinate> {
+    keys.iter()
+        .copied()
+        .map(|key| (key, coordinate_for_key(product, key)))
+        .collect()
+}
+
+fn focus_first_pressable(
+    windows: &mut WindowUiRuntime,
+    app: &Application,
+    window: AppWindowId,
+) -> GlobalElementId {
+    let product = windows.current_product_mut(app, window).unwrap().unwrap();
+    let (node, element) = product
+        .candidate
+        .frame
+        .instances
+        .iter()
+        .find_map(|(node, record)| {
+            matches!(
+                record.instance,
+                crate::declarative::frame::ElementInstance::Pressable(_)
+            )
+            .then_some((node, record.element))
+        })
+        .expect("the current publication contains a Pressable");
+    product.candidate.tree.set_focus(Some(node));
+    element
+}
+
+fn current_focus_element(
+    windows: &WindowUiRuntime,
+    app: &Application,
+    window: AppWindowId,
+) -> Option<GlobalElementId> {
+    let product = current_product(windows, app, window);
+    product
+        .candidate
+        .tree
+        .focus()
+        .and_then(|node| product.candidate.tree.node_element_record(node))
+        .map(|record| record.element())
+}
+
+struct KeyedChild {
+    label: &'static str,
+    activations: u32,
+}
+
+impl View for KeyedChild {
+    fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        pressable(PressableProps::default())
+            .on_activate(cx.listener(|child, _reason, _cx| {
+                child.activations += 1;
+                Ok(ActivateOutcome::none())
+            }))
+            .child(TextProps::new(self.label))
+    }
+}
+
+fn invoke_keyed_activation(
+    windows: &WindowUiRuntime,
+    app: &mut Application,
+    window: AppWindowId,
+    key: impl IntoElementKey,
+) {
+    let key = key.into_element_key();
+    let (target, binding) = {
+        let product = current_product(windows, app, window);
+        product
+            .candidate
+            .frame
+            .instances
+            .iter()
+            .find_map(|(node, record)| {
+                (matches!(
+                    record.instance,
+                    crate::declarative::frame::ElementInstance::Pressable(_)
+                ) && product
+                    .interaction_targets
+                    .target_is_within_canonical_key(record.element, &key))
+                .then(|| {
+                    (
+                        record.element,
+                        product
+                            .candidate
+                            .tree
+                            .activation_handler_for_node(node)
+                            .expect("the keyed Pressable has a sealed activation handler"),
+                    )
+                })
+            })
+            .expect("the canonical key has one current Pressable handler")
+    };
+
+    let outcome = binding
+        .invoke_activate(app, window, target, ActivateReason::Pointer)
+        .expect("the current keyed handler must admit its exact target")
+        .expect("the keyed listener must return a successful outcome");
+    drop(outcome);
+}
+
+#[derive(Clone)]
+struct KeyedItem {
+    key: &'static str,
+    child: Entity<KeyedChild>,
+}
+
+struct KeyedList {
+    items: Vec<KeyedItem>,
+}
+
+impl View for KeyedList {
+    fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        let items = self
+            .items
+            .iter()
+            .map(|item| (item.key, item.child.clone()))
+            .collect::<Vec<_>>();
+        Fragment::new().keyed_children(items)
+    }
+}
+
+#[test]
+fn keyed_entity_insert_remove_and_reorder_preserve_survivor_identity() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let a = app
+        .new_entity(KeyedChild {
+            label: "a",
+            activations: 0,
+        })
+        .unwrap();
+    let b = app
+        .new_entity(KeyedChild {
+            label: "b",
+            activations: 0,
+        })
+        .unwrap();
+    let c = app
+        .new_entity(KeyedChild {
+            label: "c",
+            activations: 0,
+        })
+        .unwrap();
+    let item = |key, child| KeyedItem { key, child };
+    let list = app
+        .new_entity(KeyedList {
+            items: vec![item("b", b.clone()), item("c", c.clone())],
+        })
+        .unwrap();
+
+    windows
+        .publish_window(&mut app, window, bounds, "keyed-list", list.clone())
+        .unwrap();
+    let initial = keyed_coordinates(current_product(&windows, &app, window), &["b", "c"]);
+    let focused = focus_first_pressable(&mut windows, &app, window);
+
+    list.update(&mut app, |list, _cx| {
+        list.items = vec![
+            item("a", a.clone()),
+            item("b", b.clone()),
+            item("c", c.clone()),
+        ];
+    })
+    .unwrap();
+    windows
+        .publish_window(&mut app, window, bounds, "keyed-list", list.clone())
+        .unwrap();
+    let inserted = keyed_coordinates(current_product(&windows, &app, window), &["a", "b", "c"]);
+    assert_eq!(inserted["b"], initial["b"]);
+    assert_eq!(inserted["c"], initial["c"]);
+    assert_eq!(current_focus_element(&windows, &app, window), Some(focused));
+
+    list.update(&mut app, |list, _cx| {
+        list.items = vec![
+            item("c", c.clone()),
+            item("b", b.clone()),
+            item("a", a.clone()),
+        ];
+    })
+    .unwrap();
+    windows
+        .publish_window(&mut app, window, bounds, "keyed-list", list.clone())
+        .unwrap();
+    let reordered_all =
+        keyed_coordinates(current_product(&windows, &app, window), &["c", "b", "a"]);
+    assert_eq!(reordered_all["a"], inserted["a"]);
+    assert_eq!(reordered_all["b"], inserted["b"]);
+    assert_eq!(reordered_all["c"], inserted["c"]);
+    invoke_keyed_activation(&windows, &mut app, window, "b");
+    assert_eq!(a.read(&app, |child| child.activations).unwrap(), 0);
+    assert_eq!(b.read(&app, |child| child.activations).unwrap(), 1);
+    assert_eq!(c.read(&app, |child| child.activations).unwrap(), 0);
+
+    list.update(&mut app, |list, _cx| {
+        list.items = vec![item("a", a.clone()), item("c", c.clone())];
+    })
+    .unwrap();
+    windows
+        .publish_window(&mut app, window, bounds, "keyed-list", list.clone())
+        .unwrap();
+    let removed = keyed_coordinates(current_product(&windows, &app, window), &["a", "c"]);
+    assert_eq!(removed["a"], reordered_all["a"]);
+    assert_eq!(removed["c"], reordered_all["c"]);
+    assert!(matches!(
+        app.view_placement_rank(initial["b"].placement),
+        Err(WindowPublicationError::StalePlacement { .. })
+    ));
+
+    list.update(&mut app, |list, _cx| {
+        list.items = vec![item("c", c.clone()), item("a", a.clone())];
+    })
+    .unwrap();
+    windows
+        .publish_window(&mut app, window, bounds, "keyed-list", list.clone())
+        .unwrap();
+    let reordered = keyed_coordinates(current_product(&windows, &app, window), &["c", "a"]);
+    assert_eq!(reordered["a"], removed["a"]);
+    assert_eq!(reordered["c"], removed["c"]);
+
+    list.update(&mut app, |list, _cx| {
+        list.items = vec![
+            item("c", c.clone()),
+            item("b", b.clone()),
+            item("a", a.clone()),
+        ];
+    })
+    .unwrap();
+    windows
+        .publish_window(&mut app, window, bounds, "keyed-list", list.clone())
+        .unwrap();
+    let reinserted = keyed_coordinates(current_product(&windows, &app, window), &["c", "b", "a"]);
+    assert_eq!(reinserted["b"].element, initial["b"].element);
+    assert_ne!(reinserted["b"].placement, initial["b"].placement);
+    assert_eq!(reinserted["a"], reordered["a"]);
+    assert_eq!(reinserted["c"], reordered["c"]);
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+struct CountingChild {
+    renders: Rc<Cell<u32>>,
+}
+
+impl RenderOnce for CountingChild {
+    fn render_once(self, _cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
+        self.renders.set(self.renders.get() + 1);
+        TextProps::new("counted")
+    }
+}
+
+fn publish_baseline(
+    app: &mut Application,
+    windows: &mut WindowUiRuntime,
+    window: AppWindowId,
+    bounds: Rect,
+) -> fret_runtime::window_publication::WindowPublicationId {
+    windows
+        .publish_window(
+            app,
+            window,
+            bounds,
+            "key-preflight",
+            TextProps::new("baseline"),
+        )
+        .unwrap()
+}
+
+#[test]
+fn duplicate_keys_fail_before_child_lowering_and_preserve_current_head() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let current = publish_baseline(&mut app, &mut windows, window, bounds);
+    let renders = Rc::new(Cell::new(0));
+    let error = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "key-preflight",
+            Fragment::new().keyed_children(vec![
+                (
+                    "duplicate",
+                    CountingChild {
+                        renders: renders.clone(),
+                    },
+                ),
+                (
+                    "duplicate",
+                    CountingChild {
+                        renders: renders.clone(),
+                    },
+                ),
+            ]),
+        )
+        .unwrap_err();
+
+    match error {
+        AuthoringError::DuplicateElementKey {
+            file,
+            line,
+            column,
+            fingerprint,
+            first_index,
+            duplicate_index,
+        } => {
+            assert!(file.ends_with("authoring_composition_tests.rs"));
+            assert!(line > 0);
+            assert!(column > 0);
+            assert_eq!(fingerprint, "duplicate".into_element_key().fingerprint());
+            assert_eq!(first_index, 0);
+            assert_eq!(duplicate_index, 1);
+        }
+        other => panic!("expected duplicate ElementKey failure, got {other:?}"),
+    }
+    assert_eq!(renders.get(), 0);
+    assert_eq!(current_product(&windows, &app, window).id, current);
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn colliding_keys_in_one_batch_fail_before_child_lowering() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let current = publish_baseline(&mut app, &mut windows, window, bounds);
+    let renders = Rc::new(Cell::new(0));
+    let first = ElementKey::from_stable_bytes("tests.collision", [1])
+        .with_fingerprint_for_test(0xdead_beef);
+    let second = ElementKey::from_stable_bytes("tests.collision", [2])
+        .with_fingerprint_for_test(0xdead_beef);
+    let error = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "key-preflight",
+            Fragment::new().keyed_children(vec![
+                (
+                    first,
+                    CountingChild {
+                        renders: renders.clone(),
+                    },
+                ),
+                (
+                    second,
+                    CountingChild {
+                        renders: renders.clone(),
+                    },
+                ),
+            ]),
+        )
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        AuthoringError::ElementKeyCollision {
+            fingerprint: 0xdead_beef,
+            conflicting_fingerprint: 0xdead_beef,
+            ..
+        }
+    ));
+    assert_eq!(renders.get(), 0);
+    assert_eq!(current_product(&windows, &app, window).id, current);
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+fn colliding_key_root(key: ElementKey, renders: Rc<Cell<u32>>) -> impl IntoElement {
+    Fragment::new().keyed_child(key, CountingChild { renders })
+}
+
+#[test]
+fn cross_publication_key_collision_preserves_the_previous_product() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let renders = Rc::new(Cell::new(0));
+    let first = ElementKey::from_stable_bytes("tests.cross-frame", [1])
+        .with_fingerprint_for_test(0x1234_5678);
+    let current = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "cross-frame-collision",
+            colliding_key_root(first, renders.clone()),
+        )
+        .unwrap();
+    assert_eq!(renders.get(), 1);
+    app.advance_frame();
+    windows
+        .current_product_mut(&app, window)
+        .unwrap()
+        .unwrap()
+        ._element_state
+        .prepare_detached_for_frame(app.frame_id())
+        .resume_primary_if_panicked();
+
+    let second = ElementKey::from_stable_bytes("tests.cross-frame", [2])
+        .with_fingerprint_for_test(0x1234_5678);
+    let error = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "cross-frame-collision",
+            colliding_key_root(second, renders.clone()),
+        )
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        AuthoringError::ElementKeyCollision {
+            fingerprint: 0x1234_5678,
+            conflicting_fingerprint: 0x1234_5678,
+            ..
+        }
+    ));
+    assert_eq!(renders.get(), 1);
+    assert_eq!(current_product(&windows, &app, window).id, current);
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+struct ConditionalChild(&'static str);
+
+impl View for ConditionalChild {
+    fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        TextProps::new(self.0)
+    }
+}
+
+struct OptionalParent {
+    optional: Option<Entity<ConditionalChild>>,
+    tail: Entity<ConditionalChild>,
+}
+
+impl View for OptionalParent {
+    fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        Fragment::new()
+            .optional_child(self.optional.clone())
+            .child(self.tail.clone())
+    }
+}
+
+#[test]
+fn optional_child_has_no_phantom_placement_and_does_not_shift_later_siblings() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let optional = app.new_entity(ConditionalChild("optional")).unwrap();
+    let tail = app.new_entity(ConditionalChild("tail")).unwrap();
+    let parent = app
+        .new_entity(OptionalParent {
+            optional: Some(optional.clone()),
+            tail: tail.clone(),
+        })
+        .unwrap();
+
+    windows
+        .publish_window(&mut app, window, bounds, "optional", parent.clone())
+        .unwrap();
+    let first_optional =
+        coordinate_for_entity(current_product(&windows, &app, window), &optional).unwrap();
+    let first_tail = coordinate_for_entity(current_product(&windows, &app, window), &tail).unwrap();
+
+    parent
+        .update(&mut app, |parent, _cx| parent.optional = None)
+        .unwrap();
+    windows
+        .publish_window(&mut app, window, bounds, "optional", parent.clone())
+        .unwrap();
+    let without_optional = current_product(&windows, &app, window);
+    assert_eq!(coordinate_for_entity(without_optional, &optional), None);
+    assert_eq!(
+        coordinate_for_entity(without_optional, &tail),
+        Some(first_tail)
+    );
+    assert!(matches!(
+        app.view_placement_rank(first_optional.placement),
+        Err(WindowPublicationError::StalePlacement { .. })
+    ));
+
+    parent
+        .update(&mut app, |parent, _cx| {
+            parent.optional = Some(optional.clone());
+        })
+        .unwrap();
+    windows
+        .publish_window(&mut app, window, bounds, "optional", parent.clone())
+        .unwrap();
+    let restored_optional =
+        coordinate_for_entity(current_product(&windows, &app, window), &optional).unwrap();
+    assert_eq!(restored_optional.element, first_optional.element);
+    assert_ne!(restored_optional.placement, first_optional.placement);
+    assert_eq!(
+        coordinate_for_entity(current_product(&windows, &app, window), &tail),
+        Some(first_tail)
+    );
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+struct LeftChild;
+
+impl View for LeftChild {
+    fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        TextProps::new("left")
+    }
+}
+
+struct RightChild;
+
+impl View for RightChild {
+    fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        TextProps::new("right")
+    }
+}
+
+struct EitherParent {
+    show_left: bool,
+    left: Entity<LeftChild>,
+    right: Entity<RightChild>,
+    tail: Entity<ConditionalChild>,
+}
+
+impl View for EitherParent {
+    fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        let branch = if self.show_left {
+            EitherElement::left(self.left.clone())
+        } else {
+            EitherElement::right(self.right.clone())
+        };
+        Fragment::new().child(branch).child(self.tail.clone())
+    }
+}
+
+#[test]
+fn either_branch_switch_retires_the_old_branch_without_shifting_the_tail() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let left = app.new_entity(LeftChild).unwrap();
+    let right = app.new_entity(RightChild).unwrap();
+    let tail = app.new_entity(ConditionalChild("tail")).unwrap();
+    let parent = app
+        .new_entity(EitherParent {
+            show_left: true,
+            left: left.clone(),
+            right: right.clone(),
+            tail: tail.clone(),
+        })
+        .unwrap();
+
+    windows
+        .publish_window(&mut app, window, bounds, "either", parent.clone())
+        .unwrap();
+    let first_left = coordinate_for_entity(current_product(&windows, &app, window), &left).unwrap();
+    let first_tail = coordinate_for_entity(current_product(&windows, &app, window), &tail).unwrap();
+
+    parent
+        .update(&mut app, |parent, _cx| parent.show_left = false)
+        .unwrap();
+    windows
+        .publish_window(&mut app, window, bounds, "either", parent.clone())
+        .unwrap();
+    let right_coordinate =
+        coordinate_for_entity(current_product(&windows, &app, window), &right).unwrap();
+    assert_ne!(right_coordinate.element, first_left.element);
+    assert_eq!(
+        coordinate_for_entity(current_product(&windows, &app, window), &left),
+        None
+    );
+    assert_eq!(
+        coordinate_for_entity(current_product(&windows, &app, window), &tail),
+        Some(first_tail)
+    );
+    assert!(matches!(
+        app.view_placement_rank(first_left.placement),
+        Err(WindowPublicationError::StalePlacement { .. })
+    ));
+
+    parent
+        .update(&mut app, |parent, _cx| parent.show_left = true)
+        .unwrap();
+    windows
+        .publish_window(&mut app, window, bounds, "either", parent.clone())
+        .unwrap();
+    let restored_left =
+        coordinate_for_entity(current_product(&windows, &app, window), &left).unwrap();
+    assert_eq!(restored_left.element, first_left.element);
+    assert_ne!(restored_left.placement, first_left.placement);
+    assert_eq!(
+        coordinate_for_entity(current_product(&windows, &app, window), &tail),
+        Some(first_tail)
+    );
+    assert!(matches!(
+        app.view_placement_rank(right_coordinate.placement),
+        Err(WindowPublicationError::StalePlacement { .. })
+    ));
+
+    windows.shutdown(&mut app).unwrap();
+}

@@ -132,7 +132,10 @@ struct PanickingView {
     entered: Rc<Cell<bool>>,
 }
 
-struct RenderOnceLabel(&'static str);
+struct CountingRenderOnceLabel {
+    label: &'static str,
+    renders: Rc<Cell<u32>>,
+}
 
 struct MissingAdvancedRoot;
 
@@ -194,9 +197,10 @@ impl Element for NestedDuplicateIds {
     }
 }
 
-impl RenderOnce for RenderOnceLabel {
+impl RenderOnce for CountingRenderOnceLabel {
     fn render_once(self, _cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
-        TextProps::new(self.0)
+        self.renders.set(self.renders.get() + 1);
+        TextProps::new(self.label)
     }
 }
 
@@ -430,7 +434,10 @@ fn static_svg_window_product_remains_restart_only_until_pointer_provenance_close
     windows.shutdown(&mut app).unwrap();
 }
 
-fn assert_duplicate_candidate_preserves_current_publication(root: impl IntoElement) {
+fn assert_candidate_failure_preserves_current_publication(
+    root: impl IntoElement,
+    assert_error: impl FnOnce(AuthoringError),
+) {
     let (mut app, window, mut windows, bounds) = setup();
     windows
         .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
@@ -441,7 +448,7 @@ fn assert_duplicate_candidate_preserves_current_publication(root: impl IntoEleme
         .publish_window(&mut app, window, bounds, "root", root)
         .unwrap_err();
 
-    assert!(matches!(error, AuthoringError::DuplicateElementId { .. }));
+    assert_error(error);
     assert_eq!(
         windows.current_snapshot(&app, window).unwrap(),
         Some(before)
@@ -451,23 +458,54 @@ fn assert_duplicate_candidate_preserves_current_publication(root: impl IntoEleme
 
 #[test]
 fn duplicate_keyed_leaf_is_rejected_before_detached_mount_mutates_state() {
-    assert_duplicate_candidate_preserves_current_publication(Fragment::new().keyed_children([
-        ("duplicate", TextProps::new("first")),
-        ("duplicate", TextProps::new("second")),
-    ]));
+    assert_candidate_failure_preserves_current_publication(
+        Fragment::new().keyed_children([
+            ("duplicate", TextProps::new("first")),
+            ("duplicate", TextProps::new("second")),
+        ]),
+        |error| {
+            assert!(matches!(
+                error,
+                AuthoringError::DuplicateElementKey {
+                    first_index: 0,
+                    duplicate_index: 1,
+                    ..
+                }
+            ));
+        },
+    );
 }
 
 #[test]
 fn duplicate_keyed_render_once_output_is_rejected_before_detached_mount_mutates_state() {
-    assert_duplicate_candidate_preserves_current_publication(Fragment::new().keyed_children([
-        ("duplicate", RenderOnceLabel("first")),
-        ("duplicate", RenderOnceLabel("second")),
-    ]));
+    let renders = Rc::new(Cell::new(0));
+    assert_candidate_failure_preserves_current_publication(
+        Fragment::new().keyed_children([
+            (
+                "duplicate",
+                CountingRenderOnceLabel {
+                    label: "first",
+                    renders: renders.clone(),
+                },
+            ),
+            (
+                "duplicate",
+                CountingRenderOnceLabel {
+                    label: "second",
+                    renders: renders.clone(),
+                },
+            ),
+        ]),
+        |error| assert!(matches!(error, AuthoringError::DuplicateElementKey { .. })),
+    );
+    assert_eq!(renders.get(), 0);
 }
 
 #[test]
 fn nested_duplicate_ids_are_rejected_before_detached_mount_mutates_state() {
-    assert_duplicate_candidate_preserves_current_publication(NestedDuplicateIds);
+    assert_candidate_failure_preserves_current_publication(NestedDuplicateIds, |error| {
+        assert!(matches!(error, AuthoringError::DuplicateElementId { .. }));
+    });
 }
 
 #[test]
@@ -514,24 +552,25 @@ fn multiple_advanced_outputs_are_rejected_without_replacing_the_current_publicat
 }
 
 #[test]
-fn fallible_batch_stops_consuming_after_the_first_error() {
+fn static_batch_stops_lowering_after_the_first_error() {
     let (mut app, window, mut windows, bounds) = setup();
     windows
         .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
         .unwrap();
     let before = windows.current_snapshot(&app, window).unwrap().unwrap();
-    let consumed = Rc::new(Cell::new(0_u32));
-    let values = {
-        let consumed = consumed.clone();
-        (0..3).map(move |index| {
-            consumed.set(consumed.get() + 1);
-            if index == 1 {
-                Err(AuthoringError::ComponentOutsideView)
-            } else {
-                Ok(TextProps::new(format!("item:{index}")))
-            }
-        })
-    };
+    let first_renders = Rc::new(Cell::new(0_u32));
+    let third_renders = Rc::new(Cell::new(0_u32));
+    let values = [
+        Ok(CountingRenderOnceLabel {
+            label: "first",
+            renders: first_renders.clone(),
+        }),
+        Err(AuthoringError::ComponentOutsideView),
+        Ok(CountingRenderOnceLabel {
+            label: "third",
+            renders: third_renders.clone(),
+        }),
+    ];
 
     let error = windows
         .publish_window(
@@ -544,7 +583,8 @@ fn fallible_batch_stops_consuming_after_the_first_error() {
         .unwrap_err();
 
     assert!(matches!(error, AuthoringError::ComponentOutsideView));
-    assert_eq!(consumed.get(), 2);
+    assert_eq!(first_renders.get(), 1);
+    assert_eq!(third_renders.get(), 0);
     assert_eq!(
         windows.current_snapshot(&app, window).unwrap(),
         Some(before)
@@ -559,14 +599,21 @@ fn fallible_child_stops_consuming_later_child_entries() {
         .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
         .unwrap();
     let before = windows.current_snapshot(&app, window).unwrap().unwrap();
-    let consumed = Rc::new(Cell::new(0_u32));
-    let values = {
-        let consumed = consumed.clone();
-        (0..3).map(move |index| {
-            consumed.set(consumed.get() + 1);
-            TextProps::new(format!("item:{index}"))
-        })
-    };
+    let later_renders = Rc::new(Cell::new(0_u32));
+    let values = [
+        CountingRenderOnceLabel {
+            label: "first",
+            renders: later_renders.clone(),
+        },
+        CountingRenderOnceLabel {
+            label: "second",
+            renders: later_renders.clone(),
+        },
+        CountingRenderOnceLabel {
+            label: "third",
+            renders: later_renders.clone(),
+        },
+    ];
 
     let error = windows
         .publish_window(
@@ -581,7 +628,7 @@ fn fallible_child_stops_consuming_later_child_entries() {
         .unwrap_err();
 
     assert!(matches!(error, AuthoringError::ComponentOutsideView));
-    assert_eq!(consumed.get(), 0);
+    assert_eq!(later_renders.get(), 0);
     assert_eq!(
         windows.current_snapshot(&app, window).unwrap(),
         Some(before)
@@ -621,7 +668,7 @@ fn fallible_keyed_batch_stops_consuming_after_the_first_error() {
         .unwrap_err();
 
     assert!(matches!(error, AuthoringError::ComponentOutsideView));
-    assert_eq!(consumed.get(), 2);
+    assert_eq!(consumed.get(), 3);
     assert_eq!(
         windows.current_snapshot(&app, window).unwrap(),
         Some(before)

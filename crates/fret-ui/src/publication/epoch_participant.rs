@@ -1040,6 +1040,7 @@ impl WindowUiRuntime {
         let draft = app.begin_extension_window_ui_reconstruction_publication(authority, target)?;
         let replacement = draft.id();
         let empty_placements = std::collections::HashMap::new();
+        let empty_key_identities = std::collections::HashMap::new();
         let cleanup_guard = draft.sibling_cleanup_guard()?;
         let mut build = build_detached_window_ui(
             app,
@@ -1051,6 +1052,7 @@ impl WindowUiRuntime {
             cleanup_guard,
             root,
             &empty_placements,
+            &empty_key_identities,
         )?;
         let (attempts, pending_handlers, pending_subscriptions, handler_advertisements) =
             build.take_runtime_parts();

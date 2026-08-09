@@ -40,10 +40,10 @@ struct ParentView {
 
 impl View for ParentView {
     fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
-        let tearout = self.show_tearout.then(|| ("tearout", self.tearout.clone()));
+        let tearout = self.show_tearout.then(|| self.tearout.clone());
         Fragment::new()
             .keyed_child("stationary", self.stationary.clone())
-            .keyed_children(tearout)
+            .optional_child(tearout)
     }
 }
 
