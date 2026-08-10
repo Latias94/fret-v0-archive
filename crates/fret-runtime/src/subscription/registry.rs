@@ -61,6 +61,8 @@ pub(crate) struct ExtensionSubscriptionEventHead {
 
 pub(crate) struct TakenExtensionSubscriptionRoute {
     pub(crate) origin: CodeOrigin,
+    pub(crate) extension: ExtensionId,
+    pub(crate) local_key: LocalContributionKey,
     pub(crate) ingress: SubscriptionIngress,
     pub(crate) capability: ManagedSubscriptionCapability,
     pub(crate) route: ExtensionSubscriptionRoute,
@@ -476,6 +478,8 @@ impl SubscriptionRegistry {
         let extension = record.extension.as_mut()?;
         Some(TakenExtensionSubscriptionRoute {
             origin: record.origin,
+            extension: extension.extension,
+            local_key: extension.local_key,
             ingress,
             capability,
             route: extension.route.take()?,

@@ -62,6 +62,7 @@ use crate::{CommandId, CommandRegistry};
 #[cfg(test)]
 mod entity_allocation_tests;
 mod entity_subscription;
+pub(crate) use entity_subscription::PreparedExtensionSubscription;
 mod entity_task;
 mod legacy_element_state;
 mod legacy_global_id;
@@ -2268,6 +2269,19 @@ impl RuntimeInner {
         }
     }
 
+    pub(crate) fn require_extension_commit_activation(&self) -> Result<(), RuntimeEntryError> {
+        self.flush_pending_restart_reason();
+        match &*self.runtime_gate.borrow() {
+            RuntimeGate::ExtensionClosing => Ok(()),
+            RuntimeGate::Open => {
+                panic!("managed Extension commit activation requires the close gate")
+            }
+            RuntimeGate::RestartPending(reason) => Err(RuntimeEntryError::RestartPending {
+                reason: reason.clone(),
+            }),
+        }
+    }
+
     pub(crate) fn require_owner_reap_checkpoint(
         &self,
         allow_extension_closing: bool,
@@ -2768,6 +2782,14 @@ impl RuntimeInner {
         &self,
         record: crate::subscription::SubscriptionRecord,
     ) -> Option<PanicPayload> {
+        self.drop_subscription_record_with_restart_policy(record, true)
+    }
+
+    fn drop_subscription_record_with_restart_policy(
+        &self,
+        record: crate::subscription::SubscriptionRecord,
+        publish_accounting_restart: bool,
+    ) -> Option<PanicPayload> {
         self.extensions
             .borrow_mut()
             .release_subscription_capability(record.id);
@@ -2780,7 +2802,7 @@ impl RuntimeInner {
         let carrier = record.carrier;
         let outcome = self.drop_carrier_value(origin, carrier, record, OwnerReapPolicy::Deferred);
         let panic = outcome.into_panic();
-        if panic.is_some() {
+        if publish_accounting_restart && panic.is_some() {
             self.request_restart(RuntimeRestartReason::AsyncWorkAccounting {
                 owner: origin.owner(),
             });
@@ -2791,6 +2813,21 @@ impl RuntimeInner {
     pub(crate) fn reap_acknowledged_subscription(
         &self,
         subscription: crate::subscription::SubscriptionId,
+    ) {
+        self.reap_acknowledged_subscription_with_restart_policy(subscription, true);
+    }
+
+    pub(crate) fn reap_acknowledged_subscription_preserving_activation_failure(
+        &self,
+        subscription: crate::subscription::SubscriptionId,
+    ) {
+        self.reap_acknowledged_subscription_with_restart_policy(subscription, false);
+    }
+
+    fn reap_acknowledged_subscription_with_restart_policy(
+        &self,
+        subscription: crate::subscription::SubscriptionId,
+        publish_cleanup_restart: bool,
     ) {
         let state = self
             .subscriptions
@@ -2818,8 +2855,13 @@ impl RuntimeInner {
             return;
         };
         let removed = record.id;
-        let panic = self.drop_subscription_record(record);
-        self.reap_window_subscription_sources([removed]);
+        let panic =
+            self.drop_subscription_record_with_restart_policy(record, publish_cleanup_restart);
+        if publish_cleanup_restart {
+            self.reap_window_subscription_sources([removed]);
+        } else {
+            self.reap_window_subscription_sources_preserving_primary([removed]);
+        }
         resume_first_panic(panic);
     }
 
@@ -3058,6 +3100,11 @@ impl RuntimeInner {
         OwnerReapDeferralGuard {
             depth: &self.owner_reap_deferrals,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn owner_reaping_is_deferred_for_test(&self) -> bool {
+        self.owner_reap_deferrals.get() != 0
     }
 
     pub(crate) fn defer_owner_reaping_owned(

@@ -20,17 +20,101 @@ use super::{
     ContributionMode, ExtensionContributionDeclaration, ExtensionContributionKind,
     ExtensionManifest, ExtensionManifestError, ExtensionPoint, ExtensionPointCardinality,
     ExtensionPointDescriptor, ExtensionPointError, ExtensionScopeTarget, LocalContributionKey,
+    ManagedActivationProgram, StagedManagedActivationProgram,
 };
 
 /// A frozen Extension is an inert manifest plus staged data. It has no live Application handle.
 pub struct Extension {
     pub(crate) manifest: ExtensionManifest,
     pub(crate) contributions: Vec<StagedContribution>,
+    pub(crate) managed_activation: Option<StagedManagedActivationProgram>,
 }
 
 impl Extension {
-    pub fn manifest(&self) -> &ExtensionManifest {
-        &self.manifest
+    pub fn builder(
+        id: super::ExtensionId,
+        name: impl Into<Arc<str>>,
+        version: super::ExtensionVersion,
+    ) -> Result<super::ExtensionBuilder, super::ExtensionBuildError> {
+        super::ExtensionBuilder::new(id, name, version)
+    }
+
+    pub const fn id(&self) -> super::ExtensionId {
+        self.manifest.id()
+    }
+
+    pub(crate) fn set_managed_activation_program(&mut self, program: ManagedActivationProgram) {
+        assert_eq!(
+            self.id(),
+            program.extension(),
+            "a managed activation program belongs to its declaring Extension"
+        );
+        assert!(
+            self.managed_activation.is_none(),
+            "one Extension generation has at most one managed activation program"
+        );
+        self.managed_activation = Some(StagedManagedActivationProgram::Unadmitted(program));
+    }
+
+    pub(crate) fn take_unadmitted_managed_activation(
+        &mut self,
+    ) -> Option<ManagedActivationProgram> {
+        let state = self.managed_activation.take()?;
+        match state {
+            StagedManagedActivationProgram::Unadmitted(program) => Some(program),
+            StagedManagedActivationProgram::Admitted(carrier) => {
+                self.managed_activation = Some(StagedManagedActivationProgram::Admitted(carrier));
+                panic!("a managed Extension activation program can be admitted only once")
+            }
+        }
+    }
+
+    pub(crate) fn has_unadmitted_managed_activation(&self) -> bool {
+        matches!(
+            self.managed_activation,
+            Some(StagedManagedActivationProgram::Unadmitted(_))
+        )
+    }
+
+    pub(crate) fn admit_managed_activation(
+        &mut self,
+        carrier: TransferableCodeCarrier<ManagedActivationProgram>,
+    ) {
+        assert!(
+            self.managed_activation.is_none(),
+            "managed activation admission consumes the unadmitted program first"
+        );
+        self.managed_activation = Some(StagedManagedActivationProgram::Admitted(carrier));
+    }
+
+    pub(crate) fn release_managed_activation_admission(&mut self) -> bool {
+        let Some(state) = self.managed_activation.take() else {
+            return true;
+        };
+        let (program, released) = match state {
+            StagedManagedActivationProgram::Unadmitted(program) => (program, true),
+            StagedManagedActivationProgram::Admitted(carrier) => {
+                match carrier.release_value_without_reap() {
+                    TransferableCodeCarrierRelease::Released(program) => (program, true),
+                    TransferableCodeCarrierRelease::AccountingFault(program) => (program, false),
+                }
+            }
+        };
+        self.managed_activation = Some(StagedManagedActivationProgram::Unadmitted(program));
+        released
+    }
+
+    pub(crate) fn take_admitted_managed_activation(
+        &mut self,
+    ) -> Option<TransferableCodeCarrier<ManagedActivationProgram>> {
+        let state = self.managed_activation.take()?;
+        match state {
+            StagedManagedActivationProgram::Admitted(carrier) => Some(carrier),
+            StagedManagedActivationProgram::Unadmitted(program) => {
+                self.managed_activation = Some(StagedManagedActivationProgram::Unadmitted(program));
+                panic!("a managed Extension activation program must be admitted before commit")
+            }
+        }
     }
 }
 
@@ -40,6 +124,13 @@ impl std::fmt::Debug for Extension {
             .debug_struct("Extension")
             .field("manifest", &self.manifest)
             .field("contribution_count", &self.contributions.len())
+            .field(
+                "managed_activation_steps",
+                &self
+                    .managed_activation
+                    .as_ref()
+                    .map(StagedManagedActivationProgram::step_count),
+            )
             .finish()
     }
 }
@@ -386,6 +477,7 @@ impl ExtensionRegistrar {
         Extension {
             manifest: self.manifest,
             contributions: self.contributions,
+            managed_activation: None,
         }
     }
 

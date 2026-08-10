@@ -11,11 +11,23 @@ fret = { path = "../../../ecosystem/fret", default-features = false }
 [features]
 default = []
 case-root-leaks = []
+case-declared-slot-clone = []
+case-declared-slot-reuse = []
 
 [[bin]]
 name = "root_leaks"
 path = "cases/root_leaks.rs"
 required-features = ["case-root-leaks"]
+
+[[bin]]
+name = "declared_slot_clone"
+path = "cases/declared_slot_clone.rs"
+required-features = ["case-declared-slot-clone"]
+
+[[bin]]
+name = "declared_slot_reuse"
+path = "cases/declared_slot_reuse.rs"
+required-features = ["case-declared-slot-reuse"]
 
 [workspace]
 resolver = "3"

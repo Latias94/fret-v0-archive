@@ -1563,6 +1563,21 @@ impl RuntimeInner {
         &self,
         removed: impl IntoIterator<Item = SubscriptionId>,
     ) {
+        self.reap_window_subscription_sources_with_restart_policy(removed, true);
+    }
+
+    pub(crate) fn reap_window_subscription_sources_preserving_primary(
+        &self,
+        removed: impl IntoIterator<Item = SubscriptionId>,
+    ) {
+        self.reap_window_subscription_sources_with_restart_policy(removed, false);
+    }
+
+    fn reap_window_subscription_sources_with_restart_policy(
+        &self,
+        removed: impl IntoIterator<Item = SubscriptionId>,
+        publish_accounting_restart: bool,
+    ) {
         let outcome = self
             .window_subscriptions
             .borrow_mut()
@@ -1572,7 +1587,7 @@ impl RuntimeInner {
                 .borrow_mut()
                 .push(diagnostic);
         }
-        if outcome.accounting_failed {
+        if publish_accounting_restart && outcome.accounting_failed {
             self.request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
         }
     }

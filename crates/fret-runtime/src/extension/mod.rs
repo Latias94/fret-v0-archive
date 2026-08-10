@@ -1,4 +1,5 @@
 mod activation;
+mod authoring;
 mod id;
 mod ledger;
 mod manifest;
@@ -7,7 +8,16 @@ mod registrar;
 mod scope;
 mod transaction;
 
+pub(crate) use activation::ExtensionSessionBinding;
 pub use activation::{ExtensionActivation, ExtensionActivationCx, ExtensionActivationError};
+pub(crate) use authoring::{
+    ActivationSlot, ManagedActivationProgram, ManagedSubscriptionRecipe,
+    StagedManagedActivationProgram,
+};
+pub use authoring::{
+    DeclaredSlot, ExtensionBuildError, ExtensionBuilder, ExtensionFailure, ExtensionSessionCx,
+    RejectedActivation, RejectedExtensionResource, SubscriptionSlot, subscription,
+};
 pub(crate) use id::ExtensionContributionIdentity;
 pub use id::{ExtensionId, ExtensionPointId, LocalContributionKey};
 pub(crate) use ledger::ExtensionLedger;

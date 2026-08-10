@@ -45,7 +45,8 @@ use super::{
     ExtensionContributionIdentity, ExtensionError, ExtensionGraphFingerprint, ExtensionId,
     ExtensionKeymapEntry, ExtensionMenuEntry, ExtensionMigrationFailurePhase, ExtensionPoint,
     ExtensionPointCardinality, ExtensionPointEntry, ExtensionPointError, ExtensionPointId,
-    ExtensionReplacementPolicy, ExtensionRestartReason, RejectedExtensions,
+    ExtensionReplacementPolicy, ExtensionRestartReason, ManagedActivationProgram,
+    RejectedExtensions,
 };
 
 const DEFAULT_EXTENSION_TRANSACTION_TIMEOUT: Duration = Duration::from_secs(1);
@@ -95,9 +96,29 @@ impl ResourceMigrationDecodeFailure {
     }
 }
 
+#[derive(Default)]
 struct OpeningResourceCarriers {
     values: Vec<TransferableCodeCarrier<Box<dyn Any>>>,
     codecs: Vec<TransferableCodeCarrier<ErasedResourceMigrationCodec>>,
+    activation_programs: Vec<TransferableCodeCarrier<ManagedActivationProgram>>,
+}
+
+impl OpeningResourceCarriers {
+    fn runtime_handle(&self) -> Option<Rc<RuntimeInner>> {
+        self.values
+            .first()
+            .and_then(TransferableCodeCarrier::runtime)
+            .or_else(|| {
+                self.codecs
+                    .first()
+                    .and_then(TransferableCodeCarrier::runtime)
+            })
+            .or_else(|| {
+                self.activation_programs
+                    .first()
+                    .and_then(TransferableCodeCarrier::runtime)
+            })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -327,14 +348,15 @@ impl ExtensionTransactionLedger {
             if let Some(close_guard) = transaction.close_guard.take() {
                 close_guard.disarm();
             }
-            if let Some(prepared) = transaction.prepared.as_mut() {
-                let carriers = take_opening_resource_carriers(&mut prepared.staged);
-                for carrier in carriers.values {
-                    remember_shutdown_carrier(runtime, carrier, &mut first_panic);
-                }
-                for carrier in carriers.codecs {
-                    remember_shutdown_carrier(runtime, carrier, &mut first_panic);
-                }
+            let carriers = take_extension_transaction_carriers(&mut transaction);
+            for carrier in carriers.values {
+                remember_shutdown_carrier(runtime, carrier, &mut first_panic);
+            }
+            for carrier in carriers.codecs {
+                remember_shutdown_carrier(runtime, carrier, &mut first_panic);
+            }
+            for carrier in carriers.activation_programs {
+                remember_shutdown_carrier(runtime, carrier, &mut first_panic);
             }
         }
         drop(reap_deferral);
@@ -395,7 +417,11 @@ fn remember_shutdown_carrier<T>(
 fn take_opening_resource_carriers(staged: &mut [Extension]) -> OpeningResourceCarriers {
     let mut values = Vec::new();
     let mut codecs = Vec::new();
+    let mut activation_programs = Vec::new();
     for extension in staged {
+        if let Some(carrier) = extension.take_admitted_managed_activation() {
+            activation_programs.push(carrier);
+        }
         for contribution in &mut extension.contributions {
             let StagedContribution::Resource(resource) = contribution else {
                 continue;
@@ -408,7 +434,27 @@ fn take_opening_resource_carriers(staged: &mut [Extension]) -> OpeningResourceCa
             }
         }
     }
-    OpeningResourceCarriers { values, codecs }
+    OpeningResourceCarriers {
+        values,
+        codecs,
+        activation_programs,
+    }
+}
+
+fn take_extension_transaction_carriers(
+    transaction: &mut RuntimeExtensionTransaction,
+) -> OpeningResourceCarriers {
+    let mut carriers = transaction
+        .prepared
+        .as_mut()
+        .map(|prepared| take_opening_resource_carriers(&mut prepared.staged))
+        .unwrap_or_default();
+    if let Some(pending) = transaction.pending_commit.as_mut() {
+        carriers
+            .activation_programs
+            .extend(std::mem::take(&mut pending.managed_activations).into_values());
+    }
+    carriers
 }
 
 fn dispose_restart_only_carrier(outcome: CarrierTeardownOutcome) {
@@ -427,6 +473,9 @@ fn discard_opening_resource_carriers(runtime: &RuntimeInner, carriers: OpeningRe
         dispose_restart_only_carrier(carrier.finish(OwnerReapPolicy::Deferred));
     }
     for carrier in carriers.codecs {
+        dispose_restart_only_carrier(carrier.finish(OwnerReapPolicy::Deferred));
+    }
+    for carrier in carriers.activation_programs {
         dispose_restart_only_carrier(carrier.finish(OwnerReapPolicy::Deferred));
     }
     drop(reap_deferral);
@@ -452,6 +501,8 @@ struct PendingExtensionCommit {
     installed: Vec<ExtensionId>,
     replaced: Vec<ExtensionId>,
     removed: Vec<ExtensionId>,
+    activation_order: Vec<ExtensionId>,
+    managed_activations: BTreeMap<ExtensionId, TransferableCodeCarrier<ManagedActivationProgram>>,
 }
 
 impl PendingExtensionCommit {
@@ -459,6 +510,10 @@ impl PendingExtensionCommit {
         self,
         activations: BTreeMap<ExtensionId, super::ExtensionActivation>,
     ) -> ExtensionCommit {
+        assert!(
+            self.managed_activations.is_empty(),
+            "managed activation programs must run before the public commit is produced"
+        );
         ExtensionCommit::new(
             self.revision,
             self.installed,
@@ -500,14 +555,15 @@ impl std::fmt::Debug for ExtensionTransaction {
 
 impl Drop for RuntimeExtensionTransaction {
     fn drop(&mut self) {
-        let Some(close_guard) = self.close_guard.take() else {
-            return;
-        };
-        let runtime = close_guard.runtime_handle();
+        let close_guard = self.close_guard.take();
+        let mut carriers = take_extension_transaction_carriers(self);
+        let runtime = close_guard
+            .as_ref()
+            .and_then(ExtensionCloseGuard::runtime_handle)
+            .or_else(|| carriers.runtime_handle());
         drop(close_guard);
-        if let (Some(runtime), Some(prepared)) = (runtime, self.prepared.as_mut()) {
-            let carriers = take_opening_resource_carriers(&mut prepared.staged);
-            discard_opening_resource_carriers(runtime.as_ref(), carriers);
+        if let Some(runtime) = runtime {
+            discard_opening_resource_carriers(runtime.as_ref(), std::mem::take(&mut carriers));
         }
     }
 }
@@ -918,13 +974,23 @@ impl Application {
             let observation = catch_unwind(AssertUnwindSafe(|| {
                 self.observe_expired_extension_transaction(&state)
             }));
+            if observation.is_err() {
+                self.runtime()
+                    .request_restart(ExtensionRestartReason::CommitPanic);
+            }
             self.runtime()
                 .extension_transactions
                 .borrow_mut()
                 .finish(transaction.id);
-            drop(state);
+            let cleanup = catch_unwind(AssertUnwindSafe(|| drop(state)));
             if let Err(panic) = observation {
+                if let Err(cleanup_panic) = cleanup {
+                    let _ = dispose_panic_payload(cleanup_panic);
+                }
                 resume_unwind(panic);
+            }
+            if let Err(cleanup_panic) = cleanup {
+                let _ = dispose_panic_payload(cleanup_panic);
             }
             let reason = self.restart_reason().expect(
                 "an expired Extension transaction must publish one terminal restart disposition",
@@ -976,10 +1042,8 @@ impl Application {
                     }
                 }
                 let cleanup = catch_unwind(AssertUnwindSafe(|| {
-                    if let Some(prepared) = state.prepared.as_mut() {
-                        let carriers = take_opening_resource_carriers(&mut prepared.staged);
-                        discard_opening_resource_carriers(self.runtime(), carriers);
-                    }
+                    let carriers = take_extension_transaction_carriers(&mut state);
+                    discard_opening_resource_carriers(self.runtime(), carriers);
                 }));
                 if let Err(cleanup_panic) = cleanup {
                     let _ = dispose_panic_payload(cleanup_panic);
@@ -2234,7 +2298,8 @@ impl Application {
                             pending_commit.revision,
                         )
                     };
-                    let commit = pending_commit.finish(activations);
+                    let commit =
+                        self.finish_pending_extension_commit(pending_commit, activations)?;
                     finalization.guard.complete_success();
                     transaction
                         .close_guard
@@ -2258,7 +2323,8 @@ impl Application {
                             pending_commit.revision,
                         )
                     };
-                    let commit = pending_commit.finish(activations);
+                    let commit =
+                        self.finish_pending_extension_commit(pending_commit, activations)?;
                     transaction
                         .close_guard
                         .take()
@@ -2460,13 +2526,19 @@ impl Application {
             })
             .collect::<HashSet<_>>();
         let staged = std::mem::take(&mut prepared.staged);
-        for extension in staged {
+        let mut managed_activations = BTreeMap::new();
+        for mut extension in staged {
             let id = extension.manifest.id();
             let origin = transaction
                 .opening_origins
                 .get(&id)
                 .copied()
                 .expect("staged Extension owner mapping was prevalidated before close");
+            if let Some(carrier) = extension.take_admitted_managed_activation() {
+                debug_assert_eq!(carrier.origin(), origin);
+                let replaced = managed_activations.insert(id, carrier);
+                debug_assert!(replaced.is_none());
+            }
             for contribution in extension.contributions {
                 if let StagedContribution::Resource(resource) = contribution {
                     let scope = prepared
@@ -2495,6 +2567,8 @@ impl Application {
             installed: prepared.installed,
             replaced: prepared.replaced,
             removed: prepared.removed,
+            activation_order: prepared.opening,
+            managed_activations,
         };
         if matches!(
             transaction.window_ui_epoch,
@@ -2527,13 +2601,231 @@ impl Application {
                 pending_commit.revision,
             )
         };
-        let commit = pending_commit.finish(activations);
+        let commit = self.finish_pending_extension_commit(pending_commit, activations)?;
         transaction
             .close_guard
             .take()
             .expect("an active Extension transaction retains its close guard")
             .finish();
         Poll::Ready(Ok(commit))
+    }
+
+    fn finish_pending_extension_commit(
+        &mut self,
+        pending: PendingExtensionCommit,
+        mut activations: BTreeMap<ExtensionId, super::ExtensionActivation>,
+    ) -> Result<ExtensionCommit, (ExtensionError, Vec<Extension>)> {
+        let mut pending = Some(pending);
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let activation_order = std::mem::take(
+                &mut pending
+                    .as_mut()
+                    .expect("a pending Extension commit remains owned by its activation boundary")
+                    .activation_order,
+            );
+            for extension in activation_order {
+                let carrier = pending
+                    .as_mut()
+                    .expect("a pending Extension commit remains owned by its activation boundary")
+                    .managed_activations
+                    .remove(&extension);
+                let Some(carrier) = carrier else {
+                    continue;
+                };
+                let Some(activation) = activations.remove(&extension) else {
+                    let replaced = pending
+                        .as_mut()
+                        .expect(
+                            "a pending Extension commit remains owned by its activation boundary",
+                        )
+                        .managed_activations
+                        .insert(extension, carrier);
+                    debug_assert!(replaced.is_none());
+                    self.runtime()
+                        .request_restart(ExtensionRestartReason::CommitPanic);
+                    let programs = std::mem::take(
+                        &mut pending
+                            .as_mut()
+                            .expect(
+                                "a pending Extension commit remains owned by its activation boundary",
+                            )
+                            .managed_activations,
+                    );
+                    self.discard_managed_activation_programs(programs);
+                    let error = self.current_restart_error(ExtensionError::RestartRequired {
+                        reason: ExtensionRestartReason::CommitPanic,
+                    });
+                    return Err((error, Vec::new()));
+                };
+                if let Err(error) = self.run_managed_activation_program(activation, carrier) {
+                    let programs = std::mem::take(
+                        &mut pending
+                            .as_mut()
+                            .expect(
+                                "a pending Extension commit remains owned by its activation boundary",
+                            )
+                            .managed_activations,
+                    );
+                    self.discard_managed_activation_programs(programs);
+                    return Err((error, Vec::new()));
+                }
+            }
+            if !pending
+                .as_ref()
+                .expect("a pending Extension commit remains owned by its activation boundary")
+                .managed_activations
+                .is_empty()
+            {
+                self.runtime()
+                    .request_restart(ExtensionRestartReason::CommitPanic);
+                let programs = std::mem::take(
+                    &mut pending
+                        .as_mut()
+                        .expect(
+                            "a pending Extension commit remains owned by its activation boundary",
+                        )
+                        .managed_activations,
+                );
+                self.discard_managed_activation_programs(programs);
+                let error = self.current_restart_error(ExtensionError::RestartRequired {
+                    reason: ExtensionRestartReason::CommitPanic,
+                });
+                return Err((error, Vec::new()));
+            }
+            Ok(pending
+                .take()
+                .expect("a completed managed activation owns its exact pending commit")
+                .finish(activations))
+        }));
+        match result {
+            Ok(result) => result,
+            Err(panic) => {
+                if self.restart_reason().is_none() {
+                    self.runtime()
+                        .request_restart(ExtensionRestartReason::CommitPanic);
+                }
+                if let Some(pending) = pending.as_mut() {
+                    let programs = std::mem::take(&mut pending.managed_activations);
+                    self.discard_managed_activation_programs(programs);
+                }
+                resume_unwind(panic)
+            }
+        }
+    }
+
+    fn run_managed_activation_program(
+        &mut self,
+        activation: super::ExtensionActivation,
+        carrier: TransferableCodeCarrier<ManagedActivationProgram>,
+    ) -> Result<(), ExtensionError> {
+        let extension = activation.extension();
+        let revision = activation.revision();
+        let expected_origin = activation.origin();
+        assert_eq!(
+            carrier.origin(),
+            expected_origin,
+            "a managed activation carrier belongs to the exact opening owner generation"
+        );
+        let (origin, carrier_id, mut program) = carrier.into_registered_parts(self.runtime());
+        debug_assert_eq!(origin, expected_origin);
+        debug_assert_eq!(program.extension(), extension);
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            self.activate_extension_during_commit(activation, |cx| {
+                program.run(extension, revision, origin, cx)
+            })
+        }));
+        if result.is_err() {
+            // A panic before the inner activation boundary is still earlier than every program
+            // cleanup fault. Reserve it before destroying any remaining author recipes.
+            self.runtime()
+                .request_restart(ExtensionRestartReason::ActivationPanic { extension });
+        }
+        let cleanup = catch_unwind(AssertUnwindSafe(|| {
+            self.runtime().drop_carrier_value(
+                origin,
+                carrier_id,
+                program,
+                OwnerReapPolicy::Deferred,
+            )
+        }));
+
+        match result {
+            Err(primary) => {
+                match cleanup {
+                    Ok(CarrierTeardownOutcome::ValueDropPanicked(secondary))
+                    | Ok(CarrierTeardownOutcome::OwnerReapPanicked(secondary)) => {
+                        let _ = dispose_panic_payload(secondary);
+                    }
+                    Ok(
+                        CarrierTeardownOutcome::Released | CarrierTeardownOutcome::AccountingFault,
+                    ) => {}
+                    Err(secondary) => {
+                        let _ = dispose_panic_payload(secondary);
+                    }
+                }
+                resume_unwind(primary)
+            }
+            Ok(activation_result) => match activation_result {
+                Ok(()) => {
+                    match cleanup {
+                        Ok(CarrierTeardownOutcome::Released) => {}
+                        Ok(CarrierTeardownOutcome::AccountingFault) => {
+                            self.runtime()
+                                .request_restart(ExtensionRestartReason::CommitPanic);
+                        }
+                        Ok(CarrierTeardownOutcome::ValueDropPanicked(panic))
+                        | Ok(CarrierTeardownOutcome::OwnerReapPanicked(panic))
+                        | Err(panic) => {
+                            self.runtime().request_restart(
+                                ExtensionRestartReason::ActivationPanic { extension },
+                            );
+                            resume_unwind(panic)
+                        }
+                    }
+                    if self.restart_reason().is_none() {
+                        Ok(())
+                    } else {
+                        Err(self.current_restart_error(ExtensionError::RestartRequired {
+                            reason: ExtensionRestartReason::ActivationFailed { extension },
+                        }))
+                    }
+                }
+                Err(_error) => {
+                    self.runtime()
+                        .request_restart(ExtensionRestartReason::ActivationFailed { extension });
+                    match cleanup {
+                        Ok(CarrierTeardownOutcome::Released) => {}
+                        Ok(CarrierTeardownOutcome::AccountingFault) => {
+                            self.runtime()
+                                .request_restart(ExtensionRestartReason::CommitPanic);
+                        }
+                        Ok(CarrierTeardownOutcome::ValueDropPanicked(panic))
+                        | Ok(CarrierTeardownOutcome::OwnerReapPanicked(panic))
+                        | Err(panic) => {
+                            self.runtime().request_restart(
+                                ExtensionRestartReason::ActivationPanic { extension },
+                            );
+                            let _ = dispose_panic_payload(panic);
+                        }
+                    }
+                    Err(self.current_restart_error(ExtensionError::RestartRequired {
+                        reason: ExtensionRestartReason::ActivationFailed { extension },
+                    }))
+                }
+            },
+        }
+    }
+
+    fn discard_managed_activation_programs(
+        &self,
+        programs: BTreeMap<ExtensionId, TransferableCodeCarrier<ManagedActivationProgram>>,
+    ) {
+        let reap_deferral = self.runtime().defer_owner_reaping();
+        for carrier in programs.into_values() {
+            dispose_restart_only_carrier(carrier.finish(OwnerReapPolicy::Deferred));
+        }
+        drop(reap_deferral);
     }
 
     fn decode_resource_migration(
@@ -2771,11 +3063,11 @@ impl Application {
     ) -> (ExtensionError, Vec<Extension>) {
         self.runtime().request_restart(reason);
         let error = self.current_restart_error(error);
-        let mut prepared = transaction
+        let carriers = take_extension_transaction_carriers(transaction);
+        let prepared = transaction
             .prepared
             .take()
             .expect("an active Extension transaction retains its preparation");
-        let carriers = take_opening_resource_carriers(&mut prepared.staged);
         drop(prepared.staged);
         discard_opening_resource_carriers(self.runtime(), carriers);
         self.cleanup_opening_owners(&transaction.opening_owners);
@@ -2794,8 +3086,8 @@ impl Application {
     ) -> (ExtensionError, Vec<Extension>) {
         let error =
             ExtensionError::RuntimeUnavailable(RuntimeEntryError::RestartPending { reason });
-        if let Some(mut prepared) = transaction.prepared.take() {
-            let carriers = take_opening_resource_carriers(&mut prepared.staged);
+        let carriers = take_extension_transaction_carriers(transaction);
+        if let Some(prepared) = transaction.prepared.take() {
             drop(prepared.staged);
             discard_opening_resource_carriers(self.runtime(), carriers);
             self.cleanup_opening_owners(&transaction.opening_owners);
@@ -2804,6 +3096,7 @@ impl Application {
                 transaction.pending_commit.is_some(),
                 "only a graph-committed reconstruction barrier may lack preparation"
             );
+            discard_opening_resource_carriers(self.runtime(), carriers);
         }
         transaction
             .close_guard
@@ -2821,11 +3114,11 @@ impl Application {
     ) -> (ExtensionError, Vec<Extension>) {
         self.runtime().request_restart(reason);
         let error = self.current_restart_error(error);
-        let mut prepared = transaction
+        let carriers = take_extension_transaction_carriers(transaction);
+        let prepared = transaction
             .prepared
             .take()
             .expect("an active Extension transaction retains its preparation");
-        let carriers = take_opening_resource_carriers(&mut prepared.staged);
         drop(prepared.staged);
         discard_opening_resource_carriers(self.runtime(), carriers);
         self.cleanup_opening_owners(&transaction.opening_owners);
@@ -2905,12 +3198,25 @@ impl Application {
                     resource.admit_migration_codec(TransferableCodeCarrier::new(lease, codec));
                 }
             }
+            if extension.has_unadmitted_managed_activation() {
+                let lease = self.runtime().register_code_carrier(
+                    origin,
+                    CodeCarrierKind::CodeRegistry,
+                    format!("{} managed activation", extension.manifest.name()),
+                );
+                let program = extension
+                    .take_unadmitted_managed_activation()
+                    .expect("the checked managed activation program remains staged");
+                debug_assert_eq!(program.extension(), extension.manifest.id());
+                extension.admit_managed_activation(TransferableCodeCarrier::new(lease, program));
+            }
         }
     }
 
     fn release_staged_resource_admissions(staged: &mut [Extension]) -> bool {
         let mut released = true;
         for extension in staged {
+            released &= extension.release_managed_activation_admission();
             for contribution in &mut extension.contributions {
                 if let StagedContribution::Resource(resource) = contribution {
                     released &= resource.release_value_admission();
@@ -3544,7 +3850,7 @@ fn dependent_closure(snapshot: &ExtensionSnapshot, extension: ExtensionId) -> Ve
 mod tests {
     use std::cell::{Cell, RefCell};
     use std::pin::Pin;
-    use std::rc::Rc;
+    use std::rc::{Rc, Weak};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
     use std::task::{Context, Waker};
@@ -3567,7 +3873,9 @@ mod tests {
         ResourceScopes, ScopeKey, TypedResourceMigrationCodec,
     };
     use crate::subscription::source::{
-        SourceDescriptor, SourceDriverKind, SourceKindId, SourceReceiver, SourceSubmitErrorKind,
+        ByteChannelSource, Source, SourceActivation, SourceActivationError,
+        SourceActivationReceipt, SourceCodec, SourceDecodeError, SourceDescriptor,
+        SourceDriverKind, SourceKindId, SourceReceiver, SourceSubmitErrorKind, byte_channel,
     };
     use crate::window_publication::{
         ExtensionWindowUiReconstructionBatch, ExtensionWindowUiReconstructionProof,
@@ -3669,6 +3977,155 @@ mod tests {
         fn drop(&mut self) {
             self.0.set(self.0.get() + 1);
         }
+    }
+
+    struct ManagedProbeSource {
+        source: Option<ByteChannelSource>,
+        drops: Rc<Cell<usize>>,
+    }
+
+    impl Drop for ManagedProbeSource {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+        }
+    }
+
+    impl SourceCodec for ManagedProbeSource {
+        type Event = <ByteChannelSource as SourceCodec>::Event;
+        const KIND: SourceKindId = <ByteChannelSource as SourceCodec>::KIND;
+        const SCHEMA: u32 = <ByteChannelSource as SourceCodec>::SCHEMA;
+
+        fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+            <ByteChannelSource as SourceCodec>::decode(payload)
+        }
+    }
+
+    unsafe impl Source for ManagedProbeSource {
+        fn driver_kind(&self) -> SourceDriverKind {
+            self.source
+                .as_ref()
+                .expect("an unconsumed managed probe retains its byte source")
+                .driver_kind()
+        }
+
+        fn canonical_config(&self) -> Arc<[u8]> {
+            self.source
+                .as_ref()
+                .expect("an unconsumed managed probe retains its byte source")
+                .canonical_config()
+        }
+
+        fn activate(
+            mut self,
+            activation: SourceActivation,
+        ) -> Result<SourceActivationReceipt, SourceActivationError> {
+            self.source
+                .take()
+                .expect("a managed probe source activates once")
+                .activate(activation)
+        }
+    }
+
+    struct ManagedDeferralProbeSource {
+        source: Option<ByteChannelSource>,
+        runtime: Weak<RuntimeInner>,
+        drops: Rc<Cell<usize>>,
+        deferred_drops: Rc<Cell<usize>>,
+    }
+
+    impl Drop for ManagedDeferralProbeSource {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+            if self
+                .runtime
+                .upgrade()
+                .is_some_and(|runtime| runtime.owner_reaping_is_deferred_for_test())
+            {
+                self.deferred_drops.set(self.deferred_drops.get() + 1);
+            }
+        }
+    }
+
+    impl SourceCodec for ManagedDeferralProbeSource {
+        type Event = <ByteChannelSource as SourceCodec>::Event;
+        const KIND: SourceKindId = <ByteChannelSource as SourceCodec>::KIND;
+        const SCHEMA: u32 = <ByteChannelSource as SourceCodec>::SCHEMA;
+
+        fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+            <ByteChannelSource as SourceCodec>::decode(payload)
+        }
+    }
+
+    unsafe impl Source for ManagedDeferralProbeSource {
+        fn driver_kind(&self) -> SourceDriverKind {
+            self.source
+                .as_ref()
+                .expect("an unconsumed managed deferral probe retains its byte source")
+                .driver_kind()
+        }
+
+        fn canonical_config(&self) -> Arc<[u8]> {
+            self.source
+                .as_ref()
+                .expect("an unconsumed managed deferral probe retains its byte source")
+                .canonical_config()
+        }
+
+        fn activate(
+            mut self,
+            activation: SourceActivation,
+        ) -> Result<SourceActivationReceipt, SourceActivationError> {
+            self.source
+                .take()
+                .expect("a managed deferral probe source activates once")
+                .activate(activation)
+        }
+    }
+
+    fn managed_probe_extension(
+        extension: ExtensionId,
+        first_key: u128,
+        source_drops: &Rc<Cell<usize>>,
+        callback_drops: &Rc<Cell<usize>>,
+    ) -> Extension {
+        managed_probe_extension_version(
+            extension,
+            ExtensionVersion::new(1, 0, 0),
+            first_key,
+            source_drops,
+            callback_drops,
+        )
+    }
+
+    fn managed_probe_extension_version(
+        extension: ExtensionId,
+        version: ExtensionVersion,
+        first_key: u128,
+        source_drops: &Rc<Cell<usize>>,
+        callback_drops: &Rc<Cell<usize>>,
+    ) -> Extension {
+        let mut builder = Extension::builder(extension, "managed-shutdown-probe", version).unwrap();
+        for offset in 0..2 {
+            let local_key = LocalContributionKey::from_u128(first_key + offset);
+            let (_sender, source) = byte_channel();
+            let callback_probe = DropProbe(Rc::clone(callback_drops));
+            builder
+                .subscription(local_key)
+                .unwrap()
+                .bind(crate::extension::subscription::listen(
+                    "managed shutdown probe source",
+                    ManagedProbeSource {
+                        source: Some(source),
+                        drops: Rc::clone(source_drops),
+                    },
+                    move |_, _cx| {
+                        let _ = &callback_probe;
+                        Ok(())
+                    },
+                ))
+                .unwrap();
+        }
+        builder.finish().unwrap()
     }
 
     struct PanickingWindowHandlerCapture(Rc<Cell<usize>>);
@@ -4082,6 +4539,275 @@ mod tests {
         assert!(!task.is_runtime_retained_for_test());
         drop(ticket);
         drop(task);
+    }
+
+    #[test]
+    fn runtime_shutdown_drops_admitted_prepared_managed_program_steps_individually() {
+        let source_drops = Rc::new(Cell::new(0));
+        let callback_drops = Rc::new(Cell::new(0));
+        let extension = ExtensionId::from_u128(0xfeed_2001);
+        let mut app = Application::new();
+        let prepared = app
+            .prepare_install(vec![managed_probe_extension(
+                extension,
+                0xfeed_2010,
+                &source_drops,
+                &callback_drops,
+            )])
+            .unwrap();
+        let transaction = app.begin_extension_transaction(prepared).unwrap();
+
+        assert!(!app.user_dispatch_open());
+        drop(app);
+        drop(transaction);
+
+        assert_eq!(source_drops.get(), 2);
+        assert_eq!(callback_drops.get(), 2);
+    }
+
+    #[test]
+    fn transaction_ledger_shutdown_drops_pending_commit_managed_program_steps_individually() {
+        let source_drops = Rc::new(Cell::new(0));
+        let callback_drops = Rc::new(Cell::new(0));
+        let extension = ExtensionId::from_u128(0xfeed_2002);
+        let mut app = Application::new();
+        let owner = app
+            .create_owner_internal(OwnerKind::Extension, Some(app.owner()))
+            .unwrap();
+        let origin = app.owner_origin(owner).unwrap();
+        let mut staged =
+            managed_probe_extension(extension, 0xfeed_2020, &source_drops, &callback_drops);
+        let program = staged
+            .take_unadmitted_managed_activation()
+            .expect("the probe Extension retains its managed program");
+        let lease = app.runtime().register_code_carrier(
+            origin,
+            CodeCarrierKind::CodeRegistry,
+            "pending managed shutdown probe",
+        );
+        let carrier = TransferableCodeCarrier::new(lease, program);
+        let mut managed_activations = BTreeMap::new();
+        managed_activations.insert(extension, carrier);
+        let state = RuntimeExtensionTransaction {
+            prepared: None,
+            opening_owners: vec![(extension, owner)],
+            opening_origins: BTreeMap::from([(extension, origin)]),
+            resource_migration: None,
+            window_ui_epoch: ExtensionWindowUiEpochState::Complete,
+            pending_commit: Some(PendingExtensionCommit {
+                revision: 1,
+                installed: vec![extension],
+                replaced: Vec::new(),
+                removed: Vec::new(),
+                activation_order: vec![extension],
+                managed_activations,
+            }),
+            close_guard: None,
+        };
+        let mut ledger = ExtensionTransactionLedger::default();
+        let transaction = ledger.insert(app.owner(), state);
+
+        let panic = ledger.shutdown(app.runtime());
+        drop(transaction);
+
+        assert!(panic.is_none());
+        assert_eq!(source_drops.get(), 2);
+        assert_eq!(callback_drops.get(), 2);
+        assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 0);
+    }
+
+    #[test]
+    fn pending_commit_drop_batches_managed_programs_under_one_owner_reap_deferral() {
+        let source_drops = Rc::new(Cell::new(0));
+        let deferred_source_drops = Rc::new(Cell::new(0));
+        let callback_drops = Rc::new(Cell::new(0));
+        let extensions = [
+            ExtensionId::from_u128(0xfeed_2003),
+            ExtensionId::from_u128(0xfeed_2004),
+        ];
+        let mut app = Application::new();
+        let runtime = Rc::downgrade(app.runtime());
+        let mut opening_owners = Vec::new();
+        let mut opening_origins = BTreeMap::new();
+        let mut managed_activations = BTreeMap::new();
+
+        for (offset, extension) in extensions.into_iter().enumerate() {
+            let owner = app
+                .create_owner_internal(OwnerKind::Extension, Some(app.owner()))
+                .unwrap();
+            let origin = app.owner_origin(owner).unwrap();
+            let mut builder = Extension::builder(
+                extension,
+                "managed-pending-drop-probe",
+                ExtensionVersion::new(1, 0, 0),
+            )
+            .unwrap();
+            let local_key = LocalContributionKey::from_u128(0xfeed_2030 + offset as u128);
+            let (_sender, source) = byte_channel();
+            let callback_probe = DropProbe(Rc::clone(&callback_drops));
+            builder
+                .subscription(local_key)
+                .unwrap()
+                .bind(crate::extension::subscription::listen(
+                    "managed pending drop probe source",
+                    ManagedDeferralProbeSource {
+                        source: Some(source),
+                        runtime: runtime.clone(),
+                        drops: Rc::clone(&source_drops),
+                        deferred_drops: Rc::clone(&deferred_source_drops),
+                    },
+                    move |_, _cx| {
+                        let _ = &callback_probe;
+                        Ok(())
+                    },
+                ))
+                .unwrap();
+            let mut staged = builder.finish().unwrap();
+            let program = staged
+                .take_unadmitted_managed_activation()
+                .expect("the probe Extension retains its managed program");
+            let lease = app.runtime().register_code_carrier(
+                origin,
+                CodeCarrierKind::CodeRegistry,
+                "pending managed drop probe",
+            );
+            let replaced =
+                managed_activations.insert(extension, TransferableCodeCarrier::new(lease, program));
+            assert!(replaced.is_none());
+            opening_owners.push((extension, owner));
+            opening_origins.insert(extension, origin);
+        }
+
+        let state = RuntimeExtensionTransaction {
+            prepared: None,
+            opening_owners,
+            opening_origins: opening_origins.clone(),
+            resource_migration: None,
+            window_ui_epoch: ExtensionWindowUiEpochState::Complete,
+            pending_commit: Some(PendingExtensionCommit {
+                revision: 1,
+                installed: extensions.to_vec(),
+                replaced: Vec::new(),
+                removed: Vec::new(),
+                activation_order: extensions.to_vec(),
+                managed_activations,
+            }),
+            close_guard: None,
+        };
+
+        drop(state);
+
+        assert_eq!(source_drops.get(), 2);
+        assert_eq!(deferred_source_drops.get(), 2);
+        assert_eq!(callback_drops.get(), 2);
+        for origin in opening_origins.into_values() {
+            assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 0);
+        }
+    }
+
+    #[test]
+    fn managed_carrier_accounting_fault_cannot_replace_transaction_deadline() {
+        let source_drops = Rc::new(Cell::new(0));
+        let callback_drops = Rc::new(Cell::new(0));
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let mut replacement = managed_probe_extension_version(
+            EXTENSION,
+            ExtensionVersion::new(1, 1, 0),
+            0xfeed_2050,
+            &source_drops,
+            &callback_drops,
+        );
+        replacement.manifest = replacement
+            .manifest
+            .clone()
+            .replacement_policy(ExtensionReplacementPolicy::Reset);
+        let mut transaction = app.begin_replace_extension(replacement).unwrap();
+        let carrier_id = {
+            let mut transactions = app.runtime().extension_transactions.borrow_mut();
+            let state = transactions
+                .state_mut(transaction.id)
+                .unwrap_or_else(|_| panic!("the managed replacement remains pending"));
+            let staged = state
+                .prepared
+                .as_mut()
+                .expect("the pending replacement retains its preparation")
+                .staged
+                .iter_mut()
+                .find(|extension| extension.id() == EXTENSION)
+                .expect("the replacement retains its staged Extension");
+            let carrier = staged
+                .take_admitted_managed_activation()
+                .expect("the managed replacement retains its admitted program");
+            let carrier_id = carrier.carrier_id();
+            staged.admit_managed_activation(carrier);
+            carrier_id
+        };
+        app.runtime().unregister_carrier(carrier_id).unwrap();
+        app.expire_extension_transaction_now_for_test(&transaction);
+
+        let rejected = match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(Err(rejected)) => rejected,
+            other => panic!("expired managed replacement must fail closed: {other:?}"),
+        };
+
+        assert!(rejected.extensions().is_empty());
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::TransactionDeadlineExceeded {
+                departing: vec![EXTENSION],
+            })
+        );
+        assert_eq!(source_drops.get(), 2);
+        assert_eq!(callback_drops.get(), 2);
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn existing_restart_reaps_opening_owner_after_managed_carrier_cleanup() {
+        let source_drops = Rc::new(Cell::new(0));
+        let callback_drops = Rc::new(Cell::new(0));
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let mut replacement = managed_probe_extension_version(
+            EXTENSION,
+            ExtensionVersion::new(1, 1, 0),
+            0xfeed_2060,
+            &source_drops,
+            &callback_drops,
+        );
+        replacement.manifest = replacement
+            .manifest
+            .clone()
+            .replacement_policy(ExtensionReplacementPolicy::Reset);
+        let mut transaction = app.begin_replace_extension(replacement).unwrap();
+        let opening_origin = app.owner_origin(opening_owner(&app, &transaction)).unwrap();
+        let first_fault = RuntimeRestartReason::UiPlacementWorkFailed;
+        app.runtime().request_restart(first_fault.clone());
+
+        let rejected = match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(Err(rejected)) => rejected,
+            other => panic!("restart-pending managed replacement must fail closed: {other:?}"),
+        };
+
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::RuntimeUnavailable(RuntimeEntryError::RestartPending {
+                reason: first_fault.clone(),
+            })
+        );
+        assert_eq!(app.restart_reason(), Some(first_fault));
+        assert_eq!(source_drops.get(), 2);
+        assert_eq!(callback_drops.get(), 2);
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::CodeRegistry),
+            0
+        );
+        assert!(matches!(
+            app.owner_state(opening_origin.owner()),
+            Err(OwnerError::Stale { .. })
+        ));
     }
 
     #[test]
@@ -9413,6 +10139,83 @@ mod tests {
             app.read_resource(app.app_scope(), MIGRATABLE_RESOURCE, |value| value.0)
                 .unwrap(),
             2
+        );
+    }
+
+    #[test]
+    fn preclose_guard_rejection_returns_unadmitted_managed_recipe_for_exact_retry() {
+        let spawner = Arc::new(RetainingSourceSpawner::default());
+        let mut app =
+            Application::new_with_execution_ports(Arc::new(TestDispatcher), spawner.clone());
+        let extension = ExtensionId::from_u128(0xfeed_1001);
+        let local_key = LocalContributionKey::from_u128(0xfeed_1002);
+        let source_drops = Rc::new(Cell::new(0));
+        let callback_drops = Rc::new(Cell::new(0));
+        let (sender, source) = byte_channel();
+        let mut builder = Extension::builder(
+            extension,
+            "managed-preclose-retry",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        let callback_probe = DropProbe(Rc::clone(&callback_drops));
+        builder
+            .subscription(local_key)
+            .unwrap()
+            .bind(crate::extension::subscription::listen(
+                "managed preclose retry source",
+                ManagedProbeSource {
+                    source: Some(source),
+                    drops: Rc::clone(&source_drops),
+                },
+                move |_, _cx| {
+                    let _ = &callback_probe;
+                    Ok(())
+                },
+            ))
+            .unwrap();
+        let prepared = app
+            .prepare_install(vec![builder.finish().unwrap()])
+            .unwrap();
+        let guard = app.begin_extension_close_guard(Vec::new()).unwrap();
+
+        let (error, mut staged) = app.begin_extension_transaction(prepared).unwrap_err();
+
+        assert!(matches!(error, ExtensionError::RuntimeUnavailable(_)));
+        assert!(staged[0].has_unadmitted_managed_activation());
+        assert_eq!(source_drops.get(), 0);
+        assert_eq!(callback_drops.get(), 0);
+        assert_eq!(
+            sender.try_send([1_u8]).unwrap_err().kind(),
+            SourceSubmitErrorKind::Inactive
+        );
+        assert!(app.restart_reason().is_none());
+
+        guard.finish();
+        let mut commit = app.install_extension(staged.pop().unwrap()).unwrap();
+        assert!(commit.take_activation(extension).is_none());
+        assert_eq!(source_drops.get(), 1);
+        assert_eq!(callback_drops.get(), 0);
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+        sender.try_send([2_u8]).unwrap();
+        assert!(app.poll_async_work().made_progress());
+
+        let mut uninstall = app.begin_uninstall_extension(extension).unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut uninstall),
+            Poll::Pending
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert!(app.poll_async_work().made_progress());
+        assert!(matches!(
+            app.poll_extension_transaction(&mut uninstall),
+            Poll::Ready(Ok(_))
+        ));
+        assert_eq!(source_drops.get(), 1);
+        assert_eq!(callback_drops.get(), 1);
+        assert_eq!(
+            sender.try_send([3_u8]).unwrap_err().kind(),
+            SourceSubmitErrorKind::Closed
         );
     }
 

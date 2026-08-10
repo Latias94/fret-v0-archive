@@ -331,6 +331,32 @@ fn same_local_resource_key_keeps_exact_provider_scope_and_uninstall_path() {
 }
 
 #[test]
+fn managed_extension_builder_installs_pure_data_resource_without_activation_ceremony() {
+    let mut app = Application::new();
+    let app_scope = app.app_scope();
+    let mut builder = Extension::builder(
+        EXTENSION_A,
+        "managed-pure-data-extension",
+        ExtensionVersion::new(1, 0, 0),
+    )
+    .unwrap();
+    builder
+        .provide_app_resource(RESOURCE_CONTRIBUTION, COUNTER, Counter(73))
+        .unwrap();
+
+    let mut commit = app.install_extension(builder.finish().unwrap()).unwrap();
+
+    assert!(commit.take_activation(EXTENSION_A).is_none());
+    assert_eq!(
+        app.read_resource(app_scope, COUNTER, |counter| counter.0)
+            .unwrap(),
+        73
+    );
+    let removed = support::uninstall(&mut app, EXTENSION_A).unwrap();
+    assert_eq!(removed.removed(), &[EXTENSION_A]);
+}
+
+#[test]
 fn conflicting_batch_is_invisible_to_every_live_surface() {
     let mut app = Application::new();
     let scope = app.app_scope();
@@ -539,7 +565,7 @@ fn required_missing_retry_waits_for_extension_resource_commit() {
     let mut returned = rejected.into_extensions();
     let provider_index = returned
         .iter()
-        .position(|extension| extension.manifest().id() == EXTENSION_A)
+        .position(|extension| extension.id() == EXTENSION_A)
         .expect("the rejected provider Extension must be returned unchanged");
     let provider = returned.remove(provider_index);
     let _ = app.install_extension(provider).unwrap();

@@ -161,8 +161,24 @@ the user value or invoking decode. Rejection returns the original staged value, 
 Resource graph and invalidation state unchanged, and prevents an unrelated Extension from claiming
 or shadowing the same Resource ID/schema at another scope. Durable snapshots remain cloneable,
 serializable, code-free version-2 envelopes carrying provider metadata; the transaction-bound
-migration batch remains a separate move-only authority. U8a remains open for the managed
-third-party Extension author boundary and the shared startup lifecycle core.
+migration batch remains a separate move-only authority.
+
+The fifth U8a author-contract slice establishes the first managed Extension definition and root
+session path without exposing raw runtime plumbing. `Extension::builder` stages one exact-provider
+App Resource and required root Subscription; a move-only `DeclaredSlot` stores an inert recipe in
+its originating builder, while only the runtime can construct and consume the exact-generation
+activation slot after graph commit. The complete activation program becomes counted only after the
+opening owner is reserved, runs while ordinary dispatch remains closed, and either activates every
+required recipe before reopening or enters runtime-owned recovery. Runtime-clock deadline
+classification wins over author errors/panics, cleanup preserves the first fault, and compound
+program/source/callback teardown isolates every sibling Drop. The root session retains the live
+Subscription until uninstall or shutdown, while `ExtensionSessionCx` exposes only exact-provider
+App Resource reads and updates. The defaults-disabled facade can define this Extension without
+manifest, registrar, commit, transaction, ticket, dispatcher, raw Source/codec, owner, or epoch
+access; compiler fixtures reject slot cloning and reuse. This is not yet a complete third-party
+product path: public lifecycle-owned install/uninstall, managed Task/Handler recipes,
+dependency/replacement policy, exact child sessions and `EachWorkspace`/`EachWindow` factories,
+ExtensionPoint observation, and the shared startup lifecycle core remain open.
 
 The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
@@ -372,9 +388,10 @@ sealing, across reconstruction, candidate construction, admission, publication, 
 and the final kernel-ready reaper. Attachment ABA fails closed without reattachment. Active IME
 preedit is now an explicit restart-only blocker before an exact retirement target can be consumed;
 this does not claim host-mediated text-state transfer.
-U8a still owns the typed third-party
-builder, local contribution keys, activation slots, child sessions/factories, observation, and
-per-scope authoring contract.
+U8a still owns the remainder of the third-party Extension product path: lifecycle-owned
+install/uninstall, managed Task/Handler recipes, dependency/replacement policy, exact child
+sessions/factories, observation, and per-scope authoring. The focused builder, provider-local keys,
+runtime-private activation slots, and first managed root Subscription session are landed.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root-only handlers use explicit runtime-root
@@ -481,8 +498,10 @@ into the U14a/U14b owners.
 3. Continue U8a before U14a or U15a: owner-bound dynamic Entity allocation, fixed typed activation
    outcomes, canonical fixed/keyed child identity, explicit conditional composition, exact
    Resource provider authority, provider-local contribution identity, View-nested stateless handler
-   origin, and dual-axis Entity Task/TaskLocal/Subscription execution-origin fencing are now landed.
-   Next close managed third-party Extension sessions and one hidden Application lifecycle core.
+   origin, dual-axis Entity Task/TaskLocal/Subscription execution-origin fencing, and the first
+   managed Extension builder/root-Subscription session are now landed. Next complete lifecycle-owned
+   Extension install/uninstall, managed Task/Handler and exact child-session/observation paths, then
+   establish one hidden Application lifecycle core.
    U8a must teach the
    two-mode Extension
    outcome honestly: UI-free and complete disjoint transactions may finish in-process, while

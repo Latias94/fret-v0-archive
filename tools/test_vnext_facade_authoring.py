@@ -20,10 +20,18 @@ FORBIDDEN_IMPORTS = (
     "fret::WindowUiRuntime",
     "fret::authoring::ElementContext",
     "fret::sources::SourceActivation",
+    "fret::sources::Source",
+    "fret::sources::SourceCodec",
     "fret::sources::SourceDescriptor",
     "fret::sources::SourceReceiver",
     "fret::sources::SubscriptionIngress",
     "fret::sources::SubscriptionTicket",
+    "fret::ExtensionActivation",
+    "fret::ExtensionActivationCx",
+    "fret::ExtensionCommit",
+    "fret::ExtensionManifest",
+    "fret::ExtensionRegistrar",
+    "fret::ExtensionTransaction",
 )
 
 
@@ -51,7 +59,9 @@ def fail(message: str, result: subprocess.CompletedProcess[str] | None = None) -
     raise SystemExit(1)
 
 
-def unresolved_import_messages(result: subprocess.CompletedProcess[str]) -> str:
+def compiler_messages(
+    result: subprocess.CompletedProcess[str], source: Path, error_code: str
+) -> str:
     messages = []
     for line in result.stdout.splitlines():
         try:
@@ -63,12 +73,12 @@ def unresolved_import_messages(result: subprocess.CompletedProcess[str]) -> str:
         diagnostic = message.get("message")
         if not isinstance(diagnostic, dict):
             continue
-        if (diagnostic.get("code") or {}).get("code") != "E0432":
+        if (diagnostic.get("code") or {}).get("code") != error_code:
             continue
         spans = diagnostic.get("spans", [])
         if any(
             span.get("is_primary")
-            and (FIXTURE_ROOT / span["file_name"]).resolve() == ROOT_LEAK_CASE
+            and (FIXTURE_ROOT / span["file_name"]).resolve() == source
             for span in spans
             if isinstance(span, dict) and isinstance(span.get("file_name"), str)
         ):
@@ -128,7 +138,7 @@ def main() -> None:
     )
     if root_leaks.returncode == 0:
         fail("advanced integration names leaked from the ordinary facade", root_leaks)
-    diagnostics = unresolved_import_messages(root_leaks)
+    diagnostics = compiler_messages(root_leaks, ROOT_LEAK_CASE, "E0432")
     missing = [path for path in FORBIDDEN_IMPORTS if f"`{path}`" not in diagnostics]
     if missing:
         fail(
@@ -136,6 +146,39 @@ def main() -> None:
             f"missing diagnostics for {missing}",
             root_leaks,
         )
+
+    negative_cases = (
+        (
+            "case-declared-slot-clone",
+            "declared_slot_clone",
+            (FIXTURE_ROOT / "cases" / "declared_slot_clone.rs").resolve(),
+            "E0599",
+            "no method named `clone` found for struct `DeclaredSlot",
+        ),
+        (
+            "case-declared-slot-reuse",
+            "declared_slot_reuse",
+            (FIXTURE_ROOT / "cases" / "declared_slot_reuse.rs").resolve(),
+            "E0382",
+            "use of moved value: `slot`",
+        ),
+    )
+    for feature, binary, source, error_code, expected in negative_cases:
+        rejected = run_cargo(
+            "check",
+            "--offline",
+            "--message-format=json",
+            "--features",
+            feature,
+            "--bin",
+            binary,
+        )
+        diagnostics = compiler_messages(rejected, source, error_code)
+        if rejected.returncode == 0 or expected not in diagnostics:
+            fail(
+                f"facade fixture did not reject {binary} with the expected ownership diagnostic",
+                rejected,
+            )
 
     print("vNext facade-only downstream authoring contract passed")
 

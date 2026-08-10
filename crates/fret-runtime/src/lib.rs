@@ -155,16 +155,18 @@ pub use execution::{
     InboxDrainRegistry, Runnable,
 };
 pub use extension::{
-    Cascade, ContributionMode, EXTENSION_RUNTIME_CONTRACT_VERSION, Extension, ExtensionActivation,
-    ExtensionActivationCx, ExtensionActivationError, ExtensionCommand, ExtensionCommit,
-    ExtensionConflictIdentity, ExtensionContributionDeclaration, ExtensionContributionKind,
-    ExtensionDependency, ExtensionError, ExtensionGraphFingerprint, ExtensionId,
-    ExtensionKeymapEntry, ExtensionManifest, ExtensionManifestError, ExtensionMenuEntry,
-    ExtensionMigrationFailurePhase, ExtensionPoint, ExtensionPointCardinality,
-    ExtensionPointDecodeError, ExtensionPointEntry, ExtensionPointError, ExtensionPointId,
-    ExtensionPointOrdering, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason,
-    ExtensionScopeTarget, ExtensionStageError, ExtensionTransaction, ExtensionVersion,
-    ExtensionVersionReq, LocalContributionKey, RejectedExtensions, RejectedResourceContribution,
+    Cascade, ContributionMode, DeclaredSlot, EXTENSION_RUNTIME_CONTRACT_VERSION, Extension,
+    ExtensionActivation, ExtensionActivationCx, ExtensionActivationError, ExtensionBuildError,
+    ExtensionBuilder, ExtensionCommand, ExtensionCommit, ExtensionConflictIdentity,
+    ExtensionContributionDeclaration, ExtensionContributionKind, ExtensionDependency,
+    ExtensionError, ExtensionFailure, ExtensionGraphFingerprint, ExtensionId, ExtensionKeymapEntry,
+    ExtensionManifest, ExtensionManifestError, ExtensionMenuEntry, ExtensionMigrationFailurePhase,
+    ExtensionPoint, ExtensionPointCardinality, ExtensionPointDecodeError, ExtensionPointEntry,
+    ExtensionPointError, ExtensionPointId, ExtensionPointOrdering, ExtensionRegistrar,
+    ExtensionReplacementPolicy, ExtensionRestartReason, ExtensionScopeTarget, ExtensionSessionCx,
+    ExtensionStageError, ExtensionTransaction, ExtensionVersion, ExtensionVersionReq,
+    LocalContributionKey, RejectedActivation, RejectedExtensionResource, RejectedExtensions,
+    RejectedResourceContribution, SubscriptionSlot,
 };
 pub use font_bootstrap::{
     FontCatalogUpdate, FontFamilyDefaultsPolicy, apply_font_catalog_update,

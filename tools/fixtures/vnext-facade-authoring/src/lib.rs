@@ -3,6 +3,8 @@ use fret::authoring::{
     ParentElement,
 };
 use fret::sources::{ByteChannelSender, byte_channel};
+use fret::extension::{ExtensionId, LocalContributionKey, Version, subscription};
+use fret::resource::{ResourceId, ResourceScopes};
 use fret::{
     ComponentCx, Entity, Extension, ExtensionPoint, IntoElement, RenderOnce, Resource,
     Subscription, Task, UpdateCx, View, ViewCx,
@@ -102,6 +104,52 @@ fn authoring_error_is_nameable(result: Result<(), AuthoringError>) -> bool {
 fn typed_activation_outcome_is_available_from_the_focused_facade_support()
 -> Result<ActivateOutcome, ActionFailure> {
     Ok(ActivateOutcome::dispatch("fixture.facade-action").focus_self())
+}
+
+const FIXTURE_EXTENSION: ExtensionId =
+    ExtensionId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0001);
+const FIXTURE_SUBSCRIPTION: LocalContributionKey =
+    LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0002);
+const FIXTURE_RESOURCE_KEY: LocalContributionKey =
+    LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0003);
+const FIXTURE_RESOURCE: Resource<String> = Resource::transient(
+    ResourceId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0004),
+    "facade-managed-resource",
+    ResourceScopes::APP,
+)
+.provided_by_extension(FIXTURE_EXTENSION);
+
+pub fn managed_extension_definition(
+    observed: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) -> (Extension, ByteChannelSender) {
+    let mut builder = Extension::builder(
+        FIXTURE_EXTENSION,
+        "facade-managed-extension",
+        Version::new(1, 0, 0),
+    )
+    .expect("the facade fixture uses a valid Extension identity");
+    builder
+        .provide_app_resource(FIXTURE_RESOURCE_KEY, FIXTURE_RESOURCE, "ready".to_owned())
+        .expect("the facade fixture Resource names the exact Extension provider");
+    let events = builder
+        .subscription(FIXTURE_SUBSCRIPTION)
+        .expect("the facade fixture declares one unique Subscription slot");
+    let (sender, source) = byte_channel();
+    events
+        .bind(subscription::listen(
+            "facade managed source",
+            source,
+            move |_, cx| {
+                cx.update_resource(FIXTURE_RESOURCE, |state| state.push('!'))?;
+                observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            },
+        ))
+        .expect("the declared slot belongs to this open builder");
+    let extension = builder
+        .finish()
+        .expect("every executable declaration has one activation recipe");
+    (extension, sender)
 }
 
 pub struct OwnedWorkState {

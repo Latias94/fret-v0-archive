@@ -27,6 +27,27 @@ pub mod authoring {
     };
 }
 
+/// Focused third-party Extension authoring support.
+///
+/// The root keeps only the canonical `Extension` noun. Manifest, registrar, commit, transaction,
+/// ticket, dispatcher, owner, and epoch machinery deliberately remain outside this facade.
+pub mod extension {
+    pub use fret_runtime::{
+        DeclaredSlot, ExtensionBuildError, ExtensionBuilder, ExtensionFailure, ExtensionId,
+        ExtensionSessionCx, ExtensionVersion as Version, LocalContributionKey, RejectedActivation,
+        RejectedExtensionResource, SubscriptionSlot,
+    };
+
+    pub mod subscription {
+        pub use fret_runtime::extension::subscription::{Recipe, listen};
+    }
+}
+
+/// Focused Resource declaration support.
+pub mod resource {
+    pub use fret_runtime::{ResourceId, ResourceRetention, ResourceSchema, ResourceScopes};
+}
+
 /// Safe external event sources for Entity-owned subscriptions.
 pub mod sources {
     pub use fret_runtime::subscription::source::{

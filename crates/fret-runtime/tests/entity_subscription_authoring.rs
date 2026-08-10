@@ -25,8 +25,10 @@ use fret_runtime::subscription::source::{
 use fret_runtime::subscription::{Subscription, SubscriptionError, SubscriptionUnregisterError};
 use fret_runtime::task::Task;
 use fret_runtime::{
-    Dispatcher, Entity, ExecCapabilities, ExtensionContributionKind, ExtensionId,
-    ExtensionManifest, ExtensionRegistrar, ExtensionVersion, LocalContributionKey,
+    Application, Dispatcher, Entity, ExecCapabilities, Extension, ExtensionBuildError,
+    ExtensionContributionKind, ExtensionFailure, ExtensionId, ExtensionManifest,
+    ExtensionRegistrar, ExtensionVersion, LocalContributionKey, Resource, ResourceId,
+    ResourceScopes,
 };
 
 const TEST_SOURCE_KIND: SourceKindId =
@@ -703,11 +705,41 @@ fn route_checkout_blocks_reaping_when_the_callback_releases_its_final_entity() {
 
 struct FailingSource;
 
+struct DropPanickingSource {
+    drops: Rc<Cell<usize>>,
+    message: &'static str,
+}
+
+struct DescriptorPanickingSource {
+    drops: Rc<Cell<usize>>,
+    drop_message: &'static str,
+}
+
 struct DropSignal(Rc<Cell<usize>>);
 
 impl Drop for DropSignal {
     fn drop(&mut self) {
         self.0.set(self.0.get() + 1);
+    }
+}
+
+struct PanicOnDrop(&'static str);
+
+impl Drop for PanicOnDrop {
+    fn drop(&mut self) {
+        panic!("{}", self.0);
+    }
+}
+
+struct CountedPanicOnDrop {
+    drops: Rc<Cell<usize>>,
+    message: &'static str,
+}
+
+impl Drop for CountedPanicOnDrop {
+    fn drop(&mut self) {
+        self.drops.set(self.drops.get() + 1);
+        panic!("{}", self.message);
     }
 }
 
@@ -735,6 +767,76 @@ unsafe impl Source for FailingSource {
         _activation: SourceActivation,
     ) -> Result<SourceActivationReceipt, SourceActivationError> {
         Err(SourceActivationError::new("not installed"))
+    }
+}
+
+impl Drop for DropPanickingSource {
+    fn drop(&mut self) {
+        self.drops.set(self.drops.get() + 1);
+        panic!("{}", self.message);
+    }
+}
+
+impl SourceCodec for DropPanickingSource {
+    type Event = ();
+    const KIND: SourceKindId = TEST_SOURCE_KIND;
+    const SCHEMA: u32 = 4;
+
+    fn decode(_payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+        Ok(())
+    }
+}
+
+unsafe impl Source for DropPanickingSource {
+    fn driver_kind(&self) -> SourceDriverKind {
+        SourceDriverKind::Send
+    }
+
+    fn canonical_config(&self) -> Arc<[u8]> {
+        Arc::from(self.message.as_bytes())
+    }
+
+    fn activate(
+        self,
+        _activation: SourceActivation,
+    ) -> Result<SourceActivationReceipt, SourceActivationError> {
+        Err(SourceActivationError::new(
+            "drop-panicking source should remain unactivated",
+        ))
+    }
+}
+
+impl Drop for DescriptorPanickingSource {
+    fn drop(&mut self) {
+        self.drops.set(self.drops.get() + 1);
+        panic!("{}", self.drop_message);
+    }
+}
+
+impl SourceCodec for DescriptorPanickingSource {
+    type Event = ();
+    const KIND: SourceKindId = SourceKindId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3595);
+    const SCHEMA: u32 = 1;
+
+    fn decode(_payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+        Ok(())
+    }
+}
+
+unsafe impl Source for DescriptorPanickingSource {
+    fn driver_kind(&self) -> SourceDriverKind {
+        panic!("managed source descriptor panic");
+    }
+
+    fn canonical_config(&self) -> Arc<[u8]> {
+        Arc::from([])
+    }
+
+    fn activate(
+        self,
+        _activation: SourceActivation,
+    ) -> Result<SourceActivationReceipt, SourceActivationError> {
+        unreachable!("a descriptor-panicking managed source cannot reach activation")
     }
 }
 
@@ -1338,6 +1440,555 @@ fn extension_session_retains_a_dropped_subscription_handle_until_uninstall() {
     assert_eq!(rejected.kind(), SourceSubmitErrorKind::Closed);
     assert_eq!(values.borrow().as_slice(), [Arc::<[u8]>::from([1, 2, 3])]);
     assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn managed_extension_builder_requires_every_declared_activation_recipe() {
+    let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3580);
+    let contribution = LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3581);
+    let mut builder = Extension::builder(
+        extension,
+        "managed-builder-required-recipe",
+        ExtensionVersion::new(1, 0, 0),
+    )
+    .unwrap();
+    let slot = builder.subscription(contribution).unwrap();
+    assert!(matches!(
+        builder.subscription(contribution),
+        Err(ExtensionBuildError::DuplicateLocalContributionKey {
+            extension: actual_extension,
+            local_key,
+        }) if actual_extension == extension && local_key == contribution
+    ));
+
+    assert!(matches!(
+        builder.finish(),
+        Err(ExtensionBuildError::MissingActivationRecipes {
+            extension: actual_extension,
+            pending,
+        }) if actual_extension == extension && pending == vec![contribution]
+    ));
+
+    let (_sender, source) = byte_channel();
+    slot.bind(fret_runtime::extension::subscription::listen(
+        "managed required recipe",
+        source,
+        |_, _cx| Ok(()),
+    ))
+    .unwrap();
+    assert_eq!(builder.finish().unwrap().id(), extension);
+}
+
+#[test]
+fn managed_extension_builder_activates_and_retains_root_subscription() {
+    let dispatcher = TestDispatcher::default();
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(Arc::new(dispatcher), Arc::new(spawner.clone()));
+    let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3582);
+    let contribution = LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3583);
+    let resource_key = LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3589);
+    const OBSERVED_COUNT: Resource<usize> = Resource::transient(
+        ResourceId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3590),
+        "managed-extension-observed-count",
+        ResourceScopes::APP,
+    )
+    .provided_by_extension(ExtensionId::from_u128(
+        0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3582,
+    ));
+    let mut builder = Extension::builder(
+        extension,
+        "managed-builder-subscription",
+        ExtensionVersion::new(1, 0, 0),
+    )
+    .unwrap();
+    builder
+        .provide_app_resource(resource_key, OBSERVED_COUNT, 0)
+        .unwrap();
+    let slot = builder.subscription(contribution).unwrap();
+    let (sender, source) = byte_channel();
+    let values = Rc::new(RefCell::new(Vec::<Arc<[u8]>>::new()));
+    let observed = Rc::clone(&values);
+    slot.bind(fret_runtime::extension::subscription::listen(
+        "managed builder byte channel",
+        source,
+        move |payload, cx| {
+            cx.update_resource(OBSERVED_COUNT, |count| *count += 1)?;
+            observed.borrow_mut().push(payload);
+            Ok(())
+        },
+    ))
+    .unwrap();
+
+    let mut commit = app.install_extension(builder.finish().unwrap()).unwrap();
+    assert!(
+        commit.take_activation(extension).is_none(),
+        "the builder-owned activation program consumes the raw activation internally"
+    );
+    assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+
+    sender.try_send([1_u8, 2, 3]).unwrap();
+    assert!(app.poll_async_work().made_progress());
+    assert_eq!(values.borrow().as_slice(), [Arc::<[u8]>::from([1, 2, 3])]);
+    assert_eq!(
+        app.read_resource(app.app_scope(), OBSERVED_COUNT, |count| *count)
+            .unwrap(),
+        1
+    );
+
+    let mut transaction = app.begin_uninstall_extension(extension).unwrap();
+    assert!(matches!(
+        app.poll_extension_transaction(&mut transaction),
+        Poll::Pending
+    ));
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+    assert!(app.poll_async_work().made_progress());
+    let commit = match app.poll_extension_transaction(&mut transaction) {
+        Poll::Ready(Ok(commit)) => commit,
+        other => panic!("managed root session must quiesce before uninstall: {other:?}"),
+    };
+    assert_eq!(commit.removed(), &[extension]);
+    assert_eq!(
+        sender.try_send([4_u8]).unwrap_err().kind(),
+        SourceSubmitErrorKind::Closed
+    );
+    assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn runtime_shutdown_does_not_run_unacknowledged_managed_callback_drop_glue() {
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3593);
+    let contribution = LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3594);
+    let callback_drops = Rc::new(Cell::new(0));
+    let callback_probe = DropSignal(Rc::clone(&callback_drops));
+    let (sender, source) = byte_channel();
+    let mut builder = Extension::builder(
+        extension,
+        "managed-builder-shutdown",
+        ExtensionVersion::new(1, 0, 0),
+    )
+    .unwrap();
+    builder
+        .subscription(contribution)
+        .unwrap()
+        .bind(fret_runtime::extension::subscription::listen(
+            "managed shutdown source",
+            source,
+            move |_, _cx| {
+                let _ = &callback_probe;
+                Ok(())
+            },
+        ))
+        .unwrap();
+
+    let mut commit = app.install_extension(builder.finish().unwrap()).unwrap();
+    assert!(commit.take_activation(extension).is_none());
+    assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+    assert_eq!(callback_drops.get(), 0);
+
+    drop(commit);
+    drop(app);
+
+    assert_eq!(
+        callback_drops.get(),
+        0,
+        "shutdown must forget an unacknowledged route rather than execute old code"
+    );
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+    assert_eq!(
+        sender.try_send([1_u8]).unwrap_err().kind(),
+        SourceSubmitErrorKind::Closed
+    );
+    assert_eq!(callback_drops.get(), 0);
+}
+
+#[test]
+fn rejected_managed_extension_preserves_its_unactivated_recipe_for_retry() {
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3584);
+    let contribution = LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3585);
+
+    let mut base = Extension::builder(
+        extension,
+        "managed-builder-base",
+        ExtensionVersion::new(1, 0, 0),
+    )
+    .unwrap();
+    let _ = app.install_extension(base.finish().unwrap()).unwrap();
+
+    let mut replacement = Extension::builder(
+        extension,
+        "managed-builder-retry",
+        ExtensionVersion::new(2, 0, 0),
+    )
+    .unwrap();
+    let slot = replacement.subscription(contribution).unwrap();
+    let (sender, source) = byte_channel();
+    let calls = Rc::new(Cell::new(0));
+    let observed = Rc::clone(&calls);
+    slot.bind(fret_runtime::extension::subscription::listen(
+        "managed retry source",
+        source,
+        move |_, _cx| {
+            observed.set(observed.get() + 1);
+            Ok(())
+        },
+    ))
+    .unwrap();
+
+    let rejected = app
+        .install_extension(replacement.finish().unwrap())
+        .unwrap_err();
+    assert!(matches!(
+        rejected.reason(),
+        fret_runtime::ExtensionError::DuplicateExtension {
+            extension: actual,
+        } if *actual == extension
+    ));
+    assert_eq!(
+        sender.try_send([1_u8]).unwrap_err().kind(),
+        SourceSubmitErrorKind::Inactive,
+        "pre-commit rejection cannot activate or consume the staged source"
+    );
+    let mut returned = rejected.into_extensions();
+    assert_eq!(returned.len(), 1);
+
+    let mut uninstall = app.begin_uninstall_extension(extension).unwrap();
+    assert!(matches!(
+        app.poll_extension_transaction(&mut uninstall),
+        Poll::Ready(Ok(_))
+    ));
+
+    let mut commit = app.install_extension(returned.pop().unwrap()).unwrap();
+    assert!(commit.take_activation(extension).is_none());
+    assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+    sender.try_send([2_u8]).unwrap();
+    assert!(app.poll_async_work().made_progress());
+    assert_eq!(calls.get(), 1);
+}
+
+#[test]
+fn managed_activation_failure_preserves_primary_restart_over_later_recipe_drop_panic() {
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(RetainedSpawner::default()),
+    );
+    let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3586);
+    let failing_key = LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3587);
+    let later_key = LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3588);
+    let final_key = LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_358a);
+    let mut builder = Extension::builder(
+        extension,
+        "managed-builder-first-fault",
+        ExtensionVersion::new(1, 0, 0),
+    )
+    .unwrap();
+    builder
+        .subscription(failing_key)
+        .unwrap()
+        .bind(fret_runtime::extension::subscription::listen(
+            "managed failing source",
+            FailingSource,
+            |_, _cx| Ok(()),
+        ))
+        .unwrap();
+    let first_drops = Rc::new(Cell::new(0));
+    let second_drops = Rc::new(Cell::new(0));
+    let source_drops = Rc::new(Cell::new(0));
+    let panic_on_drop = CountedPanicOnDrop {
+        drops: Rc::clone(&first_drops),
+        message: "later managed recipe drop panic",
+    };
+    builder
+        .subscription(later_key)
+        .unwrap()
+        .bind(fret_runtime::extension::subscription::listen(
+            "managed later source",
+            DropPanickingSource {
+                drops: Rc::clone(&source_drops),
+                message: "later managed source drop panic",
+            },
+            move |_, _cx| {
+                let _ = &panic_on_drop;
+                Ok(())
+            },
+        ))
+        .unwrap();
+    let (_sender, source) = byte_channel();
+    let panic_on_drop = CountedPanicOnDrop {
+        drops: Rc::clone(&second_drops),
+        message: "final managed recipe drop panic",
+    };
+    builder
+        .subscription(final_key)
+        .unwrap()
+        .bind(fret_runtime::extension::subscription::listen(
+            "managed final source",
+            source,
+            move |_, _cx| {
+                let _ = &panic_on_drop;
+                Ok(())
+            },
+        ))
+        .unwrap();
+
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        app.install_extension(builder.finish().unwrap())
+    }));
+
+    let rejected = result
+        .expect("secondary recipe cleanup panic must not replace activation failure")
+        .unwrap_err();
+    assert!(matches!(
+        rejected.reason(),
+        fret_runtime::ExtensionError::RestartRequired {
+            reason: fret_runtime::ExtensionRestartReason::ActivationFailed {
+                extension: actual_extension,
+            },
+        } if *actual_extension == extension
+    ));
+    assert_eq!(
+        app.extension_restart_reason(),
+        Some(fret_runtime::ExtensionRestartReason::ActivationFailed { extension })
+    );
+    assert_eq!(source_drops.get(), 1);
+    assert_eq!(first_drops.get(), 1);
+    assert_eq!(second_drops.get(), 1);
+    assert!(!app.user_dispatch_open());
+}
+
+#[test]
+fn managed_activation_failure_precedes_current_callback_drop_panic() {
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(RetainedSpawner::default()),
+    );
+    let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3589);
+    let contribution = LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3590);
+    let mut builder = Extension::builder(
+        extension,
+        "managed-builder-current-drop-first-fault",
+        ExtensionVersion::new(1, 0, 0),
+    )
+    .unwrap();
+    let panic_on_drop = PanicOnDrop("current managed callback drop panic");
+    builder
+        .subscription(contribution)
+        .unwrap()
+        .bind(fret_runtime::extension::subscription::listen(
+            "managed current failing source",
+            FailingSource,
+            move |_, _cx| {
+                let _ = &panic_on_drop;
+                Ok(())
+            },
+        ))
+        .unwrap();
+
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        app.install_extension(builder.finish().unwrap())
+    }));
+
+    let rejected = result
+        .expect("callback cleanup panic must not replace activation failure")
+        .unwrap_err();
+    assert!(matches!(
+        rejected.reason(),
+        fret_runtime::ExtensionError::RestartRequired {
+            reason: fret_runtime::ExtensionRestartReason::ActivationFailed {
+                extension: actual_extension,
+            },
+        } if *actual_extension == extension
+    ));
+    assert_eq!(
+        app.extension_restart_reason(),
+        Some(fret_runtime::ExtensionRestartReason::ActivationFailed { extension })
+    );
+}
+
+#[test]
+fn managed_preflight_failure_isolates_current_source_and_callback_drop_panics() {
+    let mut app = Application::new();
+    let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3596);
+    let contribution = LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3597);
+    let source_drops = Rc::new(Cell::new(0));
+    let callback_drops = Rc::new(Cell::new(0));
+    let callback_probe = CountedPanicOnDrop {
+        drops: Rc::clone(&callback_drops),
+        message: "managed preflight callback drop panic",
+    };
+    let mut builder = Extension::builder(
+        extension,
+        "managed-builder-preflight-drop-isolation",
+        ExtensionVersion::new(1, 0, 0),
+    )
+    .unwrap();
+    builder
+        .subscription(contribution)
+        .unwrap()
+        .bind(fret_runtime::extension::subscription::listen(
+            "managed preflight drop isolation",
+            DropPanickingSource {
+                drops: Rc::clone(&source_drops),
+                message: "managed preflight source drop panic",
+            },
+            move |_, _cx| {
+                let _ = &callback_probe;
+                Ok(())
+            },
+        ))
+        .unwrap();
+
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        app.install_extension(builder.finish().unwrap())
+    }));
+
+    let rejected = result
+        .expect("managed preflight cleanup must isolate every author Drop panic")
+        .unwrap_err();
+    assert!(matches!(
+        rejected.reason(),
+        fret_runtime::ExtensionError::RestartRequired {
+            reason: fret_runtime::ExtensionRestartReason::ActivationFailed {
+                extension: actual_extension,
+            },
+        } if *actual_extension == extension
+    ));
+    assert_eq!(source_drops.get(), 1);
+    assert_eq!(callback_drops.get(), 1);
+    assert_eq!(
+        app.extension_restart_reason(),
+        Some(fret_runtime::ExtensionRestartReason::ActivationFailed { extension })
+    );
+    assert!(!app.user_dispatch_open());
+}
+
+#[test]
+fn managed_descriptor_panic_precedes_source_and_callback_drop_panics() {
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(RetainedSpawner::default()),
+    );
+    let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3598);
+    let contribution = LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3599);
+    let source_drops = Rc::new(Cell::new(0));
+    let callback_drops = Rc::new(Cell::new(0));
+    let callback_probe = CountedPanicOnDrop {
+        drops: Rc::clone(&callback_drops),
+        message: "managed descriptor callback drop panic",
+    };
+    let mut builder = Extension::builder(
+        extension,
+        "managed-builder-descriptor-panic",
+        ExtensionVersion::new(1, 0, 0),
+    )
+    .unwrap();
+    builder
+        .subscription(contribution)
+        .unwrap()
+        .bind(fret_runtime::extension::subscription::listen(
+            "managed descriptor panic",
+            DescriptorPanickingSource {
+                drops: Rc::clone(&source_drops),
+                drop_message: "managed descriptor source drop panic",
+            },
+            move |_, _cx| {
+                let _ = &callback_probe;
+                Ok(())
+            },
+        ))
+        .unwrap();
+
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        let _ = app.install_extension(builder.finish().unwrap());
+    }))
+    .expect_err("the exact managed source descriptor panic must remain observable");
+
+    assert_eq!(
+        panic.downcast_ref::<&'static str>().copied(),
+        Some("managed source descriptor panic")
+    );
+    assert_eq!(source_drops.get(), 1);
+    assert_eq!(callback_drops.get(), 1);
+    assert_eq!(
+        app.extension_restart_reason(),
+        Some(fret_runtime::ExtensionRestartReason::ActivationPanic { extension })
+    );
+    assert!(!app.user_dispatch_open());
+}
+
+#[test]
+fn managed_subscription_author_failure_is_observable_without_forging_restart() {
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3591);
+    let contribution = LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3592);
+    let mut builder = Extension::builder(
+        extension,
+        "managed-builder-author-failure",
+        ExtensionVersion::new(1, 0, 0),
+    )
+    .unwrap();
+    let (sender, source) = byte_channel();
+    builder
+        .subscription(contribution)
+        .unwrap()
+        .bind(fret_runtime::extension::subscription::listen(
+            "managed author failure",
+            source,
+            move |_, cx| {
+                assert_eq!(cx.extension(), extension);
+                assert_eq!(cx.local_key(), contribution);
+                Err(ExtensionFailure::new(
+                    "workspace-load",
+                    "the workspace descriptor was rejected",
+                ))
+            },
+        ))
+        .unwrap();
+
+    let _commit = app.install_extension(builder.finish().unwrap()).unwrap();
+    assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+    sender.try_send([1_u8]).unwrap();
+
+    assert!(app.poll_async_work().made_progress());
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+    assert!(app.poll_async_work().made_progress());
+    assert!(app.restart_reason().is_none());
+    assert_eq!(
+        sender.try_send([2_u8]).unwrap_err().kind(),
+        SourceSubmitErrorKind::Closed
+    );
+    let diagnostics = app.source_failure_diagnostics();
+    assert!(diagnostics.live().is_empty());
+    assert_eq!(diagnostics.recent().len(), 1);
+    let diagnostic = &diagnostics.recent()[0];
+    assert_eq!(diagnostic.failure().phase(), SourceFailurePhase::Callback);
+    assert_eq!(
+        diagnostic.failure().message(),
+        "workspace-load: the workspace descriptor was rejected"
+    );
+    assert!(matches!(
+        diagnostic.target(),
+        SourceFailureTarget::Extension {
+            extension: actual_extension,
+            local_key: actual_local_key,
+            label,
+        } if *actual_extension == extension
+            && *actual_local_key == contribution
+            && label.as_ref() == "managed author failure"
+    ));
 }
 
 #[test]

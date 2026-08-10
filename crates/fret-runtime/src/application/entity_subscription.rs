@@ -1,13 +1,17 @@
+use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use crate::census::CodeCarrierKind;
 use crate::entity::{EntityError, EntityId, EntityUpdateAdmission};
-use crate::extension::{ExtensionId, LocalContributionKey};
+use crate::execution::DispatcherHandle;
+use crate::extension::{
+    ExtensionFailure, ExtensionSessionBinding, ExtensionSessionCx, ManagedSubscriptionRecipe,
+};
 use crate::owner::CodeOrigin;
 use crate::restart::RuntimeRestartReason;
 use crate::subscription::source::{
-    Source, SourceActivation, SourceActivationError, SourceFailurePhase, SourceReceiver,
-    descriptor_for,
+    Source, SourceActivation, SourceActivationError, SourceDescriptor, SourceFailurePhase,
+    SourceReceiver, SourceRegistrationPermit, descriptor_for,
 };
 use crate::subscription::{
     ENTITY_SOURCE_CAPACITY, EntitySubscriptionDispatchError, EntitySubscriptionRoute,
@@ -24,22 +28,34 @@ enum EntitySubscriptionDispatchOutcome {
     Fail,
 }
 
+pub(crate) struct PreparedExtensionSubscription<S> {
+    binding: ExtensionSessionBinding,
+    label: &'static str,
+    descriptor: SourceDescriptor,
+    dispatcher: DispatcherHandle,
+    source_permit: SourceRegistrationPermit,
+    driver_permit: SourceDriverPermit,
+    _source: PhantomData<fn(S) -> S>,
+}
+
+impl<S> PreparedExtensionSubscription<S> {
+    pub(crate) const fn local_key(&self) -> crate::extension::LocalContributionKey {
+        self.binding.local_key
+    }
+}
+
 impl Application {
-    pub(crate) fn start_extension_subscription<S, C>(
+    pub(crate) fn prepare_extension_subscription<S>(
         &mut self,
-        extension: ExtensionId,
-        local_key: LocalContributionKey,
-        origin: CodeOrigin,
+        binding: ExtensionSessionBinding,
         label: &'static str,
-        source: S,
-        callback: C,
-    ) -> Result<Subscription, SubscriptionError>
+        source: &S,
+    ) -> Result<PreparedExtensionSubscription<S>, SubscriptionError>
     where
         S: Source,
-        C: FnMut(S::Event) + 'static,
     {
-        self.require_user_dispatch_open()?;
-        let descriptor = descriptor_for(&source);
+        binding.entry.require(self)?;
+        let descriptor = descriptor_for(source);
         let (dispatcher, spawner) = self
             .execution_ports()
             .ok_or(SubscriptionError::ExecutionUnavailable)?;
@@ -51,11 +67,43 @@ impl Application {
         let driver_permit = SourceDriverPermit::reserve(descriptor.driver_kind(), spawner.as_ref())
             .map_err(|reason| SubscriptionError::ExecutionRejected { reason })?;
 
-        self.require_user_dispatch_open()?;
-        self.validate_origin_for_activation(origin)?;
-        let carrier =
-            self.inner
-                .register_carrier(origin, CodeCarrierKind::ExternalRegistration, label);
+        binding.entry.require(self)?;
+        self.validate_origin_for_activation(binding.origin)?;
+        Ok(PreparedExtensionSubscription {
+            binding,
+            label,
+            descriptor,
+            dispatcher,
+            source_permit,
+            driver_permit,
+            _source: PhantomData,
+        })
+    }
+
+    pub(crate) fn start_prepared_extension_subscription<S, C>(
+        &mut self,
+        prepared: PreparedExtensionSubscription<S>,
+        recipe: ManagedSubscriptionRecipe<S, C>,
+    ) -> Result<Subscription, SubscriptionError>
+    where
+        S: Source,
+        C: FnMut(S::Event, &mut ExtensionSessionCx<'_>) -> Result<(), ExtensionFailure> + 'static,
+    {
+        let PreparedExtensionSubscription {
+            binding,
+            label,
+            descriptor,
+            dispatcher,
+            source_permit,
+            driver_permit,
+            _source: _,
+        } = prepared;
+        let carrier = self.inner.register_carrier(
+            binding.origin,
+            CodeCarrierKind::ExternalRegistration,
+            label,
+        );
+        let (source, callback) = recipe.into_parts();
         let route = ExtensionSubscriptionRoute::new::<S, C>(callback);
         let (subscription, ticket, inbox) = self
             .inner
@@ -63,18 +111,18 @@ impl Application {
             .borrow_mut()
             .register_managed_extension_source(
                 ManagedExtensionSourceRegistration {
-                    origin,
+                    origin: binding.origin,
                     carrier,
                     label,
-                    extension,
-                    local_key,
+                    extension: binding.extension,
+                    local_key: binding.local_key,
                     descriptor,
                     route,
                 },
                 |subscription| {
                     self.inner.entity_source_events.create_inbox(
                         subscription,
-                        origin,
+                        binding.origin,
                         source_permit,
                     )
                 },
@@ -90,12 +138,9 @@ impl Application {
                     SourceFailurePhase::Activation,
                     "the source returned an activation receipt for another Subscription",
                 );
-                self.inner.poison_owner(origin.owner());
-                self.inner
-                    .request_restart(RuntimeRestartReason::SubscriptionDriverFailed {
-                        owner: origin.owner(),
-                        subscription: subscription.id(),
-                    });
+                self.inner.poison_owner(binding.origin.owner());
+                // The enclosing Extension activation owns the terminal disposition and its
+                // runtime-clock deadline arbitration. Do not publish a driver-level restart here.
                 Err(SourceActivationError::new(
                     "the source returned an activation receipt for another Subscription",
                 )
@@ -104,8 +149,15 @@ impl Application {
             Ok(Err(error)) => {
                 let subscription_id = subscription.id();
                 subscription.record_source_failure(SourceFailurePhase::Activation, error.message());
-                drop(subscription);
-                self.inner.reap_acknowledged_subscription(subscription_id);
+                if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
+                    drop(subscription);
+                    self.inner
+                        .reap_acknowledged_subscription_preserving_activation_failure(
+                            subscription_id,
+                        );
+                })) {
+                    let _ = dispose_panic_payload(panic);
+                }
                 Err(error.into())
             }
             Err(panic) => {
@@ -113,12 +165,9 @@ impl Application {
                     SourceFailurePhase::Activation,
                     "the source activator panicked",
                 );
-                self.inner.poison_owner(origin.owner());
-                self.inner
-                    .request_restart(RuntimeRestartReason::SubscriptionDriverFailed {
-                        owner: origin.owner(),
-                        subscription: subscription.id(),
-                    });
+                self.inner.poison_owner(binding.origin.owner());
+                // The enclosing Extension activation records either ActivationPanic or the
+                // runtime-owned deadline before this panic reaches transaction cleanup.
                 resume_unwind(panic)
             }
         }
@@ -442,22 +491,25 @@ impl Application {
             return;
         };
         let payload = payload.into_payload();
+        let extension = taken.extension;
+        let local_key = taken.local_key;
+        let route_origin = taken.origin;
         let dispatched = catch_unwind(AssertUnwindSafe(|| {
             self.invoke_managed_subscription_ingress(
                 taken.capability,
                 &taken.ingress,
                 "Extension Subscription callback",
-                |_app| taken.route.dispatch(payload),
+                |app| {
+                    taken
+                        .route
+                        .dispatch(app, extension, local_key, route_origin, payload)
+                },
             )
         }));
         let outcome = match dispatched {
             Ok(Ok(Ok(()))) => EntitySubscriptionDispatchOutcome::Continue,
             Ok(Ok(Err(error))) => {
-                self.record_entity_source_failure(
-                    subscription,
-                    SourceFailurePhase::Decode,
-                    error.message(),
-                );
+                self.record_entity_source_failure(subscription, error.phase(), error.message());
                 EntitySubscriptionDispatchOutcome::Cancel
             }
             Ok(Err(SubscriptionError::Stale { .. })) => EntitySubscriptionDispatchOutcome::Cancel,

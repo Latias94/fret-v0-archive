@@ -1,7 +1,11 @@
 use fret::authoring::ElementContext;
 use fret::sources::{
-    SourceActivation, SourceDescriptor, SourceReceiver, SubscriptionIngress, SubscriptionTicket,
+    Source, SourceActivation, SourceCodec, SourceDescriptor, SourceReceiver, SubscriptionIngress,
+    SubscriptionTicket,
 };
-use fret::{Element, WeakEntity, WindowUiRuntime};
+use fret::{
+    Element, ExtensionActivation, ExtensionActivationCx, ExtensionCommit, ExtensionManifest,
+    ExtensionRegistrar, ExtensionTransaction, WeakEntity, WindowUiRuntime,
+};
 
 fn main() {}

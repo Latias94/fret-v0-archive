@@ -1,4 +1,4 @@
-use crate::application::Application;
+use crate::application::{Application, PreparedExtensionSubscription};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use crate::handler::{HandlerCx, HandlerError, HandlerId, HandlerRoute};
@@ -9,7 +9,10 @@ use crate::subscription::source::Source;
 use crate::subscription::{Subscription, SubscriptionError, SubscriptionId};
 use crate::task::{Task, TaskError, TaskId, TaskTicket, dispose_panic_payload};
 
-use super::{ExtensionContributionKind, ExtensionError, ExtensionId, LocalContributionKey};
+use super::{
+    ActivationSlot, ExtensionContributionKind, ExtensionError, ExtensionFailure, ExtensionId,
+    ExtensionSessionCx, LocalContributionKey, ManagedSubscriptionRecipe, SubscriptionSlot,
+};
 
 /// A capability for activating one exact committed Extension generation.
 ///
@@ -40,6 +43,10 @@ impl ExtensionActivation {
         self.revision
     }
 
+    pub(crate) const fn origin(&self) -> CodeOrigin {
+        self.origin
+    }
+
     /// Opaque owner generation used by census and teardown diagnostics.
     pub const fn owner(&self) -> crate::owner::OwnerId {
         self.origin.owner()
@@ -64,7 +71,35 @@ pub struct ExtensionActivationCx<'a> {
     app: &'a mut Application,
     extension: ExtensionId,
     origin: CodeOrigin,
+    revision: u64,
+    entry: ExtensionActivationEntry,
     registered: Vec<ActivatedRuntimeCapability>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum ExtensionActivationEntry {
+    User,
+    Commit,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ExtensionSessionBinding {
+    pub(crate) extension: ExtensionId,
+    pub(crate) local_key: LocalContributionKey,
+    pub(crate) origin: CodeOrigin,
+    pub(crate) entry: ExtensionActivationEntry,
+}
+
+impl ExtensionActivationEntry {
+    pub(crate) fn require(
+        self,
+        app: &Application,
+    ) -> Result<(), crate::restart::RuntimeEntryError> {
+        match self {
+            Self::User => app.require_user_dispatch_open(),
+            Self::Commit => app.runtime().require_extension_commit_activation(),
+        }
+    }
 }
 
 enum ActivatedRuntimeCapability {
@@ -74,6 +109,11 @@ enum ActivatedRuntimeCapability {
 }
 
 impl ExtensionActivationCx<'_> {
+    #[cfg(test)]
+    pub(crate) fn user_dispatch_open_for_test(&self) -> bool {
+        self.app.user_dispatch_open()
+    }
+
     pub fn register_handler(
         &mut self,
         local_key: LocalContributionKey,
@@ -186,6 +226,53 @@ impl ExtensionActivationCx<'_> {
         S: Source,
         C: FnMut(S::Event) + 'static,
     {
+        let mut callback = callback;
+        self.register_session_subscription(local_key, label, source, move |event, _cx| {
+            callback(event);
+            Ok(())
+        })
+    }
+
+    fn register_session_subscription<S, C>(
+        &mut self,
+        local_key: LocalContributionKey,
+        label: &'static str,
+        source: S,
+        callback: C,
+    ) -> Result<Subscription, ExtensionActivationError>
+    where
+        S: Source,
+        C: FnMut(S::Event, &mut ExtensionSessionCx<'_>) -> Result<(), ExtensionFailure> + 'static,
+    {
+        let recipe = ManagedSubscriptionRecipe::new(source, callback);
+        let prepared = match self.prepare_session_subscription(local_key, label, recipe.source()) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                recipe.discard_preserving_primary();
+                return Err(error);
+            }
+        };
+        self.start_prepared_session_subscription(prepared, recipe)
+    }
+
+    fn prepare_session_subscription<S>(
+        &mut self,
+        local_key: LocalContributionKey,
+        label: &'static str,
+        source: &S,
+    ) -> Result<PreparedExtensionSubscription<S>, ExtensionActivationError>
+    where
+        S: Source,
+    {
+        let binding = ExtensionSessionBinding {
+            extension: self.extension,
+            local_key,
+            origin: self.origin,
+            entry: self.entry,
+        };
+        let prepared = self
+            .app
+            .prepare_extension_subscription(binding, label, source)?;
         self.app
             .runtime()
             .extensions
@@ -196,15 +283,23 @@ impl ExtensionActivationCx<'_> {
                 local_key,
                 ExtensionContributionKind::Subscription,
             )?;
+        Ok(prepared)
+    }
 
-        let subscription = match self.app.start_extension_subscription(
-            self.extension,
-            local_key,
-            self.origin,
-            label,
-            source,
-            callback,
-        ) {
+    fn start_prepared_session_subscription<S, C>(
+        &mut self,
+        prepared: PreparedExtensionSubscription<S>,
+        recipe: ManagedSubscriptionRecipe<S, C>,
+    ) -> Result<Subscription, ExtensionActivationError>
+    where
+        S: Source,
+        C: FnMut(S::Event, &mut ExtensionSessionCx<'_>) -> Result<(), ExtensionFailure> + 'static,
+    {
+        let local_key = prepared.local_key();
+        let subscription = match self
+            .app
+            .start_prepared_extension_subscription(prepared, recipe)
+        {
             Ok(subscription) => subscription,
             Err(error) => {
                 self.app
@@ -242,6 +337,45 @@ impl ExtensionActivationCx<'_> {
         self.registered
             .push(ActivatedRuntimeCapability::Subscription(subscription.id()));
         Ok(subscription)
+    }
+
+    pub(crate) fn prepare_subscription_slot<S>(
+        &mut self,
+        slot: ActivationSlot<SubscriptionSlot>,
+        label: &'static str,
+        source: &S,
+    ) -> Result<PreparedExtensionSubscription<S>, ExtensionActivationError>
+    where
+        S: Source,
+    {
+        assert_eq!(
+            slot.extension(),
+            self.extension,
+            "an activation slot belongs to its exact Extension session"
+        );
+        assert_eq!(
+            slot.revision(),
+            self.revision,
+            "an activation slot belongs to its exact committed graph revision"
+        );
+        assert_eq!(
+            slot.origin(),
+            self.origin,
+            "an activation slot belongs to its exact opening owner generation"
+        );
+        self.prepare_session_subscription(slot.local_key(), label, source)
+    }
+
+    pub(crate) fn start_prepared_subscription_slot<S, C>(
+        &mut self,
+        prepared: PreparedExtensionSubscription<S>,
+        recipe: ManagedSubscriptionRecipe<S, C>,
+    ) -> Result<Subscription, ExtensionActivationError>
+    where
+        S: Source,
+        C: FnMut(S::Event, &mut ExtensionSessionCx<'_>) -> Result<(), ExtensionFailure> + 'static,
+    {
+        self.start_prepared_session_subscription(prepared, recipe)
     }
 
     #[cfg(test)]
@@ -313,7 +447,24 @@ impl Application {
         activation: ExtensionActivation,
         activate: impl FnOnce(&mut ExtensionActivationCx<'_>) -> Result<R, ExtensionActivationError>,
     ) -> Result<R, ExtensionActivationError> {
-        self.require_user_dispatch_open()?;
+        self.activate_extension_with_entry(activation, ExtensionActivationEntry::User, activate)
+    }
+
+    pub(crate) fn activate_extension_during_commit<R>(
+        &mut self,
+        activation: ExtensionActivation,
+        activate: impl FnOnce(&mut ExtensionActivationCx<'_>) -> Result<R, ExtensionActivationError>,
+    ) -> Result<R, ExtensionActivationError> {
+        self.activate_extension_with_entry(activation, ExtensionActivationEntry::Commit, activate)
+    }
+
+    fn activate_extension_with_entry<R>(
+        &mut self,
+        activation: ExtensionActivation,
+        entry: ExtensionActivationEntry,
+        activate: impl FnOnce(&mut ExtensionActivationCx<'_>) -> Result<R, ExtensionActivationError>,
+    ) -> Result<R, ExtensionActivationError> {
+        entry.require(self)?;
         let admission = self.runtime().extensions.borrow_mut().begin_activation(
             activation.extension,
             activation.origin,
@@ -341,6 +492,8 @@ impl Application {
             app: self,
             extension: activation.extension,
             origin: activation.origin,
+            revision: activation.revision,
+            entry,
             registered: Vec::new(),
         };
         let result = catch_unwind(AssertUnwindSafe(|| activate(&mut cx)));
