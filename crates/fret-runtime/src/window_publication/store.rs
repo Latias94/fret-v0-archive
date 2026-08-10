@@ -90,6 +90,10 @@ pub(super) struct PublicationRecord {
     required_resource_retry_migrations: Vec<(ViewPlacementId, ResourceId)>,
 }
 
+struct WindowManagementRecord {
+    first_publication_committed: bool,
+}
+
 pub(super) struct PreparedPublicationProducts {
     pub(super) resource_dependencies: Vec<(ViewPlacementId, Vec<ResourceDependency>)>,
     pub(super) removed_placement_owners: Vec<OwnerId>,
@@ -121,7 +125,7 @@ pub(crate) struct WindowPublicationStore {
     scope_by_platform_window: HashMap<AppWindowId, ScopeId>,
     platform_window_by_scope: HashMap<ScopeId, AppWindowId>,
     ui_authority_attached: bool,
-    pub(super) ui_managed_windows: HashSet<ScopeId>,
+    ui_managed_windows: HashMap<ScopeId, WindowManagementRecord>,
     unsatisfied_resource_interests:
         HashMap<(ViewPlacementId, ResourceId), UnsatisfiedResourceInterest>,
     invalidated: Vec<InvalidatedViewPlacement>,
@@ -140,7 +144,7 @@ impl WindowPublicationStore {
             scope_by_platform_window: HashMap::new(),
             platform_window_by_scope: HashMap::new(),
             ui_authority_attached: false,
-            ui_managed_windows: HashSet::new(),
+            ui_managed_windows: HashMap::new(),
             unsatisfied_resource_interests: HashMap::new(),
             invalidated: Vec::new(),
             invalidated_set: HashSet::new(),
@@ -300,26 +304,55 @@ impl WindowPublicationStore {
     }
 
     pub(super) fn manage_window(&mut self, window: ScopeId) -> Result<(), WindowPublicationError> {
-        if self.ui_managed_windows.contains(&window) {
+        if self.ui_managed_windows.contains_key(&window) {
             return Ok(());
         }
         self.ui_managed_windows
             .try_reserve(1)
             .map_err(|_| WindowPublicationError::UiManagementCapacity { window })?;
-        self.ui_managed_windows.insert(window);
+        self.ui_managed_windows.insert(
+            window,
+            WindowManagementRecord {
+                first_publication_committed: false,
+            },
+        );
         Ok(())
     }
 
+    /// Releases an enrollment only when the Window never committed a first publication and no
+    /// other candidate can still establish it.
+    pub(super) fn release_uncommitted_window_if_empty(&mut self, window: ScopeId) {
+        if !self.uncommitted_window_is_empty(window) {
+            return;
+        }
+        self.ui_managed_windows.remove(&window);
+    }
+
+    pub(super) fn uncommitted_window_is_empty(&self, window: ScopeId) -> bool {
+        self.ui_managed_windows
+            .get(&window)
+            .is_some_and(|management| !management.first_publication_committed)
+            && self.head(window).is_none()
+            && !self
+                .publications
+                .iter()
+                .any(|(_, record)| record.window == window)
+    }
+
     pub(crate) fn is_ui_managed(&self, window: ScopeId) -> bool {
-        self.ui_managed_windows.contains(&window)
+        self.ui_managed_windows.contains_key(&window)
     }
 
     pub(super) fn managed_window_scopes(&self) -> Vec<ScopeId> {
-        self.ui_managed_windows.iter().copied().collect()
+        self.ui_managed_windows.keys().copied().collect()
+    }
+
+    pub(super) fn has_managed_windows(&self) -> bool {
+        !self.ui_managed_windows.is_empty()
     }
 
     pub(super) fn fail_close_ui_managed_heads(&mut self) {
-        for window in &self.ui_managed_windows {
+        for window in self.ui_managed_windows.keys() {
             if let Some(head) = self.heads.get_mut(window) {
                 *head = None;
             }
@@ -636,6 +669,10 @@ impl WindowPublicationStore {
             .get_mut(&window)
             .expect("prepare must reserve the Window head before publish")
             .replace(publication);
+        self.ui_managed_windows
+            .get_mut(&window)
+            .expect("a published Window must retain its UI management record")
+            .first_publication_committed = true;
         {
             let record = self
                 .publications

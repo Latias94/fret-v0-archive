@@ -203,7 +203,7 @@ fn last_strong_release_does_not_mutate_the_current_publication_record() {
 }
 
 #[test]
-fn beginning_a_publication_enrolls_the_window_in_authority_managed_lifecycle() {
+fn failed_first_publication_rolls_back_window_enrollment() {
     let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
@@ -215,7 +215,124 @@ fn beginning_a_publication_enrolls_the_window_in_authority_managed_lifecycle() {
         Err(ResourceError::UiManagedWindow { window: managed }) if managed == window
     ));
     drop(draft);
-    app.close_ui_managed_window_scope(&authority, window)
+    assert!(
+        !authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window)
+    );
+    app.close_window_scope(window).unwrap();
+}
+
+#[test]
+fn failed_first_publication_rolls_back_while_an_extension_close_is_in_progress() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    app.runtime().begin_extension_close().unwrap();
+
+    drop(draft);
+
+    assert!(
+        !authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window)
+    );
+    app.runtime().finish_extension_close();
+    app.close_window_scope(window).unwrap();
+}
+
+#[test]
+fn concurrent_first_publication_aborts_release_enrollment_only_after_last_candidate() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+
+    let first = app.begin_window_publication(&authority, window).unwrap();
+    let second = app.begin_window_publication(&authority, window).unwrap();
+
+    drop(first);
+    assert!(
+        authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window)
+    );
+
+    drop(second);
+    assert!(
+        !authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window)
+    );
+    app.close_window_scope(window).unwrap();
+}
+
+#[test]
+fn successful_first_publication_keeps_enrollment_after_sibling_abort() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+
+    let first = app.begin_window_publication(&authority, window).unwrap();
+    let publication = first.id();
+    let sibling = app.begin_window_publication(&authority, window).unwrap();
+    drop(unsafe {
+        app.prepare_window_publication(&authority, first, Vec::new())
+            .unwrap()
+            .publish_code_free_for_test()
+    });
+
+    drop(sibling);
+
+    assert_eq!(
+        app.window_publication_head(window).unwrap(),
+        Some(publication)
+    );
+    assert!(
+        authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window)
+    );
+    app.shutdown_ui_managed_window_scopes(&authority, &[window])
+        .unwrap();
+}
+
+#[test]
+fn established_window_enrollment_survives_a_headless_reconstruction_gap() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+    let first = app.begin_window_publication(&authority, window).unwrap();
+    let publication = first.id();
+    drop(unsafe {
+        app.prepare_window_publication(&authority, first, Vec::new())
+            .unwrap()
+            .publish_code_free_for_test()
+    });
+    drop(
+        app.runtime()
+            .window_publications
+            .borrow_mut()
+            .retire_current_for_extension(window, publication)
+            .unwrap(),
+    );
+
+    let replacement = app.begin_window_publication(&authority, window).unwrap();
+    drop(replacement);
+
+    assert_eq!(app.window_publication_head(window).unwrap(), None);
+    assert!(
+        authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window)
+    );
+    app.shutdown_ui_managed_window_scopes(&authority, &[window])
         .unwrap();
 }
 
@@ -224,7 +341,12 @@ fn dropping_the_authority_after_managing_a_window_poisons_the_root_owner() {
     let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
-    drop(app.begin_window_publication(&authority, window).unwrap());
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    drop(unsafe {
+        app.prepare_window_publication(&authority, draft, Vec::new())
+            .unwrap()
+            .publish_code_free_for_test()
+    });
 
     drop(authority);
 
@@ -247,10 +369,14 @@ fn poisoned_placement_cancels_async_work_and_platform_close_resumes_after_restar
         .create_window_scope(ScopeKey::from_u128(0x3444_0005), "unmanaged Window", None)
         .unwrap();
     let window = window(&mut app);
-    drop(
-        app.begin_window_publication(&authority, other_window)
-            .unwrap(),
-    );
+    let other_draft = app
+        .begin_window_publication(&authority, other_window)
+        .unwrap();
+    drop(unsafe {
+        app.prepare_window_publication(&authority, other_draft, Vec::new())
+            .unwrap()
+            .publish_code_free_for_test()
+    });
     let platform_window = AppWindowId::from(KeyData::from_ffi(0x3444_0003));
     let entity = app.new_entity(0_u64).unwrap();
     let draft = app.begin_window_publication(&authority, window).unwrap();
@@ -354,8 +480,7 @@ fn current_head_execution_reservation_rejects_a_detached_or_missing_head() {
     ));
     assert_eq!(app.restart_reason(), None);
 
-    app.shutdown_ui_managed_window_scopes(&authority, &[window])
-        .unwrap();
+    app.close_window_scope(window).unwrap();
 }
 
 #[test]

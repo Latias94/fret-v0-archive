@@ -765,8 +765,7 @@ mod tests {
         assert!(snapshot.source_coordinate_matches(window, scope, source));
         assert!(!snapshot.source_coordinate_matches(window, scope, stale));
 
-        app.shutdown_ui_managed_window_scopes(&authority, &[scope])
-            .unwrap();
+        app.close_window_scope(scope).unwrap();
         drop(authority);
     }
 

@@ -2789,8 +2789,7 @@ mod tests {
             unsafe { retention.release_after_cleanup() },
             WindowUiRetentionFinish::Released
         );
-        app.shutdown_ui_managed_window_scopes(&authority, &[window])
-            .unwrap();
+        app.close_window_scope(window).unwrap();
         drop(authority);
     }
 
@@ -3503,8 +3502,7 @@ mod tests {
             unsafe { retention.release_after_cleanup() },
             WindowUiRetentionFinish::Released
         );
-        app.shutdown_ui_managed_window_scopes(&authority, &[window])
-            .unwrap();
+        app.close_window_scope(window).unwrap();
         drop(authority);
     }
 
@@ -3557,8 +3555,7 @@ mod tests {
             WindowPublicationError::Owner(OwnerError::Stale { owner: descendant })
         );
         assert_eq!(app.runtime().outstanding_window_ui_product_count(), 0);
-        app.shutdown_ui_managed_window_scopes(&authority, &[window])
-            .unwrap();
+        app.close_window_scope(window).unwrap();
         drop(authority);
     }
 }

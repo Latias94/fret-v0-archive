@@ -2914,9 +2914,7 @@ mod retirement_proof_tests {
         );
 
         drop(draft);
-        app_b
-            .shutdown_ui_managed_window_scopes(&authority, &[window])
-            .unwrap();
+        app_b.close_window_scope(window).unwrap();
         drop(authority);
     }
 

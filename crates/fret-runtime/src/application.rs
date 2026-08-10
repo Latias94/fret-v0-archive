@@ -2269,6 +2269,21 @@ impl RuntimeInner {
         }
     }
 
+    pub(crate) fn window_enrollment_recovery_pending(&self) -> bool {
+        let Ok(pending_restart_reason) = self.pending_restart_reason.try_borrow() else {
+            return true;
+        };
+        if pending_restart_reason.is_some() {
+            return true;
+        }
+        drop(pending_restart_reason);
+
+        match self.runtime_gate.try_borrow().as_deref() {
+            Ok(RuntimeGate::Open | RuntimeGate::ExtensionClosing) => false,
+            Ok(RuntimeGate::RestartPending(_)) | Err(_) => true,
+        }
+    }
+
     pub(crate) fn require_extension_commit_activation(&self) -> Result<(), RuntimeEntryError> {
         self.flush_pending_restart_reason();
         match &*self.runtime_gate.borrow() {

@@ -180,6 +180,18 @@ product path: public lifecycle-owned install/uninstall, managed Task/Handler rec
 dependency/replacement policy, exact child sessions and `EachWorkspace`/`EachWindow` factories,
 ExtensionPoint observation, and the shared startup lifecycle core remain open.
 
+The first U8a lifecycle-substrate correction makes first-publication UI management provisional.
+Every ordinary candidate created before the first committed head participates in the same
+enrollment; the final eligible clean abort removes the managed membership, while one successful
+head establishes it permanently. An unrelated Extension close does not block that rollback, and a
+later headless reconstruction gap cannot make an established Window provisional again. Cleanup,
+accounting, or owner-reaper failure retains the exact managed enrollment for recovery shutdown
+instead of claiming rollback. `WindowUiRuntime` close and shutdown status now report whether the
+Application requires recovery after teardown, including a sticky reason that may predate the
+operation. This closes neither the full Window transaction nor the public lifecycle:
+scope/platform/target creation, value-preserving initial root intake, lifecycle-owned Extension
+install/uninstall, pending driving, and final exit remain open.
+
 The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
 transfer, renderer/surface presentation, and final epoch advancement are conditional U10b work and
@@ -499,9 +511,11 @@ into the U14a/U14b owners.
    outcomes, canonical fixed/keyed child identity, explicit conditional composition, exact
    Resource provider authority, provider-local contribution identity, View-nested stateless handler
    origin, dual-axis Entity Task/TaskLocal/Subscription execution-origin fencing, and the first
-   managed Extension builder/root-Subscription session are now landed. Next complete lifecycle-owned
-   Extension install/uninstall, managed Task/Handler and exact child-session/observation paths, then
-   establish one hidden Application lifecycle core.
+   managed Extension builder/root-Subscription session, provisional first-publication enrollment
+   rollback, and explicit Window teardown recovery status are now landed. Next bind scope/platform/
+   target enrollment and initial root intake into one hidden lifecycle transaction, then make that
+   lifecycle own Extension install/uninstall before managed Task/Handler and exact child-session/
+   observation paths.
    U8a must teach the
    two-mode Extension
    outcome honestly: UI-free and complete disjoint transactions may finish in-process, while

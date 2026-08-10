@@ -938,11 +938,19 @@ pub struct WindowUiRuntime {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowCloseStatus {
     retired_publications: usize,
+    recovery_required: bool,
 }
 
 impl WindowCloseStatus {
     pub const fn retired_publications(self) -> usize {
         self.retired_publications
+    }
+
+    /// Returns whether the Application requires recovery after the close completed.
+    ///
+    /// Recovery is sticky, so the reason may predate this close operation.
+    pub const fn recovery_required(self) -> bool {
+        self.recovery_required
     }
 }
 
@@ -950,6 +958,7 @@ impl WindowCloseStatus {
 pub struct WindowShutdownStatus {
     closed_windows: usize,
     retired_publications: usize,
+    recovery_required: bool,
 }
 
 impl WindowShutdownStatus {
@@ -959,6 +968,13 @@ impl WindowShutdownStatus {
 
     pub const fn retired_publications(self) -> usize {
         self.retired_publications
+    }
+
+    /// Returns whether the Application requires recovery after shutdown completed.
+    ///
+    /// Recovery is sticky, so the reason may predate this shutdown operation.
+    pub const fn recovery_required(self) -> bool {
+        self.recovery_required
     }
 }
 
@@ -1694,15 +1710,21 @@ impl WindowUiRuntime {
             })
             .collect::<Vec<_>>();
 
+        let mut recovery_required = app.restart_reason().is_some();
         for publication in &publications {
             let product = self
                 .publications
                 .remove(publication)
                 .expect("a collected Window UI publication must remain installed until close");
-            let _ = drop_ui_publication(product);
+            recovery_required |= matches!(
+                drop_ui_publication(product),
+                WindowUiRetentionFinish::RestartRequired
+            );
         }
+        recovery_required |= app.restart_reason().is_some();
         Ok(WindowCloseStatus {
             retired_publications: publications.len(),
+            recovery_required,
         })
     }
 
@@ -1738,20 +1760,26 @@ impl WindowUiRuntime {
         app.shutdown_ui_managed_window_scopes(authority, &scopes)?;
 
         let mut retired_publications = 0;
+        let mut recovery_required = app.restart_reason().is_some();
         for (_scope, publications) in retirements {
             for publication in &publications {
                 let product = self
                     .publications
                     .remove(publication)
                     .expect("a planned Window UI publication must remain installed until shutdown");
-                let _ = drop_ui_publication(product);
+                recovery_required |= matches!(
+                    drop_ui_publication(product),
+                    WindowUiRetentionFinish::RestartRequired
+                );
             }
             retired_publications += publications.len();
         }
         drop(self.authority.take());
+        recovery_required |= app.restart_reason().is_some();
         Ok(WindowShutdownStatus {
             closed_windows: scopes.len(),
             retired_publications,
+            recovery_required,
         })
     }
 }
@@ -3457,6 +3485,7 @@ mod tests {
     #[test]
     fn failed_first_window_lowering_releases_the_outer_frame_carrier() {
         let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        let window_scope = app.window_scope_for_platform_window(window).unwrap();
         let origin = app.origin();
         let entered = Rc::new(Cell::new(false));
         let observed = Rc::new(Cell::new(0));
@@ -3481,6 +3510,7 @@ mod tests {
         assert_eq!(app.census().count(origin, CodeCarrierKind::FrameLocal), 0);
         assert!(windows.current_snapshot(&app, window).unwrap().is_none());
         windows.shutdown(&mut app).unwrap();
+        app.close_window_scope(window_scope).unwrap();
     }
 
     #[test]
@@ -5543,6 +5573,7 @@ mod tests {
             .expect("publication cleanup must complete after isolating the panic");
 
         assert_eq!(status.retired_publications(), 1);
+        assert!(status.recovery_required());
         let mut observed = drops.borrow().clone();
         observed.sort_unstable();
         assert_eq!(observed, ["ordinary", "panicking"]);
@@ -5804,8 +5835,7 @@ mod tests {
             } if publication == committed && failed_retired == retired
         ));
 
-        app.shutdown_ui_managed_window_scopes(&authority, &[window])
-            .unwrap();
+        app.close_window_scope(window).unwrap();
     }
 
     #[derive(Default)]

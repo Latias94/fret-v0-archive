@@ -1704,7 +1704,7 @@ impl RuntimeInner {
     pub(super) fn release_or_abandon_window_ui_authority(&self) {
         let abandoned = {
             let mut publications = self.window_publications.borrow_mut();
-            let abandoned = !publications.ui_managed_windows.is_empty();
+            let abandoned = publications.has_managed_windows();
             if abandoned {
                 publications.fail_close_ui_managed_heads();
             }
@@ -1748,6 +1748,15 @@ impl RuntimeInner {
                     .map(WindowHandlerBinding::handler_id),
             );
             self.reap_window_publication_owner_closures(aborted.window, publication);
+            let rollback_enrollment = self
+                .window_publications
+                .borrow()
+                .uncommitted_window_is_empty(aborted.window);
+            if rollback_enrollment && !self.window_enrollment_recovery_pending() {
+                self.window_publications
+                    .borrow_mut()
+                    .release_uncommitted_window_if_empty(aborted.window);
+            }
         }
     }
 

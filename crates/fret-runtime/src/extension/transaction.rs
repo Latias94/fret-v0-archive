@@ -7660,8 +7660,7 @@ mod tests {
             }
         );
         assert_eq!(app.runtime().outstanding_window_ui_product_count(), 0);
-        app.shutdown_ui_managed_window_scopes(&authority, &[window])
-            .unwrap();
+        app.close_window_scope(window).unwrap();
         drop(authority);
     }
 

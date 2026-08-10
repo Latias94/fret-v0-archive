@@ -304,6 +304,7 @@ fn render_panic_keeps_the_published_snapshot_and_head_unchanged() {
 
     assert_eq!(status.closed_windows(), 1);
     assert_eq!(status.retired_publications(), 1);
+    assert!(status.recovery_required());
     assert!(matches!(
         app.scope_kind(scope),
         Err(ScopeError::Stale { .. })
@@ -827,6 +828,7 @@ fn one_application_accepts_only_one_window_ui_authority() {
     let status = replacement.shutdown(&mut app).unwrap();
     assert_eq!(status.closed_windows(), 0);
     assert_eq!(status.retired_publications(), 0);
+    assert!(!status.recovery_required());
 }
 
 #[test]
@@ -845,6 +847,7 @@ fn ui_managed_window_must_close_through_window_ui_runtime() {
 
     let status = windows.close_window(&mut app, window).unwrap();
     assert_eq!(status.retired_publications(), 1);
+    assert!(!status.recovery_required());
     assert!(matches!(
         app.scope_kind(scope),
         Err(ScopeError::Stale { scope: stale }) if stale == scope
@@ -995,6 +998,7 @@ fn close_window_finishes_ui_and_runtime_cleanup_after_a_resource_destructor_pani
     assert!(cleanup.is_ok(), "close must isolate runtime carrier panics");
     let status = cleanup.unwrap().unwrap();
     assert_eq!(status.retired_publications(), 1);
+    assert!(status.recovery_required());
     assert_eq!(drops.get(), 1);
     assert!(matches!(
         app.scope_kind(scope),
@@ -1009,6 +1013,7 @@ fn close_window_finishes_ui_and_runtime_cleanup_after_a_resource_destructor_pani
     let shutdown = windows.shutdown(&mut app).unwrap();
     assert_eq!(shutdown.closed_windows(), 0);
     assert_eq!(shutdown.retired_publications(), 0);
+    assert!(shutdown.recovery_required());
 }
 
 #[test]
@@ -1067,6 +1072,7 @@ fn shutdown_continues_after_a_window_resource_destructor_panics() {
     let status = cleanup.unwrap().unwrap();
     assert_eq!(status.closed_windows(), 2);
     assert_eq!(status.retired_publications(), 2);
+    assert!(status.recovery_required());
     assert_eq!(panicking_resource_drops.get(), 1);
     assert_eq!(second_resource_drops.get(), 1);
     assert!(matches!(
