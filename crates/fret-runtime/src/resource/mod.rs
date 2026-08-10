@@ -9,6 +9,7 @@ mod store;
 
 use std::marker::PhantomData;
 
+use crate::extension::ExtensionId;
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind};
 use crate::restart::RuntimeEntryError;
 
@@ -97,6 +98,28 @@ pub enum ResourceRetention {
     SnapshotBytes,
 }
 
+/// Exact authority permitted to provide one Resource declaration.
+///
+/// A Resource is either owned by the Runtime root or by one stable Extension identity. Services
+/// intentionally supplied by multiple Extensions use an ExtensionPoint instead of a wildcard
+/// Resource provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ResourceProviderAuthority {
+    Runtime,
+    Extension(ExtensionId),
+}
+
+impl ResourceProviderAuthority {
+    const fn is_valid(self) -> bool {
+        match self {
+            Self::Runtime => true,
+            Self::Extension(extension) => !extension.is_nil(),
+        }
+    }
+}
+
 /// A stable typed Resource declaration, not an owning value handle.
 pub struct Resource<T> {
     id: ResourceId,
@@ -104,10 +127,12 @@ pub struct Resource<T> {
     schema: ResourceSchema,
     scopes: ResourceScopes,
     retention: ResourceRetention,
+    provider: ResourceProviderAuthority,
     _type: PhantomData<fn() -> T>,
 }
 
 impl<T> Resource<T> {
+    /// Declare a Resource provided only by the Runtime root.
     pub const fn new(
         id: ResourceId,
         diagnostic_name: &'static str,
@@ -121,6 +146,7 @@ impl<T> Resource<T> {
             schema,
             scopes,
             retention,
+            provider: ResourceProviderAuthority::Runtime,
             _type: PhantomData,
         }
     }
@@ -150,6 +176,15 @@ impl<T> Resource<T> {
         )
     }
 
+    /// Bind this declaration to one exact Extension identity.
+    ///
+    /// The runtime still verifies that the installing owner generation belongs to this Extension;
+    /// knowing the Extension ID does not grant provider authority to another Extension.
+    pub const fn provided_by_extension(mut self, extension: ExtensionId) -> Self {
+        self.provider = ResourceProviderAuthority::Extension(extension);
+        self
+    }
+
     pub const fn id(self) -> ResourceId {
         self.id
     }
@@ -170,12 +205,32 @@ impl<T> Resource<T> {
         self.retention
     }
 
+    pub const fn provider_authority(self) -> ResourceProviderAuthority {
+        self.provider
+    }
+
+    pub(crate) fn validate_provider_authority(
+        self,
+        actual: ResourceProviderAuthority,
+    ) -> Result<(), ResourceError> {
+        if self.provider == actual {
+            Ok(())
+        } else {
+            Err(ResourceError::ProviderAuthorityMismatch {
+                resource: self.id,
+                expected: self.provider,
+                actual,
+            })
+        }
+    }
+
     pub(crate) fn validate(self) -> Result<(), ResourceError> {
         if self.id.is_nil()
             || self.diagnostic_name.trim().is_empty()
             || self.schema.name.trim().is_empty()
             || self.schema.version == 0
             || self.scopes.is_empty()
+            || !self.provider.is_valid()
         {
             return Err(ResourceError::InvalidDeclaration { resource: self.id });
         }
@@ -200,6 +255,7 @@ impl<T> std::fmt::Debug for Resource<T> {
             .field("schema", &self.schema)
             .field("scopes", &self.scopes)
             .field("retention", &self.retention)
+            .field("provider", &self.provider)
             .finish()
     }
 }
@@ -211,6 +267,7 @@ impl<T> PartialEq for Resource<T> {
             && self.schema == other.schema
             && self.scopes == other.scopes
             && self.retention == other.retention
+            && self.provider == other.provider
     }
 }
 
@@ -232,6 +289,16 @@ pub enum ResourceError {
         "owner {owner:?} of kind {kind:?} cannot provide Resources; expected a Runtime or Extension owner"
     )]
     InvalidProviderOwner { owner: OwnerId, kind: OwnerKind },
+    #[error(
+        "Resource {resource:?} requires provider {expected:?}, but the operation was authorized as {actual:?}"
+    )]
+    ProviderAuthorityMismatch {
+        resource: ResourceId,
+        expected: ResourceProviderAuthority,
+        actual: ResourceProviderAuthority,
+    },
+    #[error("Extension owner {owner:?} has no exact live Extension identity")]
+    UnattributedExtensionProvider { owner: OwnerId },
     #[error(
         "Resource {resource:?} is managed by an Extension and must be removed by its transaction"
     )]

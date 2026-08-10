@@ -58,6 +58,14 @@ fn resource(id: u128, name: &'static str) -> Resource<DropRecord> {
     )
 }
 
+fn extension_resource(
+    extension: ExtensionId,
+    id: u128,
+    name: &'static str,
+) -> Resource<DropRecord> {
+    resource(id, name).provided_by_extension(extension)
+}
+
 fn manifest(id: ExtensionId, name: &'static str, priority: i32) -> ExtensionManifest {
     ExtensionManifest::new(id, name, ExtensionVersion::new(1, 0, 0)).priority(priority)
 }
@@ -156,7 +164,7 @@ fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
             .provide_resource(
                 ContributionId::from_u128(0x510),
                 ExtensionScopeTarget::App,
-                resource(0x610, "resource-a"),
+                extension_resource(EXTENSION_A, 0x610, "resource-a"),
                 DropRecord {
                     name: "a",
                     order: order.clone(),
@@ -171,7 +179,7 @@ fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
                 .provide_resource(
                     ContributionId::from_u128(0x511),
                     ExtensionScopeTarget::App,
-                    resource(0x611, "resource-b"),
+                    extension_resource(EXTENSION_B, 0x611, "resource-b"),
                     DropRecord {
                         name: "b",
                         order: order.clone(),
@@ -193,7 +201,7 @@ fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
                 .provide_resource(
                     ContributionId::from_u128(0x512),
                     ExtensionScopeTarget::App,
-                    resource(0x612, "resource-c"),
+                    extension_resource(EXTENSION_C, 0x612, "resource-c"),
                     DropRecord {
                         name: "c",
                         order: order.clone(),

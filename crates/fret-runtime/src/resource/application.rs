@@ -18,10 +18,10 @@ use crate::window_publication::{
 use super::{
     RejectedResource, Resource, ResourceChange, ResourceCodecError, ResourceDependency,
     ResourceDependencyError, ResourceError, ResourceMigrationRegistry, ResourceObservation,
-    ResourceObservationState, ResourceRestoreDisposition, ResourceRestoreError, ResourceRetention,
-    ResourceSchemaSnapshot, ResourceSlot, ResourceSlotId, ResourceSnapshot, ResourceSnapshotError,
-    RestoreResourceError, ScopeClosePlan, ScopeError, ScopeId, ScopeKey, ScopeKind, TakenResource,
-    WindowAttachmentCoordinate, WorkspaceClosePolicy,
+    ResourceObservationState, ResourceProviderAuthority, ResourceRestoreDisposition,
+    ResourceRestoreError, ResourceRetention, ResourceSchemaSnapshot, ResourceSlot, ResourceSlotId,
+    ResourceSnapshot, ResourceSnapshotError, RestoreResourceError, ScopeClosePlan, ScopeError,
+    ScopeId, ScopeKey, ScopeKind, TakenResource, WindowAttachmentCoordinate, WorkspaceClosePolicy,
 };
 
 impl Application {
@@ -526,7 +526,7 @@ impl Application {
         resource: Resource<T>,
         value: T,
     ) -> Result<ResourceSlot<T>, Box<RejectedResource<T>>> {
-        if let Err(reason) = self.validate_resource_provider_origin(origin) {
+        if let Err(reason) = self.validate_resource_provider_origin(origin, resource) {
             return Err(Box::new(RejectedResource::new(
                 origin,
                 scope,
@@ -845,6 +845,7 @@ impl Application {
         let snapshot = ResourceSnapshot::new(
             removed.descriptor.id,
             removed.descriptor.diagnostic_name.as_ref(),
+            removed.descriptor.provider,
             ResourceSchemaSnapshot::new(
                 removed.descriptor.schema_name.as_ref(),
                 removed.descriptor.schema_version,
@@ -884,7 +885,66 @@ impl Application {
         migrations: &ResourceMigrationRegistry,
         decode: impl FnOnce(&ResourceSchemaSnapshot, &[u8]) -> Result<T, ResourceCodecError>,
     ) -> Result<ResourceSlot<T>, ResourceRestoreError> {
-        self.validate_resource_provider_origin(origin)?;
+        self.validate_resource_restore_preflight(origin, scope, resource, snapshot, migrations)?;
+
+        let runtime = Rc::clone(self.runtime());
+        let active = runtime.register_static_code(
+            origin,
+            CodeCarrierKind::ActiveExecution,
+            "Resource snapshot decode",
+        );
+        let reap_deferral = runtime.defer_owner_reaping();
+        let decoded = catch_unwind(AssertUnwindSafe(|| {
+            decode(snapshot.source_schema(), snapshot.payload())
+        }));
+        let value = match decoded {
+            Ok(Ok(value)) => value,
+            Ok(Err(error)) => {
+                drop(reap_deferral);
+                runtime.finish_compound_execution(active, true, None);
+                return Err(error.into());
+            }
+            Err(panic) => {
+                runtime.poison_owner(origin.owner());
+                drop(reap_deferral);
+                runtime.finish_compound_execution(active, true, Some(panic));
+                unreachable!("a captured Resource snapshot decode panic must resume")
+            }
+        };
+        if let Err(error) =
+            self.validate_resource_restore_preflight(origin, scope, resource, snapshot, migrations)
+        {
+            let dropped = catch_unwind(AssertUnwindSafe(|| drop(value)));
+            match dropped {
+                Ok(()) => {
+                    drop(reap_deferral);
+                    runtime.finish_compound_execution(active, true, None);
+                    return Err(error);
+                }
+                Err(panic) => {
+                    runtime.poison_owner(origin.owner());
+                    drop(reap_deferral);
+                    runtime.finish_compound_execution(active, false, Some(panic));
+                    unreachable!("a captured Resource value-drop panic must resume")
+                }
+            }
+        }
+        let restored = self.install_validated_resource(origin, scope, resource, value);
+        drop(reap_deferral);
+        runtime.finish_compound_execution(active, true, None);
+        Ok(restored)
+    }
+
+    fn validate_resource_restore_preflight<T: 'static>(
+        &self,
+        origin: CodeOrigin,
+        scope: ScopeId,
+        resource: Resource<T>,
+        snapshot: &ResourceSnapshot,
+        migrations: &ResourceMigrationRegistry,
+    ) -> Result<(), ResourceRestoreError> {
+        self.validate_resource_provider_origin(origin, resource)?;
+        resource.validate_provider_authority(snapshot.provider_authority())?;
         if resource.retention() != ResourceRetention::SnapshotBytes {
             return Err(ResourceError::SnapshotNotAllowed {
                 resource: resource.id(),
@@ -913,51 +973,7 @@ impl Application {
         {
             return Err(ResourceError::SnapshotScopeMismatch { scope }.into());
         }
-
-        let runtime = Rc::clone(self.runtime());
-        let active = runtime.register_static_code(
-            origin,
-            CodeCarrierKind::ActiveExecution,
-            "Resource snapshot decode",
-        );
-        let reap_deferral = runtime.defer_owner_reaping();
-        let decoded = catch_unwind(AssertUnwindSafe(|| {
-            decode(snapshot.source_schema(), snapshot.payload())
-        }));
-        let value = match decoded {
-            Ok(Ok(value)) => value,
-            Ok(Err(error)) => {
-                drop(reap_deferral);
-                runtime.finish_compound_execution(active, true, None);
-                return Err(error.into());
-            }
-            Err(panic) => {
-                runtime.poison_owner(origin.owner());
-                drop(reap_deferral);
-                runtime.finish_compound_execution(active, true, Some(panic));
-                unreachable!("a captured Resource snapshot decode panic must resume")
-            }
-        };
-        if let Err(error) = self.validate_resource_provider_origin(origin) {
-            let dropped = catch_unwind(AssertUnwindSafe(|| drop(value)));
-            match dropped {
-                Ok(()) => {
-                    drop(reap_deferral);
-                    runtime.finish_compound_execution(active, true, None);
-                    return Err(error.into());
-                }
-                Err(panic) => {
-                    runtime.poison_owner(origin.owner());
-                    drop(reap_deferral);
-                    runtime.finish_compound_execution(active, false, Some(panic));
-                    unreachable!("a captured Resource value-drop panic must resume")
-                }
-            }
-        }
-        let restored = self.install_validated_resource(origin, scope, resource, value);
-        drop(reap_deferral);
-        runtime.finish_compound_execution(active, true, None);
-        Ok(restored)
+        Ok(())
     }
 
     pub(crate) fn resource_observation_state<T: 'static>(
@@ -1070,17 +1086,35 @@ impl Application {
         Ok(())
     }
 
-    fn validate_resource_provider_origin(&self, origin: CodeOrigin) -> Result<(), ResourceError> {
+    fn validate_resource_provider_origin<T: 'static>(
+        &self,
+        origin: CodeOrigin,
+        resource: Resource<T>,
+    ) -> Result<(), ResourceError> {
+        resource.validate()?;
         self.validate_origin(origin)?;
         let kind = self.owner_kind(origin.owner())?;
-        if matches!(kind, OwnerKind::Runtime | OwnerKind::Extension) {
-            Ok(())
-        } else {
-            Err(ResourceError::InvalidProviderOwner {
-                owner: origin.owner(),
-                kind,
-            })
-        }
+        let actual = match kind {
+            OwnerKind::Runtime => ResourceProviderAuthority::Runtime,
+            OwnerKind::Extension => {
+                let extension = self
+                    .runtime()
+                    .extensions
+                    .borrow()
+                    .extension_for_owner(origin.owner())
+                    .ok_or(ResourceError::UnattributedExtensionProvider {
+                        owner: origin.owner(),
+                    })?;
+                ResourceProviderAuthority::Extension(extension)
+            }
+            kind => {
+                return Err(ResourceError::InvalidProviderOwner {
+                    owner: origin.owner(),
+                    kind,
+                });
+            }
+        };
+        resource.validate_provider_authority(actual)
     }
 
     fn validate_resource_insertion<T: 'static>(
@@ -1334,14 +1368,15 @@ mod tests {
 
     use crate::application::Application;
     use crate::census::CodeCarrierKind;
+    use crate::extension::ExtensionId;
     use crate::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
     use crate::owner::{CodeOrigin, OwnerError, OwnerKind, OwnerState};
     use crate::restart::{RuntimeEntryError, RuntimeRestartReason};
 
     use super::super::{
         Resource, ResourceDependencyConsumer, ResourceError, ResourceId, ResourceMigrationRegistry,
-        ResourceRestoreError, ResourceScopes, ResourceSnapshotError, ScopeError, ScopeKey,
-        WorkspaceClosePolicy,
+        ResourceProviderAuthority, ResourceRestoreError, ResourceScopes, ResourceSnapshotError,
+        ScopeError, ScopeKey, WorkspaceClosePolicy,
     };
 
     struct DropProbe(Rc<Cell<u32>>);
@@ -1452,6 +1487,44 @@ mod tests {
         1,
         ResourceScopes::APP,
     );
+    const RESTORE_EXTENSION: ExtensionId = ExtensionId::from_u128(0x600b);
+    const ORDER_EXTENSION: ExtensionId = ExtensionId::from_u128(0x600c);
+
+    #[test]
+    fn runtime_provider_rejects_an_extension_declaration_without_taking_the_value() {
+        let resource = Resource::transient(
+            ResourceId::from_u128(0x600d),
+            "tests.extension-provider-only",
+            ResourceScopes::APP,
+        )
+        .provided_by_extension(RESTORE_EXTENSION);
+        let drops = Rc::new(Cell::new(0));
+        let mut app = Application::new();
+        let scope = app.app_scope();
+
+        let rejected = app
+            .provide_resource(scope, resource, DropProbe(Rc::clone(&drops)))
+            .unwrap_err();
+
+        assert!(matches!(
+            rejected.reason(),
+            ResourceError::ProviderAuthorityMismatch {
+                resource: rejected_resource,
+                expected: ResourceProviderAuthority::Extension(RESTORE_EXTENSION),
+                actual: ResourceProviderAuthority::Runtime,
+            } if *rejected_resource == resource.id()
+        ));
+        assert_eq!(drops.get(), 0);
+        assert!(
+            app.read_optional_resource(scope, resource, |_| ())
+                .unwrap()
+                .is_none()
+        );
+        assert!(app.take_resource_changes().is_empty());
+
+        drop(rejected.into_value());
+        assert_eq!(drops.get(), 1);
+    }
 
     fn register_drop_handler(app: &mut Application, origin: CodeOrigin, probe: OrderProbe) {
         app.register_handler_from(
@@ -1554,13 +1627,24 @@ mod tests {
 
     #[test]
     fn restore_revalidates_origin_after_decode_before_publishing() {
+        let resource = RESTORE_DROP_STATE.provided_by_extension(RESTORE_EXTENSION);
         let old_drops = Rc::new(Cell::new(0));
         let mut old_app = Application::new();
         let old_scope = old_app.app_scope();
+        let old_provider = old_app
+            .create_owner_internal(OwnerKind::Extension, Some(old_app.owner()))
+            .unwrap();
+        let old_origin = old_app.owner_origin(old_provider).unwrap();
+        old_app
+            .runtime()
+            .extensions
+            .borrow_mut()
+            .bind_owner_for_test(RESTORE_EXTENSION, old_origin);
         let old_slot = old_app
-            .provide_resource(
+            .provide_resource_from(
+                old_origin,
                 old_scope,
-                RESTORE_DROP_STATE,
+                resource,
                 RestoreDropProbe(old_drops.clone()),
             )
             .unwrap();
@@ -1578,10 +1662,14 @@ mod tests {
             .create_owner_internal(OwnerKind::Extension, Some(entity_origin.owner()))
             .unwrap();
         let origin = app.owner_origin(provider).unwrap();
+        app.runtime()
+            .extensions
+            .borrow_mut()
+            .bind_owner_for_test(RESTORE_EXTENSION, origin);
         let result = app.restore_resource_from(
             origin,
             scope,
-            RESTORE_DROP_STATE,
+            resource,
             &snapshot,
             &ResourceMigrationRegistry::new(),
             |_, _| {
@@ -1598,7 +1686,7 @@ mod tests {
         ));
         assert_eq!(decoded_drops.get(), 1);
         assert!(
-            app.read_optional_resource(scope, RESTORE_DROP_STATE, |_| ())
+            app.read_optional_resource(scope, resource, |_| ())
                 .unwrap()
                 .is_none()
         );
@@ -1615,6 +1703,81 @@ mod tests {
     }
 
     #[test]
+    fn restore_revalidates_duplicate_provider_after_decode_before_publishing() {
+        let old_drops = Rc::new(Cell::new(0));
+        let mut old_app = Application::new();
+        let old_scope = old_app.app_scope();
+        let old_slot = old_app
+            .provide_resource(
+                old_scope,
+                RESTORE_DROP_STATE,
+                RestoreDropProbe(old_drops.clone()),
+            )
+            .unwrap();
+        let snapshot = old_app
+            .take_resource_snapshot(&old_slot, |_| Ok(vec![1]))
+            .unwrap();
+        assert_eq!(old_drops.get(), 1);
+
+        let duplicate_drops = Rc::new(Cell::new(0));
+        let decoded_drops = Rc::new(Cell::new(0));
+        let mut app = Application::new();
+        let scope = app.app_scope();
+        let origin = app.origin();
+        let runtime = Rc::clone(app.runtime());
+        let duplicate_drops_for_decode = duplicate_drops.clone();
+        let decoded_drops_for_decode = decoded_drops.clone();
+        let result = app.restore_resource_from(
+            origin,
+            scope,
+            RESTORE_DROP_STATE,
+            &snapshot,
+            &ResourceMigrationRegistry::new(),
+            move |_, _| {
+                let carrier = runtime.register_carrier(
+                    origin,
+                    CodeCarrierKind::TypedState,
+                    RESTORE_DROP_STATE.diagnostic_name(),
+                );
+                runtime.resources.borrow_mut().insert(
+                    scope,
+                    RESTORE_DROP_STATE,
+                    origin,
+                    RestoreDropProbe(duplicate_drops_for_decode),
+                    carrier,
+                );
+                Ok(RestoreDropProbe(decoded_drops_for_decode))
+            },
+        );
+
+        assert!(matches!(
+            result,
+            Err(ResourceRestoreError::Resource(
+                ResourceError::DuplicateProvider {
+                    resource,
+                    scope: duplicate_scope,
+                }
+            )) if resource == RESTORE_DROP_STATE.id() && duplicate_scope == scope
+        ));
+        assert_eq!(decoded_drops.get(), 1);
+        assert_eq!(duplicate_drops.get(), 0);
+        assert!(
+            app.read_optional_resource(scope, RESTORE_DROP_STATE, |_| ())
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(app.take_resource_changes().len(), 1);
+        assert_eq!(
+            app.census().count(origin, CodeCarrierKind::ActiveExecution),
+            0
+        );
+        assert_eq!(app.census().count(origin, CodeCarrierKind::TypedState), 1);
+
+        app.remove_resource(scope, RESTORE_DROP_STATE).unwrap();
+        assert_eq!(duplicate_drops.get(), 1);
+    }
+
+    #[test]
     fn owner_teardown_orders_child_resources_before_parent_handlers() {
         let log = Rc::new(RefCell::new(Vec::new()));
         let mut app = Application::new();
@@ -1626,6 +1789,10 @@ mod tests {
             .unwrap();
         let parent_origin = app.owner_origin(parent).unwrap();
         let child_origin = app.owner_origin(child).unwrap();
+        app.runtime()
+            .extensions
+            .borrow_mut()
+            .bind_owner_for_test(ORDER_EXTENSION, child_origin);
         let scope = app.app_scope();
         register_drop_handler(
             &mut app,
@@ -1639,7 +1806,7 @@ mod tests {
         app.provide_resource_from(
             child_origin,
             scope,
-            ORDER_STATE,
+            ORDER_STATE.provided_by_extension(ORDER_EXTENSION),
             OrderProbe {
                 label: "child-resource",
                 log: log.clone(),

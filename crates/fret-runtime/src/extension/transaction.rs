@@ -23,8 +23,8 @@ use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind};
 use crate::resource::{
     CapturingResourceMigrationBatch, ErasedResourceInsert, ErasedResourceMigrationCodec,
     ResourceError, ResourceMigrationBatchBinding, ResourceMigrationError,
-    ResourceMigrationSourcePlan, ResourceMigrationTarget, ResourceRetention,
-    ResourceSchemaSnapshot, ScopeId, SealedResourceMigrationBatch,
+    ResourceMigrationSourcePlan, ResourceMigrationTarget, ResourceProviderAuthority,
+    ResourceRetention, ResourceSchemaSnapshot, ScopeId, SealedResourceMigrationBatch,
 };
 use crate::restart::{RuntimeEntryError, RuntimeRestartReason};
 use crate::task::dispose_panic_payload;
@@ -1485,6 +1485,11 @@ impl Application {
                 continue;
             };
             let resource = source_record.descriptor.id;
+            let provider = ResourceProviderAuthority::Extension(extension);
+            source_record
+                .descriptor
+                .validate_provider_authority(provider)?;
+            target.descriptor.validate_provider_authority(provider)?;
             if source_record.descriptor.retention != ResourceRetention::SnapshotBytes
                 || target.descriptor.retention != ResourceRetention::SnapshotBytes
             {
@@ -1497,6 +1502,19 @@ impl Application {
             let target_descriptor = target
                 .migration_descriptor()
                 .ok_or(ResourceMigrationError::CodecMissing { resource })?;
+            if source_descriptor.provider() != provider || target_descriptor.provider() != provider
+            {
+                return Err(ResourceMigrationError::ProviderAuthorityMismatch {
+                    resource,
+                    expected: provider,
+                    actual: if source_descriptor.provider() != provider {
+                        source_descriptor.provider()
+                    } else {
+                        target_descriptor.provider()
+                    },
+                }
+                .into());
+            }
             let scope = prepared
                 .resource_scopes
                 .get(&target.contribution)
@@ -1570,6 +1588,7 @@ impl Application {
             .owner_origin(migration.source_owner)
             .map_err(|error| ResourceMigrationCaptureFailure::Rejected(error.into()))?;
         let binding = ResourceMigrationBatchBinding {
+            provider: ResourceProviderAuthority::Extension(migration.extension),
             source_root: migration.source_owner,
             target_root: opening_origin.owner(),
             epoch: source_origin.epoch(),
@@ -2451,7 +2470,7 @@ impl Application {
                         .resource_scopes
                         .remove(&resource.contribution)
                         .expect("validated staged Resources have one materialized scope");
-                    self.install_extension_resource(scope, origin, resource);
+                    self.install_extension_resource(scope, id, origin, resource);
                 }
             }
         }
@@ -2569,6 +2588,10 @@ impl Application {
             if scope != Some(route.source.target.scope)
                 || resource.descriptor.id != resource_id
                 || resource.type_id != route.target_type
+                || resource.descriptor.provider
+                    != ResourceProviderAuthority::Extension(migration.extension)
+                || input.binding().provider
+                    != ResourceProviderAuthority::Extension(migration.extension)
             {
                 let reason = self.resource_migration_restart_reason(
                     migration.extension,
@@ -2811,9 +2834,15 @@ impl Application {
     fn install_extension_resource(
         &mut self,
         scope: ScopeId,
+        extension: ExtensionId,
         origin: crate::owner::CodeOrigin,
         mut resource: StagedResource,
     ) {
+        assert_eq!(
+            resource.descriptor.provider,
+            ResourceProviderAuthority::Extension(extension),
+            "a validated staged Resource cannot change provider authority before installation"
+        );
         let target = ResourceMigrationTarget::new(scope, resource.descriptor.id);
         let type_id = resource.type_id;
         let (carrier, value) = resource.take_registered_value(self.runtime(), origin);
@@ -2841,6 +2870,7 @@ impl Application {
         opening_origins: &BTreeMap<ExtensionId, CodeOrigin>,
     ) {
         for extension in &mut prepared.staged {
+            let provider = ResourceProviderAuthority::Extension(extension.manifest.id());
             let origin = opening_origins
                 .get(&extension.manifest.id())
                 .copied()
@@ -2849,6 +2879,10 @@ impl Application {
                 let StagedContribution::Resource(resource) = contribution else {
                     continue;
                 };
+                assert_eq!(
+                    resource.descriptor.provider, provider,
+                    "staged Resource provider authority must be validated before value admission"
+                );
                 let lease = self.runtime().register_code_carrier(
                     origin,
                     CodeCarrierKind::TypedState,
@@ -3454,6 +3488,7 @@ fn validate_staged_resources(
                 kind,
                 descriptor: &resource.descriptor,
                 type_id: resource.type_id,
+                actual_provider: ResourceProviderAuthority::Extension(extension.manifest.id()),
             });
             scopes.insert(resource.contribution, scope);
         }
@@ -3537,45 +3572,52 @@ mod tests {
         ResourceSchema::new("transaction-test-resource", 1),
         ResourceScopes::APP,
         ResourceRetention::Transient,
-    );
+    )
+    .provided_by_extension(EXTENSION);
     const MIGRATABLE_RESOURCE: Resource<TestResource> = Resource::snapshot_bytes(
         ResourceId::from_u128(0xfee4),
         "transaction-test-migratable-resource",
         1,
         ResourceScopes::APP,
-    );
+    )
+    .provided_by_extension(EXTENSION);
     const MIGRATABLE_RESOURCE_V2: Resource<TestResource> = Resource::snapshot_bytes(
         ResourceId::from_u128(0xfee4),
         "transaction-test-migratable-resource",
         2,
         ResourceScopes::APP,
-    );
+    )
+    .provided_by_extension(EXTENSION);
     const SECOND_MIGRATABLE_RESOURCE: Resource<TestResource> = Resource::snapshot_bytes(
         ResourceId::from_u128(0xfee5),
         "transaction-test-second-migratable-resource",
         1,
         ResourceScopes::APP,
-    );
+    )
+    .provided_by_extension(EXTENSION);
     const DROP_MIGRATABLE_RESOURCE: Resource<MigrationDropResource> = Resource::snapshot_bytes(
         ResourceId::from_u128(0xfee7),
         "transaction-test-drop-migratable-resource",
         1,
         ResourceScopes::APP,
-    );
+    )
+    .provided_by_extension(EXTENSION);
     const SECOND_DROP_MIGRATABLE_RESOURCE: Resource<MigrationDropResource> =
         Resource::snapshot_bytes(
             ResourceId::from_u128(0xfee8),
             "transaction-test-second-drop-migratable-resource",
             1,
             ResourceScopes::APP,
-        );
+        )
+        .provided_by_extension(EXTENSION);
     const RESTART_DROP_MIGRATABLE_RESOURCE: Resource<MigrationRestartResource> =
         Resource::snapshot_bytes(
             ResourceId::from_u128(0xfeea),
             "transaction-test-restart-drop-migratable-resource",
             1,
             ResourceScopes::APP,
-        );
+        )
+        .provided_by_extension(EXTENSION);
 
     struct TestResource(u32);
 

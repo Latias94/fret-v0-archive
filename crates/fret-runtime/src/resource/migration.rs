@@ -9,14 +9,15 @@ use crate::code_registry::{CodeEntry, CodeRegistry, CodeSlotId, RestoreCodeError
 use crate::owner::{CodeOrigin, OwnerId};
 
 use super::{
-    OwnedResourceDescriptor, Resource, ResourceCodecError, ResourceId, ResourceRetention,
-    ResourceSchema, ResourceSchemaSnapshot, ResourceSlotId, ResourceSnapshot,
+    OwnedResourceDescriptor, Resource, ResourceCodecError, ResourceId, ResourceProviderAuthority,
+    ResourceRetention, ResourceSchema, ResourceSchemaSnapshot, ResourceSlotId, ResourceSnapshot,
     ResourceSnapshotScope, ScopeId,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct MigrationRoute {
     resource: ResourceId,
+    provider: ResourceProviderAuthority,
     source_name: String,
     source_version: u32,
     target_name: String,
@@ -56,6 +57,7 @@ impl ResourceMigrationRegistry {
         }
         self.routes.insert(MigrationRoute {
             resource: target.id(),
+            provider: target.provider_authority(),
             source_name: source.name().to_owned(),
             source_version: source.version(),
             target_name: target.schema().name().to_owned(),
@@ -69,6 +71,13 @@ impl ResourceMigrationRegistry {
         snapshot: &ResourceSnapshot,
         target: Resource<T>,
     ) -> Result<(), ResourceMigrationError> {
+        if snapshot.provider_authority() != target.provider_authority() {
+            return Err(ResourceMigrationError::ProviderAuthorityMismatch {
+                resource: target.id(),
+                expected: target.provider_authority(),
+                actual: snapshot.provider_authority(),
+            });
+        }
         if snapshot.resource_id() != target.id() {
             return Err(ResourceMigrationError::ResourceMismatch {
                 source_resource: snapshot.resource_id(),
@@ -82,6 +91,7 @@ impl ResourceMigrationRegistry {
         }
         let route = MigrationRoute {
             resource: target.id(),
+            provider: target.provider_authority(),
             source_name: snapshot.source_schema().name().to_owned(),
             source_version: snapshot.source_schema().version(),
             target_name: target.schema().name().to_owned(),
@@ -176,6 +186,7 @@ impl<T: 'static> TypedResourceMigrationCodec<T> {
         });
         let descriptor = OwnedResourceMigrationCodecDescriptor {
             resource: target.id(),
+            provider: target.provider_authority(),
             target_schema: ResourceSchemaSnapshot::new(
                 target.schema().name(),
                 target.schema().version(),
@@ -210,6 +221,7 @@ impl<T: 'static> TypedResourceMigrationCodec<T> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OwnedResourceMigrationCodecDescriptor {
     resource: ResourceId,
+    provider: ResourceProviderAuthority,
     target_schema: ResourceSchemaSnapshot,
     accepted_sources: Arc<[ResourceSchemaSnapshot]>,
 }
@@ -217,6 +229,10 @@ pub(crate) struct OwnedResourceMigrationCodecDescriptor {
 impl OwnedResourceMigrationCodecDescriptor {
     pub(crate) fn resource(&self) -> ResourceId {
         self.resource
+    }
+
+    pub(crate) fn provider(&self) -> ResourceProviderAuthority {
+        self.provider
     }
 
     pub(crate) fn target_schema(&self) -> &ResourceSchemaSnapshot {
@@ -741,6 +757,14 @@ pub enum ResourceMigrationError {
         source_resource: ResourceId,
         target_resource: ResourceId,
     },
+    #[error(
+        "Resource {resource:?} migration requires provider {expected:?}, but the source is bound to {actual:?}"
+    )]
+    ProviderAuthorityMismatch {
+        resource: ResourceId,
+        expected: ResourceProviderAuthority,
+        actual: ResourceProviderAuthority,
+    },
     #[error("Resource {resource:?} is transient and cannot register a migration")]
     SnapshotNotAllowed { resource: ResourceId },
     #[error(
@@ -793,6 +817,7 @@ impl ResourceMigrationTarget {
 /// when the Extension graph revisions happen to match after a process restart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ResourceMigrationBatchBinding {
+    pub(crate) provider: ResourceProviderAuthority,
     pub(crate) source_root: OwnerId,
     pub(crate) target_root: OwnerId,
     pub(crate) epoch: CodeEpoch,
@@ -839,6 +864,7 @@ impl CapturingResourceMigrationBatch {
         expected: impl IntoIterator<Item = ResourceMigrationTarget>,
     ) -> Result<Self, ResourceMigrationBatchError> {
         if binding.source_root == binding.target_root
+            || !binding.provider.is_valid()
             || binding.target_revision <= binding.base_revision
         {
             return Err(ResourceMigrationBatchError::InvalidBinding);
@@ -875,6 +901,11 @@ impl CapturingResourceMigrationBatch {
         }
         if source.descriptor.id != source.target.resource {
             return Err(ResourceMigrationBatchError::SourceDescriptorMismatch {
+                target: source.target,
+            });
+        }
+        if source.descriptor.provider != self.binding.provider {
+            return Err(ResourceMigrationBatchError::SourceProviderMismatch {
                 target: source.target,
             });
         }
@@ -1065,6 +1096,8 @@ pub(crate) enum ResourceMigrationBatchError {
     SourceBindingMismatch { target: ResourceMigrationTarget },
     #[error("Resource migration source descriptor does not match target {target:?}")]
     SourceDescriptorMismatch { target: ResourceMigrationTarget },
+    #[error("Resource migration source provider does not match target {target:?}")]
+    SourceProviderMismatch { target: ResourceMigrationTarget },
     #[error("Resource migration source {target:?} is not retained as snapshot bytes")]
     SourceNotSnapshotBytes { target: ResourceMigrationTarget },
     #[error(
@@ -1089,6 +1122,7 @@ mod tests {
     use super::*;
     use crate::Application;
     use crate::census::{CodeCarrierKind, TransferableCodeCarrierRelease};
+    use crate::extension::ExtensionId;
     use crate::owner::OwnerKind;
     use crate::resource::{ResourceScopes, ScopeKey, WorkspaceClosePolicy};
 
@@ -1143,6 +1177,7 @@ mod tests {
             .unwrap();
         debug_assert_eq!(snapshot_scope.key(), ScopeKey::APP);
         let binding = ResourceMigrationBatchBinding {
+            provider: ResourceProviderAuthority::Runtime,
             source_root,
             target_root,
             epoch: app.code_epoch(),
@@ -1565,6 +1600,22 @@ mod tests {
         assert!(matches!(
             batch.record(&transient, Vec::new().into_boxed_slice()),
             Err(ResourceMigrationBatchError::SourceNotSnapshotBytes { .. })
+        ));
+    }
+
+    #[test]
+    fn migration_batch_rejects_source_provider_mismatch_before_capture() {
+        let fixture = fixture();
+        let mut batch =
+            CapturingResourceMigrationBatch::new(fixture.binding, [fixture.first.target]).unwrap();
+        let mut wrong_provider = fixture.first.clone();
+        wrong_provider.descriptor.provider =
+            ResourceProviderAuthority::Extension(ExtensionId::from_u128(0x9afe));
+
+        assert!(matches!(
+            batch.record(&wrong_provider, Vec::new().into_boxed_slice()),
+            Err(ResourceMigrationBatchError::SourceProviderMismatch { target })
+                if target == fixture.first.target
         ));
     }
 

@@ -30,21 +30,24 @@ const COUNTER: Resource<Counter> = Resource::new(
     ResourceSchema::new("extension-test-counter", 1),
     ResourceScopes::APP,
     ResourceRetention::Transient,
-);
+)
+.provided_by_extension(EXTENSION_A);
 const WORKSPACE_COUNTER: Resource<Counter> = Resource::new(
     ResourceId::from_u128(0x201),
     "extension-workspace-counter",
     ResourceSchema::new("extension-workspace-counter", 1),
     ResourceScopes::WORKSPACE,
     ResourceRetention::Transient,
-);
+)
+.provided_by_extension(EXTENSION_A);
 const WINDOW_COUNTER: Resource<Counter> = Resource::new(
     ResourceId::from_u128(0x202),
     "extension-window-counter",
     ResourceSchema::new("extension-window-counter", 1),
     ResourceScopes::WINDOW,
     ResourceRetention::Transient,
-);
+)
+.provided_by_extension(EXTENSION_A);
 const WINDOW_POINT: ExtensionPoint<PointPayload> = ExtensionPoint::new(
     ExtensionPointId::from_u128(0x203),
     "extension-window-point",
@@ -183,6 +186,80 @@ fn conflicting_batch_is_invisible_to_every_live_surface() {
         app.read_optional_resource(scope, COUNTER, |counter| counter.0)
             .unwrap(),
         None
+    );
+    assert!(app.take_resource_changes().is_empty());
+}
+
+#[test]
+fn unrelated_extension_cannot_shadow_an_active_resource_declaration() {
+    const SHARED_RESOURCE_ID: ResourceId = ResourceId::from_u128(0x205);
+    const SHARED_RESOURCE_A: Resource<Counter> = Resource::new(
+        SHARED_RESOURCE_ID,
+        "extension-shared-resource-authority",
+        ResourceSchema::new("extension-shared-resource-authority", 1),
+        ResourceScopes::ALL,
+        ResourceRetention::Transient,
+    )
+    .provided_by_extension(EXTENSION_A);
+    const SHARED_RESOURCE_B: Resource<Counter> = Resource::new(
+        SHARED_RESOURCE_ID,
+        "extension-shared-resource-authority",
+        ResourceSchema::new("extension-shared-resource-authority", 1),
+        ResourceScopes::ALL,
+        ResourceRetention::Transient,
+    )
+    .provided_by_extension(EXTENSION_B);
+
+    let mut app = Application::new();
+    let app_scope = app.app_scope();
+    let window_key = ScopeKey::from_u128(0x206);
+    let window = app
+        .create_window_scope(window_key, "provider-authority-window", None)
+        .unwrap();
+    let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .provide_resource(
+                ContributionId::from_u128(0x207),
+                ExtensionScopeTarget::App,
+                SHARED_RESOURCE_A,
+                Counter(41),
+            )
+            .unwrap();
+    });
+    let _ = app.install_extension(extension_a).unwrap();
+    app.take_resource_changes();
+    let before_fingerprint = app.extension_graph_fingerprint();
+    let before_revision = app.extension_graph_revision();
+
+    let extension_b = finish(manifest(EXTENSION_B, "extension-b", 0), |registrar| {
+        registrar
+            .provide_resource(
+                ContributionId::from_u128(0x208),
+                ExtensionScopeTarget::Window(window_key),
+                SHARED_RESOURCE_B,
+                Counter(99),
+            )
+            .unwrap();
+    });
+    let rejected = app.install_extension(extension_b).unwrap_err();
+
+    assert!(matches!(
+        rejected.reason(),
+        ExtensionError::Resource(ResourceError::DeclarationConflict { resource })
+            if *resource == SHARED_RESOURCE_ID
+    ));
+    assert_eq!(rejected.extensions().len(), 1);
+    assert_eq!(app.extension_graph_fingerprint(), before_fingerprint);
+    assert_eq!(app.extension_graph_revision(), before_revision);
+    assert_eq!(
+        app.read_resource(app_scope, SHARED_RESOURCE_A, |counter| counter.0)
+            .unwrap(),
+        41
+    );
+    assert_eq!(
+        app.read_resource(window, SHARED_RESOURCE_A, |counter| counter.0)
+            .unwrap(),
+        41
     );
     assert!(app.take_resource_changes().is_empty());
 }
@@ -1011,7 +1088,8 @@ fn rejected_resource_batch_returns_typed_value_for_retry_and_one_final_drop() {
         ResourceId::from_u128(0x210),
         "drop-probe",
         ResourceScopes::WORKSPACE,
-    );
+    )
+    .provided_by_extension(EXTENSION_A);
     let drops = Rc::new(Cell::new(0));
     let mut app = Application::new();
     let missing_target = ExtensionScopeTarget::Workspace(ScopeKey::from_u128(0xdead));

@@ -24,21 +24,24 @@ const COUNTER: Resource<Counter> = Resource::new(
     ResourceSchema::new("replacement-counter", 1),
     ResourceScopes::APP,
     ResourceRetention::Transient,
-);
+)
+.provided_by_extension(EXTENSION_A);
 const COUNTER_V2: Resource<CounterV2> = Resource::new(
     ResourceId::from_u128(0x402),
     "replacement-counter-v2",
     ResourceSchema::new("replacement-counter", 2),
     ResourceScopes::APP,
     ResourceRetention::Transient,
-);
+)
+.provided_by_extension(EXTENSION_A);
 const PANIC_RESOURCE: Resource<PanicOnDrop> = Resource::new(
     ResourceId::from_u128(0x403),
     "replacement-panic",
     ResourceSchema::new("replacement-panic", 1),
     ResourceScopes::APP,
     ResourceRetention::Transient,
-);
+)
+.provided_by_extension(EXTENSION_A);
 
 #[derive(Debug, PartialEq, Eq)]
 struct Counter(u32);

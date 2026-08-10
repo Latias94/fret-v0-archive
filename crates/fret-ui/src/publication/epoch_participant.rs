@@ -1636,7 +1636,8 @@ mod tests {
         ResourceId::from_u128(0x3444_8a03),
         "tests.extension-window-ui-participant",
         ResourceScopes::APP,
-    );
+    )
+    .provided_by_extension(EXTENSION);
 
     struct ResourceView;
 

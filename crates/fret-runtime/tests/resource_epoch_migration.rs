@@ -1,13 +1,14 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use fret_runtime::ExtensionId;
 use fret_runtime::application::Application;
 use fret_runtime::census::CodeCarrierKind;
 use fret_runtime::owner::OwnerState;
 use fret_runtime::resource::{
     Resource, ResourceCodecError, ResourceError, ResourceId, ResourceMigrationError,
-    ResourceMigrationRegistry, ResourceRestoreError, ResourceScopes, ResourceSnapshot,
-    ResourceSnapshotError, ScopeKey,
+    ResourceMigrationRegistry, ResourceProviderAuthority, ResourceRestoreError, ResourceScopes,
+    ResourceSnapshot, ResourceSnapshotError, ResourceSnapshotWireError, ScopeKey,
 };
 use static_assertions::assert_impl_all;
 
@@ -683,10 +684,15 @@ fn snapshot_wire_rejects_unknown_versions_without_typed_state() {
         .take_resource_snapshot(&slot, |settings| Ok(settings.draft.as_bytes().to_vec()))
         .unwrap();
     let bytes = snapshot.to_bytes().unwrap();
-    let fixture = include_bytes!("fixtures/resource_snapshot_v1.json");
+    let fixture = include_bytes!("fixtures/resource_snapshot_v2.json");
     let fixture = fixture.strip_suffix(b"\n").unwrap_or(fixture);
     assert_eq!(bytes, fixture);
     assert_eq!(ResourceSnapshot::from_bytes(fixture).unwrap(), snapshot);
+    let legacy = include_bytes!("fixtures/resource_snapshot_v1.json");
+    assert!(matches!(
+        ResourceSnapshot::from_bytes(legacy),
+        Err(ResourceSnapshotWireError::UnknownFormatVersion { found: 1 })
+    ));
     let original: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let mut value = original.clone();
     value["format_version"] = serde_json::json!(999);
@@ -705,6 +711,72 @@ fn snapshot_wire_rejects_unknown_versions_without_typed_state() {
     let encoded = serde_json::to_string(&snapshot).unwrap();
     assert!(!encoded.contains("TypeId"));
     assert!(!encoded.contains(std::any::type_name::<OldSettings>()));
+}
+
+#[test]
+fn restore_rejects_tampered_provider_authority_before_decode() {
+    let mut source = Application::new();
+    let source_scope = source.app_scope();
+    let slot = source
+        .provide_resource(
+            source_scope,
+            OLD_SETTINGS,
+            OldSettings {
+                draft: "provider-authority".to_owned(),
+                drops: Rc::new(Cell::new(0)),
+            },
+        )
+        .unwrap();
+    let snapshot = source
+        .take_resource_snapshot(&slot, |settings| Ok(settings.draft.as_bytes().to_vec()))
+        .unwrap();
+    assert_eq!(
+        snapshot.provider_authority(),
+        ResourceProviderAuthority::Runtime
+    );
+
+    let extension = ExtensionId::from_u128(0x50ff);
+    let mut wire: serde_json::Value =
+        serde_json::from_slice(&snapshot.to_bytes().unwrap()).unwrap();
+    wire["provider_authority"] =
+        serde_json::to_value(ResourceProviderAuthority::Extension(extension)).unwrap();
+    let tampered = ResourceSnapshot::from_bytes(&serde_json::to_vec(&wire).unwrap()).unwrap();
+
+    let mut target = Application::new();
+    let target_scope = target.app_scope();
+    let decoded = Cell::new(false);
+    let result = target.restore_resource(
+        target_scope,
+        NEW_SETTINGS,
+        &tampered,
+        &ResourceMigrationRegistry::new(),
+        |_, _| {
+            decoded.set(true);
+            Ok(NewSettings {
+                draft: String::new(),
+                migrated: true,
+            })
+        },
+    );
+
+    assert!(matches!(
+        result,
+        Err(ResourceRestoreError::Resource(
+            ResourceError::ProviderAuthorityMismatch {
+                resource: SETTINGS_ID,
+                expected: ResourceProviderAuthority::Runtime,
+                actual: ResourceProviderAuthority::Extension(actual),
+            }
+        )) if actual == extension
+    ));
+    assert!(!decoded.get());
+    assert!(
+        target
+            .read_optional_resource(target_scope, NEW_SETTINGS, |_| ())
+            .unwrap()
+            .is_none()
+    );
+    assert!(target.take_resource_changes().is_empty());
 }
 
 #[test]

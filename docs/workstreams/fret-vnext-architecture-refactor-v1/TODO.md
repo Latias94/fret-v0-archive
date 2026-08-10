@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-09
+Last updated: 2026-08-10
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -127,8 +127,18 @@ logical element coordinate. `optional_child` publishes no phantom placement for 
 shift later siblings, while sealed `EitherElement` gives Left/Right distinct branch identities and
 retires the old branch before the replacement becomes current. There is deliberately no blanket
 `Option<T>: IntoElement`. Runtime/UI tests, positive and negative rustc fixtures, and the facade-only
-fixture cover these contracts. U8a remains open for exact Resource provider authority, the managed
-third-party Extension author boundary, and the shared startup lifecycle core.
+fixture cover these contracts.
+
+The fourth U8a author-contract slice binds every Resource declaration to one exact provider
+authority. The ordinary constructors declare a Runtime-root Resource; an Extension declaration
+names one stable `ExtensionId`, and every staging, direct provision, restore, migration-route,
+migration-codec, capture, decode, and install boundary validates that exact identity before moving
+the user value or invoking decode. Rejection returns the original staged value, leaves the live
+Resource graph and invalidation state unchanged, and prevents an unrelated Extension from claiming
+or shadowing the same Resource ID/schema at another scope. Durable snapshots remain cloneable,
+serializable, code-free version-2 envelopes carrying provider metadata; the transaction-bound
+migration batch remains a separate move-only authority. U8a remains open for the managed
+third-party Extension author boundary and the shared startup lifecycle core.
 
 The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
@@ -443,8 +453,8 @@ into the U14a/U14b owners.
    unsafe runtime-bound owner-crate test seam; do not continue
    focus/caret/IME/shared-Scroll/VirtualList, presentation, or final-epoch work under U9a.
 3. Continue U8a before U14a or U15a: owner-bound dynamic Entity allocation, fixed typed activation
-   outcomes, canonical fixed/keyed child identity, and explicit conditional composition are now
-   landed. Next close managed third-party Extension sessions, exact Resource provider authority,
+   outcomes, canonical fixed/keyed child identity, explicit conditional composition, and exact
+   Resource provider authority are now landed. Next close managed third-party Extension sessions
    and one hidden Application lifecycle core. U8a must teach the two-mode Extension
    outcome honestly: UI-free and complete disjoint transactions may finish in-process, while
    retained-UI intersections surface `RecoveryRequired` until conditional U10b enablement.

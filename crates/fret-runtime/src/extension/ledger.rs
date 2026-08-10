@@ -613,6 +613,20 @@ impl ExtensionLedger {
         self.extension_by_owner.get(&owner).copied()
     }
 
+    #[cfg(test)]
+    pub(crate) fn bind_owner_for_test(&mut self, extension: ExtensionId, origin: CodeOrigin) {
+        let owner = origin.owner();
+        let replaced = self.extension_by_owner.insert(owner, extension);
+        assert!(
+            replaced.is_none() || replaced == Some(extension),
+            "one test owner generation cannot represent multiple Extensions"
+        );
+        self.sessions.insert(
+            extension,
+            ExtensionSession::new(origin, &[], self.activation_timeout),
+        );
+    }
+
     pub(crate) fn begin_activation(
         &mut self,
         extension: ExtensionId,

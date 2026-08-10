@@ -6,9 +6,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::code_epoch::CodeEpoch;
 
 use super::scope::ResourceSnapshotScope;
-use super::{ResourceError, ResourceId, ResourceMigrationError};
+use super::{ResourceError, ResourceId, ResourceMigrationError, ResourceProviderAuthority};
 
-const RESOURCE_SNAPSHOT_FORMAT_VERSION: u32 = 1;
+const RESOURCE_SNAPSHOT_FORMAT_VERSION: u32 = 2;
 
 /// Owned, code-free schema metadata carried by a Resource snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +41,7 @@ pub struct ResourceSnapshot {
     format_version: u32,
     resource_id: ResourceId,
     diagnostic_name: String,
+    provider_authority: ResourceProviderAuthority,
     source_schema: ResourceSchemaSnapshot,
     source_epoch: u64,
     scope: ResourceSnapshotScope,
@@ -53,6 +54,8 @@ struct ResourceSnapshotWire {
     format_version: u32,
     resource_id: ResourceId,
     diagnostic_name: String,
+    #[serde(default)]
+    provider_authority: Option<ResourceProviderAuthority>,
     source_schema: ResourceSchemaSnapshot,
     source_epoch: u64,
     scope: ResourceSnapshotScope,
@@ -63,6 +66,7 @@ impl ResourceSnapshot {
     pub(crate) fn new(
         resource_id: ResourceId,
         diagnostic_name: impl Into<String>,
+        provider_authority: ResourceProviderAuthority,
         source_schema: ResourceSchemaSnapshot,
         source_epoch: u64,
         scope: ResourceSnapshotScope,
@@ -72,6 +76,7 @@ impl ResourceSnapshot {
             format_version: RESOURCE_SNAPSHOT_FORMAT_VERSION,
             resource_id,
             diagnostic_name: diagnostic_name.into(),
+            provider_authority,
             source_schema,
             source_epoch,
             scope,
@@ -85,6 +90,10 @@ impl ResourceSnapshot {
 
     pub fn diagnostic_name(&self) -> &str {
         &self.diagnostic_name
+    }
+
+    pub fn provider_authority(&self) -> ResourceProviderAuthority {
+        self.provider_authority
     }
 
     pub fn source_schema(&self) -> &ResourceSchemaSnapshot {
@@ -115,10 +124,19 @@ impl ResourceSnapshot {
     }
 
     fn from_wire(wire: ResourceSnapshotWire) -> Result<Self, ResourceSnapshotWireError> {
+        if wire.format_version != RESOURCE_SNAPSHOT_FORMAT_VERSION {
+            return Err(ResourceSnapshotWireError::UnknownFormatVersion {
+                found: wire.format_version,
+            });
+        }
+        let provider_authority = wire
+            .provider_authority
+            .ok_or(ResourceSnapshotWireError::InvalidEnvelope)?;
         let snapshot = Self {
             format_version: wire.format_version,
             resource_id: wire.resource_id,
             diagnostic_name: wire.diagnostic_name,
+            provider_authority,
             source_schema: wire.source_schema,
             source_epoch: wire.source_epoch,
             scope: wire.scope,
@@ -136,6 +154,7 @@ impl ResourceSnapshot {
         }
         if self.resource_id.is_nil()
             || self.diagnostic_name.trim().is_empty()
+            || !self.provider_authority.is_valid()
             || self.source_schema.name.trim().is_empty()
             || self.source_schema.version == 0
             || self.source_epoch == 0

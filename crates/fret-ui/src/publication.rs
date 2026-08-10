@@ -2205,7 +2205,8 @@ mod tests {
         ResourceId::from_u128(0x3444_4f10),
         "tests.stateless-action-failure-probe",
         ResourceScopes::APP,
-    );
+    )
+    .provided_by_extension(ACTION_FAILURE_EXTENSION);
     const ACTION_FAILURE_EXTENSION: ExtensionId = ExtensionId::from_u128(0x3444_4f11);
     const ACTION_FAILURE_CONTRIBUTION: ContributionId = ContributionId::from_u128(0x3444_4f12);
 

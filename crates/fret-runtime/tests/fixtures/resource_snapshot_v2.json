@@ -1,0 +1,1 @@
+{"format_version":2,"resource_id":"00000000000000000000000000005001","diagnostic_name":"tests.settings","provider_authority":"runtime","source_schema":{"name":"tests.settings","version":1},"source_epoch":1,"scope":{"kind":"app","key":"00000000000000000000000000000000","attached_workspace":null},"payload":[119,105,114,101]}

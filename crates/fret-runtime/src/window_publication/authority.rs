@@ -2565,7 +2565,8 @@ mod tests {
         ResourceId::from_u128(0x3444_6f02),
         "tests.window-ui-attribution-resource",
         ResourceScopes::APP,
-    );
+    )
+    .provided_by_extension(ATTRIBUTION_EXTENSION);
 
     fn attribution_extension() -> crate::extension::Extension {
         ExtensionRegistrar::new(ExtensionManifest::new(

@@ -10,7 +10,8 @@ use crate::owner::{CodeOrigin, OwnerId, RuntimeId};
 
 use super::{
     Resource, ResourceError, ResourceId, ResourceMigrationSourcePlan, ResourceMigrationTarget,
-    ResourceRetention, ResourceScopes, ResourceSnapshotScope, ScopeId, ScopeKind,
+    ResourceProviderAuthority, ResourceRetention, ResourceScopes, ResourceSnapshotScope, ScopeId,
+    ScopeKind,
 };
 
 slotmap::new_key_type! {
@@ -38,6 +39,7 @@ pub(crate) struct OwnedResourceDescriptor {
     pub(crate) schema_version: u32,
     pub(crate) scopes: ResourceScopes,
     pub(crate) retention: ResourceRetention,
+    pub(crate) provider: ResourceProviderAuthority,
 }
 
 impl OwnedResourceDescriptor {
@@ -49,6 +51,22 @@ impl OwnedResourceDescriptor {
             schema_version: resource.schema().version(),
             scopes: resource.scopes(),
             retention: resource.retention(),
+            provider: resource.provider_authority(),
+        }
+    }
+
+    pub(crate) fn validate_provider_authority(
+        &self,
+        actual: ResourceProviderAuthority,
+    ) -> Result<(), ResourceError> {
+        if self.provider == actual {
+            Ok(())
+        } else {
+            Err(ResourceError::ProviderAuthorityMismatch {
+                resource: self.id,
+                expected: self.provider,
+                actual,
+            })
         }
     }
 
@@ -59,6 +77,7 @@ impl OwnedResourceDescriptor {
             && self.schema_version == resource.schema().version()
             && self.scopes == resource.scopes()
             && self.retention == resource.retention()
+            && self.provider == resource.provider_authority()
     }
 }
 
@@ -67,6 +86,7 @@ pub(crate) struct ErasedResourceInsert<'a> {
     pub(crate) kind: ScopeKind,
     pub(crate) descriptor: &'a OwnedResourceDescriptor,
     pub(crate) type_id: TypeId,
+    pub(crate) actual_provider: ResourceProviderAuthority,
 }
 
 struct DeclarationRecord {
@@ -256,11 +276,13 @@ impl ResourceStore {
                 || descriptor.schema_name.trim().is_empty()
                 || descriptor.schema_version == 0
                 || descriptor.scopes.is_empty()
+                || !descriptor.provider.is_valid()
             {
                 return Err(ResourceError::InvalidDeclaration {
                     resource: descriptor.id,
                 });
             }
+            descriptor.validate_provider_authority(insert.actual_provider)?;
             if !descriptor.scopes.allows(insert.kind) {
                 return Err(ResourceError::ScopeNotAllowed {
                     resource: descriptor.id,

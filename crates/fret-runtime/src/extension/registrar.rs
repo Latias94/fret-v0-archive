@@ -13,7 +13,7 @@ use crate::menu::Menu;
 use crate::owner::CodeOrigin;
 use crate::resource::{
     ErasedResourceMigrationCodec, OwnedResourceDescriptor, OwnedResourceMigrationCodecDescriptor,
-    Resource, ResourceError, TypedResourceMigrationCodec,
+    Resource, ResourceError, ResourceProviderAuthority, TypedResourceMigrationCodec,
 };
 
 use super::{
@@ -138,6 +138,15 @@ impl ExtensionRegistrar {
                 value,
             )));
         }
+        if let Err(reason) = resource
+            .validate_provider_authority(ResourceProviderAuthority::Extension(self.manifest.id()))
+        {
+            return Err(Box::new(RejectedResourceContribution::new(
+                contribution,
+                ExtensionStageError::Resource(reason),
+                value,
+            )));
+        }
         self.contribution_ids.insert(contribution);
         self.contributions
             .push(StagedContribution::Resource(StagedResource {
@@ -175,6 +184,16 @@ impl ExtensionRegistrar {
             )));
         }
         if let Err(reason) = resource.validate() {
+            return Err(Box::new(RejectedMigratableResourceContribution::new(
+                contribution,
+                ExtensionStageError::Resource(reason),
+                value,
+                migration,
+            )));
+        }
+        if let Err(reason) = resource
+            .validate_provider_authority(ResourceProviderAuthority::Extension(self.manifest.id()))
+        {
             return Err(Box::new(RejectedMigratableResourceContribution::new(
                 contribution,
                 ExtensionStageError::Resource(reason),
@@ -891,7 +910,8 @@ mod tests {
     };
     use crate::menu::{Menu, MenuItem};
     use crate::resource::{
-        Resource, ResourceId, ResourceMigrationError, ResourceScopes, TypedResourceMigrationCodec,
+        Resource, ResourceError, ResourceId, ResourceMigrationError, ResourceProviderAuthority,
+        ResourceScopes, TypedResourceMigrationCodec,
     };
     use std::sync::Arc;
 
@@ -955,9 +975,11 @@ mod tests {
         .unwrap();
         let resource_id = ResourceId::from_u128(0x9f11);
         let transient =
-            Resource::transient(resource_id, "migration-rejection", ResourceScopes::APP);
+            Resource::transient(resource_id, "migration-rejection", ResourceScopes::APP)
+                .provided_by_extension(ExtensionId::from_u128(0x9f10));
         let retained =
-            Resource::snapshot_bytes(resource_id, "migration-rejection", 1, ResourceScopes::APP);
+            Resource::snapshot_bytes(resource_id, "migration-rejection", 1, ResourceScopes::APP)
+                .provided_by_extension(ExtensionId::from_u128(0x9f10));
         let codec = TypedResourceMigrationCodec::new(
             [],
             |value: &u32| Ok(value.to_le_bytes().to_vec()),
@@ -984,5 +1006,79 @@ mod tests {
         ));
         assert_eq!(value, 41);
         codec.erase(retained).unwrap();
+    }
+
+    #[test]
+    fn resource_staging_requires_the_exact_declaring_extension_and_returns_rejected_values() {
+        const DECLARING_EXTENSION: ExtensionId = ExtensionId::from_u128(0x9f20);
+        const UNRELATED_EXTENSION: ExtensionId = ExtensionId::from_u128(0x9f21);
+        let resource = Resource::transient(
+            ResourceId::from_u128(0x9f22),
+            "provider-authority-test",
+            ResourceScopes::APP,
+        )
+        .provided_by_extension(DECLARING_EXTENSION);
+
+        let mut declaring = ExtensionRegistrar::new(ExtensionManifest::new(
+            DECLARING_EXTENSION,
+            "declaring-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        declaring
+            .provide_resource(
+                ContributionId::from_u128(0x9f23),
+                ExtensionScopeTarget::App,
+                resource,
+                41_u32,
+            )
+            .unwrap();
+
+        let mut unrelated = ExtensionRegistrar::new(ExtensionManifest::new(
+            UNRELATED_EXTENSION,
+            "unrelated-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        let rejected = unrelated
+            .provide_resource(
+                ContributionId::from_u128(0x9f24),
+                ExtensionScopeTarget::App,
+                resource,
+                42_u32,
+            )
+            .unwrap_err();
+        assert!(matches!(
+            rejected.reason(),
+            ExtensionStageError::Resource(ResourceError::ProviderAuthorityMismatch {
+                resource: rejected_resource,
+                expected: ResourceProviderAuthority::Extension(DECLARING_EXTENSION),
+                actual: ResourceProviderAuthority::Extension(UNRELATED_EXTENSION),
+            }) if *rejected_resource == resource.id()
+        ));
+        assert_eq!(rejected.into_value(), 42);
+
+        let runtime_resource = Resource::transient(
+            ResourceId::from_u128(0x9f25),
+            "runtime-provider-authority-test",
+            ResourceScopes::APP,
+        );
+        let rejected = unrelated
+            .provide_resource(
+                ContributionId::from_u128(0x9f26),
+                ExtensionScopeTarget::App,
+                runtime_resource,
+                43_u32,
+            )
+            .unwrap_err();
+        assert!(matches!(
+            rejected.reason(),
+            ExtensionStageError::Resource(ResourceError::ProviderAuthorityMismatch {
+                resource: rejected_resource,
+                expected: ResourceProviderAuthority::Runtime,
+                actual: ResourceProviderAuthority::Extension(UNRELATED_EXTENSION),
+            }) if *rejected_resource == runtime_resource.id()
+        ));
+        assert_eq!(rejected.into_value(), 43);
     }
 }

@@ -29,7 +29,8 @@ const CLOSE_BLOCKER: Resource<u32> = Resource::transient(
     ResourceId::from_u128(0x8203),
     "tests.window-ui-close-blocker",
     ResourceScopes::WINDOW,
-);
+)
+.provided_by_extension(CLOSE_BLOCKER_EXTENSION);
 const CLOSE_BLOCKER_EXTENSION: ExtensionId = ExtensionId::from_u128(0x8204);
 const CLOSE_BLOCKER_CONTRIBUTION: ContributionId = ContributionId::from_u128(0x8205);
 const RESTART_TRIGGER_EXTENSION: ExtensionId = ExtensionId::from_u128(0x820a);

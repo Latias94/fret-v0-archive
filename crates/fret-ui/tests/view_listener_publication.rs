@@ -47,7 +47,8 @@ const FAILURE_PROBE: Resource<u64> = Resource::transient(
     ResourceId::from_u128(0x3444_3005),
     "tests.view-listener-failure-probe",
     ResourceScopes::APP,
-);
+)
+.provided_by_extension(FAILURE_PROBE_EXTENSION);
 
 #[derive(Default)]
 struct CounterView {
