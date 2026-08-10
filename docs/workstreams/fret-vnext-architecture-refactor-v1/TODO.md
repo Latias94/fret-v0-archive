@@ -75,18 +75,26 @@ The first U8a correctness prerequisite is closed without widening the author sur
 Window listener carries an opaque runtime-created invocation-scope token into its captured-Entity
 update, so `UpdateCx` resolves Window and Workspace Resources through the admitted publication
 rather than silently falling back to App scope. The token is invocation-lifetime-bound, and a
-foreign Application is rejected before the update callback runs. Regression tests cover a Window
-override, a Workspace fallback, and execution-origin propagation into dynamic Entity allocation.
+foreign Application is rejected before the update callback runs. A root-only `RenderOnce` handler
+uses an explicit runtime-root origin; a stateless handler nested in a `View` derives its carrier
+and invocation origin from the exact enclosing render attempt. Regression tests cover a Window
+override, a Workspace fallback, exact View-render-attempt Extension-origin attribution, and
+execution-origin propagation into dynamic Entity allocation. The final single-path UI regression
+that combines public `ComponentCx::listener` wiring with an Extension-owned View remains paired with
+the in-progress Extension authoring slice rather than being inferred from a synthetic invocation.
 
 On 2026-08-09 the first event-time Entity slice landed. `UpdateCx::try_new_entity` is now the only
 direct dynamic allocator in the ordinary update capability: target and execution origins resolve
 the most restrictive comparable Application/Extension lifetime domain, the new Entity is a sibling
 of its creator, and unrelated Extension domains reject with the original value and zero owner/
-Entity/carrier residue. Nested updates and Handler/stateless Window ingress preserve the execution
-origin. Domain close fences surviving strong handles before controlled carrier teardown, and a
-later author panic does not roll back an accepted allocation. A real press activation creates and
-releases a child Entity, while compiler-backed fixtures reject direct allocation from ViewCx,
-ComponentCx, and ActionCx.
+Entity/carrier residue. Nested updates, Handler ingress, and View-nested stateless Window ingress
+preserve the execution origin. Entity Task/TaskLocal/Subscription starts and their completion/event
+re-entry still need a dual-axis correction: the target Entity binding must remain separate from the
+executable origin so cross-owner asynchronous work cannot be attributed to the target owner. Domain
+close fences surviving strong handles before controlled carrier teardown, and a later author panic
+does not roll back an accepted allocation. A real press activation creates and releases a child
+Entity, while compiler-backed fixtures reject direct allocation from ViewCx, ComponentCx, and
+ActionCx.
 
 The second U8a author-contract slice now gives stateful and stateless Pressable activation one fixed
 `Result<ActivateOutcome, ActionFailure>` protocol. Exact target/publication admission runs before and
@@ -353,9 +361,11 @@ builder, local contribution keys, activation slots, child sessions/factories, ob
 per-scope authoring contract.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
-membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,
-install inactive, become reachable only with the current Window head, and retire through the same
-census and panic-isolated cleanup as Entity listeners. Typed Pressable activation exercises this
+membership is a sealed `WindowRoot | Placement` enum; root-only handlers use explicit runtime-root
+origin, while handlers nested in a View retain the enclosing Entity execution origin. Membership
+and code origin are separate coordinates. Handlers install inactive, become reachable only with
+the current Window head, and retire through the same census and panic-isolated cleanup as Entity
+listeners. Typed Pressable activation exercises this
 path through `ComponentCx::listener`. Current Window publication layout, recursive measurement,
 paint into a caller-owned Scene, post-layout runtime-snapshot refinement,
 pointer/keyboard/timer dispatch, accessibility ingress, semantics, command snapshots, and platform
@@ -453,9 +463,11 @@ into the U14a/U14b owners.
    unsafe runtime-bound owner-crate test seam; do not continue
    focus/caret/IME/shared-Scroll/VirtualList, presentation, or final-epoch work under U9a.
 3. Continue U8a before U14a or U15a: owner-bound dynamic Entity allocation, fixed typed activation
-   outcomes, canonical fixed/keyed child identity, explicit conditional composition, and exact
-   Resource provider authority are now landed. Next close managed third-party Extension sessions
-   and one hidden Application lifecycle core. U8a must teach the two-mode Extension
+   outcomes, canonical fixed/keyed child identity, explicit conditional composition, exact
+   Resource provider authority, and View-nested stateless handler origin are now landed. Next
+   preserve executable origin separately from the target binding for Entity Task/TaskLocal/
+   Subscription work, then close managed third-party Extension sessions and one hidden Application
+   lifecycle core. U8a must teach the two-mode Extension
    outcome honestly: UI-free and complete disjoint transactions may finish in-process, while
    retained-UI intersections surface `RecoveryRequired` until conditional U10b enablement.
 4. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with

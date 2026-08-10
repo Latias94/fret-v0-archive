@@ -46,7 +46,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-08-08
+Last amended: 2026-08-10
 
 Decision owner: runtime code ownership, owner/epoch carrier accounting, code-free retained zones,
 origin rejection, safe points, quiescence, reverse teardown, and old-epoch census proof.
@@ -187,6 +187,16 @@ close, or parent Entity close. Overlapping close requests merge and preserve the
 `CodeOrigin { owner, epoch }` accompanies every invocation, queue item, timer, effect, task result,
 source event, and platform completion that could enter typed/user dispatch. Ingress validates both
 coordinates before interpreting the payload. Closed-owner and stale-epoch work fails closed.
+
+Window interaction membership and code execution origin are orthogonal. `WindowRoot` means that a
+handler is reachable through the current Window publication and routes to the Window-level control
+protocol; it does not imply that the handler's code belongs to the runtime root. An ordinary root
+`RenderOnce` intake may use the runtime-root origin only when that intake explicitly carries
+runtime-root authorship. A stateless component nested in a `View` must derive its handler carrier and
+invocation origin from the exact live `ViewRenderAttempt` and its owning Entity generation.
+Preparation revalidates the attempt, publication, Window, Entity, and derived origin before the
+handler becomes reachable. Any future Extension-owned root intake must provide an equivalent
+runtime-issued author-origin capability; silently falling back to the runtime root is invalid.
 
 ### Closed carrier taxonomy
 
@@ -334,7 +344,15 @@ to the future and completion callback, allowing heterogeneous handles in one own
 separately named advanced join API may be generic. `Subscription` owns a longer-lived external
 registration and callback lifecycle.
 
-Both carry exactly one owner and epoch and provide:
+Every Task or Subscription has exactly one executable `CodeOrigin` and epoch. An operation started
+from an owner-bound `UpdateCx` also carries one exact target binding consisting of the target
+`EntityId` and the target Entity origin. The target binding is a lifecycle fence and cancellation
+index, not a second code owner: futures, callbacks, wakers, source drivers, drop glue, ingress
+envelopes, active-execution leases, and restart attribution belong to the executable origin.
+Target Entity admission, target-close cancellation, and stale-target diagnostics use the target
+binding. Both coordinates are validated against the same runtime and epoch before registration.
+
+Both APIs provide:
 
 - closed admission for new callbacks;
 - cancellation request;
@@ -353,7 +371,15 @@ retention without retroactively changing a completed outcome to cancelled. Runti
 all root sessions before removing Task/Subscription records and before the census/owner authorities
 that account for their code-bearing records can disappear.
 
-Imperative work started through `UpdateCx` is Entity-owned and resolves Resources from App scope.
+Imperative work started through `UpdateCx` is bound to the target Entity for cancellation and
+admission, but preserves the `UpdateCx` execution origin for every code-bearing carrier and later
+callback. It resolves Resources from App scope because a Task or Entity Subscription has no unique
+Window. Registration rejects a foreign runtime, stale epoch, or incomparable target/execution
+lifetime domains before publishing a future, source, or callback carrier. Closing either the
+execution owner or the target Entity fences ingress and requests cancellation; the record remains
+until terminal acknowledgement and both reverse indexes are removed. Completion and event routes
+re-enter the target Entity with the original execution origin, so nested allocation and further
+owner-bound work cannot widen to the target's owner or silently move into the Application root.
 Declarative Window sources are placement-owned and keyed. Render only declares them; prepare
 reserves inactive products, the Window head grants reachability, and post-commit activation installs
 the external registration. Replacement makes old ingress unreachable at the head swap, then
@@ -549,7 +575,10 @@ Alignment requires reproducible evidence that:
    without extending them across frames.
 5. Entity and placement-owned Tasks/Subscriptions prove bounded admission, cancellation,
    unregister, callback drain, terminal acknowledgement, busy-owner fairness, and late-result
-   rejection.
+   rejection. Entity-bound work additionally proves that the executable origin survives
+   cross-owner `UpdateCx` registration and callback re-entry, that target-Entity close and
+   execution-owner close each fence the work, and that unrelated lifetime domains reject before
+   any carrier or external registration becomes reachable.
 6. Completion payload pressure cannot lose terminal control or require an unbounded registry scan.
 7. Safe point, quiescence, and old-epoch-zero capabilities are non-forgeable, ordered, single-use,
    and withheld for every injected timeout, stale origin, unknown carrier, underflow, or drop panic.

@@ -26,7 +26,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-08-08
+Last amended: 2026-08-10
 
 Decision owner: UI handler context authority, owner-bound View listeners, typed UI invocation,
 handler signature validation, and the callback-code/retained-product boundary.
@@ -194,6 +194,12 @@ receiving protocol without gaining persistent component state.
 
 `RenderOnce` has no independent owner and gains no hidden listener identity. It may receive an
 explicit Entity or use a specialized stateless handler that grants no persistent component state.
+The handler's Window membership and execution origin remain separate: a root-only component uses
+an explicitly admitted runtime-root origin, while a `RenderOnce` nested in a `View` inherits the
+exact enclosing render attempt's Entity origin. The detached candidate revalidates that provenance
+before publication; a component without a provable author origin fails closed rather than being
+silently attributed to the runtime root. Task and Subscription callbacks keep App-scope Resource
+resolution, but their re-entry preserves the registration execution origin.
 
 ### State ownership replaces Model-shaped access
 
@@ -348,8 +354,9 @@ Alignment requires reproducible evidence that:
 8. Direct Entity allocation is absent from action contexts, while an exact checked Entity update can
    allocate through `UpdateCx::try_new_entity`. A stateless listener updating an explicitly captured
    Entity resolves Resources from the admitted Window -> Workspace -> App chain without exposing raw
-   scope authority; Task and Subscription callbacks use App resolution and have no implicit Window
-   request path.
+   scope authority; a View-nested stateless handler retains the exact enclosing Entity execution
+   origin. Task and Subscription callbacks use App resolution and have no implicit Window request
+   path, while preserving their registration execution origin on callback re-entry.
 9. Availability and text-query paths prove zero mutation, notification, invalidation, request,
    focus, pointer, drag, and queue effects.
 10. Pointer, drag, external drag, accessibility, command, and text/IME conformance share the same
