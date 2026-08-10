@@ -172,19 +172,23 @@ impl<'a> ComponentCx<'a> {
         ) -> Result<ActivateOutcome, ActionFailure>
         + 'static,
     ) -> Listener<P, Result<ActivateOutcome, ActionFailure>> {
-        Listener::window_root(self.draft.stateless_handler(
-            move |handler_cx, invocation: StatelessActionInvocation<P>| {
-                let (payload, _window, target) = invocation.into_parts();
-                fret_runtime::ui_integration::with_handler_invocation_context(
-                    handler_cx,
-                    |invocation| {
-                        let mut action_cx = StatelessActionCx::new(invocation, target);
-                        let returned = listener(payload, &mut action_cx);
-                        action_cx.finish(returned)
-                    },
-                )
-            },
-        ))
+        let handler = move |handler_cx: &mut fret_runtime::handler::HandlerCx<'_>,
+                            invocation: StatelessActionInvocation<P>| {
+            let (payload, _window, target) = invocation.into_parts();
+            fret_runtime::ui_integration::with_handler_invocation_context(
+                handler_cx,
+                |invocation| {
+                    let mut action_cx = StatelessActionCx::new(invocation, target);
+                    let returned = listener(payload, &mut action_cx);
+                    action_cx.finish(returned)
+                },
+            )
+        };
+        let pending = match self.core.as_deref() {
+            Some(core) => core.stateless_handler(self.draft, handler),
+            None => self.draft.stateless_handler(handler),
+        };
+        Listener::window_root(pending)
     }
 }
 

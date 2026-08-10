@@ -3,10 +3,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use fret_runtime::entity::{Entity, UpdateCx};
+use fret_runtime::handler::HandlerCx;
 use fret_runtime::resource::Resource;
 use fret_runtime::window_publication::{
-    PendingWindowSubscription, RenderAttemptId, SealedViewRenderAttempt, ViewRenderAttempt,
-    ViewRenderOwnerReader,
+    PendingWindowRootHandler, PendingWindowSubscription, RenderAttemptId, SealedViewRenderAttempt,
+    ViewRenderAttempt, ViewRenderOwnerReader, WindowPublicationDraft,
 };
 
 use crate::authoring::{
@@ -53,6 +54,14 @@ impl ViewRenderCore {
         listener: impl for<'a> FnMut(&mut V, P, &mut UpdateCx<'a, V>) -> R + 'static,
     ) -> Listener<P, R> {
         Listener::new(self.attempt.listener(listener))
+    }
+
+    pub(crate) fn stateless_handler<P: 'static, R: 'static>(
+        &self,
+        draft: &WindowPublicationDraft,
+        handler: impl for<'a> FnMut(&mut HandlerCx<'a>, P) -> R + 'static,
+    ) -> PendingWindowRootHandler<P, R> {
+        draft.stateless_handler_from_view(&self.attempt, handler)
     }
 
     pub(crate) fn subscribe<V, S>(

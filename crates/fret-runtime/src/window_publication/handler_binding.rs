@@ -37,8 +37,17 @@ struct PendingHandlerCore {
 
 #[derive(Debug, Clone, Copy)]
 enum PendingHandlerMembership {
-    WindowRoot,
+    WindowRoot(PendingWindowRootProvenance),
     Placement {
+        attempt: RenderAttemptId,
+        target: EntityId,
+    },
+}
+
+#[derive(Debug, Clone, Copy)]
+enum PendingWindowRootProvenance {
+    RuntimeRoot,
+    EnclosingView {
         attempt: RenderAttemptId,
         target: EntityId,
     },
@@ -47,7 +56,7 @@ enum PendingHandlerMembership {
 impl PendingHandlerMembership {
     fn publication_mismatch(self, publication: WindowPublicationId) -> WindowPublicationError {
         match self {
-            Self::WindowRoot => {
+            Self::WindowRoot(_) => {
                 WindowPublicationError::PendingWindowRootHandlerPublicationMismatch { publication }
             }
             Self::Placement { attempt, .. } => {
@@ -58,7 +67,7 @@ impl PendingHandlerMembership {
 
     fn published(self) -> WindowHandlerMembership {
         match self {
-            Self::WindowRoot => WindowHandlerMembership::WindowRoot,
+            Self::WindowRoot(_) => WindowHandlerMembership::WindowRoot,
             Self::Placement { attempt, .. } => {
                 WindowHandlerMembership::Placement(attempt.placement_id())
             }
@@ -127,7 +136,7 @@ impl<P: 'static, R: 'static> PendingEntityHandler<P, R> {
             .membership;
         match membership {
             PendingHandlerMembership::Placement { attempt, .. } => attempt,
-            PendingHandlerMembership::WindowRoot => {
+            PendingHandlerMembership::WindowRoot(_) => {
                 unreachable!("an Entity handler cannot carry Window-root membership")
             }
         }
@@ -156,7 +165,7 @@ impl<P: 'static, R: 'static> PendingEntityHandler<P, R> {
             .expect("a pending Entity handler can be bound only once");
         let target = match core.membership {
             PendingHandlerMembership::Placement { target, .. } => target,
-            PendingHandlerMembership::WindowRoot => {
+            PendingHandlerMembership::WindowRoot(_) => {
                 unreachable!("an Entity handler cannot carry Window-root membership")
             }
         };
@@ -203,7 +212,7 @@ impl<P: 'static, R: 'static> PendingWindowRootHandler<P, R> {
             .expect("a pending Window-root handler can be bound only once");
         debug_assert!(matches!(
             core.membership,
-            PendingHandlerMembership::WindowRoot
+            PendingHandlerMembership::WindowRoot(_)
         ));
         PendingWindowHandler {
             core: Some(core),
@@ -232,7 +241,7 @@ impl PendingWindowHandler {
                 .as_ref()
                 .expect("an uninstalled pending handler must retain its membership")
                 .membership,
-            PendingHandlerMembership::WindowRoot
+            PendingHandlerMembership::WindowRoot(_)
         )
     }
 
@@ -244,7 +253,7 @@ impl PendingWindowHandler {
             .membership;
         match membership {
             PendingHandlerMembership::Placement { attempt, .. } => attempt,
-            PendingHandlerMembership::WindowRoot => {
+            PendingHandlerMembership::WindowRoot(_) => {
                 unreachable!("a Window-root handler cannot back a placement Subscription")
             }
         }
@@ -280,11 +289,24 @@ impl PendingWindowHandler {
             return Err(WindowPublicationError::PublicationCleanupBarrierMismatch { publication });
         }
         match core.membership {
-            PendingHandlerMembership::WindowRoot => {
-                if core.window != window
-                    || self.route.target() != HandlerTarget::Application
-                    || runtime.root_origin() != core.origin
-                {
+            PendingHandlerMembership::WindowRoot(provenance) => {
+                if core.window != window || self.route.target() != HandlerTarget::Application {
+                    return Err(
+                        WindowPublicationError::PendingWindowRootHandlerOwnerMismatch {
+                            publication: core.publication,
+                        },
+                    );
+                }
+                let provenance_matches = match provenance {
+                    PendingWindowRootProvenance::RuntimeRoot => {
+                        runtime.root_origin() == core.origin
+                    }
+                    PendingWindowRootProvenance::EnclosingView { attempt, target } => {
+                        attempts.get(&attempt).copied() == Some(target)
+                            && runtime.entity_origin(target)? == core.origin
+                    }
+                };
+                if !provenance_matches {
                     return Err(
                         WindowPublicationError::PendingWindowRootHandlerOwnerMismatch {
                             publication: core.publication,
@@ -546,6 +568,72 @@ impl WindowPublicationDraft {
     where
         F: for<'a> FnMut(&mut HandlerCx<'a>, P) -> R + 'static,
     {
+        self.try_stateless_handler_with_provenance(
+            PendingWindowRootProvenance::RuntimeRoot,
+            handler,
+        )
+    }
+
+    /// Create a Window-root handler whose code is owned by the enclosing View render attempt.
+    ///
+    /// The interaction membership remains Window-root, while the callback carrier and invocation
+    /// origin remain bound to the exact Entity generation that authored the nested component.
+    #[doc(hidden)]
+    pub fn stateless_handler_from_view<P: 'static, R: 'static>(
+        &self,
+        attempt: &ViewRenderAttempt,
+        handler: impl for<'a> FnMut(&mut HandlerCx<'a>, P) -> R + 'static,
+    ) -> PendingWindowRootHandler<P, R> {
+        match self.try_stateless_handler_from_view(attempt, handler) {
+            Ok(handler) => handler,
+            Err(rejected) => {
+                let (error, handler) = rejected.into_parts();
+                let runtime = self.runtime.upgrade();
+                drop_rejected_handler_value(runtime.as_deref(), self.window, self.id, handler);
+                panic!("an active View render attempt must accept stateless handlers: {error}");
+            }
+        }
+    }
+
+    /// Fallibly create a Window-root handler from one exact enclosing View render attempt.
+    #[doc(hidden)]
+    pub fn try_stateless_handler_from_view<P: 'static, R: 'static, F>(
+        &self,
+        attempt: &ViewRenderAttempt,
+        handler: F,
+    ) -> Result<PendingWindowRootHandler<P, R>, Box<RejectedWindowDeclaration<F>>>
+    where
+        F: for<'a> FnMut(&mut HandlerCx<'a>, P) -> R + 'static,
+    {
+        if attempt.publication != self.id
+            || attempt.window != self.window
+            || !attempt.admission.matches(&self.admission)
+            || !attempt.cleanup_barrier.matches(self.cleanup_barrier())
+        {
+            return Err(Box::new(RejectedWindowDeclaration::new(
+                WindowPublicationError::PendingWindowRootHandlerPublicationMismatch {
+                    publication: self.id,
+                },
+                handler,
+            )));
+        }
+        self.try_stateless_handler_with_provenance(
+            PendingWindowRootProvenance::EnclosingView {
+                attempt: attempt.id,
+                target: attempt.owner,
+            },
+            handler,
+        )
+    }
+
+    fn try_stateless_handler_with_provenance<P: 'static, R: 'static, F>(
+        &self,
+        provenance: PendingWindowRootProvenance,
+        handler: F,
+    ) -> Result<PendingWindowRootHandler<P, R>, Box<RejectedWindowDeclaration<F>>>
+    where
+        F: for<'a> FnMut(&mut HandlerCx<'a>, P) -> R + 'static,
+    {
         let admission = (|| {
             let runtime =
                 self.runtime
@@ -555,15 +643,26 @@ impl WindowPublicationDraft {
                     })?;
             self.cleanup_barrier().require_open(self.id)?;
             runtime.validate_window_publication_admission(&self.admission, self.window)?;
-            Ok(runtime)
+            let origin = match provenance {
+                PendingWindowRootProvenance::RuntimeRoot => runtime.root_origin(),
+                PendingWindowRootProvenance::EnclosingView { attempt, target } => {
+                    runtime.validate_view_render_attempt_admission(
+                        &self.admission,
+                        self.window,
+                        self.id,
+                        attempt,
+                    )?;
+                    runtime.entity_origin(target)?
+                }
+            };
+            Ok((runtime, origin))
         })();
-        let runtime = match admission {
+        let (runtime, origin) = match admission {
             Ok(runtime) => runtime,
             Err(error) => {
                 return Err(Box::new(RejectedWindowDeclaration::new(error, handler)));
             }
         };
-        let origin = runtime.root_origin();
         let site = reserve_handler_site(&self.handler_site_sequence);
         let carrier = TransferableCodeCarrier::new(
             runtime.register_static_code(
@@ -577,7 +676,7 @@ impl WindowPublicationDraft {
             core: Some(PendingHandlerCore {
                 publication: self.id,
                 window: self.window,
-                membership: PendingHandlerMembership::WindowRoot,
+                membership: PendingHandlerMembership::WindowRoot(provenance),
                 origin,
                 site,
                 carrier: Some(carrier),
@@ -838,18 +937,22 @@ impl RuntimeInner {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
     use crate::application::Application;
     use crate::census::CodeCarrierKind;
+    use crate::entity::Entity;
+    use crate::extension::{ExtensionId, ExtensionManifest, ExtensionRegistrar, ExtensionVersion};
     use crate::handler::{HandlerCategory, HandlerProtocolId};
+    use crate::owner::OwnerId;
     use crate::resource::{ScopeId, ScopeKey};
     use crate::restart::RuntimeRestartReason;
     use crate::window_publication::{WindowHandlerKindId, WindowPublicationError};
 
     const ROOT_HANDLER: WindowHandlerKindId = WindowHandlerKindId::from_u128(0x3441_9001);
     const ROOT_PROTOCOL: HandlerProtocolId = HandlerProtocolId::from_u128(0x3441_9002);
+    const VIEW_HANDLER_EXTENSION: ExtensionId = ExtensionId::from_u128(0x3441_9003);
 
     struct PanickingCapture(Rc<Cell<u32>>);
 
@@ -875,6 +978,30 @@ mod tests {
             None,
         )
         .unwrap()
+    }
+
+    fn extension_owned_entity(app: &mut Application) -> (OwnerId, Entity<()>) {
+        let extension = ExtensionRegistrar::new(ExtensionManifest::new(
+            VIEW_HANDLER_EXTENSION,
+            "View handler origin test",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap()
+        .finish();
+        let _ = app.install_extension(extension).unwrap();
+        let extension = app
+            .runtime()
+            .extensions
+            .borrow()
+            .owner(VIEW_HANDLER_EXTENSION)
+            .unwrap();
+        let extension_origin = app.owner_origin(extension).unwrap();
+        let app_target = app.new_entity(()).unwrap();
+        let target_origin = app.entity_origin(app_target.id()).unwrap();
+        let entity = app
+            .try_new_entity_from_update(target_origin, extension_origin, ())
+            .unwrap();
+        (extension, entity)
     }
 
     #[test]
@@ -963,6 +1090,187 @@ mod tests {
                 .unwrap(),
             5
         );
+    }
+
+    #[test]
+    fn view_nested_window_root_handler_preserves_the_view_execution_origin() {
+        let mut app = Application::new();
+        let (extension, view) = extension_owned_entity(&mut app);
+        let app_target = app.new_entity(()).unwrap();
+        let view_origin = app.entity_origin(view.id()).unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = window(&mut app, 11);
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let placement = app.create_view_placement(&draft, view.id()).unwrap();
+        let attempt = app.begin_view_render(&draft, placement).unwrap();
+        let created = Rc::new(RefCell::new(None));
+        let handler_created = Rc::clone(&created);
+        let handler_target = app_target.clone();
+        let pending = draft
+            .stateless_handler_from_view::<(), ()>(&attempt, move |cx, ()| {
+                let child = cx
+                    .update(&handler_target, |_, update| update.try_new_entity(7_u32))
+                    .unwrap()
+                    .unwrap();
+                handler_created.borrow_mut().replace(child);
+            })
+            .bind(ROOT_HANDLER, HandlerCategory::Event, ROOT_PROTOCOL);
+        let ledger = pending
+            .core
+            .as_ref()
+            .expect("the pending handler should retain its core")
+            .carrier
+            .as_ref()
+            .expect("the pending handler should retain its carrier")
+            .ledger_for_test();
+
+        assert_eq!(
+            ledger
+                .borrow()
+                .count(view_origin, CodeCarrierKind::FrameLocal),
+            1
+        );
+        assert_eq!(
+            ledger
+                .borrow()
+                .count(app.origin(), CodeCarrierKind::FrameLocal),
+            0
+        );
+
+        let prepared = app
+            .prepare_window_publication_with_handlers(
+                &authority,
+                draft,
+                vec![attempt.seal()],
+                vec![pending],
+            )
+            .unwrap();
+        let binding = prepared.handler_bindings()[0].binding();
+        assert_eq!(
+            ledger
+                .borrow()
+                .count(view_origin, CodeCarrierKind::CodeRegistry),
+            1
+        );
+        drop(unsafe { prepared.publish_code_free_for_test() });
+
+        app.invoke_window_typed_handler::<(), ()>(binding, ROOT_HANDLER, ())
+            .unwrap();
+        let child = created
+            .borrow_mut()
+            .take()
+            .expect("the View-authored handler should create one child Entity");
+        let child_origin = app.entity_origin(child.id()).unwrap();
+        assert_eq!(
+            app.runtime()
+                .nearest_extension_ancestor(child_origin.owner())
+                .unwrap(),
+            Some(extension)
+        );
+    }
+
+    #[test]
+    fn view_nested_window_root_handler_rejects_a_foreign_render_attempt_without_residue() {
+        let mut source = Application::new();
+        let source_authority = source.acquire_window_ui_authority().unwrap();
+        let source_window = window(&mut source, 12);
+        let source_view = source.new_entity(()).unwrap();
+        let source_draft = source
+            .begin_window_publication(&source_authority, source_window)
+            .unwrap();
+        let source_placement = source
+            .create_view_placement(&source_draft, source_view.id())
+            .unwrap();
+        let source_attempt = source
+            .begin_view_render(&source_draft, source_placement)
+            .unwrap();
+
+        let mut foreign = Application::new();
+        let foreign_authority = foreign.acquire_window_ui_authority().unwrap();
+        let foreign_window = window(&mut foreign, 13);
+        let foreign_draft = foreign
+            .begin_window_publication(&foreign_authority, foreign_window)
+            .unwrap();
+        let foreign_publication = foreign_draft.id();
+
+        let rejected = match foreign_draft
+            .try_stateless_handler_from_view::<(), (), _>(&source_attempt, |_, ()| ())
+        {
+            Ok(_) => panic!("a foreign render attempt must not authorize a handler"),
+            Err(rejected) => rejected,
+        };
+        let (error, _handler) = rejected.into_parts();
+
+        assert_eq!(
+            error,
+            WindowPublicationError::PendingWindowRootHandlerPublicationMismatch {
+                publication: foreign_publication,
+            }
+        );
+        assert_eq!(
+            source
+                .census()
+                .count(source.origin(), CodeCarrierKind::FrameLocal),
+            0
+        );
+        assert_eq!(
+            foreign
+                .census()
+                .count(foreign.origin(), CodeCarrierKind::FrameLocal),
+            0
+        );
+    }
+
+    #[test]
+    fn view_nested_window_root_handler_requires_the_exact_sealed_attempt() {
+        let mut app = Application::new();
+        let (_, view) = extension_owned_entity(&mut app);
+        let view_origin = app.entity_origin(view.id()).unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = window(&mut app, 14);
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let publication = draft.id();
+        let placement = app.create_view_placement(&draft, view.id()).unwrap();
+        let attempt = app.begin_view_render(&draft, placement).unwrap();
+        let pending = draft
+            .stateless_handler_from_view::<(), ()>(&attempt, |_, ()| ())
+            .bind(ROOT_HANDLER, HandlerCategory::Event, ROOT_PROTOCOL);
+        let ledger = pending
+            .core
+            .as_ref()
+            .expect("the pending handler should retain its core")
+            .carrier
+            .as_ref()
+            .expect("the pending handler should retain its carrier")
+            .ledger_for_test();
+
+        let error = match app.prepare_window_publication_with_handlers(
+            &authority,
+            draft,
+            Vec::new(),
+            vec![pending],
+        ) {
+            Ok(_) => panic!("the exact sealed render attempt must be present"),
+            Err(error) => error,
+        };
+
+        assert_eq!(
+            error,
+            WindowPublicationError::PendingWindowRootHandlerOwnerMismatch { publication }
+        );
+        assert_eq!(
+            ledger
+                .borrow()
+                .count(view_origin, CodeCarrierKind::FrameLocal),
+            0
+        );
+        assert_eq!(
+            ledger
+                .borrow()
+                .count(view_origin, CodeCarrierKind::CodeRegistry),
+            0
+        );
+        assert_eq!(app.restart_reason(), None);
     }
 
     #[test]
