@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use fret_core::{AppWindowId, Event, FrameId, NodeId, Rect, UiServices};
 use fret_runtime::Application;
-use fret_runtime::restart::{RuntimeRestartReason, UiWindowExecutionPhase};
+use fret_runtime::restart::UiWindowExecutionPhase;
 use fret_runtime::window_publication::{
     ExtensionWindowUiRetiredProduct, ExtensionWindowUiRetirementFinish, PendingWindowHandler,
     PendingWindowSubscription, SealedViewRenderAttempt, WindowPublicationDraft,
@@ -1088,10 +1088,7 @@ impl WindowUiRuntime {
     where
         R: IntoElement,
     {
-        let mut frame_scope = app.begin_frame_code_scope(
-            "detached Window UI lowering attempt",
-            RuntimeRestartReason::UiPlacementWorkFailed,
-        );
+        let mut frame_scope = app.begin_window_publication_frame_scope();
         let result = catch_unwind(AssertUnwindSafe(|| {
             let authority = self
                 .authority
@@ -1122,9 +1119,10 @@ impl WindowUiRuntime {
                     }
                     None => (&empty_placements, &empty_key_identities, None),
                 };
-
             let draft = app.begin_window_publication(authority, window_scope)?;
-            let cleanup_guard = draft.sibling_cleanup_guard_from_frame_scope(&mut frame_scope)?;
+            app.bind_window_publication_frame_scope(authority, &draft, &mut frame_scope)?;
+            let cleanup_guard =
+                draft.sibling_cleanup_guard_from_publication_frame(&mut frame_scope)?;
             let publication = draft.id();
             let mut build = build_detached_window_ui(
                 app,
@@ -5001,14 +4999,13 @@ mod tests {
                 drops: Rc::clone(&drops),
             })
             .unwrap();
-        let mut frame_scope = app.begin_frame_code_scope(
-            "isolated candidate cleanup outer attempt",
-            RuntimeRestartReason::UiPlacementWorkFailed,
-        );
+        let mut frame_scope = app.begin_window_publication_frame_scope();
         let draft = app.begin_window_publication(&authority, window).unwrap();
+        app.bind_window_publication_frame_scope(&authority, &draft, &mut frame_scope)
+            .unwrap();
         let publication = draft.id();
         let cleanup_guard = draft
-            .sibling_cleanup_guard_from_frame_scope(&mut frame_scope)
+            .sibling_cleanup_guard_from_publication_frame(&mut frame_scope)
             .unwrap();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -5081,13 +5078,12 @@ mod tests {
             .unwrap();
         app.bind_platform_window(platform_window, window).unwrap();
         let origin = app.origin();
-        let mut frame_scope = app.begin_frame_code_scope(
-            "primary candidate unwind outer attempt",
-            RuntimeRestartReason::UiPlacementWorkFailed,
-        );
+        let mut frame_scope = app.begin_window_publication_frame_scope();
         let draft = app.begin_window_publication(&authority, window).unwrap();
+        app.bind_window_publication_frame_scope(&authority, &draft, &mut frame_scope)
+            .unwrap();
         let cleanup_guard = draft
-            .sibling_cleanup_guard_from_frame_scope(&mut frame_scope)
+            .sibling_cleanup_guard_from_publication_frame(&mut frame_scope)
             .unwrap();
         let mut build = DetachedWindowUiBuild::new(cleanup_guard, app.frame_id());
         let state_kind = app.legacy_element_state_kind_id::<FieldDropProbe>();

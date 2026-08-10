@@ -1,5 +1,19 @@
 use super::*;
-use crate::window_publication::{WindowPublicationPostCommit, WindowUiRetirementFinish};
+use crate::window_publication::{
+    WindowPublicationDraft, WindowPublicationFrameScope, WindowPublicationPostCommit,
+    WindowUiAuthority, WindowUiRetirementFinish,
+};
+
+fn bound_publication_frame(
+    app: &Application,
+    authority: &WindowUiAuthority,
+    draft: &WindowPublicationDraft,
+) -> WindowPublicationFrameScope {
+    let mut frame = app.begin_window_publication_frame_scope();
+    app.bind_window_publication_frame_scope(authority, draft, &mut frame)
+        .unwrap();
+    frame
+}
 
 #[test]
 fn prepare_failure_aborts_the_candidate_before_releasing_render_pins() {
@@ -203,18 +217,26 @@ fn last_strong_release_does_not_mutate_the_current_publication_record() {
 }
 
 #[test]
-fn failed_first_publication_rolls_back_window_enrollment() {
+fn failed_first_publication_rolls_back_window_enrollment_at_attempt_boundary() {
     let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
-
     let draft = app.begin_window_publication(&authority, window).unwrap();
+    let frame = bound_publication_frame(&app, &authority, &draft);
 
     assert!(matches!(
         app.close_window_scope(window),
         Err(ResourceError::UiManagedWindow { window: managed }) if managed == window
     ));
     drop(draft);
+    assert!(
+        authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window),
+        "candidate cleanup cannot release enrollment before the outer attempt settles"
+    );
+    frame.finish().unwrap();
     assert!(
         !authority
             .managed_window_scopes(&app)
@@ -225,14 +247,90 @@ fn failed_first_publication_rolls_back_window_enrollment() {
 }
 
 #[test]
+fn frame_cleanup_fault_retains_failed_first_window_enrollment_for_recovery() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let mut frame = bound_publication_frame(&app, &authority, &draft);
+    let cleanup_guard = draft
+        .sibling_cleanup_guard_from_publication_frame(&mut frame)
+        .unwrap();
+
+    cleanup_guard.reporter().request_sibling_cleanup_restart();
+    drop(cleanup_guard);
+    drop(draft);
+    assert!(frame.finish().is_err());
+
+    assert!(
+        authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window),
+        "a cleanup fault after candidate destruction must retain exact recovery enrollment"
+    );
+    app.shutdown_ui_managed_window_scopes(&authority, &[window])
+        .unwrap();
+    assert!(matches!(
+        app.scope_kind(window),
+        Err(ScopeError::Stale { scope }) if scope == window
+    ));
+}
+
+#[test]
+fn publication_frame_rejects_another_window_without_consuming_its_scope() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let frame_window = window(&mut app);
+    let candidate_window = unbound_window(&mut app);
+    let frame_draft = app
+        .begin_window_publication(&authority, frame_window)
+        .unwrap();
+    let mut frame = bound_publication_frame(&app, &authority, &frame_draft);
+    let draft = app
+        .begin_window_publication(&authority, candidate_window)
+        .unwrap();
+    let publication = draft.id();
+
+    assert!(matches!(
+        draft.sibling_cleanup_guard_from_publication_frame(&mut frame),
+        Err(WindowPublicationError::PublicationFrameCodeScopeMismatch {
+            publication: mismatch,
+        }) if mismatch == publication
+    ));
+    drop(frame_draft);
+    frame.finish().unwrap();
+
+    assert_eq!(app.restart_reason(), None);
+    assert!(
+        authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&candidate_window),
+        "a foreign frame cannot claim another Window's enrollment completion"
+    );
+    drop(draft);
+    assert!(
+        !authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&candidate_window)
+    );
+    app.close_window_scope(candidate_window).unwrap();
+    app.close_window_scope(frame_window).unwrap();
+}
+
+#[test]
 fn failed_first_publication_rolls_back_while_an_extension_close_is_in_progress() {
     let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let draft = app.begin_window_publication(&authority, window).unwrap();
+    let frame = bound_publication_frame(&app, &authority, &draft);
     app.runtime().begin_extension_close().unwrap();
 
     drop(draft);
+    frame.finish().unwrap();
 
     assert!(
         !authority
@@ -245,12 +343,13 @@ fn failed_first_publication_rolls_back_while_an_extension_close_is_in_progress()
 }
 
 #[test]
-fn concurrent_first_publication_aborts_release_enrollment_only_after_last_candidate() {
+fn concurrent_first_publication_aborts_wait_for_last_candidate_and_attempt_boundary() {
     let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
 
     let first = app.begin_window_publication(&authority, window).unwrap();
+    let first_frame = bound_publication_frame(&app, &authority, &first);
     let second = app.begin_window_publication(&authority, window).unwrap();
 
     drop(first);
@@ -263,12 +362,99 @@ fn concurrent_first_publication_aborts_release_enrollment_only_after_last_candid
 
     drop(second);
     assert!(
+        authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window),
+        "a sibling attempt cannot release enrollment while the first exact frame remains active"
+    );
+    first_frame.finish().unwrap();
+    assert!(
         !authority
             .managed_window_scopes(&app)
             .unwrap()
             .contains(&window)
     );
     app.close_window_scope(window).unwrap();
+}
+
+#[test]
+fn exact_cleanup_lifetime_blocks_same_window_attempt_release_after_frame_finish() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let frame = bound_publication_frame(&app, &authority, &draft);
+    let cleanup_lifetime = draft.cleanup_barrier().clone();
+
+    drop(draft);
+    frame.finish().unwrap();
+    assert!(
+        authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window),
+        "the exact cleanup lifetime must outlive the frame before enrollment can be released"
+    );
+
+    let successor = app.begin_window_publication(&authority, window).unwrap();
+    let successor_frame = bound_publication_frame(&app, &authority, &successor);
+
+    drop(cleanup_lifetime);
+    assert!(
+        authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window),
+        "an old attempt lease cannot release a later same-Window enrollment"
+    );
+
+    drop(successor);
+    successor_frame.finish().unwrap();
+    assert!(
+        !authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window)
+    );
+    app.close_window_scope(window).unwrap();
+}
+
+#[test]
+fn attempt_release_borrow_contention_retains_enrollment_and_requests_recovery() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let publication = draft.id();
+    let cleanup_lifetime = draft.cleanup_barrier().clone();
+    drop(draft);
+
+    {
+        let _publications = app.runtime().window_publications.borrow_mut();
+        drop(cleanup_lifetime);
+    }
+
+    assert_eq!(
+        app.restart_reason(),
+        Some(
+            crate::restart::RuntimeRestartReason::UiPublicationRetirementFailed {
+                window,
+                publication,
+            }
+        )
+    );
+    assert!(
+        authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window),
+        "borrow contention must retain exact enrollment for recovery shutdown"
+    );
+    app.shutdown_ui_managed_window_scopes(&authority, &[window])
+        .unwrap();
 }
 
 #[test]
@@ -280,6 +466,7 @@ fn successful_first_publication_keeps_enrollment_after_sibling_abort() {
     let first = app.begin_window_publication(&authority, window).unwrap();
     let publication = first.id();
     let sibling = app.begin_window_publication(&authority, window).unwrap();
+    let sibling_frame = bound_publication_frame(&app, &authority, &sibling);
     drop(unsafe {
         app.prepare_window_publication(&authority, first, Vec::new())
             .unwrap()
@@ -287,6 +474,7 @@ fn successful_first_publication_keeps_enrollment_after_sibling_abort() {
     });
 
     drop(sibling);
+    sibling_frame.finish().unwrap();
 
     assert_eq!(
         app.window_publication_head(window).unwrap(),
@@ -323,7 +511,9 @@ fn established_window_enrollment_survives_a_headless_reconstruction_gap() {
     );
 
     let replacement = app.begin_window_publication(&authority, window).unwrap();
+    let replacement_frame = bound_publication_frame(&app, &authority, &replacement);
     drop(replacement);
+    replacement_frame.finish().unwrap();
 
     assert_eq!(app.window_publication_head(window).unwrap(), None);
     assert!(
@@ -465,8 +655,10 @@ fn current_head_execution_reservation_rejects_a_detached_or_missing_head() {
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let draft = app.begin_window_publication(&authority, window).unwrap();
+    let frame = bound_publication_frame(&app, &authority, &draft);
     let publication = draft.id();
     drop(draft);
+    frame.finish().unwrap();
 
     assert!(matches!(
         authority.begin_current_head_execution_first_fault(

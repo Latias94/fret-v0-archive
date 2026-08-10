@@ -1,11 +1,12 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use fret_core::AppWindowId;
 
 use crate::application::{Application, RuntimeInner};
+use crate::census::FrameCodeScope;
 use crate::code_registry::TakeCodeError;
 use crate::entity::EntityId;
 use crate::handler::{HandlerError, HandlerId, HandlerRoute, HandlerTarget};
@@ -13,6 +14,7 @@ use crate::owner::{OwnerId, OwnerKind};
 use crate::resource::{
     ResourceDependency, ResourceId, ResourceObservationState, ScopeError, ScopeId, ScopeKind,
 };
+use crate::restart::{RuntimeEntryError, RuntimeRestartReason};
 use crate::task::dispose_panic_payload;
 
 use super::attempt::{
@@ -42,6 +44,130 @@ use super::{
 enum WindowPublicationPreparationKind {
     Ordinary,
     ExtensionReconstruction,
+}
+
+pub(super) struct InitialWindowPublicationAttemptLease {
+    runtime: Weak<RuntimeInner>,
+    window: ScopeId,
+    publication: WindowPublicationId,
+}
+
+impl InitialWindowPublicationAttemptLease {
+    fn new(runtime: &Rc<RuntimeInner>, window: ScopeId, publication: WindowPublicationId) -> Self {
+        Self {
+            runtime: Rc::downgrade(runtime),
+            window,
+            publication,
+        }
+    }
+
+    pub(super) fn retain(&self) -> Result<Self, WindowPublicationError> {
+        let runtime = self
+            .runtime
+            .upgrade()
+            .ok_or(WindowPublicationError::StalePublication {
+                publication: self.publication,
+            })?;
+        runtime
+            .window_publications
+            .borrow_mut()
+            .retain_initial_publication_attempt(self.window, self.publication)?;
+        Ok(Self::new(&runtime, self.window, self.publication))
+    }
+
+    fn matches(
+        &self,
+        runtime: &Rc<RuntimeInner>,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> bool {
+        self.window == window
+            && self.publication == publication
+            && self
+                .runtime
+                .upgrade()
+                .is_some_and(|candidate| Rc::ptr_eq(&candidate, runtime))
+    }
+}
+
+impl Drop for InitialWindowPublicationAttemptLease {
+    fn drop(&mut self) {
+        let Some(runtime) = self.runtime.upgrade() else {
+            return;
+        };
+        runtime.release_initial_window_publication_attempt(self.window, self.publication);
+    }
+}
+
+/// Exact outer execution boundary for one ordinary Window publication attempt.
+///
+/// The boundary owns the frame-code scope and delays first-Window enrollment release until every
+/// candidate value and cleanup temporary has been destroyed. Dropping it settles the frame scope
+/// conservatively; callers that catch a panic must call [`Self::fail_closed`] before resuming it.
+#[doc(hidden)]
+#[must_use = "a Window publication frame must finish or fail closed"]
+pub struct WindowPublicationFrameScope {
+    runtime: Weak<RuntimeInner>,
+    attempt: Option<InitialWindowPublicationAttemptLease>,
+    frame_scope: Option<FrameCodeScope>,
+}
+
+impl WindowPublicationFrameScope {
+    fn matches_runtime(&self, runtime: &Rc<RuntimeInner>) -> bool {
+        self.runtime
+            .upgrade()
+            .is_some_and(|candidate| Rc::ptr_eq(&candidate, runtime))
+    }
+
+    pub(super) fn matches(
+        &self,
+        runtime: &Rc<RuntimeInner>,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> bool {
+        self.attempt
+            .as_ref()
+            .is_some_and(|attempt| attempt.matches(runtime, window, publication))
+            && self.matches_runtime(runtime)
+    }
+
+    pub(super) fn frame_code_scope_mut(&mut self) -> &mut FrameCodeScope {
+        self.frame_scope
+            .as_mut()
+            .expect("an active Window publication frame owns its code scope")
+    }
+
+    pub fn finish(mut self) -> Result<(), RuntimeEntryError> {
+        let outcome = self
+            .frame_scope
+            .take()
+            .expect("a Window publication frame can finish only once")
+            .finish();
+        drop(self.attempt.take());
+        outcome
+    }
+
+    pub fn fail_closed(mut self) {
+        self.frame_scope
+            .take()
+            .expect("a Window publication frame can fail closed only once")
+            .fail_closed();
+        drop(self.attempt.take());
+    }
+}
+
+impl Drop for WindowPublicationFrameScope {
+    fn drop(&mut self) {
+        let Some(frame_scope) = self.frame_scope.take() else {
+            return;
+        };
+        if std::thread::panicking() {
+            frame_scope.fail_closed();
+        } else {
+            let _ = frame_scope.finish();
+        }
+        drop(self.attempt.take());
+    }
 }
 
 impl Application {
@@ -115,6 +241,63 @@ impl Application {
             .platform_window_for_scope(scope)
     }
 
+    /// Starts the outer lexical boundary before any fallible Window publication intake.
+    ///
+    /// The boundary remains unbound until [`Self::bind_window_publication_frame_scope`] attaches
+    /// one exact draft. Starting it first keeps early rejection and root-value destruction inside
+    /// the same first-fault scope.
+    #[doc(hidden)]
+    pub fn begin_window_publication_frame_scope(&self) -> WindowPublicationFrameScope {
+        WindowPublicationFrameScope {
+            runtime: Rc::downgrade(self.runtime()),
+            attempt: None,
+            frame_scope: Some(self.begin_frame_code_scope(
+                "detached Window UI lowering attempt",
+                RuntimeRestartReason::UiPlacementWorkFailed,
+            )),
+        }
+    }
+
+    /// Binds an outer lexical frame to one exact ordinary Window publication attempt.
+    #[doc(hidden)]
+    pub fn bind_window_publication_frame_scope(
+        &self,
+        authority: &WindowUiAuthority,
+        draft: &WindowPublicationDraft,
+        frame: &mut WindowPublicationFrameScope,
+    ) -> Result<(), WindowPublicationError> {
+        authority.validate(self)?;
+        if frame.attempt.is_some() || !frame.matches_runtime(self.runtime()) {
+            return Err(WindowPublicationError::PublicationFrameCodeScopeMismatch {
+                publication: draft.id,
+            });
+        }
+        let runtime = draft
+            .runtime
+            .upgrade()
+            .ok_or(WindowPublicationError::StalePublication {
+                publication: draft.id,
+            })?;
+        if !Rc::ptr_eq(&runtime, self.runtime()) {
+            return Err(WindowPublicationError::ForeignPublication {
+                publication: draft.id,
+            });
+        }
+        let window = draft.window;
+        if self.scope_kind(window)? != ScopeKind::Window {
+            return Err(ScopeError::KindMismatch {
+                scope: window,
+                expected: ScopeKind::Window,
+                actual: self.scope_kind(window)?,
+            }
+            .into());
+        }
+        self.ensure_scope_open(window)?;
+        runtime.validate_window_publication_admission(&draft.admission, window)?;
+        frame.attempt = Some(draft.initial_attempt_lease()?);
+        Ok(())
+    }
+
     #[doc(hidden)]
     pub fn create_view_placement(
         &mut self,
@@ -181,15 +364,22 @@ impl Application {
         let id = {
             let mut publications = self.runtime().window_publications.borrow_mut();
             publications.manage_window(window)?;
-            publications.begin_publication(window)
+            let id = publications.begin_publication(window);
+            if let Err(error) = publications.retain_initial_publication_attempt(window, id) {
+                let _ = publications.abort(id);
+                publications.release_uncommitted_window_if_empty(window);
+                return Err(error);
+            }
+            id
         };
+        let initial_attempt = InitialWindowPublicationAttemptLease::new(self.runtime(), window, id);
         Ok(WindowPublicationDraft {
             runtime: Rc::downgrade(self.runtime()),
             id,
             window,
             handler_site_sequence: Rc::new(std::cell::Cell::new(0)),
             admission: WindowPublicationAdmission::ordinary(),
-            cleanup_barrier: Some(WindowPublicationCleanupBarrier::ordinary()),
+            cleanup_barrier: Some(WindowPublicationCleanupBarrier::ordinary(initial_attempt)),
             active: true,
         })
     }
@@ -428,7 +618,6 @@ impl Application {
             WindowPublicationPreparationKind::Ordinary,
         )?;
         debug_assert!(!parts.cleanup_barrier.is_extension_reconstruction());
-        drop(parts.cleanup_barrier);
         Ok(PreparedWindowPublication {
             app: Some(self),
             _authority: authority,
@@ -437,6 +626,7 @@ impl Application {
             attempt_pins: Some(parts.attempt_pins),
             handler_bindings: parts.handler_bindings,
             external_ui_attribution: Some(parts.external_ui_attribution),
+            cleanup_barrier: Some(parts.cleanup_barrier),
             active: true,
         })
     }
@@ -483,7 +673,6 @@ impl Application {
         )?;
         let (sibling, cleanup_guard) = preparation.finish();
         debug_assert!(!parts.cleanup_barrier.is_extension_reconstruction());
-        drop(parts.cleanup_barrier);
         Ok((
             PreparedWindowPublication {
                 app: Some(self),
@@ -493,6 +682,7 @@ impl Application {
                 attempt_pins: Some(parts.attempt_pins),
                 handler_bindings: parts.handler_bindings,
                 external_ui_attribution: Some(parts.external_ui_attribution),
+                cleanup_barrier: Some(parts.cleanup_barrier),
                 active: true,
             },
             sibling,
@@ -1078,6 +1268,30 @@ impl Application {
 }
 
 impl RuntimeInner {
+    fn release_initial_window_publication_attempt(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) {
+        let recovery_pending = self.window_enrollment_recovery_pending();
+        let Ok(mut publications) = self.window_publications.try_borrow_mut() else {
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                self.request_restart(RuntimeRestartReason::UiPublicationRetirementFailed {
+                    window,
+                    publication,
+                });
+            }));
+            if let Err(panic) = result {
+                let _ = dispose_panic_payload(panic);
+            }
+            return;
+        };
+        publications.release_initial_publication_attempt(window, publication);
+        if !recovery_pending {
+            publications.release_uncommitted_window_if_empty(window);
+        }
+    }
+
     fn cleanup_window_publication_code(
         &self,
         window: ScopeId,
@@ -1748,15 +1962,6 @@ impl RuntimeInner {
                     .map(WindowHandlerBinding::handler_id),
             );
             self.reap_window_publication_owner_closures(aborted.window, publication);
-            let rollback_enrollment = self
-                .window_publications
-                .borrow()
-                .uncommitted_window_is_empty(aborted.window);
-            if rollback_enrollment && !self.window_enrollment_recovery_pending() {
-                self.window_publications
-                    .borrow_mut()
-                    .release_uncommitted_window_if_empty(aborted.window);
-            }
         }
     }
 

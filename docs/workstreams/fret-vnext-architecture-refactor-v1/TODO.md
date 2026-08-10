@@ -182,13 +182,17 @@ ExtensionPoint observation, and the shared startup lifecycle core remain open.
 
 The first U8a lifecycle-substrate correction makes first-publication UI management provisional.
 Every ordinary candidate created before the first committed head participates in the same
-enrollment; the final eligible clean abort removes the managed membership, while one successful
-head establishes it permanently. An unrelated Extension close does not block that rollback, and a
-later headless reconstruction gap cannot make an established Window provisional again. Cleanup,
-accounting, or owner-reaper failure retains the exact managed enrollment for recovery shutdown
-instead of claiming rollback. `WindowUiRuntime` close and shutdown status now report whether the
-Application requires recovery after teardown, including a sticky reason that may predate the
-operation. This closes neither the full Window transaction nor the public lifecycle:
+enrollment. A move-only lexical frame starts before fallible root intake, then binds to one
+runtime-issued publication attempt. The frame, cleanup barrier, and prepared candidate retain that
+exact lease, so candidate destruction, same-Window interleaving, or a stale attempt cannot release a
+later enrollment. The last exact lease removes an uncommitted enrollment only after clean frame
+settlement. One successful head establishes the enrollment permanently. An unrelated Extension
+close does not block clean rollback, and a later headless reconstruction gap cannot make an
+established Window provisional again. Author panic, cleanup, accounting, owner-reaper failure,
+release-time borrow contention, or an unresolved lease retains the exact managed enrollment for
+recovery shutdown instead of claiming rollback. `WindowUiRuntime` close and shutdown status now
+report whether the Application requires recovery after teardown, including a sticky reason that may
+predate the operation. This closes neither the full Window transaction nor the public lifecycle:
 scope/platform/target creation, value-preserving initial root intake, lifecycle-owned Extension
 install/uninstall, pending driving, and final exit remain open.
 

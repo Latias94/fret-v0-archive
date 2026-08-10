@@ -92,6 +92,7 @@ pub(super) struct PublicationRecord {
 
 struct WindowManagementRecord {
     first_publication_committed: bool,
+    initial_publication_attempts: HashMap<WindowPublicationId, usize>,
 }
 
 pub(super) struct PreparedPublicationProducts {
@@ -314,9 +315,58 @@ impl WindowPublicationStore {
             window,
             WindowManagementRecord {
                 first_publication_committed: false,
+                initial_publication_attempts: HashMap::new(),
             },
         );
         Ok(())
+    }
+
+    pub(super) fn retain_initial_publication_attempt(
+        &mut self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> Result<(), WindowPublicationError> {
+        let management = self
+            .ui_managed_windows
+            .get_mut(&window)
+            .ok_or(WindowPublicationError::StalePublication { publication })?;
+        if !management
+            .initial_publication_attempts
+            .contains_key(&publication)
+        {
+            management
+                .initial_publication_attempts
+                .try_reserve(1)
+                .map_err(|_| WindowPublicationError::UiManagementCapacity { window })?;
+        }
+        let count = management
+            .initial_publication_attempts
+            .entry(publication)
+            .or_insert(0);
+        *count = count
+            .checked_add(1)
+            .ok_or(WindowPublicationError::UiManagementCapacity { window })?;
+        Ok(())
+    }
+
+    pub(super) fn release_initial_publication_attempt(
+        &mut self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) {
+        let Some(management) = self.ui_managed_windows.get_mut(&window) else {
+            return;
+        };
+        let Some(count) = management
+            .initial_publication_attempts
+            .get_mut(&publication)
+        else {
+            return;
+        };
+        *count = count.saturating_sub(1);
+        if *count == 0 {
+            management.initial_publication_attempts.remove(&publication);
+        }
     }
 
     /// Releases an enrollment only when the Window never committed a first publication and no
@@ -333,6 +383,10 @@ impl WindowPublicationStore {
             .get(&window)
             .is_some_and(|management| !management.first_publication_committed)
             && self.head(window).is_none()
+            && self
+                .ui_managed_windows
+                .get(&window)
+                .is_none_or(|management| management.initial_publication_attempts.is_empty())
             && !self
                 .publications
                 .iter()

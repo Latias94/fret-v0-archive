@@ -34,6 +34,8 @@ pub use contract::{
 #[doc(hidden)]
 pub use handler_binding::{PendingEntityHandler, PendingWindowHandler, PendingWindowRootHandler};
 #[doc(hidden)]
+pub use integration::WindowPublicationFrameScope;
+#[doc(hidden)]
 pub use subscription_binding::{
     PendingWindowSubscription, WindowSubscriptionActivationOutcome, WindowSubscriptionKey,
     WindowSubscriptionSourceId,

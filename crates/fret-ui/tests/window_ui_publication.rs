@@ -263,6 +263,39 @@ const WINDOW_RESOURCE_DROP_PROBE: Resource<WindowResourceDropProbe> = Resource::
 );
 
 #[test]
+fn first_render_panic_retains_window_enrollment_for_recovery_shutdown() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let scope = app.window_scope_for_platform_window(window).unwrap();
+    let entered = Rc::new(Cell::new(false));
+    let candidate = app
+        .new_entity(PanickingView {
+            entered: entered.clone(),
+        })
+        .unwrap();
+
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        let _ = windows.publish_window(&mut app, window, bounds, "root", candidate);
+    }));
+
+    assert!(panic.is_err());
+    assert!(entered.get());
+    assert_eq!(app.window_publication_head(scope).unwrap(), None);
+    assert_eq!(
+        app.restart_reason(),
+        Some(RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+
+    let status = windows.shutdown(&mut app).unwrap();
+    assert_eq!(status.closed_windows(), 1);
+    assert_eq!(status.retired_publications(), 0);
+    assert!(status.recovery_required());
+    assert!(matches!(
+        app.scope_kind(scope),
+        Err(ScopeError::Stale { .. })
+    ));
+}
+
+#[test]
 fn render_panic_keeps_the_published_snapshot_and_head_unchanged() {
     let (mut app, window, mut windows, bounds) = setup();
     let scope = app.window_scope_for_platform_window(window).unwrap();

@@ -22,6 +22,7 @@ use super::authority::{
     ExtensionWindowUiReconstructionTarget, WindowUiRetentionRegistration,
 };
 use super::handler_binding::InstalledWindowHandlerBatch;
+use super::integration::{InitialWindowPublicationAttemptLease, WindowPublicationFrameScope};
 use super::store::{PreparedPlacementProduct, WindowPublicationStore};
 use super::subscription_binding::{
     ActivatedWindowSubscriptionSourceBatch, InstalledWindowSubscriptionBatch,
@@ -84,6 +85,7 @@ struct WindowPublicationCleanupBarrierInner {
     kind: WindowPublicationCleanupKind,
     state: Cell<WindowPublicationCleanupState>,
     reconstruction_target: RefCell<Option<ExtensionWindowUiReconstructionTarget>>,
+    initial_attempt: Option<InitialWindowPublicationAttemptLease>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,6 +187,10 @@ impl WindowPublicationSiblingCleanupGuard {
         self.reporter.publication == prepared.id
             && self.reporter.window == prepared.window
             && Rc::ptr_eq(&runtime, app.runtime())
+            && prepared
+                .cleanup_barrier
+                .as_ref()
+                .is_some_and(|barrier| self._barrier.matches(barrier))
     }
 
     fn matches_prepared_extension(&self, prepared: &PreparedExtensionWindowPublication) -> bool {
@@ -262,12 +268,13 @@ impl std::fmt::Debug for WindowPublicationSiblingCleanupGuard {
 }
 
 impl WindowPublicationCleanupBarrier {
-    pub(super) fn ordinary() -> Self {
+    pub(super) fn ordinary(initial_attempt: InitialWindowPublicationAttemptLease) -> Self {
         Self {
             inner: Rc::new(WindowPublicationCleanupBarrierInner {
                 kind: WindowPublicationCleanupKind::Ordinary,
                 state: Cell::new(WindowPublicationCleanupState::Open),
                 reconstruction_target: RefCell::new(None),
+                initial_attempt: Some(initial_attempt),
             }),
         }
     }
@@ -278,6 +285,7 @@ impl WindowPublicationCleanupBarrier {
                 kind: WindowPublicationCleanupKind::ExtensionReconstruction,
                 state: Cell::new(WindowPublicationCleanupState::Open),
                 reconstruction_target: RefCell::new(Some(target)),
+                initial_attempt: None,
             }),
         }
     }
@@ -288,6 +296,17 @@ impl WindowPublicationCleanupBarrier {
 
     pub(super) fn is_extension_reconstruction(&self) -> bool {
         self.inner.kind == WindowPublicationCleanupKind::ExtensionReconstruction
+    }
+
+    fn retain_initial_attempt(
+        &self,
+        publication: WindowPublicationId,
+    ) -> Result<InitialWindowPublicationAttemptLease, WindowPublicationError> {
+        self.inner
+            .initial_attempt
+            .as_ref()
+            .ok_or(WindowPublicationError::PublicationAdmissionMismatch { publication })?
+            .retain()
     }
 
     fn reconstruction_admission(&self) -> Option<ExtensionWindowUiReconstructionAdmission> {
@@ -393,8 +412,7 @@ impl WindowPublicationDraft {
     ///
     /// Validation completes before the scope relinquishes its deferral, so an early error leaves
     /// the caller's root/drop ordering protected by the original frame scope.
-    #[doc(hidden)]
-    pub fn sibling_cleanup_guard_from_frame_scope(
+    pub(crate) fn sibling_cleanup_guard_from_frame_scope(
         &self,
         frame_scope: &mut FrameCodeScope,
     ) -> Result<WindowPublicationSiblingCleanupGuard, WindowPublicationError> {
@@ -429,8 +447,34 @@ impl WindowPublicationDraft {
         })
     }
 
+    /// Transfers cleanup authority from the exact ordinary Window publication frame.
+    #[doc(hidden)]
+    pub fn sibling_cleanup_guard_from_publication_frame(
+        &self,
+        publication_frame: &mut WindowPublicationFrameScope,
+    ) -> Result<WindowPublicationSiblingCleanupGuard, WindowPublicationError> {
+        let runtime = self
+            .runtime
+            .upgrade()
+            .ok_or(WindowPublicationError::StalePublication {
+                publication: self.id,
+            })?;
+        if !publication_frame.matches(&runtime, self.window, self.id) {
+            return Err(WindowPublicationError::PublicationFrameCodeScopeMismatch {
+                publication: self.id,
+            });
+        }
+        self.sibling_cleanup_guard_from_frame_scope(publication_frame.frame_code_scope_mut())
+    }
+
     fn disarm(&mut self) {
         self.active = false;
+    }
+
+    pub(super) fn initial_attempt_lease(
+        &self,
+    ) -> Result<InitialWindowPublicationAttemptLease, WindowPublicationError> {
+        self.cleanup_barrier().retain_initial_attempt(self.id)
     }
 
     pub(super) fn cleanup_barrier(&self) -> &WindowPublicationCleanupBarrier {
@@ -907,6 +951,7 @@ pub struct PreparedWindowPublication<'app, 'authority> {
     pub(super) attempt_pins: Option<PreparedPinBatch>,
     pub(super) handler_bindings: Vec<PreparedWindowHandlerBinding>,
     pub(super) external_ui_attribution: Option<WindowUiProductAttribution>,
+    pub(super) cleanup_barrier: Option<WindowPublicationCleanupBarrier>,
     pub(super) active: bool,
 }
 
@@ -2541,6 +2586,7 @@ impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
             external_retirement_required: external_ui && retired.is_some(),
             retirement_failure_blocker_registered: false,
             attempt_pins: Some(attempt_pins),
+            cleanup_barrier: self.cleanup_barrier.take(),
             active: true,
         }
     }
@@ -2564,6 +2610,7 @@ impl Drop for PreparedWindowPublication<'_, '_> {
             self.active = false;
         }
         drop(self.attempt_pins.take());
+        drop(self.cleanup_barrier.take());
     }
 }
 
@@ -2602,6 +2649,11 @@ impl Drop for PreparedWindowPublicationWithUiRetention<'_, '_> {
 }
 
 /// Result of an already-completed Window head swap.
+///
+/// The exact ordinary cleanup barrier remains owned through retirement and later source
+/// activation. This keeps child source cleanup from becoming the last provisional-attempt lease
+/// while runtime publication state is borrowed, even though the committed head already makes the
+/// Window enrollment permanent.
 #[doc(hidden)]
 pub struct WindowPublicationSwap<'app> {
     app: Option<&'app mut Application>,
@@ -2612,16 +2664,21 @@ pub struct WindowPublicationSwap<'app> {
     external_retirement_required: bool,
     retirement_failure_blocker_registered: bool,
     attempt_pins: Option<PreparedPinBatch>,
+    cleanup_barrier: Option<WindowPublicationCleanupBarrier>,
     active: bool,
 }
 
 /// A committed Window publication whose old products are fully retired and may activate sources.
+///
+/// Retaining the cleanup barrier until activation settles gives post-commit source teardown one
+/// outer linear owner. The barrier cannot roll back the committed head or Window enrollment.
 #[doc(hidden)]
 #[must_use = "the committed Window publication must activate or fail closed"]
 pub struct WindowPublicationActivation<'app> {
     app: Option<&'app mut Application>,
     publication: WindowPublicationId,
     attempt_pins: Option<PreparedPinBatch>,
+    cleanup_barrier: Option<WindowPublicationCleanupBarrier>,
     active: bool,
 }
 
@@ -2660,6 +2717,7 @@ impl Drop for WindowPublicationSwap<'_> {
             self.active = false;
         }
         drop(self.attempt_pins.take());
+        drop(self.cleanup_barrier.take());
     }
 }
 
@@ -2742,6 +2800,7 @@ impl<'app> WindowPublicationSwap<'app> {
             app: self.app.take(),
             publication: self.publication,
             attempt_pins: self.attempt_pins.take(),
+            cleanup_barrier: self.cleanup_barrier.take(),
             active: true,
         }
     }
@@ -2767,6 +2826,7 @@ impl Drop for WindowPublicationActivation<'_> {
             self.active = false;
         }
         drop(self.attempt_pins.take());
+        drop(self.cleanup_barrier.take());
     }
 }
 
@@ -2893,7 +2953,11 @@ mod retirement_proof_tests {
                 None,
             )
             .unwrap();
+        let mut publication_frame = app_b.begin_window_publication_frame_scope();
         let draft = app_b.begin_window_publication(&authority, window).unwrap();
+        app_b
+            .bind_window_publication_frame_scope(&authority, &draft, &mut publication_frame)
+            .unwrap();
         let publication = draft.id();
 
         assert!(matches!(
@@ -2914,6 +2978,7 @@ mod retirement_proof_tests {
         );
 
         drop(draft);
+        publication_frame.finish().unwrap();
         app_b.close_window_scope(window).unwrap();
         drop(authority);
     }
