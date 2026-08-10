@@ -18,7 +18,7 @@ use crate::commands::OriginatedCommand;
 use crate::effect::{Effect, OriginatedEffect};
 use crate::entity::{
     Entity, EntityError, EntityId, EntityRenderPin, EntityStore, EntityUpdateAdmission,
-    RejectedEntity, RemovedEntity,
+    EntityWorkTarget, RejectedEntity, RemovedEntity,
 };
 use crate::execution::{
     ASYNC_WORK_CALLBACK_BUDGET, ASYNC_WORK_ITERATION_LIMIT, ApplicationExecutionPorts,
@@ -1078,14 +1078,14 @@ impl Application {
             return Err(Box::new(RejectedEntity::new(error.into(), value)));
         }
         let lifetime_domain =
-            match self.resolve_dynamic_entity_lifetime_domain(target_origin, execution_origin) {
+            match self.resolve_entity_execution_lifetime_domain(target_origin, execution_origin) {
                 Ok(lifetime_domain) => lifetime_domain,
                 Err(error) => return Err(Box::new(RejectedEntity::new(error, value))),
             };
         self.create_entity_in_lifetime_domain_after_admission(lifetime_domain, value)
     }
 
-    fn resolve_dynamic_entity_lifetime_domain(
+    fn resolve_entity_execution_lifetime_domain(
         &self,
         target_origin: CodeOrigin,
         execution_origin: CodeOrigin,
@@ -1111,6 +1111,16 @@ impl Application {
         extensions.validate_session_admission(target_domain)?;
         extensions.validate_session_admission(execution_domain)?;
         Ok(lifetime_domain)
+    }
+
+    pub(crate) fn bind_entity_work_target(
+        &self,
+        entity: EntityId,
+        execution_origin: CodeOrigin,
+    ) -> Result<EntityWorkTarget, EntityError> {
+        let target_origin = self.entity_origin(entity)?;
+        self.resolve_entity_execution_lifetime_domain(target_origin, execution_origin)?;
+        Ok(EntityWorkTarget::new(entity, target_origin))
     }
 
     fn create_entity_in_lifetime_domain<T: 'static>(
@@ -5504,8 +5514,10 @@ mod panic_tests {
 
 #[cfg(test)]
 mod entity_task_completion_tests {
+    use std::cell::{Cell, RefCell};
     use std::future::Future;
     use std::pin::Pin;
+    use std::rc::Rc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
     use std::task::{Context, Poll, Waker};
@@ -5515,12 +5527,15 @@ mod entity_task_completion_tests {
     use super::Application;
     use crate::ExecCapabilities;
     use crate::census::CodeCarrierKind;
+    use crate::entity::Entity;
+    use crate::entity::EntityError;
     use crate::execution::{
         AsyncWorkState, DispatchPriority, Dispatcher, FutureDrain, FutureDrainClaimed,
-        FutureSpawnRejectReason, FutureSpawnRejected, FutureSpawner, Runnable, SendDriver,
-        SendDriverPermit,
+        FutureSpawnRejectReason, FutureSpawnRejected, FutureSpawner, LocalDriver,
+        LocalDriverPermit, Runnable, SendDriver, SendDriverPermit,
     };
-    use crate::task::{TASK_COMPLETION_BATCH_LIMIT, Task, TaskStatus};
+    use crate::owner::{OwnerId, OwnerKind};
+    use crate::task::{TASK_COMPLETION_BATCH_LIMIT, Task, TaskError, TaskStatus};
 
     #[derive(Default)]
     struct TestDispatcher {
@@ -5552,6 +5567,12 @@ mod entity_task_completion_tests {
     struct ImmediateSpawner;
 
     fn complete_driver(mut driver: SendDriver) {
+        let waker = Waker::noop();
+        let mut context = Context::from_waker(waker);
+        assert_eq!(Pin::new(&mut driver).poll(&mut context), Poll::Ready(()));
+    }
+
+    fn complete_local_driver(mut driver: LocalDriver) {
         let waker = Waker::noop();
         let mut context = Context::from_waker(waker);
         assert_eq!(Pin::new(&mut driver).poll(&mut context), Poll::Ready(()));
@@ -5614,6 +5635,10 @@ mod entity_task_completion_tests {
             Ok(unsafe { SendDriverPermit::new(complete_driver, || {}) })
         }
 
+        fn reserve_local(&self) -> Result<LocalDriverPermit, FutureSpawnRejectReason> {
+            Ok(unsafe { LocalDriverPermit::new(complete_local_driver, || {}) })
+        }
+
         fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
             Ok(Box::pin(std::future::ready(Ok(()))))
         }
@@ -5629,6 +5654,358 @@ mod entity_task_completion_tests {
     struct BusyBatchCompletionState {
         tasks: Vec<Task>,
         completions: usize,
+    }
+
+    struct CrossOriginTaskState {
+        task: Option<Task>,
+        child: Rc<RefCell<Option<Entity<u32>>>>,
+    }
+
+    fn create_extension_domain(app: &mut Application, parent: OwnerId) -> OwnerId {
+        app.create_owner_internal(OwnerKind::Extension, Some(parent))
+            .unwrap()
+    }
+
+    #[test]
+    fn entity_task_completion_keeps_the_executable_origin_when_target_is_app_owned() {
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher::default()),
+            Arc::new(ImmediateSpawner),
+        );
+        let target = app
+            .new_entity(CrossOriginTaskState {
+                task: None,
+                child: Rc::new(RefCell::new(None)),
+            })
+            .unwrap();
+        let target_id = target.id();
+        let root = app.owner();
+        let extension = create_extension_domain(&mut app, root);
+        let execution_origin = app.owner_origin(extension).unwrap();
+        let child_slot = target.read(&app, |state| Rc::clone(&state.child)).unwrap();
+        let callback_child_slot = Rc::clone(&child_slot);
+
+        app.update_entity_by_id_from_origin::<CrossOriginTaskState, _>(
+            target_id,
+            execution_origin,
+            app.app_scope(),
+            "cross-origin Entity Task registration",
+            |state, cx| {
+                state.task = Some(
+                    cx.task(
+                        "cross-origin Entity Task",
+                        async { 7_u32 },
+                        move |state, output, cx| {
+                            assert_eq!(output, 7);
+                            let child = cx.try_new_entity(7_u32).unwrap();
+                            callback_child_slot.borrow_mut().replace(child);
+                            state.task.take();
+                        },
+                    )
+                    .unwrap(),
+                );
+            },
+        )
+        .unwrap();
+
+        assert_eq!(
+            app.census()
+                .count(execution_origin, CodeCarrierKind::AsyncWork),
+            1
+        );
+        let _ = app.poll_async_work();
+
+        let child = child_slot.borrow_mut().take().unwrap();
+        let child_origin = app.entity_origin(child.id()).unwrap();
+        assert_eq!(
+            app.inner
+                .owners
+                .borrow()
+                .lifetime_domain(child_origin.owner())
+                .unwrap(),
+            extension
+        );
+        assert_eq!(
+            app.census()
+                .count(execution_origin, CodeCarrierKind::AsyncWork),
+            0
+        );
+        assert!(target.read(&app, |state| state.task.is_none()).unwrap());
+    }
+
+    #[test]
+    fn entity_local_task_completion_keeps_the_executable_origin_when_target_is_app_owned() {
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher::default()),
+            Arc::new(ImmediateSpawner),
+        );
+        let target = app
+            .new_entity(CrossOriginTaskState {
+                task: None,
+                child: Rc::new(RefCell::new(None)),
+            })
+            .unwrap();
+        let root = app.owner();
+        let extension = create_extension_domain(&mut app, root);
+        let execution_origin = app.owner_origin(extension).unwrap();
+        let child_slot = target.read(&app, |state| Rc::clone(&state.child)).unwrap();
+        let callback_child_slot = Rc::clone(&child_slot);
+        let non_send_output = Rc::new(11_u32);
+
+        app.update_entity_by_id_from_origin::<CrossOriginTaskState, _>(
+            target.id(),
+            execution_origin,
+            app.app_scope(),
+            "cross-origin local Entity Task registration",
+            |state, cx| {
+                state.task = Some(
+                    cx.task_local(
+                        "cross-origin local Entity Task",
+                        async move { non_send_output },
+                        move |state, output, cx| {
+                            let child = cx.try_new_entity(*output).unwrap();
+                            callback_child_slot.borrow_mut().replace(child);
+                            state.task.take();
+                        },
+                    )
+                    .unwrap(),
+                );
+            },
+        )
+        .unwrap();
+
+        let _ = app.poll_async_work();
+
+        let child = child_slot.borrow_mut().take().unwrap();
+        let child_origin = app.entity_origin(child.id()).unwrap();
+        assert_eq!(
+            app.inner
+                .owners
+                .borrow()
+                .lifetime_domain(child_origin.owner())
+                .unwrap(),
+            extension
+        );
+        assert_eq!(child.read(&app, |value| *value).unwrap(), 11);
+        assert!(target.read(&app, |state| state.task.is_none()).unwrap());
+    }
+
+    #[test]
+    fn closing_the_target_entity_cancels_cross_origin_task_work() {
+        let spawner = Arc::new(RetainedSpawner::default());
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher::default()),
+            spawner.clone(),
+        );
+        let target = app.new_entity(()).unwrap();
+        let root = app.owner();
+        let extension = create_extension_domain(&mut app, root);
+        let execution_origin = app.owner_origin(extension).unwrap();
+        let task_slot = Rc::new(RefCell::new(None));
+        let registered_task = Rc::clone(&task_slot);
+
+        app.update_entity_by_id_from_origin::<(), _>(
+            target.id(),
+            execution_origin,
+            app.app_scope(),
+            "cross-origin target-close Task registration",
+            move |_state, cx| {
+                registered_task.borrow_mut().replace(
+                    cx.task(
+                        "cross-origin target-close Task",
+                        std::future::pending::<()>(),
+                        |_state, (), _cx| {},
+                    )
+                    .unwrap(),
+                );
+            },
+        )
+        .unwrap();
+
+        assert_eq!(
+            app.census()
+                .count(execution_origin, CodeCarrierKind::AsyncWork),
+            1
+        );
+        drop(target);
+        assert!(
+            task_slot.borrow().as_ref().unwrap().is_cancel_requested(),
+            "closing the exact target Entity must cancel cross-origin work"
+        );
+
+        spawner.complete_next();
+        let _ = app.poll_async_work();
+
+        assert_eq!(
+            app.census()
+                .count(execution_origin, CodeCarrierKind::AsyncWork),
+            0
+        );
+        assert!(app.restart_reason().is_none());
+    }
+
+    #[test]
+    fn closing_the_execution_owner_cancels_cross_origin_task_work_but_keeps_target_live() {
+        let spawner = Arc::new(RetainedSpawner::default());
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher::default()),
+            spawner.clone(),
+        );
+        let target = app.new_entity(7_u32).unwrap();
+        let root = app.owner();
+        let extension = create_extension_domain(&mut app, root);
+        let execution_origin = app.owner_origin(extension).unwrap();
+        let task_slot = Rc::new(RefCell::new(None));
+        let registered_task = Rc::clone(&task_slot);
+
+        app.update_entity_by_id_from_origin::<u32, _>(
+            target.id(),
+            execution_origin,
+            app.app_scope(),
+            "cross-origin execution-close Task registration",
+            move |_state, cx| {
+                registered_task.borrow_mut().replace(
+                    cx.task(
+                        "cross-origin execution-close Task",
+                        std::future::pending::<()>(),
+                        |_state, (), _cx| {},
+                    )
+                    .unwrap(),
+                );
+            },
+        )
+        .unwrap();
+
+        app.begin_owner_close_internal(extension).unwrap();
+        assert!(
+            task_slot.borrow().as_ref().unwrap().is_cancel_requested(),
+            "closing the executable owner must cancel its target-bound work"
+        );
+
+        spawner.complete_next();
+        let _ = app.poll_async_work();
+        app.preflight_owner_close(extension).unwrap();
+        let proof = app.poll_owner_quiescence_internal(extension).unwrap();
+        app.finish_owner_close_internal(extension, proof).unwrap();
+
+        assert_eq!(target.read(&app, |value| *value).unwrap(), 7);
+        assert_eq!(
+            app.census()
+                .count(execution_origin, CodeCarrierKind::AsyncWork),
+            0
+        );
+        assert!(app.restart_reason().is_none());
+    }
+
+    #[test]
+    fn unrelated_execution_and_target_domains_reject_entity_task_without_residue() {
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher::default()),
+            Arc::new(ImmediateSpawner),
+        );
+        let root = app.owner();
+        let target_extension = create_extension_domain(&mut app, root);
+        let execution_extension = create_extension_domain(&mut app, root);
+        let target = app
+            .create_entity_in_lifetime_domain(target_extension, ())
+            .unwrap();
+        let target_origin = app.entity_origin(target.id()).unwrap();
+        let execution_origin = app.owner_origin(execution_extension).unwrap();
+
+        let rejected = app
+            .update_entity_by_id_from_origin::<(), _>(
+                target.id(),
+                execution_origin,
+                app.app_scope(),
+                "unrelated cross-origin Entity Task registration",
+                |_state, cx| {
+                    cx.task(
+                        "rejected unrelated Entity Task",
+                        async {},
+                        |_state, (), _cx| {},
+                    )
+                },
+            )
+            .unwrap()
+            .unwrap_err();
+
+        assert!(matches!(
+            rejected,
+            TaskError::Entity(EntityError::IncomparableLifetimeDomains)
+        ));
+        assert_eq!(
+            app.census()
+                .count(execution_origin, CodeCarrierKind::AsyncWork),
+            0
+        );
+        assert_eq!(
+            app.census()
+                .count(target_origin, CodeCarrierKind::AsyncWork),
+            0
+        );
+        assert!(
+            app.inner
+                .tasks
+                .borrow()
+                .ids_for_owners(&[execution_extension, target_origin.owner()])
+                .is_empty()
+        );
+        assert!(app.restart_reason().is_none());
+    }
+
+    #[test]
+    fn queued_entity_task_completion_cannot_cross_execution_owner_close() {
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher::default()),
+            Arc::new(ImmediateSpawner),
+        );
+        let target = app.new_entity(7_u32).unwrap();
+        let root = app.owner();
+        let extension = create_extension_domain(&mut app, root);
+        let execution_origin = app.owner_origin(extension).unwrap();
+        let callback_count = Rc::new(Cell::new(0));
+        let observed_callbacks = Rc::clone(&callback_count);
+        let task_slot = Rc::new(RefCell::new(None));
+        let registered_task = Rc::clone(&task_slot);
+
+        app.update_entity_by_id_from_origin::<u32, _>(
+            target.id(),
+            execution_origin,
+            app.app_scope(),
+            "queued cross-origin Entity Task registration",
+            move |_state, cx| {
+                registered_task.borrow_mut().replace(
+                    cx.task(
+                        "queued cross-origin Entity Task",
+                        async {},
+                        move |_state, (), _cx| {
+                            observed_callbacks.set(observed_callbacks.get() + 1);
+                        },
+                    )
+                    .unwrap(),
+                );
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            task_slot.borrow().as_ref().map(Task::status),
+            Some(TaskStatus::CompletionPending)
+        );
+
+        app.begin_owner_close_internal(extension).unwrap();
+        let _ = app.poll_async_work();
+
+        assert_eq!(callback_count.get(), 0);
+        app.preflight_owner_close(extension).unwrap();
+        let proof = app.poll_owner_quiescence_internal(extension).unwrap();
+        app.finish_owner_close_internal(extension, proof).unwrap();
+        assert_eq!(target.read(&app, |value| *value).unwrap(), 7);
+        assert_eq!(
+            app.census()
+                .count(execution_origin, CodeCarrierKind::AsyncWork),
+            0
+        );
+        assert!(app.restart_reason().is_none());
     }
 
     #[test]

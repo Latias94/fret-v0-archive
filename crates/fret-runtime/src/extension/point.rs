@@ -10,7 +10,7 @@ use crate::owner::CodeOrigin;
 use crate::resource::{ResourceScopes, ScopeError, ScopeId, ScopeKind};
 use crate::restart::UserDispatchError;
 
-use super::{ContributionId, ExtensionId, ExtensionPointId};
+use super::{ExtensionId, ExtensionPointId, LocalContributionKey};
 
 /// Visibility policy for an exclusive or multi-provider contribution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -31,7 +31,7 @@ pub enum ExtensionPointCardinality {
 
 /// Deterministic total ordering used by multi-provider points. Providers are ordered by dependency
 /// topology, manifest priority, and ExtensionId; entries within one provider are ordered by
-/// contribution priority and ContributionId.
+/// contribution priority and LocalContributionKey.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum ExtensionPointOrdering {
@@ -172,7 +172,7 @@ pub struct ExtensionPointEntry<T> {
     point: ExtensionPointDescriptor,
     provider: ExtensionId,
     origin: CodeOrigin,
-    contribution: ContributionId,
+    local_key: LocalContributionKey,
     scope: ScopeId,
     payload: Arc<[u8]>,
     _type: PhantomData<fn() -> T>,
@@ -183,7 +183,7 @@ impl<T> ExtensionPointEntry<T> {
         point: ExtensionPointDescriptor,
         provider: ExtensionId,
         origin: CodeOrigin,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         scope: ScopeId,
         payload: Arc<[u8]>,
     ) -> Self {
@@ -191,7 +191,7 @@ impl<T> ExtensionPointEntry<T> {
             point,
             provider,
             origin,
-            contribution,
+            local_key,
             scope,
             payload,
             _type: PhantomData,
@@ -210,8 +210,8 @@ impl<T> ExtensionPointEntry<T> {
         self.origin
     }
 
-    pub const fn contribution(&self) -> ContributionId {
-        self.contribution
+    pub const fn local_key(&self) -> LocalContributionKey {
+        self.local_key
     }
 
     pub const fn scope(&self) -> ScopeId {
@@ -296,7 +296,7 @@ impl<T> std::fmt::Debug for ExtensionPointEntry<T> {
         formatter
             .debug_struct("ExtensionPointEntry")
             .field("provider", &self.provider)
-            .field("contribution", &self.contribution)
+            .field("local_key", &self.local_key)
             .field("scope", &self.scope)
             .field("payload_len", &self.payload.len())
             .finish()
@@ -329,12 +329,12 @@ pub enum ExtensionPointError {
     #[error("ExtensionPoint provider {provider} has no live owner generation")]
     ProviderUnavailable { provider: ExtensionId },
     #[error(
-        "ExtensionPoint {point} contribution {contribution} from provider {provider} is no longer live"
+        "ExtensionPoint {point} local contribution key {local_key} from provider {provider} is no longer live"
     )]
     EntryUnavailable {
         point: ExtensionPointId,
         provider: ExtensionId,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
     },
     #[error("ExtensionPoint {point} does not allow contributions in {kind:?} scope {scope:?}")]
     ScopeNotAllowed {

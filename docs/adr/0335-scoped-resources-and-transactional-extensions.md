@@ -259,8 +259,8 @@ siblings for other scopes. Sessions reuse the ordinary owner/epoch/census machin
 parallel task executor, subscription registry, or raw platform escape.
 
 An Extension Subscription carries only code-free source payloads across turns. Its decoder and
-callback remain in one exact owner/epoch-counted route. A decoder or callback panic records the
-exact `(ExtensionId, LocalContributionKey, SubscriptionId)` target and distinct bounded phase before the
+callback remain in one exact owner/epoch-counted route. A decoder or callback panic records the exact
+`(ExtensionId, LocalContributionKey, SubscriptionId)` target and distinct bounded phase before the
 original panic resumes. Diagnostics retain neither payload bytes nor author panic text, and the
 failed route plus active execution remain census blockers for mode-neutral recovery.
 
@@ -499,7 +499,7 @@ owner-bound work.
 - Scope, override, observation, teardown, and migration are explicit.
 - Failed installation cannot leave half-visible contributions.
 - Replacement makes no false rollback claim after destructive close.
-- Every global contribution has deterministic ownership and removal.
+- Every contribution has deterministic composite ownership and removal.
 - Official and third-party Extensions use one boundary.
 
 ### Costs

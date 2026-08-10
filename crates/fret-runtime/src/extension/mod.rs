@@ -8,7 +8,8 @@ mod scope;
 mod transaction;
 
 pub use activation::{ExtensionActivation, ExtensionActivationCx, ExtensionActivationError};
-pub use id::{ContributionId, ExtensionId, ExtensionPointId};
+pub(crate) use id::ExtensionContributionIdentity;
+pub use id::{ExtensionId, ExtensionPointId, LocalContributionKey};
 pub(crate) use ledger::ExtensionLedger;
 pub use ledger::{
     Cascade, ExtensionCommand, ExtensionCommit, ExtensionConflictIdentity, ExtensionError,

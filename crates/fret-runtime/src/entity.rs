@@ -35,6 +35,30 @@ impl EntityId {
     }
 }
 
+/// Exact target binding retained by asynchronous work derived from an Entity update.
+///
+/// The target origin is used only for Entity admission, cancellation, and lifecycle fencing. The
+/// executable code origin is carried separately by the Task or Subscription record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct EntityWorkTarget {
+    entity: EntityId,
+    origin: CodeOrigin,
+}
+
+impl EntityWorkTarget {
+    pub(crate) const fn new(entity: EntityId, origin: CodeOrigin) -> Self {
+        Self { entity, origin }
+    }
+
+    pub(crate) const fn entity(self) -> EntityId {
+        self.entity
+    }
+
+    pub(crate) const fn origin(self) -> CodeOrigin {
+        self.origin
+    }
+}
+
 pub(crate) struct ViewRenderEntityReadAdmission<'a> {
     admission: &'a WindowPublicationAdmission,
     window: ScopeId,
@@ -906,13 +930,16 @@ impl<T> UpdateCx<'_, T> {
         result
     }
 
-    /// Start one sendable Task owned by this Entity and deliver its result at a main-thread
-    /// runtime boundary.
+    /// Start one sendable Task bound to this Entity and deliver its result at a main-thread runtime
+    /// boundary.
     ///
-    /// Dropping the returned handle requests cancellation. The completion callback is invoked at
-    /// most once while the same Entity owner and code epoch remain open; Window placement changes
-    /// do not cancel the Task. Because one Entity may have multiple placements, the completion
-    /// callback resolves Resources from the App scope rather than retaining an initiating Window.
+    /// The future, completion callback, and drop glue remain attributed to the code origin that
+    /// entered this update. The target Entity supplies an independent admission and cancellation
+    /// binding; closing either axis fences the Task. Dropping the returned handle also requests
+    /// cancellation. The completion callback is invoked at most once while both bindings remain
+    /// open. Window placement changes do not cancel the Task. Because one Entity may have multiple
+    /// placements, the callback resolves Resources from the App scope rather than retaining an
+    /// initiating Window.
     pub fn task<O, Fut, C>(
         &mut self,
         label: &'static str,
@@ -928,7 +955,7 @@ impl<T> UpdateCx<'_, T> {
         let restart_was_pending = self.app.restart_reason().is_some();
         let result = self.app.start_entity_task::<T, O, Fut, C>(
             self.entity,
-            self.origin,
+            self.execution_origin,
             label,
             future,
             complete,
@@ -936,13 +963,14 @@ impl<T> UpdateCx<'_, T> {
         self.report_task_result(restart_was_pending, result)
     }
 
-    /// Start one main-thread Task owned by this Entity and deliver its result at a runtime
-    /// boundary.
+    /// Start one main-thread Task bound to this Entity and deliver its result at a runtime boundary.
     ///
     /// The future, its captures, and its output may be `!Send`. The bound executor must keep the
-    /// driver on the application thread. Dropping the returned handle requests cancellation;
-    /// Window placement changes do not cancel the Task. The completion callback resolves Resources
-    /// from the App scope rather than retaining an initiating Window.
+    /// driver on the application thread. Executable values remain attributed to the code origin
+    /// that entered this update, while the Entity supplies a separate admission and cancellation
+    /// binding. Closing either axis or dropping the returned handle requests cancellation. Window
+    /// placement changes do not cancel the Task. The completion callback resolves Resources from
+    /// the App scope rather than retaining an initiating Window.
     pub fn task_local<O, Fut, C>(
         &mut self,
         label: &'static str,
@@ -958,7 +986,7 @@ impl<T> UpdateCx<'_, T> {
         let restart_was_pending = self.app.restart_reason().is_some();
         let result = self.app.start_local_entity_task::<T, O, Fut, C>(
             self.entity,
-            self.origin,
+            self.execution_origin,
             label,
             future,
             complete,
@@ -966,11 +994,14 @@ impl<T> UpdateCx<'_, T> {
         self.report_task_result(restart_was_pending, result)
     }
 
-    /// Start one Entity-owned external source and deliver its typed events at runtime boundaries.
+    /// Start one Entity-bound external source and deliver its typed events at runtime boundaries.
     ///
-    /// The returned handle must be retained by the Entity. Dropping it fences new ingress and
-    /// begins exact unregister; moving the Entity between Windows does not cancel the source. Event
-    /// callbacks resolve Resources from the App scope because the Entity has no unique placement.
+    /// The source adapter, decoder, callback, and drop glue remain attributed to the code origin
+    /// that entered this update. The target Entity supplies a separate admission and cancellation
+    /// binding. Closing either axis fences new ingress and begins exact unregister. The returned
+    /// handle must be retained by the Entity; dropping it has the same cancellation effect. Moving
+    /// the Entity between Windows does not cancel the source. Event callbacks resolve Resources
+    /// from the App scope because the Entity has no unique placement.
     pub fn subscribe<S, C>(
         &mut self,
         label: &'static str,
@@ -985,7 +1016,7 @@ impl<T> UpdateCx<'_, T> {
         let restart_was_pending = self.app.restart_reason().is_some();
         let result = self.app.start_entity_subscription::<T, S, C>(
             self.entity,
-            self.origin,
+            self.execution_origin,
             label,
             source,
             callback,

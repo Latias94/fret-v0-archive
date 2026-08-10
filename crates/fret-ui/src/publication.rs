@@ -1892,9 +1892,9 @@ mod tests {
     use fret_runtime::subscription::source::{SourceActivationReceipt, SourceDecodeError};
     use fret_runtime::window_publication::{WindowHandlerKindId, WindowPublicationError};
     use fret_runtime::{
-        Application, CommandDispatchSourceKindV1, CommandId, ContributionId, Effect, Entity,
-        ExtensionId, ExtensionManifest, ExtensionRegistrar, ExtensionScopeTarget, ExtensionVersion,
-        PlatformTextInputQuery, PlatformTextInputQueryResult, Utf16Range,
+        Application, CommandDispatchSourceKindV1, CommandId, Effect, Entity, ExtensionId,
+        ExtensionManifest, ExtensionRegistrar, ExtensionScopeTarget, ExtensionVersion,
+        LocalContributionKey, PlatformTextInputQuery, PlatformTextInputQueryResult, Utf16Range,
     };
 
     use crate::action::{ActivateReason, TextInputRegionActionHooks};
@@ -2208,7 +2208,8 @@ mod tests {
     )
     .provided_by_extension(ACTION_FAILURE_EXTENSION);
     const ACTION_FAILURE_EXTENSION: ExtensionId = ExtensionId::from_u128(0x3444_4f11);
-    const ACTION_FAILURE_CONTRIBUTION: ContributionId = ContributionId::from_u128(0x3444_4f12);
+    const ACTION_FAILURE_CONTRIBUTION: LocalContributionKey =
+        LocalContributionKey::from_u128(0x3444_4f12);
 
     fn install_action_failure_probe(app: &mut Application) {
         let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(

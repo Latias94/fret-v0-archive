@@ -6,7 +6,9 @@ use crate::census::CodeCarrierKind;
 use crate::entity::{EntityError, EntityId, EntityUpdateAdmission};
 use crate::owner::CodeOrigin;
 use crate::restart::RuntimeRestartReason;
-use crate::task::{EntityTaskCompletionRoute, TASK_COMPLETION_CAPACITY, Task, TaskError};
+use crate::task::{
+    EntityTaskCompletionRoute, EntityTaskRegistration, TASK_COMPLETION_CAPACITY, Task, TaskError,
+};
 
 use super::{Application, AsyncDispatchProgress, resume_first_panic};
 
@@ -14,7 +16,7 @@ impl Application {
     pub(crate) fn start_entity_task<V, O, Fut, C>(
         &mut self,
         entity: EntityId,
-        origin: CodeOrigin,
+        execution_origin: CodeOrigin,
         label: &'static str,
         future: Fut,
         complete: C,
@@ -43,23 +45,24 @@ impl Application {
         // Reservation precedes every owner/code-bearing registration. Revalidate after the
         // external admission boundary before anything becomes runtime-reachable.
         self.require_user_dispatch_open()?;
-        self.validate_origin(origin)?;
-        if self.entity_origin(entity)? != origin {
-            return Err(EntityError::Stale { entity }.into());
-        }
+        let target = self.bind_entity_work_target(entity, execution_origin)?;
 
-        let carrier = self
-            .inner
-            .register_carrier(origin, CodeCarrierKind::AsyncWork, label);
-        let completion = EntityTaskCompletionRoute::new::<V, O, C>(entity, complete);
-        let (task, ticket) = self.inner.tasks.borrow_mut().register_entity(
-            origin,
-            carrier,
-            label,
-            completion,
-            self.inner.task_completions.sender(),
-            completion_permit,
-        );
+        let carrier =
+            self.inner
+                .register_carrier(execution_origin, CodeCarrierKind::AsyncWork, label);
+        let completion =
+            EntityTaskCompletionRoute::new::<V, O, C>(target, execution_origin, complete);
+        let (task, ticket) =
+            self.inner
+                .tasks
+                .borrow_mut()
+                .register_entity(EntityTaskRegistration {
+                    carrier,
+                    label,
+                    completion,
+                    completion_sender: self.inner.task_completions.sender(),
+                    completion_permit,
+                });
         let driver = ticket.into_send_driver(move |_cancellation| future, dispatcher, None);
         execution_permit.submit(driver);
         Ok(task)
@@ -68,7 +71,7 @@ impl Application {
     pub(crate) fn start_local_entity_task<V, O, Fut, C>(
         &mut self,
         entity: EntityId,
-        origin: CodeOrigin,
+        execution_origin: CodeOrigin,
         label: &'static str,
         future: Fut,
         complete: C,
@@ -97,23 +100,24 @@ impl Application {
         // Reservation precedes every owner/code-bearing registration. Revalidate after the
         // external admission boundary before anything becomes runtime-reachable.
         self.require_user_dispatch_open()?;
-        self.validate_origin(origin)?;
-        if self.entity_origin(entity)? != origin {
-            return Err(EntityError::Stale { entity }.into());
-        }
+        let target = self.bind_entity_work_target(entity, execution_origin)?;
 
-        let carrier = self
-            .inner
-            .register_carrier(origin, CodeCarrierKind::AsyncWork, label);
-        let completion = EntityTaskCompletionRoute::new::<V, O, C>(entity, complete);
-        let (task, ticket) = self.inner.tasks.borrow_mut().register_entity(
-            origin,
-            carrier,
-            label,
-            completion,
-            self.inner.task_completions.sender(),
-            completion_permit,
-        );
+        let carrier =
+            self.inner
+                .register_carrier(execution_origin, CodeCarrierKind::AsyncWork, label);
+        let completion =
+            EntityTaskCompletionRoute::new::<V, O, C>(target, execution_origin, complete);
+        let (task, ticket) =
+            self.inner
+                .tasks
+                .borrow_mut()
+                .register_entity(EntityTaskRegistration {
+                    carrier,
+                    label,
+                    completion,
+                    completion_sender: self.inner.task_completions.sender(),
+                    completion_permit,
+                });
         let driver = ticket.into_local_driver(move |_cancellation| future, dispatcher, None);
         execution_permit.submit(driver);
         Ok(task)
@@ -136,8 +140,8 @@ impl Application {
         let batch = self.inner.task_completions.take_ready(limit);
         let progress = AsyncDispatchProgress::callbacks(batch.ready.len());
         for completion in batch.ready {
-            let origin = completion.origin();
-            if self.validate_origin(origin).is_err() {
+            let execution_origin = completion.origin();
+            if self.validate_origin(execution_origin).is_err() {
                 continue;
             }
             let target = match self
@@ -153,7 +157,7 @@ impl Application {
                 Err(TaskError::Panicked { task }) => {
                     self.inner
                         .request_restart(RuntimeRestartReason::TaskPanicked {
-                            owner: origin.owner(),
+                            owner: execution_origin.owner(),
                             task,
                         });
                     break;
@@ -161,14 +165,19 @@ impl Application {
                 Err(_) => {
                     self.inner
                         .request_restart(RuntimeRestartReason::AsyncWorkAccounting {
-                            owner: origin.owner(),
+                            owner: execution_origin.owner(),
                         });
                     break;
                 }
             };
-            match self.inner.entity_update_admission(target, origin) {
+            match self
+                .inner
+                .entity_update_admission(target.entity(), target.origin())
+            {
                 EntityUpdateAdmission::Busy => {
-                    self.inner.task_completions.defer(target, completion);
+                    self.inner
+                        .task_completions
+                        .defer(target.entity(), completion);
                     continue;
                 }
                 EntityUpdateAdmission::Gone => {
@@ -186,7 +195,7 @@ impl Application {
                         Err(_) => {
                             self.inner
                                 .request_restart(RuntimeRestartReason::AsyncWorkAccounting {
-                                    owner: origin.owner(),
+                                    owner: execution_origin.owner(),
                                 });
                             break;
                         }
@@ -196,7 +205,7 @@ impl Application {
                 EntityUpdateAdmission::Ready => {}
             }
             let active = self.inner.register_static_code(
-                origin,
+                execution_origin,
                 CodeCarrierKind::ActiveExecution,
                 "Entity Task completion dispatch",
             );
@@ -214,7 +223,7 @@ impl Application {
                 Err(TaskError::Panicked { task }) => {
                     self.inner
                         .request_restart(RuntimeRestartReason::TaskPanicked {
-                            owner: origin.owner(),
+                            owner: execution_origin.owner(),
                             task,
                         });
                     drop(active);
@@ -223,7 +232,7 @@ impl Application {
                 Err(_) => {
                     self.inner
                         .request_restart(RuntimeRestartReason::AsyncWorkAccounting {
-                            owner: origin.owner(),
+                            owner: execution_origin.owner(),
                         });
                     drop(active);
                     break;
@@ -247,7 +256,7 @@ impl Application {
                 }
                 Ok(Err(_)) => {
                     runtime.request_restart(RuntimeRestartReason::AsyncWorkAccounting {
-                        owner: origin.owner(),
+                        owner: execution_origin.owner(),
                     });
                     let outcome = runtime.drop_task_record_deferred(record);
                     let cleanup_released = outcome.is_released();
@@ -258,7 +267,7 @@ impl Application {
                 }
                 Err(panic) => {
                     runtime.request_restart(RuntimeRestartReason::TaskDispatchPanicked {
-                        owner: origin.owner(),
+                        owner: execution_origin.owner(),
                         task,
                     });
                     // The callback may have moved output into restored Entity state or its panic

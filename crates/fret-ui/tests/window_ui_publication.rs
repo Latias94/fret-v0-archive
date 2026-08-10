@@ -9,9 +9,9 @@ use fret_runtime::resource::{
 use fret_runtime::restart::{RuntimeEntryError, RuntimeRestartReason};
 use fret_runtime::window_publication::WindowPublicationError;
 use fret_runtime::{
-    Application, ContributionId, ExtensionActivationError, ExtensionContributionKind,
-    ExtensionError, ExtensionId, ExtensionManifest, ExtensionRegistrar, ExtensionReplacementPolicy,
-    ExtensionRestartReason, ExtensionScopeTarget, ExtensionVersion,
+    Application, ExtensionActivationError, ExtensionContributionKind, ExtensionError, ExtensionId,
+    ExtensionManifest, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason,
+    ExtensionScopeTarget, ExtensionVersion, LocalContributionKey,
 };
 use fret_runtime::{census::CodeCarrierKind, owner::OwnerState};
 use fret_ui::authoring::{Element, ElementLoweringCx, ElementNode, ElementOutput};
@@ -32,9 +32,9 @@ const CLOSE_BLOCKER: Resource<u32> = Resource::transient(
 )
 .provided_by_extension(CLOSE_BLOCKER_EXTENSION);
 const CLOSE_BLOCKER_EXTENSION: ExtensionId = ExtensionId::from_u128(0x8204);
-const CLOSE_BLOCKER_CONTRIBUTION: ContributionId = ContributionId::from_u128(0x8205);
+const CLOSE_BLOCKER_CONTRIBUTION: LocalContributionKey = LocalContributionKey::from_u128(0x8205);
 const RESTART_TRIGGER_EXTENSION: ExtensionId = ExtensionId::from_u128(0x820a);
-const RESTART_TRIGGER_CONTRIBUTION: ContributionId = ContributionId::from_u128(0x820b);
+const RESTART_TRIGGER_CONTRIBUTION: LocalContributionKey = LocalContributionKey::from_u128(0x820b);
 const PUBLICATION_RETENTION_EXTENSION: ExtensionId = ExtensionId::from_u128(0x820c);
 
 fn publication_retention_extension(version: u16) -> fret_runtime::Extension {

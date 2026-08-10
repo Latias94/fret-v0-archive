@@ -21,8 +21,8 @@ use fret_runtime::subscription::source::{
 use fret_runtime::subscription::{SubscriptionError, SubscriptionUnregisterError};
 use fret_runtime::window_publication::WindowPublicationId;
 use fret_runtime::{
-    Application, ContributionId, Dispatcher, Effect, Entity, ExecCapabilities, ExtensionId,
-    ExtensionManifest, ExtensionRegistrar, ExtensionScopeTarget, ExtensionVersion,
+    Application, Dispatcher, Effect, Entity, ExecCapabilities, ExtensionId, ExtensionManifest,
+    ExtensionRegistrar, ExtensionScopeTarget, ExtensionVersion, LocalContributionKey,
     RuntimeRestartReason,
 };
 use fret_ui::action::ActivateReason;
@@ -84,7 +84,8 @@ struct RuntimeFailingCounterView {
 struct StatefulRuntimeFailurePanicMarker;
 
 const FAILURE_PROBE_EXTENSION: ExtensionId = ExtensionId::from_u128(0x3444_3007);
-const FAILURE_PROBE_CONTRIBUTION: ContributionId = ContributionId::from_u128(0x3444_3008);
+const FAILURE_PROBE_CONTRIBUTION: LocalContributionKey =
+    LocalContributionKey::from_u128(0x3444_3008);
 const MALFORMED_SOURCE_KIND: SourceKindId = SourceKindId::from_u128(0x3444_300c);
 
 #[derive(Clone, Default)]

@@ -3,10 +3,10 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use super::{ContributionId, ExtensionId};
+use super::{ExtensionId, LocalContributionKey};
 
 /// The portable Extension graph contract understood by this runtime generation.
-pub const EXTENSION_RUNTIME_CONTRACT_VERSION: u32 = 2;
+pub const EXTENSION_RUNTIME_CONTRACT_VERSION: u32 = 3;
 
 /// Semantic version for one Extension manifest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -143,17 +143,17 @@ pub enum ExtensionReplacementPolicy {
 /// Stable ownership declaration synthesized by the inert registrar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ExtensionContributionDeclaration {
-    id: ContributionId,
+    local_key: LocalContributionKey,
     kind: ExtensionContributionKind,
 }
 
 impl ExtensionContributionDeclaration {
-    pub const fn new(id: ContributionId, kind: ExtensionContributionKind) -> Self {
-        Self { id, kind }
+    pub const fn new(local_key: LocalContributionKey, kind: ExtensionContributionKind) -> Self {
+        Self { local_key, kind }
     }
 
-    pub const fn id(self) -> ContributionId {
-        self.id
+    pub const fn local_key(self) -> LocalContributionKey {
+        self.local_key
     }
 
     pub const fn kind(self) -> ExtensionContributionKind {
@@ -271,7 +271,7 @@ impl ExtensionManifest {
         &mut self,
         mut contributions: Vec<ExtensionContributionDeclaration>,
     ) {
-        contributions.sort_by_key(|contribution| contribution.id());
+        contributions.sort_by_key(|contribution| contribution.local_key());
         self.contributions = contributions;
     }
 
@@ -351,6 +351,28 @@ mod tests {
         assert!(
             ExtensionVersionReq::Compatible(ExtensionVersion::new(u16::MAX, 1, 0))
                 .matches(ExtensionVersion::new(u16::MAX, u16::MAX, u16::MAX))
+        );
+    }
+
+    #[test]
+    fn contribution_declaration_wire_uses_a_provider_local_key() {
+        let declaration = ExtensionContributionDeclaration::new(
+            LocalContributionKey::from_u128(0x12ab),
+            ExtensionContributionKind::Task,
+        );
+        assert_eq!(
+            serde_json::to_value(declaration).unwrap(),
+            serde_json::json!({
+                "local_key": "000000000000000000000000000012ab",
+                "kind": "Task",
+            })
+        );
+        assert!(
+            serde_json::from_value::<ExtensionContributionDeclaration>(serde_json::json!({
+                "id": "000000000000000000000000000012ab",
+                "kind": "Task",
+            }))
+            .is_err()
         );
     }
 }

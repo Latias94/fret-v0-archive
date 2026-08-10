@@ -11,10 +11,10 @@ use fret_runtime::menu::{Menu, MenuRole};
 use fret_runtime::resource::{ResourceError, ScopeKey, WorkspaceClosePolicy};
 use fret_runtime::window_publication::{WindowPublicationError, WindowUiAuthority};
 use fret_runtime::{
-    Application, CommandId, CommandMeta, ContributionId, ContributionMode, Extension,
-    ExtensionError, ExtensionId, ExtensionManifest, ExtensionPoint, ExtensionPointCardinality,
-    ExtensionPointId, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason,
-    ExtensionScopeTarget, ExtensionStageError, ExtensionVersion, ExtensionVersionReq, KeyChord,
+    Application, CommandId, CommandMeta, ContributionMode, Extension, ExtensionError, ExtensionId,
+    ExtensionManifest, ExtensionPoint, ExtensionPointCardinality, ExtensionPointId,
+    ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason, ExtensionScopeTarget,
+    ExtensionStageError, ExtensionVersion, ExtensionVersionReq, KeyChord, LocalContributionKey,
     Resource, ResourceId, ResourceRetention, ResourceSchema, ResourceScopes,
 };
 use serde::{Deserialize, Serialize};
@@ -22,8 +22,8 @@ use support::PublishCodeFreeForTest;
 
 const EXTENSION_A: ExtensionId = ExtensionId::from_u128(0xa);
 const EXTENSION_B: ExtensionId = ExtensionId::from_u128(0xb);
-const COMMAND_CONTRIBUTION: ContributionId = ContributionId::from_u128(0x101);
-const RESOURCE_CONTRIBUTION: ContributionId = ContributionId::from_u128(0x102);
+const COMMAND_CONTRIBUTION: LocalContributionKey = LocalContributionKey::from_u128(0x101);
+const RESOURCE_CONTRIBUTION: LocalContributionKey = LocalContributionKey::from_u128(0x102);
 const COUNTER: Resource<Counter> = Resource::new(
     ResourceId::from_u128(0x200),
     "extension-test-counter",
@@ -133,6 +133,204 @@ fn menu(title: &'static str, role: MenuRole) -> Menu {
 }
 
 #[test]
+fn local_contribution_keys_are_namespaced_by_extension() {
+    let mut app = Application::new();
+    let shared_local_key = LocalContributionKey::from_u128(0x100);
+    let command_a = CommandId::from("test.local-key.extension-a");
+    let command_b = CommandId::from("test.local-key.extension-b");
+    let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .command(
+                shared_local_key,
+                command_a.clone(),
+                CommandMeta::new("Extension A"),
+                ContributionMode::Exclusive,
+            )
+            .unwrap();
+    });
+    let extension_b = finish(manifest(EXTENSION_B, "extension-b", 0), |registrar| {
+        registrar
+            .command(
+                shared_local_key,
+                command_b.clone(),
+                CommandMeta::new("Extension B"),
+                ContributionMode::Exclusive,
+            )
+            .unwrap();
+    });
+
+    let _commit = app
+        .install_extensions(vec![extension_b, extension_a])
+        .unwrap();
+
+    let installed_a = app.extension_command(&command_a).unwrap();
+    assert_eq!(installed_a.provider(), EXTENSION_A);
+    assert_eq!(installed_a.local_key(), shared_local_key);
+    let installed_b = app.extension_command(&command_b).unwrap();
+    assert_eq!(installed_b.provider(), EXTENSION_B);
+    assert_eq!(installed_b.local_key(), shared_local_key);
+}
+
+#[test]
+fn duplicate_local_contribution_key_is_rejected_with_exact_provider() {
+    let shared_local_key = LocalContributionKey::from_u128(0x103);
+    let mut registrar = ExtensionRegistrar::new(manifest(EXTENSION_A, "extension-a", 0)).unwrap();
+    registrar
+        .command(
+            shared_local_key,
+            CommandId::from("test.local-key.duplicate"),
+            CommandMeta::new("First declaration"),
+            ContributionMode::Exclusive,
+        )
+        .unwrap();
+
+    assert_eq!(
+        registrar.declare_owned_capability(
+            shared_local_key,
+            fret_runtime::ExtensionContributionKind::Handler,
+        ),
+        Err(ExtensionStageError::DuplicateLocalContributionKey {
+            extension: EXTENSION_A,
+            local_key: shared_local_key,
+        })
+    );
+}
+
+#[test]
+fn same_local_capability_key_activates_independently_per_extension() {
+    let mut app = Application::new();
+    let shared_local_key = LocalContributionKey::from_u128(0x108);
+    let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .declare_owned_capability(
+                shared_local_key,
+                fret_runtime::ExtensionContributionKind::Handler,
+            )
+            .unwrap();
+    });
+    let extension_b = finish(manifest(EXTENSION_B, "extension-b", 0), |registrar| {
+        registrar
+            .declare_owned_capability(
+                shared_local_key,
+                fret_runtime::ExtensionContributionKind::Handler,
+            )
+            .unwrap();
+    });
+    let mut commit = app
+        .install_extensions(vec![extension_b, extension_a])
+        .unwrap();
+    let activation_a = commit.take_activation(EXTENSION_A).unwrap();
+    let activation_b = commit.take_activation(EXTENSION_B).unwrap();
+    let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
+    let calls_a = Rc::new(Cell::new(0));
+    let calls_b = Rc::new(Cell::new(0));
+    let handler_a = app
+        .activate_extension(activation_a, |cx| {
+            let calls = Rc::clone(&calls_a);
+            cx.register_handler(shared_local_key, route, move |_| {
+                calls.set(calls.get() + 1);
+            })
+        })
+        .unwrap();
+    let handler_b = app
+        .activate_extension(activation_b, |cx| {
+            let calls = Rc::clone(&calls_b);
+            cx.register_handler(shared_local_key, route, move |_| {
+                calls.set(calls.get() + 1);
+            })
+        })
+        .unwrap();
+
+    app.invoke_handler(handler_a, route).unwrap();
+    app.invoke_handler(handler_b, route).unwrap();
+    assert_eq!(calls_a.get(), 1);
+    assert_eq!(calls_b.get(), 1);
+
+    let _commit = support::uninstall(&mut app, EXTENSION_A).unwrap();
+    assert!(app.invoke_handler(handler_a, route).is_err());
+    app.invoke_handler(handler_b, route).unwrap();
+    assert_eq!(calls_b.get(), 2);
+    let _commit = support::uninstall(&mut app, EXTENSION_B).unwrap();
+}
+
+#[test]
+fn same_local_resource_key_keeps_exact_provider_scope_and_uninstall_path() {
+    const RESOURCE_A: Resource<Counter> = Resource::new(
+        ResourceId::from_u128(0x104),
+        "extension-a-local-key-resource",
+        ResourceSchema::new("extension-a-local-key-resource", 1),
+        ResourceScopes::APP,
+        ResourceRetention::Transient,
+    )
+    .provided_by_extension(EXTENSION_A);
+    const RESOURCE_B: Resource<Counter> = Resource::new(
+        ResourceId::from_u128(0x105),
+        "extension-b-local-key-resource",
+        ResourceSchema::new("extension-b-local-key-resource", 1),
+        ResourceScopes::WORKSPACE,
+        ResourceRetention::Transient,
+    )
+    .provided_by_extension(EXTENSION_B);
+
+    let mut app = Application::new();
+    let app_scope = app.app_scope();
+    let workspace_key = ScopeKey::from_u128(0x106);
+    let workspace = app
+        .create_workspace_scope(workspace_key, "local-key-workspace")
+        .unwrap();
+    let shared_local_key = LocalContributionKey::from_u128(0x107);
+    let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .provide_resource(
+                shared_local_key,
+                ExtensionScopeTarget::App,
+                RESOURCE_A,
+                Counter(41),
+            )
+            .unwrap();
+    });
+    let extension_b = finish(manifest(EXTENSION_B, "extension-b", 0), |registrar| {
+        registrar
+            .provide_resource(
+                shared_local_key,
+                ExtensionScopeTarget::Workspace(workspace_key),
+                RESOURCE_B,
+                Counter(99),
+            )
+            .unwrap();
+    });
+
+    let _commit = app
+        .install_extensions(vec![extension_b, extension_a])
+        .unwrap();
+    assert_eq!(
+        app.read_resource(app_scope, RESOURCE_A, |counter| counter.0)
+            .unwrap(),
+        41
+    );
+    assert_eq!(
+        app.read_resource(workspace, RESOURCE_B, |counter| counter.0)
+            .unwrap(),
+        99
+    );
+
+    let _commit = support::uninstall(&mut app, EXTENSION_A).unwrap();
+    assert_eq!(
+        app.read_optional_resource(app_scope, RESOURCE_A, |counter| counter.0)
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        app.read_resource(workspace, RESOURCE_B, |counter| counter.0)
+            .unwrap(),
+        99
+    );
+    let _commit = support::uninstall(&mut app, EXTENSION_B).unwrap();
+    app.close_workspace_scope(workspace, WorkspaceClosePolicy::CloseWindows)
+        .unwrap();
+}
+
+#[test]
 fn conflicting_batch_is_invisible_to_every_live_surface() {
     let mut app = Application::new();
     let scope = app.app_scope();
@@ -160,7 +358,7 @@ fn conflicting_batch_is_invisible_to_every_live_surface() {
     let extension_b = finish(manifest(EXTENSION_B, "extension-b", 0), |registrar| {
         registrar
             .command(
-                ContributionId::from_u128(0x201),
+                COMMAND_CONTRIBUTION,
                 CommandId::from("test.shared"),
                 CommandMeta::new("B"),
                 ContributionMode::Exclusive,
@@ -219,7 +417,7 @@ fn unrelated_extension_cannot_shadow_an_active_resource_declaration() {
     let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
             .provide_resource(
-                ContributionId::from_u128(0x207),
+                LocalContributionKey::from_u128(0x207),
                 ExtensionScopeTarget::App,
                 SHARED_RESOURCE_A,
                 Counter(41),
@@ -234,7 +432,7 @@ fn unrelated_extension_cannot_shadow_an_active_resource_declaration() {
     let extension_b = finish(manifest(EXTENSION_B, "extension-b", 0), |registrar| {
         registrar
             .provide_resource(
-                ContributionId::from_u128(0x208),
+                LocalContributionKey::from_u128(0x208),
                 ExtensionScopeTarget::Window(window_key),
                 SHARED_RESOURCE_B,
                 Counter(99),
@@ -320,7 +518,7 @@ fn required_missing_retry_waits_for_extension_resource_commit() {
         |registrar| {
             registrar
                 .command(
-                    ContributionId::from_u128(0x231),
+                    LocalContributionKey::from_u128(0x231),
                     CommandId::from("test.required-resource-conflict"),
                     CommandMeta::new("Conflict"),
                     ContributionMode::Exclusive,
@@ -641,8 +839,8 @@ fn one_provider_cannot_repeat_an_exclusive_identity() {
     let revision = app.extension_graph_revision();
     let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         for (contribution, title) in [
-            (ContributionId::from_u128(0x105), "First"),
-            (ContributionId::from_u128(0x106), "Second"),
+            (LocalContributionKey::from_u128(0x105), "First"),
+            (LocalContributionKey::from_u128(0x106), "Second"),
         ] {
             registrar
                 .command(
@@ -726,10 +924,23 @@ fn dependency_version_and_runtime_contract_mismatches_are_atomic() {
     assert_eq!(rejected.into_extensions().len(), 2);
 
     let incompatible = finish(
-        manifest(EXTENSION_A, "incompatible", 0).runtime_contract(3, 3),
+        manifest(EXTENSION_A, "incompatible", 0).runtime_contract(4, 4),
         |_| {},
     );
     let rejected = app.install_extension(incompatible).unwrap_err();
+    assert_eq!(
+        rejected.reason(),
+        &ExtensionError::RuntimeContractMismatch {
+            extension: EXTENSION_A,
+        }
+    );
+    assert_eq!(rejected.into_extensions().len(), 1);
+
+    let obsolete = finish(
+        manifest(EXTENSION_A, "obsolete", 0).runtime_contract(2, 2),
+        |_| {},
+    );
+    let rejected = app.install_extension(obsolete).unwrap_err();
     assert_eq!(
         rejected.reason(),
         &ExtensionError::RuntimeContractMismatch {
@@ -780,7 +991,7 @@ fn optional_dependency_does_not_grant_override_authority() {
     let provider = finish(manifest(EXTENSION_A, "provider", 0), |registrar| {
         registrar
             .command(
-                ContributionId::from_u128(0x280),
+                LocalContributionKey::from_u128(0x280),
                 CommandId::from("test.optional-override"),
                 CommandMeta::new("Provider"),
                 ContributionMode::Exclusive,
@@ -792,7 +1003,7 @@ fn optional_dependency_does_not_grant_override_authority() {
         |registrar| {
             registrar
                 .command(
-                    ContributionId::from_u128(0x281),
+                    LocalContributionKey::from_u128(0x281),
                     CommandId::from("test.optional-override"),
                     CommandMeta::new("Consumer"),
                     ContributionMode::Override {
@@ -837,7 +1048,7 @@ fn explicit_override_is_one_commit_and_uninstall_restores_the_prior_provider() {
         |registrar| {
             registrar
                 .command(
-                    ContributionId::from_u128(0x301),
+                    LocalContributionKey::from_u128(0x301),
                     CommandId::from("test.shared"),
                     CommandMeta::new("B"),
                     ContributionMode::Override {
@@ -890,7 +1101,7 @@ fn undeclared_override_is_rejected_before_any_provider_changes() {
     let extension_b = finish(manifest(EXTENSION_B, "extension-b", 0), |registrar| {
         registrar
             .command(
-                ContributionId::from_u128(0x302),
+                LocalContributionKey::from_u128(0x302),
                 CommandId::from("test.shared"),
                 CommandMeta::new("B"),
                 ContributionMode::Override {
@@ -924,7 +1135,7 @@ fn keymap_and_menu_overrides_publish_only_the_winner_then_restore_the_provider()
     let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
             .keymap_binding(
-                ContributionId::from_u128(0x310),
+                LocalContributionKey::from_u128(0x310),
                 0,
                 keymap("test.command-a"),
                 ContributionMode::Exclusive,
@@ -932,7 +1143,7 @@ fn keymap_and_menu_overrides_publish_only_the_winner_then_restore_the_provider()
             .unwrap();
         registrar
             .menu(
-                ContributionId::from_u128(0x311),
+                LocalContributionKey::from_u128(0x311),
                 0,
                 menu("File", MenuRole::File),
                 ContributionMode::Exclusive,
@@ -945,7 +1156,7 @@ fn keymap_and_menu_overrides_publish_only_the_winner_then_restore_the_provider()
         |registrar| {
             registrar
                 .keymap_binding(
-                    ContributionId::from_u128(0x312),
+                    LocalContributionKey::from_u128(0x312),
                     0,
                     keymap("test.command-b"),
                     ContributionMode::Override {
@@ -955,7 +1166,7 @@ fn keymap_and_menu_overrides_publish_only_the_winner_then_restore_the_provider()
                 .unwrap();
             registrar
                 .menu(
-                    ContributionId::from_u128(0x313),
+                    LocalContributionKey::from_u128(0x313),
                     0,
                     menu("File", MenuRole::File),
                     ContributionMode::Override {
@@ -999,7 +1210,7 @@ fn keymap_and_menu_conflicts_fail_as_one_invisible_batch() {
     let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
             .keymap_binding(
-                ContributionId::from_u128(0x320),
+                LocalContributionKey::from_u128(0x320),
                 0,
                 keymap("test.command-a"),
                 ContributionMode::Exclusive,
@@ -1007,7 +1218,7 @@ fn keymap_and_menu_conflicts_fail_as_one_invisible_batch() {
             .unwrap();
         registrar
             .menu(
-                ContributionId::from_u128(0x321),
+                LocalContributionKey::from_u128(0x321),
                 0,
                 menu("File", MenuRole::File),
                 ContributionMode::Exclusive,
@@ -1017,7 +1228,7 @@ fn keymap_and_menu_conflicts_fail_as_one_invisible_batch() {
     let extension_b = finish(manifest(EXTENSION_B, "extension-b", 0), |registrar| {
         registrar
             .keymap_binding(
-                ContributionId::from_u128(0x322),
+                LocalContributionKey::from_u128(0x322),
                 0,
                 keymap("test.command-b"),
                 ContributionMode::Exclusive,
@@ -1025,7 +1236,7 @@ fn keymap_and_menu_conflicts_fail_as_one_invisible_batch() {
             .unwrap();
         registrar
             .menu(
-                ContributionId::from_u128(0x323),
+                LocalContributionKey::from_u128(0x323),
                 0,
                 menu("File", MenuRole::File),
                 ContributionMode::Exclusive,
@@ -1265,11 +1476,11 @@ fn rejected_window_point_workspace_close_leaves_every_scope_open() {
         .unwrap();
     let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
-            .extension_point(ContributionId::from_u128(0x224), WINDOW_POINT)
+            .extension_point(LocalContributionKey::from_u128(0x224), WINDOW_POINT)
             .unwrap();
         registrar
             .contribute(
-                ContributionId::from_u128(0x225),
+                LocalContributionKey::from_u128(0x225),
                 ExtensionScopeTarget::Window(window_key),
                 WINDOW_POINT,
                 0,
@@ -1307,11 +1518,11 @@ fn rejected_workspace_point_detach_leaves_window_attachment_unchanged() {
         .unwrap();
     let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
-            .extension_point(ContributionId::from_u128(0x228), WORKSPACE_POINT)
+            .extension_point(LocalContributionKey::from_u128(0x228), WORKSPACE_POINT)
             .unwrap();
         registrar
             .contribute(
-                ContributionId::from_u128(0x229),
+                LocalContributionKey::from_u128(0x229),
                 ExtensionScopeTarget::Workspace(workspace_key),
                 WORKSPACE_POINT,
                 0,
@@ -1342,7 +1553,7 @@ fn rejected_workspace_point_detach_leaves_window_attachment_unchanged() {
 #[test]
 fn extension_handler_activation_requires_a_declared_single_use_capability() {
     let mut app = Application::new();
-    let handler_contribution = ContributionId::from_u128(0x230);
+    let handler_contribution = LocalContributionKey::from_u128(0x230);
     let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
             .declare_owned_capability(
@@ -1365,7 +1576,7 @@ fn extension_handler_activation_requires_a_declared_single_use_capability() {
                     .is_err()
             );
             assert!(
-                cx.register_handler(ContributionId::from_u128(0x231), route, |_| {})
+                cx.register_handler(LocalContributionKey::from_u128(0x231), route, |_| {})
                     .is_err()
             );
             Ok(handler)
@@ -1378,8 +1589,8 @@ fn extension_handler_activation_requires_a_declared_single_use_capability() {
 #[test]
 fn activation_requires_every_declared_runtime_capability() {
     let mut app = Application::new();
-    let handler_contribution = ContributionId::from_u128(0x232);
-    let task_contribution = ContributionId::from_u128(0x233);
+    let handler_contribution = LocalContributionKey::from_u128(0x232);
+    let task_contribution = LocalContributionKey::from_u128(0x233);
     let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
             .declare_owned_capability(
@@ -1424,8 +1635,8 @@ fn activation_requires_every_declared_runtime_capability() {
 #[test]
 fn activation_error_removes_partial_handlers_and_closes_user_dispatch() {
     let mut app = Application::new();
-    let handler_contribution = ContributionId::from_u128(0x238);
-    let undeclared_contribution = ContributionId::from_u128(0x239);
+    let handler_contribution = LocalContributionKey::from_u128(0x238);
+    let undeclared_contribution = LocalContributionKey::from_u128(0x239);
     let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
             .declare_owned_capability(
@@ -1453,8 +1664,8 @@ fn activation_error_removes_partial_handlers_and_closes_user_dispatch() {
     assert!(matches!(
         result,
         Err(fret_runtime::ExtensionActivationError::Extension(
-            ExtensionError::CapabilityNotDeclared { contribution, .. }
-        )) if contribution == undeclared_contribution
+            ExtensionError::CapabilityNotDeclared { local_key, .. }
+        )) if local_key == undeclared_contribution
     ));
     assert!(!app.user_dispatch_open());
     assert_eq!(
@@ -1473,7 +1684,7 @@ fn activation_error_removes_partial_handlers_and_closes_user_dispatch() {
 #[test]
 fn activation_panic_removes_partial_handlers_before_resuming_unwind() {
     let mut app = Application::new();
-    let handler_contribution = ContributionId::from_u128(0x23a);
+    let handler_contribution = LocalContributionKey::from_u128(0x23a);
     let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
             .declare_owned_capability(
@@ -1518,8 +1729,8 @@ fn activation_panic_removes_partial_handlers_before_resuming_unwind() {
 #[test]
 fn activation_cleanup_panic_cannot_replace_the_first_restart_reason() {
     let mut app = Application::new();
-    let handler_contribution = ContributionId::from_u128(0x23b);
-    let undeclared_contribution = ContributionId::from_u128(0x23c);
+    let handler_contribution = LocalContributionKey::from_u128(0x23b);
+    let undeclared_contribution = LocalContributionKey::from_u128(0x23c);
     let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
             .declare_owned_capability(
@@ -1545,8 +1756,8 @@ fn activation_cleanup_panic_cannot_replace_the_first_restart_reason() {
     assert!(matches!(
         result,
         Err(fret_runtime::ExtensionActivationError::Extension(
-            ExtensionError::CapabilityNotDeclared { contribution, .. }
-        )) if contribution == undeclared_contribution
+            ExtensionError::CapabilityNotDeclared { local_key, .. }
+        )) if local_key == undeclared_contribution
     ));
     assert_eq!(
         app.extension_restart_reason(),
@@ -1563,8 +1774,8 @@ fn activation_cleanup_panic_cannot_replace_the_first_restart_reason() {
 #[test]
 fn activation_task_cleanup_panic_preserves_the_primary_typed_error() {
     let mut app = Application::new();
-    let task_contribution = ContributionId::from_u128(0x23d);
-    let undeclared_contribution = ContributionId::from_u128(0x23e);
+    let task_contribution = LocalContributionKey::from_u128(0x23d);
+    let undeclared_contribution = LocalContributionKey::from_u128(0x23e);
     let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
             .declare_owned_capability(
@@ -1589,8 +1800,8 @@ fn activation_task_cleanup_panic_preserves_the_primary_typed_error() {
     assert!(matches!(
         result,
         Err(fret_runtime::ExtensionActivationError::Extension(
-            ExtensionError::CapabilityNotDeclared { contribution, .. }
-        )) if contribution == undeclared_contribution
+            ExtensionError::CapabilityNotDeclared { local_key, .. }
+        )) if local_key == undeclared_contribution
     ));
     assert_eq!(
         app.extension_restart_reason(),
@@ -1626,7 +1837,7 @@ fn fresh_install_requires_a_safe_point_before_opening_an_owner() {
 #[test]
 fn public_unregister_cannot_reopen_an_extension_generation_capability() {
     let mut app = Application::new();
-    let handler_contribution = ContributionId::from_u128(0x240);
+    let handler_contribution = LocalContributionKey::from_u128(0x240);
     let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
             .declare_owned_capability(

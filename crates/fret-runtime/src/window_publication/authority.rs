@@ -2551,8 +2551,8 @@ mod tests {
     use crate::census::CarrierId;
     use crate::census::EpochCensusError;
     use crate::extension::{
-        ContributionId, ExtensionManifest, ExtensionRegistrar, ExtensionScopeTarget,
-        ExtensionVersion,
+        ExtensionManifest, ExtensionRegistrar, ExtensionScopeTarget, ExtensionVersion,
+        LocalContributionKey,
     };
     use crate::owner::{OwnerError, OwnerKind, OwnerState};
     use crate::resource::{Resource, ResourceId, ResourceScopes, ScopeKey};
@@ -2587,7 +2587,7 @@ mod tests {
         .unwrap();
         registrar
             .provide_resource(
-                ContributionId::from_u128(0x3444_6f03),
+                LocalContributionKey::from_u128(0x3444_6f03),
                 ExtensionScopeTarget::App,
                 ATTRIBUTION_RESOURCE,
                 7_u32,

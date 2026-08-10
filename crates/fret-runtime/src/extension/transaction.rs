@@ -42,17 +42,17 @@ use super::ledger::{ExtensionRecord, ExtensionSnapshot, LiveExtensionState};
 use super::registrar::{StagedContribution, StagedResource};
 use super::{
     Cascade, ContributionMode, Extension, ExtensionCommit, ExtensionConflictIdentity,
-    ExtensionError, ExtensionGraphFingerprint, ExtensionId, ExtensionKeymapEntry,
-    ExtensionMenuEntry, ExtensionMigrationFailurePhase, ExtensionPoint, ExtensionPointCardinality,
-    ExtensionPointEntry, ExtensionPointError, ExtensionPointId, ExtensionReplacementPolicy,
-    ExtensionRestartReason, RejectedExtensions,
+    ExtensionContributionIdentity, ExtensionError, ExtensionGraphFingerprint, ExtensionId,
+    ExtensionKeymapEntry, ExtensionMenuEntry, ExtensionMigrationFailurePhase, ExtensionPoint,
+    ExtensionPointCardinality, ExtensionPointEntry, ExtensionPointError, ExtensionPointId,
+    ExtensionReplacementPolicy, ExtensionRestartReason, RejectedExtensions,
 };
 
 const DEFAULT_EXTENSION_TRANSACTION_TIMEOUT: Duration = Duration::from_secs(1);
 
 struct PreparedResourceMigrationRoute {
     source: ResourceMigrationSourcePlan,
-    target_contribution: super::ContributionId,
+    target_local_key: super::LocalContributionKey,
     target_type: TypeId,
 }
 
@@ -442,7 +442,7 @@ struct PreparedExtensionTransaction {
     replaced: Vec<ExtensionId>,
     removed: Vec<ExtensionId>,
     revision: u64,
-    resource_scopes: BTreeMap<super::ContributionId, ScopeId>,
+    resource_scopes: BTreeMap<ExtensionContributionIdentity, ScopeId>,
     resource_migration: Option<PreparedResourceMigration>,
     window_ui_retirement: Option<PreparedExtensionWindowUiRetirement>,
 }
@@ -1517,7 +1517,10 @@ impl Application {
             }
             let scope = prepared
                 .resource_scopes
-                .get(&target.contribution)
+                .get(&ExtensionContributionIdentity::new(
+                    extension,
+                    target.local_key,
+                ))
                 .copied()
                 .expect("a validated staged Resource has one exact scope");
             if self
@@ -1561,11 +1564,11 @@ impl Application {
             drop(codecs);
             routes.push(PreparedResourceMigrationRoute {
                 source,
-                target_contribution: target.contribution,
+                target_local_key: target.local_key,
                 target_type: target.type_id,
             });
         }
-        routes.sort_by_key(|route| route.target_contribution);
+        routes.sort_by_key(|route| route.target_local_key);
         Ok(PreparedResourceMigration {
             extension,
             source_owner,
@@ -2468,7 +2471,7 @@ impl Application {
                 if let StagedContribution::Resource(resource) = contribution {
                     let scope = prepared
                         .resource_scopes
-                        .remove(&resource.contribution)
+                        .remove(&ExtensionContributionIdentity::new(id, resource.local_key))
                         .expect("validated staged Resources have one materialized scope");
                     self.install_extension_resource(scope, id, origin, resource);
                 }
@@ -2558,7 +2561,10 @@ impl Application {
                 })?;
             let scope = prepared
                 .resource_scopes
-                .get(&route.target_contribution)
+                .get(&ExtensionContributionIdentity::new(
+                    migration.extension,
+                    route.target_local_key,
+                ))
                 .copied();
             let resource = prepared
                 .staged
@@ -2570,7 +2576,7 @@ impl Application {
                         .iter_mut()
                         .find_map(|contribution| match contribution {
                             StagedContribution::Resource(resource)
-                                if resource.contribution == route.target_contribution =>
+                                if resource.local_key == route.target_local_key =>
                             {
                                 Some(resource)
                             }
@@ -3020,14 +3026,14 @@ fn validate_snapshot(
     snapshot: &mut ExtensionSnapshot,
     staged: &[Extension],
     departing_owners: &HashSet<crate::owner::OwnerId>,
-) -> Result<BTreeMap<super::ContributionId, ScopeId>, ExtensionError> {
+) -> Result<BTreeMap<ExtensionContributionIdentity, ScopeId>, ExtensionError> {
     for (id, record) in &snapshot.extensions {
         if !record.manifest.supports_current_runtime() {
             return Err(ExtensionError::RuntimeContractMismatch { extension: *id });
         }
     }
     snapshot.topology = dependency_topology(&snapshot.extensions)?;
-    validate_contribution_ids(snapshot)?;
+    validate_local_keys(snapshot)?;
     validate_resource_bindings(snapshot)?;
     validate_extension_points(app, snapshot)?;
     validate_commands(snapshot)?;
@@ -3128,13 +3134,17 @@ fn dependency_topology(
     Ok(ordered)
 }
 
-fn validate_contribution_ids(snapshot: &ExtensionSnapshot) -> Result<(), ExtensionError> {
-    let mut seen = HashSet::new();
-    for record in snapshot.extensions.values() {
+fn validate_local_keys(snapshot: &ExtensionSnapshot) -> Result<(), ExtensionError> {
+    for (extension, record) in &snapshot.extensions {
+        let mut seen = HashSet::new();
         for declaration in record.manifest.contributions() {
-            if !seen.insert(declaration.id()) {
+            let local_key = declaration.local_key();
+            if !seen.insert(local_key) {
                 return Err(ExtensionError::ContributionIdentityConflict {
-                    identity: Box::new(ExtensionConflictIdentity::Contribution(declaration.id())),
+                    identity: Box::new(ExtensionConflictIdentity::LocalContribution {
+                        extension: *extension,
+                        local_key,
+                    }),
                 });
             }
         }
@@ -3471,7 +3481,7 @@ fn validate_staged_resources(
     app: &Application,
     staged: &[Extension],
     departing_owners: &HashSet<crate::owner::OwnerId>,
-) -> Result<BTreeMap<super::ContributionId, ScopeId>, ExtensionError> {
+) -> Result<BTreeMap<ExtensionContributionIdentity, ScopeId>, ExtensionError> {
     let mut inserts = Vec::new();
     let mut scopes = BTreeMap::new();
     for extension in staged {
@@ -3490,7 +3500,10 @@ fn validate_staged_resources(
                 type_id: resource.type_id,
                 actual_provider: ResourceProviderAuthority::Extension(extension.manifest.id()),
             });
-            scopes.insert(resource.contribution, scope);
+            scopes.insert(
+                ExtensionContributionIdentity::new(extension.manifest.id(), resource.local_key),
+                scope,
+            );
         }
     }
     app.runtime()
@@ -3545,8 +3558,8 @@ mod tests {
         FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
     };
     use crate::extension::{
-        ContributionId, ExtensionContributionKind, ExtensionManifest, ExtensionRegistrar,
-        ExtensionScopeTarget, ExtensionVersion,
+        ExtensionContributionKind, ExtensionManifest, ExtensionRegistrar, ExtensionScopeTarget,
+        ExtensionVersion, LocalContributionKey,
     };
     use crate::handler::{HandlerCategory, HandlerProtocolId};
     use crate::resource::{
@@ -3796,7 +3809,7 @@ mod tests {
 
     #[test]
     fn forgotten_required_activation_blocks_graph_mutation_and_expires_to_restart() {
-        const CAPABILITY: ContributionId = ContributionId::from_u128(0xfeeb);
+        const CAPABILITY: LocalContributionKey = LocalContributionKey::from_u128(0xfeeb);
         const SECOND: ExtensionId = ExtensionId::from_u128(0xfeec);
 
         let mut app = Application::new();
@@ -3843,7 +3856,7 @@ mod tests {
 
     #[test]
     fn expired_activation_ticket_never_invokes_author_code() {
-        const CAPABILITY: ContributionId = ContributionId::from_u128(0xfeed_0001);
+        const CAPABILITY: LocalContributionKey = LocalContributionKey::from_u128(0xfeed_0001);
 
         let mut app = Application::new();
         app.set_extension_activation_timeout_for_test(Duration::ZERO);
@@ -3886,7 +3899,7 @@ mod tests {
 
     #[test]
     fn activation_completion_cannot_cross_its_deadline() {
-        const CAPABILITY: ContributionId = ContributionId::from_u128(0xfeed_0002);
+        const CAPABILITY: LocalContributionKey = LocalContributionKey::from_u128(0xfeed_0002);
 
         let mut app = Application::new();
         app.set_extension_activation_timeout_for_test(Duration::from_millis(1));
@@ -3927,7 +3940,7 @@ mod tests {
 
     #[test]
     fn author_error_cannot_forge_the_runtime_activation_deadline() {
-        const CAPABILITY: ContributionId = ContributionId::from_u128(0xfeed_0004);
+        const CAPABILITY: LocalContributionKey = LocalContributionKey::from_u128(0xfeed_0004);
 
         let mut app = Application::new();
         let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
@@ -3970,7 +3983,7 @@ mod tests {
 
     #[test]
     fn activation_error_crossing_the_deadline_uses_runtime_disposition() {
-        const CAPABILITY: ContributionId = ContributionId::from_u128(0xfeed_0005);
+        const CAPABILITY: LocalContributionKey = LocalContributionKey::from_u128(0xfeed_0005);
 
         let mut app = Application::new();
         app.set_extension_activation_timeout_for_test(Duration::from_millis(1));
@@ -4009,7 +4022,7 @@ mod tests {
 
     #[test]
     fn activation_panic_crossing_the_deadline_uses_runtime_disposition() {
-        const CAPABILITY: ContributionId = ContributionId::from_u128(0xfeed_0006);
+        const CAPABILITY: LocalContributionKey = LocalContributionKey::from_u128(0xfeed_0006);
 
         let mut app = Application::new();
         app.set_extension_activation_timeout_for_test(Duration::from_millis(1));
@@ -4044,7 +4057,7 @@ mod tests {
 
     #[test]
     fn runtime_shutdown_destroys_extension_root_session_retention() {
-        const CAPABILITY: ContributionId = ContributionId::from_u128(0xfeed_0003);
+        const CAPABILITY: LocalContributionKey = LocalContributionKey::from_u128(0xfeed_0003);
 
         let mut app = Application::new();
         let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
@@ -4287,7 +4300,7 @@ mod tests {
         let mut registrar = ExtensionRegistrar::new(manifest).expect("test manifest is valid");
         registrar
             .provide_resource(
-                ContributionId::from_u128(0xfee2),
+                LocalContributionKey::from_u128(0xfee2),
                 ExtensionScopeTarget::App,
                 RESOURCE,
                 TestResource(value),
@@ -4358,7 +4371,7 @@ mod tests {
         let mut registrar = ExtensionRegistrar::new(manifest).expect("test manifest is valid");
         registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfee2),
+                LocalContributionKey::from_u128(0xfee2),
                 ExtensionScopeTarget::App,
                 MIGRATABLE_RESOURCE,
                 TestResource(value),
@@ -4368,7 +4381,7 @@ mod tests {
         if subscription {
             registrar
                 .declare_owned_capability(
-                    ContributionId::from_u128(0xfee3),
+                    LocalContributionKey::from_u128(0xfee3),
                     ExtensionContributionKind::Subscription,
                 )
                 .unwrap();
@@ -4389,7 +4402,7 @@ mod tests {
         let mut registrar = ExtensionRegistrar::new(manifest).expect("test manifest is valid");
         registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfee2),
+                LocalContributionKey::from_u128(0xfee2),
                 ExtensionScopeTarget::App,
                 MIGRATABLE_RESOURCE_V2,
                 TestResource(value),
@@ -4409,7 +4422,7 @@ mod tests {
         let mut registrar = ExtensionRegistrar::new(manifest).expect("test manifest is valid");
         registrar
             .provide_resource(
-                ContributionId::from_u128(0xfee2),
+                LocalContributionKey::from_u128(0xfee2),
                 ExtensionScopeTarget::App,
                 MIGRATABLE_RESOURCE,
                 TestResource(value),
@@ -6799,7 +6812,7 @@ mod tests {
 
     #[test]
     fn opening_activation_deadline_starts_only_after_reconstruction_proof() {
-        const CAPABILITY: ContributionId = ContributionId::from_u128(0x3444_711d);
+        const CAPABILITY: LocalContributionKey = LocalContributionKey::from_u128(0x3444_711d);
 
         let mut app = Application::new();
         let _ = app.install_extension(extension(0)).unwrap();
@@ -7868,7 +7881,7 @@ mod tests {
         let (_subscription, ticket) = app
             .activate_extension(activation, |cx| {
                 cx.register_subscription_ticket_for_test(
-                    ContributionId::from_u128(0xfee3),
+                    LocalContributionKey::from_u128(0xfee3),
                     "pending replacement subscription",
                 )
             })
@@ -7990,7 +8003,7 @@ mod tests {
         let (_subscription, ticket) = app
             .activate_extension(activation, |cx| {
                 cx.register_subscription_ticket_for_test(
-                    ContributionId::from_u128(0xfee3),
+                    LocalContributionKey::from_u128(0xfee3),
                     "pending migration subscription",
                 )
             })
@@ -8214,7 +8227,7 @@ mod tests {
         .unwrap();
         old_registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfee2),
+                LocalContributionKey::from_u128(0xfee2),
                 ExtensionScopeTarget::App,
                 MIGRATABLE_RESOURCE,
                 TestResource(29),
@@ -8223,7 +8236,7 @@ mod tests {
             .unwrap();
         old_registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfee6),
+                LocalContributionKey::from_u128(0xfee6),
                 ExtensionScopeTarget::App,
                 SECOND_MIGRATABLE_RESOURCE,
                 TestResource(31),
@@ -8249,7 +8262,7 @@ mod tests {
         .unwrap();
         new_registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfee2),
+                LocalContributionKey::from_u128(0xfee2),
                 ExtensionScopeTarget::App,
                 MIGRATABLE_RESOURCE,
                 TestResource(99),
@@ -8258,7 +8271,7 @@ mod tests {
             .unwrap();
         new_registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfee6),
+                LocalContributionKey::from_u128(0xfee6),
                 ExtensionScopeTarget::App,
                 SECOND_MIGRATABLE_RESOURCE,
                 TestResource(101),
@@ -8447,7 +8460,7 @@ mod tests {
             }
         }
 
-        const TASK: ContributionId = ContributionId::from_u128(0xfee9);
+        const TASK: LocalContributionKey = LocalContributionKey::from_u128(0xfee9);
 
         let mut app = Application::new();
         let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
@@ -8721,7 +8734,7 @@ mod tests {
         .unwrap();
         old_registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfee2),
+                LocalContributionKey::from_u128(0xfee2),
                 ExtensionScopeTarget::App,
                 MIGRATABLE_RESOURCE,
                 TestResource(3),
@@ -8730,7 +8743,7 @@ mod tests {
             .unwrap();
         old_registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfee6),
+                LocalContributionKey::from_u128(0xfee6),
                 ExtensionScopeTarget::App,
                 SECOND_MIGRATABLE_RESOURCE,
                 TestResource(5),
@@ -8754,7 +8767,7 @@ mod tests {
         .unwrap();
         new_registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfee2),
+                LocalContributionKey::from_u128(0xfee2),
                 ExtensionScopeTarget::App,
                 MIGRATABLE_RESOURCE,
                 TestResource(30),
@@ -8763,7 +8776,7 @@ mod tests {
             .unwrap();
         new_registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfee6),
+                LocalContributionKey::from_u128(0xfee6),
                 ExtensionScopeTarget::App,
                 SECOND_MIGRATABLE_RESOURCE,
                 TestResource(50),
@@ -8911,7 +8924,7 @@ mod tests {
         .unwrap();
         old_registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfeeb),
+                LocalContributionKey::from_u128(0xfeeb),
                 ExtensionScopeTarget::App,
                 RESTART_DROP_MIGRATABLE_RESOURCE,
                 MigrationRestartResource {
@@ -8947,7 +8960,7 @@ mod tests {
         .unwrap();
         new_registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfeeb),
+                LocalContributionKey::from_u128(0xfeeb),
                 ExtensionScopeTarget::App,
                 RESTART_DROP_MIGRATABLE_RESOURCE,
                 MigrationRestartResource {
@@ -9015,7 +9028,7 @@ mod tests {
         .unwrap();
         old_registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfee2),
+                LocalContributionKey::from_u128(0xfee2),
                 ExtensionScopeTarget::App,
                 DROP_MIGRATABLE_RESOURCE,
                 MigrationDropResource {
@@ -9028,7 +9041,7 @@ mod tests {
             .unwrap();
         old_registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfee9),
+                LocalContributionKey::from_u128(0xfee9),
                 ExtensionScopeTarget::App,
                 SECOND_DROP_MIGRATABLE_RESOURCE,
                 MigrationDropResource {
@@ -9083,7 +9096,7 @@ mod tests {
         .unwrap();
         new_registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfee2),
+                LocalContributionKey::from_u128(0xfee2),
                 ExtensionScopeTarget::App,
                 DROP_MIGRATABLE_RESOURCE,
                 MigrationDropResource {
@@ -9096,7 +9109,7 @@ mod tests {
             .unwrap();
         new_registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfee9),
+                LocalContributionKey::from_u128(0xfee9),
                 ExtensionScopeTarget::App,
                 SECOND_DROP_MIGRATABLE_RESOURCE,
                 MigrationDropResource {
@@ -9185,7 +9198,7 @@ mod tests {
         .unwrap();
         old_registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfee2),
+                LocalContributionKey::from_u128(0xfee2),
                 ExtensionScopeTarget::App,
                 DROP_MIGRATABLE_RESOURCE,
                 MigrationDropResource {
@@ -9228,7 +9241,7 @@ mod tests {
         .unwrap();
         new_registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0xfee2),
+                LocalContributionKey::from_u128(0xfee2),
                 ExtensionScopeTarget::App,
                 DROP_MIGRATABLE_RESOURCE,
                 MigrationDropResource {
@@ -9489,7 +9502,7 @@ mod tests {
         let mut app = Application::new();
         let retained = ExtensionId::from_u128(0x00fe_ed10);
         let departing = ExtensionId::from_u128(0x00fe_ed20);
-        let contribution = ContributionId::from_u128(0x00fe_ed11);
+        let local_key = LocalContributionKey::from_u128(0x00fe_ed11);
         let mut retained_registrar = ExtensionRegistrar::new(ExtensionManifest::new(
             retained,
             "retained-capability-extension",
@@ -9497,7 +9510,7 @@ mod tests {
         ))
         .unwrap();
         retained_registrar
-            .declare_owned_capability(contribution, ExtensionContributionKind::Subscription)
+            .declare_owned_capability(local_key, ExtensionContributionKind::Subscription)
             .unwrap();
         let departing_extension = ExtensionRegistrar::new(ExtensionManifest::new(
             departing,
@@ -9513,7 +9526,7 @@ mod tests {
         let (subscription, ticket) = app
             .activate_extension(activation, |cx| {
                 cx.register_subscription_ticket_for_test(
-                    contribution,
+                    local_key,
                     "retained completed subscription",
                 )
             })

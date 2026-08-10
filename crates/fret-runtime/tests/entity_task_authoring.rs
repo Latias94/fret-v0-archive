@@ -15,9 +15,13 @@ use fret_runtime::execution::{
     FutureSpawnRejectReason, FutureSpawnRejected, FutureSpawner, LocalDriver, LocalDriverPermit,
     Runnable, SendDriver, SendDriverPermit,
 };
+use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
 use fret_runtime::restart::RuntimeRestartReason;
 use fret_runtime::task::{Task, TaskError, TaskStatus};
-use fret_runtime::{Application, Dispatcher, ExecCapabilities};
+use fret_runtime::{
+    Application, Dispatcher, Entity, ExecCapabilities, ExtensionContributionKind, ExtensionId,
+    ExtensionManifest, ExtensionRegistrar, ExtensionVersion, LocalContributionKey,
+};
 
 #[derive(Clone, Default)]
 struct TestDispatcher {
@@ -395,6 +399,182 @@ fn task_result_enters_the_original_entity_once_at_the_runtime_boundary() {
         "an idle runtime boundary must not keep the runner fixed point alive"
     );
     assert_eq!(entity.read(&app, |state| state.completions).unwrap(), 1);
+}
+
+#[test]
+fn extension_handler_entity_task_queued_completion_cannot_cross_uninstall() {
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let target = app.new_entity(TaskState::default()).unwrap();
+    let extension = ExtensionId::from_u128(0x9a4f_22ac_755e_49a5_9a92_97f4_c792_2b80);
+    let contribution = LocalContributionKey::from_u128(0x9a4f_22ac_755e_49a5_9a92_97f4_c792_2b81);
+    let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+        extension,
+        "cross-origin-entity-task-extension",
+        ExtensionVersion::new(1, 0, 0),
+    ))
+    .unwrap();
+    registrar
+        .declare_owned_capability(contribution, ExtensionContributionKind::Handler)
+        .unwrap();
+    let mut commit = app.install_extension(registrar.finish()).unwrap();
+    let activation = commit.take_activation(extension).unwrap();
+    let extension_owner = activation.owner();
+    let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
+    let target_for_handler = target.clone();
+    let handler = app
+        .activate_extension(activation, |cx| {
+            cx.register_handler(contribution, route, move |handler_cx| {
+                handler_cx
+                    .update(&target_for_handler, |state, update| {
+                        state.task = Some(
+                            update
+                                .task(
+                                    "cross-origin Entity Task",
+                                    async { 7usize },
+                                    |state, value, _update| {
+                                        state.completions += value;
+                                        state.task.take();
+                                    },
+                                )
+                                .unwrap(),
+                        );
+                    })
+                    .unwrap();
+            })
+        })
+        .unwrap();
+
+    assert_eq!(app.census().owner_total(extension_owner), 1);
+    app.invoke_handler(handler, route).unwrap();
+    assert_eq!(app.census().owner_total(extension_owner), 2);
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+    assert_eq!(
+        target
+            .read(&app, |state| {
+                (state.completions, state.task.as_ref().map(Task::status))
+            })
+            .unwrap(),
+        (0, Some(TaskStatus::CompletionPending))
+    );
+
+    let mut transaction = app.begin_uninstall_extension(extension).unwrap();
+    let removed = loop {
+        match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(result) => break result.unwrap(),
+            Poll::Pending => {
+                let _ = app.poll_async_work();
+            }
+        }
+    };
+
+    assert_eq!(removed.removed(), &[extension]);
+    assert_eq!(
+        target
+            .read(&app, |state| {
+                (
+                    state.completions,
+                    state.task.as_ref().is_some_and(Task::is_cancel_requested),
+                )
+            })
+            .unwrap(),
+        (0, true),
+        "a queued completion must not execute after its Extension execution owner closes"
+    );
+    assert_eq!(app.census().owner_total(extension_owner), 0);
+    assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn extension_handler_entity_local_task_completion_keeps_execution_domain() {
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(ImmediateLocalSpawner),
+    );
+    let target = app.new_entity(LocalTaskState::default()).unwrap();
+    let extension = ExtensionId::from_u128(0xdd5f_caba_833f_473d_9467_349d_7175_13d0);
+    let contribution = LocalContributionKey::from_u128(0xdd5f_caba_833f_473d_9467_349d_7175_13d1);
+    let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+        extension,
+        "cross-origin-entity-local-task-extension",
+        ExtensionVersion::new(1, 0, 0),
+    ))
+    .unwrap();
+    registrar
+        .declare_owned_capability(contribution, ExtensionContributionKind::Handler)
+        .unwrap();
+    let mut commit = app.install_extension(registrar.finish()).unwrap();
+    let activation = commit.take_activation(extension).unwrap();
+    let extension_owner = activation.owner();
+    let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
+    let target_for_handler = target.clone();
+    let child_slot = Rc::new(RefCell::new(None::<Entity<u32>>));
+    let callback_child_slot = Rc::clone(&child_slot);
+    let handler = app
+        .activate_extension(activation, |cx| {
+            cx.register_handler(contribution, route, move |handler_cx| {
+                let callback_child_slot = Rc::clone(&callback_child_slot);
+                handler_cx
+                    .update(&target_for_handler, move |state, update| {
+                        state.task = Some(
+                            update
+                                .task_local(
+                                    "cross-origin Entity local Task",
+                                    async { Rc::new(11u32) },
+                                    move |state, value, update| {
+                                        state.value = Some(Rc::new(value.to_string()));
+                                        state.task.take();
+                                        callback_child_slot
+                                            .borrow_mut()
+                                            .replace(update.try_new_entity(*value).unwrap());
+                                    },
+                                )
+                                .unwrap(),
+                        );
+                    })
+                    .unwrap();
+            })
+        })
+        .unwrap();
+
+    assert_eq!(app.census().owner_total(extension_owner), 1);
+    app.invoke_handler(handler, route).unwrap();
+    assert_eq!(app.census().owner_total(extension_owner), 2);
+    assert!(app.poll_async_work().made_progress());
+    let child = child_slot.borrow_mut().take().unwrap();
+    assert_eq!(child.read(&app, |value| *value).unwrap(), 11);
+    assert_eq!(
+        target
+            .read(&app, |state| state.value.as_deref().cloned())
+            .unwrap(),
+        Some("11".to_owned())
+    );
+    assert_eq!(app.census().owner_total(extension_owner), 1);
+
+    let mut transaction = app.begin_uninstall_extension(extension).unwrap();
+    let removed = loop {
+        match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(result) => break result.unwrap(),
+            Poll::Pending => {
+                let _ = app.poll_async_work();
+            }
+        }
+    };
+
+    assert_eq!(removed.removed(), &[extension]);
+    assert!(child.read(&app, |_| ()).is_err());
+    assert_eq!(
+        target
+            .read(&app, |state| state.value.as_deref().cloned())
+            .unwrap(),
+        Some("11".to_owned()),
+        "closing the executable owner must not close the App-owned target"
+    );
+    assert_eq!(app.census().owner_total(extension_owner), 0);
+    assert!(app.restart_reason().is_none());
 }
 
 struct DropThreadProbe(Arc<Mutex<Vec<std::thread::ThreadId>>>);

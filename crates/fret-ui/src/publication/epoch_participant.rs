@@ -1610,8 +1610,8 @@ mod tests {
         FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
     };
     use fret_runtime::extension::{
-        ContributionId, ExtensionManifest, ExtensionRegistrar, ExtensionReplacementPolicy,
-        ExtensionScopeTarget, ExtensionVersion,
+        ExtensionManifest, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionScopeTarget,
+        ExtensionVersion, LocalContributionKey,
     };
     use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeError, ScopeKey};
     use fret_runtime::subscription::SubscriptionUnregisterError;
@@ -1631,7 +1631,7 @@ mod tests {
     use super::*;
 
     const EXTENSION: ExtensionId = ExtensionId::from_u128(0x3444_8a01);
-    const CONTRIBUTION: ContributionId = ContributionId::from_u128(0x3444_8a02);
+    const CONTRIBUTION: LocalContributionKey = LocalContributionKey::from_u128(0x3444_8a02);
     const RESOURCE: Resource<u32> = Resource::transient(
         ResourceId::from_u128(0x3444_8a03),
         "tests.extension-window-ui-participant",

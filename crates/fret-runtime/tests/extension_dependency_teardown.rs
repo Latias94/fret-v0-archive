@@ -5,9 +5,9 @@ mod support;
 
 use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
 use fret_runtime::{
-    Application, Cascade, ContributionId, ContributionMode, Extension, ExtensionContributionKind,
-    ExtensionError, ExtensionId, ExtensionManifest, ExtensionPoint, ExtensionPointCardinality,
-    ExtensionPointId, ExtensionRegistrar, ExtensionScopeTarget, ExtensionVersion, Resource,
+    Application, Cascade, ContributionMode, Extension, ExtensionContributionKind, ExtensionError,
+    ExtensionId, ExtensionManifest, ExtensionPoint, ExtensionPointCardinality, ExtensionPointId,
+    ExtensionRegistrar, ExtensionScopeTarget, ExtensionVersion, LocalContributionKey, Resource,
     ResourceId, ResourceRetention, ResourceSchema, ResourceScopes,
 };
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,7 @@ const EXTENSION_A: ExtensionId = ExtensionId::from_u128(0xa);
 const EXTENSION_B: ExtensionId = ExtensionId::from_u128(0xb);
 const EXTENSION_C: ExtensionId = ExtensionId::from_u128(0xc);
 const EXTENSION_D: ExtensionId = ExtensionId::from_u128(0xd);
-const POINT_OWNER: ContributionId = ContributionId::from_u128(0x501);
+const POINT_OWNER: LocalContributionKey = LocalContributionKey::from_u128(0x501);
 const PANELS: ExtensionPoint<PanelDescriptor> = ExtensionPoint::new(
     ExtensionPointId::from_u128(0x502),
     "test-panels",
@@ -114,7 +114,7 @@ fn retained_extension_point_entries_revalidate_their_provider_origin_on_decode()
         registrar.extension_point(POINT_OWNER, PANELS).unwrap();
         registrar
             .contribute(
-                ContributionId::from_u128(0x505),
+                LocalContributionKey::from_u128(0x505),
                 ExtensionScopeTarget::App,
                 PANELS,
                 0,
@@ -151,7 +151,18 @@ fn retained_extension_point_entries_revalidate_their_provider_origin_on_decode()
         0
     );
     let _ = support::uninstall(&mut app, EXTENSION_A).unwrap();
-    assert!(entry.decode(&app).is_err());
+    assert!(matches!(
+        entry.decode(&app),
+        Err(fret_runtime::ExtensionPointDecodeError::Point(
+            fret_runtime::ExtensionPointError::EntryUnavailable {
+                point,
+                provider,
+                local_key,
+            }
+        )) if point == PANELS.id()
+            && provider == EXTENSION_A
+            && local_key == LocalContributionKey::from_u128(0x505)
+    ));
 }
 
 #[test]
@@ -162,7 +173,7 @@ fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
     let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
             .provide_resource(
-                ContributionId::from_u128(0x510),
+                LocalContributionKey::from_u128(0x510),
                 ExtensionScopeTarget::App,
                 extension_resource(EXTENSION_A, 0x610, "resource-a"),
                 DropRecord {
@@ -177,7 +188,7 @@ fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
         |registrar| {
             registrar
                 .provide_resource(
-                    ContributionId::from_u128(0x511),
+                    LocalContributionKey::from_u128(0x511),
                     ExtensionScopeTarget::App,
                     extension_resource(EXTENSION_B, 0x611, "resource-b"),
                     DropRecord {
@@ -188,7 +199,7 @@ fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
                 .unwrap();
             registrar
                 .declare_owned_capability(
-                    ContributionId::from_u128(0x513),
+                    LocalContributionKey::from_u128(0x513),
                     ExtensionContributionKind::Handler,
                 )
                 .unwrap();
@@ -199,7 +210,7 @@ fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
         |registrar| {
             registrar
                 .provide_resource(
-                    ContributionId::from_u128(0x512),
+                    LocalContributionKey::from_u128(0x512),
                     ExtensionScopeTarget::App,
                     extension_resource(EXTENSION_C, 0x612, "resource-c"),
                     DropRecord {
@@ -220,7 +231,7 @@ fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
     let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
     let handler = app
         .activate_extension(activation_b, |cx| {
-            cx.register_handler(ContributionId::from_u128(0x513), route, |_| {})
+            cx.register_handler(LocalContributionKey::from_u128(0x513), route, |_| {})
         })
         .unwrap();
     app.take_resource_changes();
@@ -239,7 +250,7 @@ fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
         |registrar| {
             registrar
                 .declare_owned_capability(
-                    ContributionId::from_u128(0x513),
+                    LocalContributionKey::from_u128(0x513),
                     ExtensionContributionKind::Handler,
                 )
                 .unwrap();
@@ -252,7 +263,7 @@ fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
     let activation_owner = activation.owner();
     let replacement_handler = app
         .activate_extension(activation, |cx| {
-            cx.register_handler(ContributionId::from_u128(0x513), route, |_| {})
+            cx.register_handler(LocalContributionKey::from_u128(0x513), route, |_| {})
         })
         .unwrap();
     app.invoke_handler(replacement_handler, route).unwrap();
@@ -267,7 +278,7 @@ fn typed_multi_provider_point_order_is_independent_of_batch_input_order() {
             registrar.extension_point(POINT_OWNER, PANELS).unwrap();
             registrar
                 .contribute(
-                    ContributionId::from_u128(0x51f),
+                    LocalContributionKey::from_u128(0x51f),
                     ExtensionScopeTarget::App,
                     PANELS,
                     10,
@@ -279,7 +290,7 @@ fn typed_multi_provider_point_order_is_independent_of_batch_input_order() {
                 .unwrap();
             registrar
                 .contribute(
-                    ContributionId::from_u128(0x520),
+                    LocalContributionKey::from_u128(0x520),
                     ExtensionScopeTarget::App,
                     PANELS,
                     10,
@@ -291,7 +302,7 @@ fn typed_multi_provider_point_order_is_independent_of_batch_input_order() {
                 .unwrap();
             registrar
                 .contribute(
-                    ContributionId::from_u128(0x523),
+                    LocalContributionKey::from_u128(0x523),
                     ExtensionScopeTarget::App,
                     PANELS,
                     20,
@@ -307,7 +318,7 @@ fn typed_multi_provider_point_order_is_independent_of_batch_input_order() {
             |registrar| {
                 registrar
                     .contribute(
-                        ContributionId::from_u128(0x521),
+                        LocalContributionKey::from_u128(0x521),
                         ExtensionScopeTarget::App,
                         PANELS,
                         0,
@@ -324,7 +335,7 @@ fn typed_multi_provider_point_order_is_independent_of_batch_input_order() {
             |registrar| {
                 registrar
                     .contribute(
-                        ContributionId::from_u128(0x522),
+                        LocalContributionKey::from_u128(0x521),
                         ExtensionScopeTarget::App,
                         PANELS,
                         0,
@@ -341,7 +352,7 @@ fn typed_multi_provider_point_order_is_independent_of_batch_input_order() {
             |registrar| {
                 registrar
                     .contribute(
-                        ContributionId::from_u128(0x524),
+                        LocalContributionKey::from_u128(0x521),
                         ExtensionScopeTarget::App,
                         PANELS,
                         0,
@@ -356,7 +367,7 @@ fn typed_multi_provider_point_order_is_independent_of_batch_input_order() {
         [extension_a, extension_b, extension_c, extension_d]
     }
 
-    fn install_and_read(order: [usize; 4]) -> Vec<(ExtensionId, ContributionId, String)> {
+    fn install_and_read(order: [usize; 4]) -> Vec<(ExtensionId, LocalContributionKey, String)> {
         let mut extensions: Vec<Option<Extension>> = extensions().into_iter().map(Some).collect();
         let batch = order.map(|index| {
             extensions[index]
@@ -372,7 +383,7 @@ fn typed_multi_provider_point_order_is_independent_of_batch_input_order() {
             .map(|entry| {
                 (
                     entry.provider(),
-                    entry.contribution(),
+                    entry.local_key(),
                     entry.decode(&app).unwrap().as_ref().name.clone(),
                 )
             })
@@ -402,6 +413,11 @@ fn typed_multi_provider_point_order_is_independent_of_batch_input_order() {
             EXTENSION_C,
         ]
     );
+    assert!(
+        forward[3..]
+            .iter()
+            .all(|(_, local_key, _)| *local_key == LocalContributionKey::from_u128(0x521))
+    );
 }
 
 #[test]
@@ -414,7 +430,7 @@ fn exclusive_point_override_replaces_visibility_and_uninstall_restores_provider(
             .unwrap();
         registrar
             .contribute(
-                ContributionId::from_u128(0x530),
+                LocalContributionKey::from_u128(0x530),
                 ExtensionScopeTarget::App,
                 EXCLUSIVE_PANEL,
                 0,
@@ -438,7 +454,7 @@ fn exclusive_point_override_replaces_visibility_and_uninstall_restores_provider(
         |registrar| {
             registrar
                 .contribute(
-                    ContributionId::from_u128(0x531),
+                    LocalContributionKey::from_u128(0x530),
                     ExtensionScopeTarget::App,
                     EXCLUSIVE_PANEL,
                     0,
@@ -458,12 +474,22 @@ fn exclusive_point_override_replaces_visibility_and_uninstall_restores_provider(
         .unwrap();
     assert_eq!(visible.len(), 1);
     assert_eq!(visible[0].provider(), EXTENSION_B);
+    assert_eq!(
+        visible[0].local_key(),
+        LocalContributionKey::from_u128(0x530)
+    );
     assert_eq!(visible[0].decode(&app).unwrap().as_ref().name, "b");
     assert!(matches!(
         retained_a.decode(&app),
         Err(fret_runtime::ExtensionPointDecodeError::Point(
-            fret_runtime::ExtensionPointError::EntryUnavailable { .. }
-        ))
+            fret_runtime::ExtensionPointError::EntryUnavailable {
+                point,
+                provider,
+                local_key,
+            }
+        )) if point == EXCLUSIVE_PANEL.id()
+            && provider == EXTENSION_A
+            && local_key == LocalContributionKey::from_u128(0x530)
     ));
 
     let _ = support::uninstall(&mut app, EXTENSION_B).unwrap();
@@ -472,6 +498,10 @@ fn exclusive_point_override_replaces_visibility_and_uninstall_restores_provider(
         .unwrap();
     assert_eq!(visible.len(), 1);
     assert_eq!(visible[0].provider(), EXTENSION_A);
+    assert_eq!(
+        visible[0].local_key(),
+        LocalContributionKey::from_u128(0x530)
+    );
     assert_eq!(visible[0].decode(&app).unwrap().as_ref().name, "a");
 }
 

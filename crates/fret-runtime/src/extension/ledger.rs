@@ -23,15 +23,15 @@ use super::registrar::{
     PointContribution, PointDeclaration, StagedContribution,
 };
 use super::{
-    ContributionId, Extension, ExtensionId, ExtensionManifest, ExtensionPoint, ExtensionPointEntry,
-    ExtensionPointError, ExtensionPointId, ExtensionScopeTarget,
+    Extension, ExtensionId, ExtensionManifest, ExtensionPoint, ExtensionPointEntry,
+    ExtensionPointError, ExtensionPointId, ExtensionScopeTarget, LocalContributionKey,
 };
 
 const DEFAULT_EXTENSION_ACTIVATION_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ResourceContributionRecord {
-    pub(crate) contribution: ContributionId,
+    pub(crate) local_key: LocalContributionKey,
     pub(crate) target: ExtensionScopeTarget,
     pub(crate) descriptor: OwnedResourceDescriptor,
     pub(crate) migration: Option<OwnedResourceMigrationCodecDescriptor>,
@@ -65,7 +65,7 @@ impl ExtensionRecord {
             match contribution {
                 StagedContribution::Resource(resource) => {
                     record.resources.push(ResourceContributionRecord {
-                        contribution: resource.contribution,
+                        local_key: resource.local_key,
                         target: resource.target,
                         descriptor: resource.descriptor.clone(),
                         migration: resource.migration_descriptor().cloned(),
@@ -90,14 +90,13 @@ impl ExtensionRecord {
     }
 
     fn sort_contributions(&mut self) {
-        self.resources.sort_by_key(|value| value.contribution);
-        self.commands.sort_by_key(|value| value.contribution);
-        self.keymaps.sort_by_key(|value| value.contribution);
-        self.menus.sort_by_key(|value| value.contribution);
-        self.point_declarations
-            .sort_by_key(|value| value.contribution);
-        self.point_entries.sort_by_key(|value| value.contribution);
-        self.capabilities.sort_by_key(|value| value.contribution);
+        self.resources.sort_by_key(|value| value.local_key);
+        self.commands.sort_by_key(|value| value.local_key);
+        self.keymaps.sort_by_key(|value| value.local_key);
+        self.menus.sort_by_key(|value| value.local_key);
+        self.point_declarations.sort_by_key(|value| value.local_key);
+        self.point_entries.sort_by_key(|value| value.local_key);
+        self.capabilities.sort_by_key(|value| value.local_key);
     }
 }
 
@@ -119,7 +118,7 @@ impl ExtensionSnapshot {
                         .rfind(|entry| &entry.command == command)
                         .map(|entry| ExtensionCommand {
                             provider: *extension,
-                            contribution: entry.contribution,
+                            local_key: entry.local_key,
                             command: entry.command.clone(),
                             metadata: entry.metadata.clone(),
                         })
@@ -164,7 +163,7 @@ impl ExtensionSnapshot {
                         && entry.target.key() == scope_key
                 })
                 .collect();
-            provider_entries.sort_by_key(|entry| (Reverse(entry.priority), entry.contribution));
+            provider_entries.sort_by_key(|entry| (Reverse(entry.priority), entry.local_key));
             let Some(owner) = owners.get(provider).copied().flatten() else {
                 return Err(ExtensionPointError::ProviderUnavailable {
                     provider: *provider,
@@ -175,7 +174,7 @@ impl ExtensionSnapshot {
                     entry.point.clone(),
                     *provider,
                     CodeOrigin::new(owner, epoch),
-                    entry.contribution,
+                    entry.local_key,
                     scope,
                     entry.payload.clone(),
                 )
@@ -198,6 +197,20 @@ impl ExtensionSnapshot {
         scope_key: crate::resource::ScopeKey,
         owners: &BTreeMap<ExtensionId, Option<OwnerId>>,
     ) -> Result<(), ExtensionPointError> {
+        let entry_unavailable = || ExtensionPointError::EntryUnavailable {
+            point: entry.point_id(),
+            provider: entry.provider(),
+            local_key: entry.local_key(),
+        };
+        let Some(owner) = owners.get(&entry.provider()).copied().flatten() else {
+            return Err(entry_unavailable());
+        };
+        if owner != entry.origin().owner() {
+            return Err(entry_unavailable());
+        }
+        let Some(record) = self.extensions.get(&entry.provider()) else {
+            return Err(entry_unavailable());
+        };
         let declaration = self.extensions.values().find_map(|record| {
             record
                 .point_declarations
@@ -214,21 +227,6 @@ impl ExtensionSnapshot {
                 point: entry.point_id(),
             });
         }
-        let Some(owner) = owners.get(&entry.provider()).copied().flatten() else {
-            return Err(ExtensionPointError::ProviderUnavailable {
-                provider: entry.provider(),
-            });
-        };
-        if owner != entry.origin().owner() {
-            return Err(ExtensionPointError::ProviderUnavailable {
-                provider: entry.provider(),
-            });
-        }
-        let Some(record) = self.extensions.get(&entry.provider()) else {
-            return Err(ExtensionPointError::ProviderUnavailable {
-                provider: entry.provider(),
-            });
-        };
         let matches_target =
             |target: ExtensionScopeTarget| target.kind() == scope_kind && target.key() == scope_key;
         let mut current = Vec::new();
@@ -244,28 +242,28 @@ impl ExtensionSnapshot {
                 })
                 .collect();
             contributions.sort_by_key(|contribution| {
-                (Reverse(contribution.priority), contribution.contribution)
+                (Reverse(contribution.priority), contribution.local_key)
             });
             current.extend(
                 contributions
                     .into_iter()
-                    .map(|contribution| (*provider, contribution.contribution)),
+                    .map(|contribution| (*provider, contribution.local_key)),
             );
         }
-        if !current.contains(&(record.manifest.id(), entry.contribution())) {
+        if !current.contains(&(record.manifest.id(), entry.local_key())) {
             return Err(ExtensionPointError::EntryUnavailable {
                 point: entry.point_id(),
                 provider: entry.provider(),
-                contribution: entry.contribution(),
+                local_key: entry.local_key(),
             });
         }
         if entry.descriptor().cardinality == super::ExtensionPointCardinality::Exclusive
-            && current.last().copied() != Some((entry.provider(), entry.contribution()))
+            && current.last().copied() != Some((entry.provider(), entry.local_key()))
         {
             return Err(ExtensionPointError::EntryUnavailable {
                 point: entry.point_id(),
                 provider: entry.provider(),
-                contribution: entry.contribution(),
+                local_key: entry.local_key(),
             });
         }
         Ok(())
@@ -278,13 +276,13 @@ impl ExtensionSnapshot {
                 continue;
             };
             let mut provider_entries: Vec<_> = record.keymaps.iter().collect();
-            provider_entries.sort_by_key(|entry| (Reverse(entry.priority), entry.contribution));
+            provider_entries.sort_by_key(|entry| (Reverse(entry.priority), entry.local_key));
             entries.extend(
                 provider_entries
                     .into_iter()
                     .map(|entry| ExtensionKeymapEntry {
                         provider: *provider,
-                        contribution: entry.contribution,
+                        local_key: entry.local_key,
                         binding: entry.binding.clone(),
                         mode: entry.mode,
                     }),
@@ -300,13 +298,13 @@ impl ExtensionSnapshot {
                 continue;
             };
             let mut provider_entries: Vec<_> = record.menus.iter().collect();
-            provider_entries.sort_by_key(|entry| (Reverse(entry.priority), entry.contribution));
+            provider_entries.sort_by_key(|entry| (Reverse(entry.priority), entry.local_key));
             entries.extend(
                 provider_entries
                     .into_iter()
                     .map(|entry| ExtensionMenuEntry {
                         provider: *provider,
-                        contribution: entry.contribution,
+                        local_key: entry.local_key,
                         menu: entry.menu.clone(),
                         mode: entry.mode,
                     }),
@@ -364,7 +362,7 @@ pub(crate) struct LiveExtensionState {
 struct ExtensionSession {
     origin: CodeOrigin,
     state: ExtensionSessionState,
-    required: BTreeMap<ContributionId, super::ExtensionContributionKind>,
+    required: BTreeMap<LocalContributionKey, super::ExtensionContributionKind>,
     tasks: HashMap<TaskId, RuntimeTaskRetention>,
     subscriptions: HashMap<SubscriptionId, RuntimeSubscriptionRetention>,
 }
@@ -381,7 +379,7 @@ impl ExtensionSession {
     fn new(origin: CodeOrigin, capabilities: &[CapabilityContribution], timeout: Duration) -> Self {
         let required = capabilities
             .iter()
-            .map(|capability| (capability.contribution, capability.kind))
+            .map(|capability| (capability.local_key, capability.kind))
             .collect::<BTreeMap<_, _>>();
         let state = if required.is_empty() {
             ExtensionSessionState::Active
@@ -429,7 +427,7 @@ fn extension_activation_deadline(timeout: Duration) -> Instant {
 #[derive(Debug, Clone)]
 pub(crate) struct ActivatedCapabilities {
     owner: OwnerId,
-    bindings: BTreeMap<ContributionId, CapabilityBinding>,
+    bindings: BTreeMap<LocalContributionKey, CapabilityBinding>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -676,9 +674,9 @@ impl ExtensionLedger {
             .required
             .keys()
             .copied()
-            .filter(|contribution| {
+            .filter(|local_key| {
                 !matches!(
-                    activated.and_then(|activated| activated.bindings.get(contribution)),
+                    activated.and_then(|activated| activated.bindings.get(local_key)),
                     Some(CapabilityBinding::Handler(_))
                         | Some(CapabilityBinding::Task(_))
                         | Some(CapabilityBinding::Subscription(_))
@@ -729,7 +727,7 @@ impl ExtensionLedger {
         &mut self,
         extension: ExtensionId,
         origin: crate::owner::CodeOrigin,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         kind: super::ExtensionContributionKind,
     ) -> Result<(), ExtensionError> {
         self.begin_activation(extension, origin, Instant::now())?;
@@ -742,11 +740,11 @@ impl ExtensionLedger {
         let declared = record
             .capabilities
             .iter()
-            .any(|capability| capability.contribution == contribution && capability.kind == kind);
+            .any(|capability| capability.local_key == local_key && capability.kind == kind);
         if !declared {
             return Err(ExtensionError::CapabilityNotDeclared {
                 extension,
-                contribution,
+                local_key,
                 kind,
             });
         }
@@ -762,15 +760,15 @@ impl ExtensionLedger {
         if activated.owner != owner {
             return Err(ExtensionError::StaleActivation { extension });
         }
-        if activated.bindings.contains_key(&contribution) {
+        if activated.bindings.contains_key(&local_key) {
             return Err(ExtensionError::CapabilityAlreadyActivated {
                 extension,
-                contribution,
+                local_key,
             });
         }
         activated
             .bindings
-            .insert(contribution, CapabilityBinding::Reserved(kind));
+            .insert(local_key, CapabilityBinding::Reserved(kind));
         Ok(())
     }
 
@@ -778,13 +776,13 @@ impl ExtensionLedger {
         &mut self,
         extension: ExtensionId,
         origin: crate::owner::CodeOrigin,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         handler: HandlerId,
     ) -> Result<(), ExtensionError> {
         self.bind_runtime_capability(
             extension,
             origin,
-            contribution,
+            local_key,
             CapabilityBinding::Handler(handler),
         )
     }
@@ -793,16 +791,11 @@ impl ExtensionLedger {
         &mut self,
         extension: ExtensionId,
         origin: crate::owner::CodeOrigin,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         task: TaskId,
         retention: RuntimeTaskRetention,
     ) -> Result<(), ExtensionError> {
-        self.bind_runtime_capability(
-            extension,
-            origin,
-            contribution,
-            CapabilityBinding::Task(task),
-        )?;
+        self.bind_runtime_capability(extension, origin, local_key, CapabilityBinding::Task(task))?;
         let session = self
             .sessions
             .get_mut(&extension)
@@ -817,14 +810,14 @@ impl ExtensionLedger {
         &mut self,
         extension: ExtensionId,
         origin: crate::owner::CodeOrigin,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         subscription: SubscriptionId,
         retention: RuntimeSubscriptionRetention,
     ) -> Result<(), ExtensionError> {
         self.bind_runtime_capability(
             extension,
             origin,
-            contribution,
+            local_key,
             CapabilityBinding::Subscription(subscription),
         )?;
         let session = self
@@ -841,26 +834,26 @@ impl ExtensionLedger {
         &mut self,
         extension: ExtensionId,
         origin: crate::owner::CodeOrigin,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         binding: CapabilityBinding,
     ) -> Result<(), ExtensionError> {
         let activated = self.live.activated_capabilities.get_mut(&extension).ok_or(
             ExtensionError::CapabilityNotReserved {
                 extension,
-                contribution,
+                local_key,
             },
         )?;
         if activated.owner != origin.owner() {
             return Err(ExtensionError::StaleActivation { extension });
         }
-        bind_capability(activated, extension, contribution, binding.kind(), binding)
+        bind_capability(activated, extension, local_key, binding.kind(), binding)
     }
 
     pub(crate) fn release_unbound_capability(
         &mut self,
         extension: ExtensionId,
         origin: crate::owner::CodeOrigin,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
     ) {
         let remove_extension = self
             .live
@@ -871,10 +864,10 @@ impl ExtensionLedger {
                     return false;
                 }
                 if matches!(
-                    activated.bindings.get(&contribution),
+                    activated.bindings.get(&local_key),
                     Some(CapabilityBinding::Reserved(_))
                 ) {
-                    activated.bindings.remove(&contribution);
+                    activated.bindings.remove(&local_key);
                 }
                 activated.bindings.is_empty()
             });
@@ -911,14 +904,11 @@ impl ExtensionLedger {
             .activated_capabilities
             .iter()
             .find_map(|(extension, activated)| {
-                activated
-                    .bindings
-                    .iter()
-                    .find_map(|(contribution, binding)| {
-                        matches(*binding).then_some((*extension, *contribution))
-                    })
+                activated.bindings.iter().find_map(|(local_key, binding)| {
+                    matches(*binding).then_some((*extension, *local_key))
+                })
             });
-        let Some((extension, contribution)) = found else {
+        let Some((extension, local_key)) = found else {
             return;
         };
         let remove_extension = self
@@ -926,7 +916,7 @@ impl ExtensionLedger {
             .activated_capabilities
             .get_mut(&extension)
             .is_some_and(|activated| {
-                activated.bindings.remove(&contribution);
+                activated.bindings.remove(&local_key);
                 activated.bindings.is_empty()
             });
         if remove_extension {
@@ -952,22 +942,22 @@ impl ExtensionLedger {
 fn bind_capability(
     activated: &mut ActivatedCapabilities,
     extension: ExtensionId,
-    contribution: ContributionId,
+    local_key: LocalContributionKey,
     expected: super::ExtensionContributionKind,
     binding: CapabilityBinding,
 ) -> Result<(), ExtensionError> {
     let reserved =
         activated
             .bindings
-            .get_mut(&contribution)
+            .get_mut(&local_key)
             .ok_or(ExtensionError::CapabilityNotReserved {
                 extension,
-                contribution,
+                local_key,
             })?;
     if *reserved != CapabilityBinding::Reserved(expected) {
         return Err(ExtensionError::CapabilityAlreadyActivated {
             extension,
-            contribution,
+            local_key,
         });
     }
     *reserved = binding;
@@ -1009,7 +999,7 @@ impl std::fmt::Debug for ExtensionGraphFingerprint {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtensionCommand {
     provider: ExtensionId,
-    contribution: ContributionId,
+    local_key: LocalContributionKey,
     command: CommandId,
     metadata: CommandMeta,
 }
@@ -1019,8 +1009,8 @@ impl ExtensionCommand {
         self.provider
     }
 
-    pub const fn contribution(&self) -> ContributionId {
-        self.contribution
+    pub const fn local_key(&self) -> LocalContributionKey {
+        self.local_key
     }
 
     pub fn command(&self) -> &CommandId {
@@ -1035,7 +1025,7 @@ impl ExtensionCommand {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtensionKeymapEntry {
     provider: ExtensionId,
-    contribution: ContributionId,
+    local_key: LocalContributionKey,
     binding: Binding,
     mode: super::ContributionMode,
 }
@@ -1045,8 +1035,8 @@ impl ExtensionKeymapEntry {
         self.provider
     }
 
-    pub const fn contribution(&self) -> ContributionId {
-        self.contribution
+    pub const fn local_key(&self) -> LocalContributionKey {
+        self.local_key
     }
 
     pub fn binding(&self) -> &Binding {
@@ -1057,7 +1047,7 @@ impl ExtensionKeymapEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtensionMenuEntry {
     provider: ExtensionId,
-    contribution: ContributionId,
+    local_key: LocalContributionKey,
     menu: Menu,
     mode: super::ContributionMode,
 }
@@ -1067,8 +1057,8 @@ impl ExtensionMenuEntry {
         self.provider
     }
 
-    pub const fn contribution(&self) -> ContributionId {
-        self.contribution
+    pub const fn local_key(&self) -> LocalContributionKey {
+        self.local_key
     }
 
     pub fn menu(&self) -> &Menu {
@@ -1171,7 +1161,10 @@ pub enum ExtensionConflictIdentity {
         point: ExtensionPointId,
         target: ExtensionScopeTarget,
     },
-    Contribution(ContributionId),
+    LocalContribution {
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+    },
 }
 
 /// Complete validation or destructive-boundary failure for one Extension transaction.
@@ -1254,28 +1247,28 @@ pub enum ExtensionError {
     StaleActivation { extension: ExtensionId },
     #[error("Extension {extension} activation exceeded its runtime-owned deadline")]
     ActivationDeadlineExceeded { extension: ExtensionId },
-    #[error("Extension {extension} did not declare {kind:?} capability {contribution}")]
+    #[error("Extension {extension} did not declare {kind:?} capability {local_key}")]
     CapabilityNotDeclared {
         extension: ExtensionId,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         kind: super::ExtensionContributionKind,
     },
-    #[error("Extension {extension} capability {contribution} is already active")]
+    #[error("Extension {extension} capability {local_key} is already active")]
     CapabilityAlreadyActivated {
         extension: ExtensionId,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
     },
-    #[error("Extension {extension} capability {contribution} has no pending reservation")]
+    #[error("Extension {extension} capability {local_key} has no pending reservation")]
     CapabilityNotReserved {
         extension: ExtensionId,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
     },
     #[error(
         "Extension {extension} required activation is incomplete; pending contributions: {pending:?}"
     )]
     RequiredActivationIncomplete {
         extension: ExtensionId,
-        pending: Vec<ContributionId>,
+        pending: Vec<LocalContributionKey>,
     },
     #[error("Extension graph mutation is blocked by pending required activation: {extensions:?}")]
     RequiredActivationPending { extensions: Vec<ExtensionId> },

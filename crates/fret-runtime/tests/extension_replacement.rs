@@ -6,18 +6,18 @@ mod support;
 use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
 use fret_runtime::resource::ResourceMigrationError;
 use fret_runtime::{
-    Application, ContributionId, Extension, ExtensionContributionKind, ExtensionError, ExtensionId,
+    Application, Extension, ExtensionContributionKind, ExtensionError, ExtensionId,
     ExtensionManifest, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason,
-    ExtensionScopeTarget, ExtensionVersion, Resource, ResourceId, ResourceRetention,
-    ResourceSchema, ResourceScopes,
+    ExtensionScopeTarget, ExtensionVersion, LocalContributionKey, Resource, ResourceId,
+    ResourceRetention, ResourceSchema, ResourceScopes,
 };
 
 const EXTENSION_A: ExtensionId = ExtensionId::from_u128(0xa);
 const EXTENSION_B: ExtensionId = ExtensionId::from_u128(0xb);
 const EXTENSION_C: ExtensionId = ExtensionId::from_u128(0xc);
 const MISSING_EXTENSION: ExtensionId = ExtensionId::from_u128(0xffff);
-const RESOURCE_CONTRIBUTION: ContributionId = ContributionId::from_u128(0x401);
-const HANDLER_CONTRIBUTION: ContributionId = ContributionId::from_u128(0x404);
+const RESOURCE_CONTRIBUTION: LocalContributionKey = LocalContributionKey::from_u128(0x401);
+const HANDLER_CONTRIBUTION: LocalContributionKey = LocalContributionKey::from_u128(0x404);
 const COUNTER: Resource<Counter> = Resource::new(
     ResourceId::from_u128(0x402),
     "replacement-counter",

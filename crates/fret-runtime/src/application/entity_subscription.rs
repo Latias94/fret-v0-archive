@@ -2,7 +2,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use crate::census::CodeCarrierKind;
 use crate::entity::{EntityError, EntityId, EntityUpdateAdmission};
-use crate::extension::{ContributionId, ExtensionId};
+use crate::extension::{ExtensionId, LocalContributionKey};
 use crate::owner::CodeOrigin;
 use crate::restart::RuntimeRestartReason;
 use crate::subscription::source::{
@@ -28,7 +28,7 @@ impl Application {
     pub(crate) fn start_extension_subscription<S, C>(
         &mut self,
         extension: ExtensionId,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         origin: CodeOrigin,
         label: &'static str,
         source: S,
@@ -67,7 +67,7 @@ impl Application {
                     carrier,
                     label,
                     extension,
-                    contribution,
+                    local_key,
                     descriptor,
                     route,
                 },
@@ -127,7 +127,7 @@ impl Application {
     pub(crate) fn start_entity_subscription<V, S, C>(
         &mut self,
         entity: EntityId,
-        origin: CodeOrigin,
+        execution_origin: CodeOrigin,
         label: &'static str,
         source: S,
         callback: C,
@@ -152,32 +152,29 @@ impl Application {
 
         // Every process-lifetime admission succeeds before owner/code-bearing state is registered.
         self.require_user_dispatch_open()?;
-        self.validate_origin(origin)?;
-        if self.entity_origin(entity)? != origin {
-            return Err(EntityError::Stale { entity }.into());
-        }
+        let target = self.bind_entity_work_target(entity, execution_origin)?;
 
-        let carrier =
-            self.inner
-                .register_carrier(origin, CodeCarrierKind::ExternalRegistration, label);
-        let route = EntitySubscriptionRoute::new::<V, S, C>(entity, callback);
+        let carrier = self.inner.register_carrier(
+            execution_origin,
+            CodeCarrierKind::ExternalRegistration,
+            label,
+        );
+        let route = EntitySubscriptionRoute::new::<V, S, C>(target, execution_origin, callback);
         let (subscription, ticket, inbox) = self
             .inner
             .subscriptions
             .borrow_mut()
             .register_managed_entity_source(
                 ManagedEntitySourceRegistration {
-                    origin,
                     carrier,
                     label,
-                    target: entity,
                     descriptor,
                     route,
                 },
                 |subscription| {
                     self.inner.entity_source_events.create_inbox(
                         subscription,
-                        origin,
+                        execution_origin,
                         source_permit,
                     )
                 },
@@ -193,10 +190,10 @@ impl Application {
                     SourceFailurePhase::Activation,
                     "the source returned an activation receipt for another Subscription",
                 );
-                self.inner.poison_owner(origin.owner());
+                self.inner.poison_owner(execution_origin.owner());
                 self.inner
                     .request_restart(RuntimeRestartReason::SubscriptionDriverFailed {
-                        owner: origin.owner(),
+                        owner: execution_origin.owner(),
                         subscription: subscription.id(),
                     });
                 Err(SourceActivationError::new(
@@ -216,10 +213,10 @@ impl Application {
                     SourceFailurePhase::Activation,
                     "the source activator panicked",
                 );
-                self.inner.poison_owner(origin.owner());
+                self.inner.poison_owner(execution_origin.owner());
                 self.inner
                     .request_restart(RuntimeRestartReason::SubscriptionDriverFailed {
-                        owner: origin.owner(),
+                        owner: execution_origin.owner(),
                         subscription: subscription.id(),
                     });
                 resume_unwind(panic)
@@ -296,11 +293,14 @@ impl Application {
                     }
                     continue;
                 }
-                match self.inner.entity_update_admission(head.target, head.origin) {
+                match self
+                    .inner
+                    .entity_update_admission(head.target.entity(), head.target.origin())
+                {
                     EntityUpdateAdmission::Busy => {
                         self.inner
                             .entity_source_events
-                            .defer(head.target, &head.inbox);
+                            .defer(head.target.entity(), &head.inbox);
                         continue;
                     }
                     EntityUpdateAdmission::Gone => {

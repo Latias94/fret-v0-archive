@@ -155,16 +155,16 @@ pub use execution::{
     InboxDrainRegistry, Runnable,
 };
 pub use extension::{
-    Cascade, ContributionId, ContributionMode, EXTENSION_RUNTIME_CONTRACT_VERSION, Extension,
-    ExtensionActivation, ExtensionActivationCx, ExtensionActivationError, ExtensionCommand,
-    ExtensionCommit, ExtensionConflictIdentity, ExtensionContributionDeclaration,
-    ExtensionContributionKind, ExtensionDependency, ExtensionError, ExtensionGraphFingerprint,
-    ExtensionId, ExtensionKeymapEntry, ExtensionManifest, ExtensionManifestError,
-    ExtensionMenuEntry, ExtensionMigrationFailurePhase, ExtensionPoint, ExtensionPointCardinality,
+    Cascade, ContributionMode, EXTENSION_RUNTIME_CONTRACT_VERSION, Extension, ExtensionActivation,
+    ExtensionActivationCx, ExtensionActivationError, ExtensionCommand, ExtensionCommit,
+    ExtensionConflictIdentity, ExtensionContributionDeclaration, ExtensionContributionKind,
+    ExtensionDependency, ExtensionError, ExtensionGraphFingerprint, ExtensionId,
+    ExtensionKeymapEntry, ExtensionManifest, ExtensionManifestError, ExtensionMenuEntry,
+    ExtensionMigrationFailurePhase, ExtensionPoint, ExtensionPointCardinality,
     ExtensionPointDecodeError, ExtensionPointEntry, ExtensionPointError, ExtensionPointId,
     ExtensionPointOrdering, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason,
     ExtensionScopeTarget, ExtensionStageError, ExtensionTransaction, ExtensionVersion,
-    ExtensionVersionReq, RejectedExtensions, RejectedResourceContribution,
+    ExtensionVersionReq, LocalContributionKey, RejectedExtensions, RejectedResourceContribution,
 };
 pub use font_bootstrap::{
     FontCatalogUpdate, FontFamilyDefaultsPolicy, apply_font_catalog_update,

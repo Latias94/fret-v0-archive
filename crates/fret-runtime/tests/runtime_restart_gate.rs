@@ -4,18 +4,19 @@ use std::rc::Rc;
 use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
 use fret_runtime::resource::{ScopeKey, ScopeKind};
 use fret_runtime::{
-    Application, CommandId, ContributionId, ContributionMode, Effect, Extension, ExtensionError,
-    ExtensionId, ExtensionManifest, ExtensionPoint, ExtensionPointCardinality, ExtensionPointId,
-    ExtensionRegistrar, ExtensionScopeTarget, ExtensionVersion, Resource, ResourceId,
-    ResourceRetention, ResourceSchema, ResourceScopes, RuntimeEntryError, UserDispatchError,
+    Application, CommandId, ContributionMode, Effect, Extension, ExtensionError, ExtensionId,
+    ExtensionManifest, ExtensionPoint, ExtensionPointCardinality, ExtensionPointId,
+    ExtensionRegistrar, ExtensionScopeTarget, ExtensionVersion, LocalContributionKey, Resource,
+    ResourceId, ResourceRetention, ResourceSchema, ResourceScopes, RuntimeEntryError,
+    UserDispatchError,
 };
 use serde::{Deserialize, Serialize};
 
 const EXTENSION: ExtensionId = ExtensionId::from_u128(0x701);
-const POINT_DECLARATION: ContributionId = ContributionId::from_u128(0x702);
-const POINT_ENTRY: ContributionId = ContributionId::from_u128(0x703);
+const POINT_DECLARATION: LocalContributionKey = LocalContributionKey::from_u128(0x702);
+const POINT_ENTRY: LocalContributionKey = LocalContributionKey::from_u128(0x703);
 const RESTART_EXTENSION: ExtensionId = ExtensionId::from_u128(0x70b);
-const RESTART_HANDLER: ContributionId = ContributionId::from_u128(0x70c);
+const RESTART_HANDLER: LocalContributionKey = LocalContributionKey::from_u128(0x70c);
 const RESOURCE: Resource<u32> = Resource::new(
     ResourceId::from_u128(0x704),
     "restart-gate-resource",

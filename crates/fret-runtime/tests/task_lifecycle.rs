@@ -545,7 +545,7 @@ fn finite_quiescence_deadline_is_visible_to_the_host_scheduler() {
 fn task_from_an_extension_requires_an_activation_capability() {
     let mut app = Application::new();
     let extension = fret_runtime::ExtensionId::from_u128(0xA1);
-    let contribution = fret_runtime::ContributionId::from_u128(0xA2);
+    let contribution = fret_runtime::LocalContributionKey::from_u128(0xA2);
     let mut registrar =
         fret_runtime::ExtensionRegistrar::new(fret_runtime::ExtensionManifest::new(
             extension,
@@ -577,7 +577,7 @@ fn task_from_an_extension_requires_an_activation_capability() {
 fn extension_session_retains_a_dropped_task_handle_until_uninstall() {
     let mut app = Application::new();
     let extension = fret_runtime::ExtensionId::from_u128(0xA3);
-    let contribution = fret_runtime::ContributionId::from_u128(0xA4);
+    let contribution = fret_runtime::LocalContributionKey::from_u128(0xA4);
     let mut registrar =
         fret_runtime::ExtensionRegistrar::new(fret_runtime::ExtensionManifest::new(
             extension,

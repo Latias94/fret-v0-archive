@@ -5,8 +5,8 @@ use std::sync::Arc;
 use slotmap::SlotMap;
 
 use crate::census::CarrierId;
-use crate::entity::EntityId;
-use crate::extension::{ContributionId, ExtensionId};
+use crate::entity::EntityWorkTarget;
+use crate::extension::{ExtensionId, LocalContributionKey};
 use crate::owner::{CodeOrigin, OwnerId, RuntimeId};
 use crate::task_group::QuiescenceDeadline;
 
@@ -23,6 +23,7 @@ use super::{
 
 pub(crate) struct SubscriptionRecord {
     pub(crate) id: SubscriptionId,
+    /// Origin of the executable decoder, callback, source adapter, and drop glue.
     pub(crate) origin: CodeOrigin,
     pub(crate) carrier: CarrierId,
     pub(crate) label: &'static str,
@@ -34,7 +35,7 @@ pub(crate) struct SubscriptionRecord {
 
 pub(crate) struct ExtensionSubscriptionState {
     pub(crate) extension: ExtensionId,
-    pub(crate) contribution: ContributionId,
+    pub(crate) local_key: LocalContributionKey,
     pub(crate) descriptor: SourceDescriptor,
     pub(crate) inbox: Arc<EntitySourceInbox>,
     pub(crate) route: Option<ExtensionSubscriptionRoute>,
@@ -42,7 +43,7 @@ pub(crate) struct ExtensionSubscriptionState {
 
 pub(crate) struct EntitySubscriptionEventHead {
     pub(crate) origin: CodeOrigin,
-    pub(crate) target: EntityId,
+    pub(crate) target: EntityWorkTarget,
     pub(crate) inbox: Arc<EntitySourceInbox>,
 }
 
@@ -67,10 +68,8 @@ pub(crate) struct TakenExtensionSubscriptionRoute {
 
 /// One atomic registration request for an Entity-owned managed source.
 pub(crate) struct ManagedEntitySourceRegistration {
-    pub(crate) origin: CodeOrigin,
     pub(crate) carrier: CarrierId,
     pub(crate) label: &'static str,
-    pub(crate) target: EntityId,
     pub(crate) descriptor: SourceDescriptor,
     pub(crate) route: EntitySubscriptionRoute,
 }
@@ -81,7 +80,7 @@ pub(crate) struct ManagedExtensionSourceRegistration {
     pub(crate) carrier: CarrierId,
     pub(crate) label: &'static str,
     pub(crate) extension: ExtensionId,
-    pub(crate) contribution: ContributionId,
+    pub(crate) local_key: LocalContributionKey,
     pub(crate) descriptor: SourceDescriptor,
     pub(crate) route: ExtensionSubscriptionRoute,
 }
@@ -126,14 +125,14 @@ impl SubscriptionRecord {
         let failure = self.control.source_failure()?;
         let (target, descriptor) = if let Some(entity) = self.entity.as_ref() {
             (
-                SourceFailureTarget::entity(entity.target, self.label),
+                SourceFailureTarget::entity(entity.target(), self.label),
                 &entity.descriptor,
             )
         } else if let Some(extension) = self.extension.as_ref() {
             (
                 SourceFailureTarget::extension(
                     extension.extension,
-                    extension.contribution,
+                    extension.local_key,
                     self.label,
                 ),
                 &extension.descriptor,
@@ -178,7 +177,8 @@ impl SubscriptionRecord {
 pub(crate) struct SubscriptionRegistry {
     runtime: RuntimeId,
     subscriptions: SlotMap<SubscriptionSlot, SubscriptionRecord>,
-    by_owner: HashMap<OwnerId, HashSet<SubscriptionSlot>>,
+    by_execution_owner: HashMap<OwnerId, HashSet<SubscriptionSlot>>,
+    by_target_owner: HashMap<OwnerId, HashSet<SubscriptionSlot>>,
 }
 
 impl SubscriptionRegistry {
@@ -186,7 +186,8 @@ impl SubscriptionRegistry {
         Self {
             runtime,
             subscriptions: SlotMap::with_key(),
-            by_owner: HashMap::new(),
+            by_execution_owner: HashMap::new(),
+            by_target_owner: HashMap::new(),
         }
     }
 
@@ -230,14 +231,13 @@ impl SubscriptionRegistry {
         create_inbox: impl FnOnce(SubscriptionId) -> Arc<EntitySourceInbox>,
     ) -> (Subscription, SubscriptionTicket, Arc<EntitySourceInbox>) {
         let ManagedEntitySourceRegistration {
-            origin,
             carrier,
             label,
-            target,
             descriptor,
             route,
         } = registration;
-        debug_assert_eq!(route.target(), target);
+        let origin = route.execution_origin();
+        let target = route.target_binding();
         let (subscription, ticket) =
             self.register_with_state(origin, carrier, label, move |subscription| {
                 let capability = ManagedSubscriptionCapability { subscription };
@@ -270,7 +270,7 @@ impl SubscriptionRegistry {
             carrier,
             label,
             extension,
-            contribution,
+            local_key,
             descriptor,
             route,
         } = registration;
@@ -283,7 +283,7 @@ impl SubscriptionRegistry {
                     None,
                     Some(ExtensionSubscriptionState {
                         extension,
-                        contribution,
+                        local_key,
                         descriptor,
                         inbox,
                         route: Some(route),
@@ -335,10 +335,21 @@ impl SubscriptionRegistry {
                 control: control.clone(),
             }
         });
-        self.by_owner
+        self.by_execution_owner
             .entry(origin.owner())
             .or_default()
             .insert(slot);
+        if let Some(target) = self.subscriptions.get(slot).and_then(|record| {
+            record
+                .entity
+                .as_ref()
+                .map(EntitySubscriptionState::target_binding)
+        }) {
+            self.by_target_owner
+                .entry(target.origin().owner())
+                .or_default()
+                .insert(slot);
+        }
         let id = SubscriptionId::new(self.runtime, slot);
         (
             Subscription {
@@ -400,7 +411,7 @@ impl SubscriptionRegistry {
         let entity = record.entity.as_ref()?;
         Some(EntitySubscriptionEventHead {
             origin: record.origin,
-            target: entity.target(),
+            target: entity.target_binding(),
             inbox: entity.inbox.clone(),
         })
     }
@@ -516,26 +527,19 @@ impl SubscriptionRegistry {
     }
 
     pub(crate) fn begin_close_owners(&self, owners: &[OwnerId], deadline: QuiescenceDeadline) {
-        for owner in owners {
-            let Some(slots) = self.by_owner.get(owner) else {
-                continue;
-            };
-            for slot in slots {
-                if let Some(subscription) = self.subscriptions.get(*slot) {
-                    subscription.control.begin_close(deadline);
-                }
+        for slot in self.slots_for_owners(owners) {
+            if let Some(subscription) = self.subscriptions.get(slot) {
+                subscription.control.begin_close(deadline);
             }
         }
     }
 
     pub(crate) fn ids_for_owners(&self, owners: &[OwnerId]) -> Vec<SubscriptionId> {
-        owners
-            .iter()
-            .filter_map(|owner| self.by_owner.get(owner))
-            .flat_map(|slots| slots.iter())
+        self.slots_for_owners(owners)
+            .into_iter()
             .filter_map(|slot| {
                 self.subscriptions
-                    .get(*slot)
+                    .get(slot)
                     .map(|subscription| subscription.id)
             })
             .collect()
@@ -576,24 +580,54 @@ impl SubscriptionRegistry {
             return None;
         }
         let record = self.subscriptions.remove(id.slot)?;
-        let remove_owner = self
-            .by_owner
+        let remove_execution_owner = self
+            .by_execution_owner
             .get_mut(&record.origin.owner())
             .is_some_and(|slots| {
                 slots.remove(&id.slot);
                 slots.is_empty()
             });
-        if remove_owner {
-            self.by_owner.remove(&record.origin.owner());
+        if remove_execution_owner {
+            self.by_execution_owner.remove(&record.origin.owner());
+        }
+        if let Some(target) = record
+            .entity
+            .as_ref()
+            .map(EntitySubscriptionState::target_binding)
+        {
+            let remove_target_owner = self
+                .by_target_owner
+                .get_mut(&target.origin().owner())
+                .is_some_and(|slots| {
+                    slots.remove(&id.slot);
+                    slots.is_empty()
+                });
+            if remove_target_owner {
+                self.by_target_owner.remove(&target.origin().owner());
+            }
         }
         Some(record)
     }
 
     pub(crate) fn remove_all(&mut self) -> Vec<SubscriptionRecord> {
-        self.by_owner.clear();
+        self.by_execution_owner.clear();
+        self.by_target_owner.clear();
         self.subscriptions
             .drain()
             .map(|(_, record)| record)
             .collect()
+    }
+
+    fn slots_for_owners(&self, owners: &[OwnerId]) -> HashSet<SubscriptionSlot> {
+        let mut slots = HashSet::new();
+        for owner in owners {
+            if let Some(owned) = self.by_execution_owner.get(owner) {
+                slots.extend(owned.iter().copied());
+            }
+            if let Some(targeted) = self.by_target_owner.get(owner) {
+                slots.extend(targeted.iter().copied());
+            }
+        }
+        slots
     }
 }

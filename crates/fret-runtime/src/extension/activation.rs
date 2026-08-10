@@ -9,7 +9,7 @@ use crate::subscription::source::Source;
 use crate::subscription::{Subscription, SubscriptionError, SubscriptionId};
 use crate::task::{Task, TaskError, TaskId, TaskTicket, dispose_panic_payload};
 
-use super::{ContributionId, ExtensionContributionKind, ExtensionError, ExtensionId};
+use super::{ExtensionContributionKind, ExtensionError, ExtensionId, LocalContributionKey};
 
 /// A capability for activating one exact committed Extension generation.
 ///
@@ -76,7 +76,7 @@ enum ActivatedRuntimeCapability {
 impl ExtensionActivationCx<'_> {
     pub fn register_handler(
         &mut self,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         route: HandlerRoute,
         handler: impl for<'a> FnMut(&mut HandlerCx<'a>) + 'static,
     ) -> Result<HandlerId, ExtensionActivationError> {
@@ -87,7 +87,7 @@ impl ExtensionActivationCx<'_> {
             .claim_capability(
                 self.extension,
                 self.origin,
-                contribution,
+                local_key,
                 ExtensionContributionKind::Handler,
             )?;
 
@@ -98,14 +98,14 @@ impl ExtensionActivationCx<'_> {
                         .runtime()
                         .extensions
                         .borrow_mut()
-                        .bind_handler_capability(self.extension, self.origin, contribution, handler)
+                        .bind_handler_capability(self.extension, self.origin, local_key, handler)
                 };
                 if let Err(error) = binding {
                     self.app
                         .runtime()
                         .extensions
                         .borrow_mut()
-                        .release_unbound_capability(self.extension, self.origin, contribution);
+                        .release_unbound_capability(self.extension, self.origin, local_key);
                     let _ = self.app.unregister_handler_from(handler);
                     return Err(error.into());
                 }
@@ -118,7 +118,7 @@ impl ExtensionActivationCx<'_> {
                     .runtime()
                     .extensions
                     .borrow_mut()
-                    .release_unbound_capability(self.extension, self.origin, contribution);
+                    .release_unbound_capability(self.extension, self.origin, local_key);
                 Err(error.into())
             }
         }
@@ -126,7 +126,7 @@ impl ExtensionActivationCx<'_> {
 
     pub fn register_task<T: Send + 'static>(
         &mut self,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         label: &'static str,
     ) -> Result<(Task, TaskTicket<T>), ExtensionActivationError> {
         self.app
@@ -136,7 +136,7 @@ impl ExtensionActivationCx<'_> {
             .claim_capability(
                 self.extension,
                 self.origin,
-                contribution,
+                local_key,
                 ExtensionContributionKind::Task,
             )?;
 
@@ -147,7 +147,7 @@ impl ExtensionActivationCx<'_> {
                     .runtime()
                     .extensions
                     .borrow_mut()
-                    .release_unbound_capability(self.extension, self.origin, contribution);
+                    .release_unbound_capability(self.extension, self.origin, local_key);
                 return Err(error.into());
             }
         };
@@ -157,19 +157,13 @@ impl ExtensionActivationCx<'_> {
             .runtime()
             .extensions
             .borrow_mut()
-            .bind_task_capability(
-                self.extension,
-                self.origin,
-                contribution,
-                task.id(),
-                retention,
-            );
+            .bind_task_capability(self.extension, self.origin, local_key, task.id(), retention);
         if let Err(error) = binding {
             self.app
                 .runtime()
                 .extensions
                 .borrow_mut()
-                .release_unbound_capability(self.extension, self.origin, contribution);
+                .release_unbound_capability(self.extension, self.origin, local_key);
             task.cancel();
             drop(ticket);
             drop(task);
@@ -183,7 +177,7 @@ impl ExtensionActivationCx<'_> {
 
     pub fn register_subscription<S, C>(
         &mut self,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         label: &'static str,
         source: S,
         callback: C,
@@ -199,13 +193,13 @@ impl ExtensionActivationCx<'_> {
             .claim_capability(
                 self.extension,
                 self.origin,
-                contribution,
+                local_key,
                 ExtensionContributionKind::Subscription,
             )?;
 
         let subscription = match self.app.start_extension_subscription(
             self.extension,
-            contribution,
+            local_key,
             self.origin,
             label,
             source,
@@ -217,7 +211,7 @@ impl ExtensionActivationCx<'_> {
                     .runtime()
                     .extensions
                     .borrow_mut()
-                    .release_unbound_capability(self.extension, self.origin, contribution);
+                    .release_unbound_capability(self.extension, self.origin, local_key);
                 return Err(error.into());
             }
         };
@@ -230,7 +224,7 @@ impl ExtensionActivationCx<'_> {
             .bind_subscription_capability(
                 self.extension,
                 self.origin,
-                contribution,
+                local_key,
                 subscription.id(),
                 retention,
             );
@@ -239,7 +233,7 @@ impl ExtensionActivationCx<'_> {
                 .runtime()
                 .extensions
                 .borrow_mut()
-                .release_unbound_capability(self.extension, self.origin, contribution);
+                .release_unbound_capability(self.extension, self.origin, local_key);
             subscription.cancel();
             drop(subscription);
             let _ = self.app.poll_async_work();
@@ -253,7 +247,7 @@ impl ExtensionActivationCx<'_> {
     #[cfg(test)]
     pub(crate) fn register_subscription_ticket_for_test(
         &mut self,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         label: &'static str,
     ) -> Result<(Subscription, SubscriptionTicket), ExtensionActivationError> {
         self.app
@@ -263,7 +257,7 @@ impl ExtensionActivationCx<'_> {
             .claim_capability(
                 self.extension,
                 self.origin,
-                contribution,
+                local_key,
                 ExtensionContributionKind::Subscription,
             )?;
 
@@ -274,7 +268,7 @@ impl ExtensionActivationCx<'_> {
                     .runtime()
                     .extensions
                     .borrow_mut()
-                    .release_unbound_capability(self.extension, self.origin, contribution);
+                    .release_unbound_capability(self.extension, self.origin, local_key);
                 return Err(error.into());
             }
         };
@@ -287,7 +281,7 @@ impl ExtensionActivationCx<'_> {
             .bind_subscription_capability(
                 self.extension,
                 self.origin,
-                contribution,
+                local_key,
                 subscription.id(),
                 retention,
             );
@@ -296,7 +290,7 @@ impl ExtensionActivationCx<'_> {
                 .runtime()
                 .extensions
                 .borrow_mut()
-                .release_unbound_capability(self.extension, self.origin, contribution);
+                .release_unbound_capability(self.extension, self.origin, local_key);
             subscription.cancel();
             drop(ticket);
             drop(subscription);

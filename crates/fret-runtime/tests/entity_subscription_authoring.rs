@@ -14,6 +14,7 @@ use fret_runtime::execution::{
     FutureSpawnRejected, FutureSpawner, LocalDriver, LocalDriverPermit, Runnable, SendDriver,
     SendDriverPermit,
 };
+use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
 use fret_runtime::owner::OwnerState;
 use fret_runtime::restart::RuntimeRestartReason;
 use fret_runtime::subscription::source::{
@@ -21,11 +22,11 @@ use fret_runtime::subscription::source::{
     SourceDecodeError, SourceDriverKind, SourceFailurePhase, SourceFailureTarget, SourceKindId,
     SourceReceiver, SourceSubmitError, SourceSubmitErrorKind, byte_channel,
 };
-use fret_runtime::subscription::{Subscription, SubscriptionUnregisterError};
+use fret_runtime::subscription::{Subscription, SubscriptionError, SubscriptionUnregisterError};
 use fret_runtime::task::Task;
 use fret_runtime::{
-    ContributionId, Dispatcher, ExecCapabilities, ExtensionContributionKind, ExtensionId,
-    ExtensionManifest, ExtensionRegistrar, ExtensionVersion,
+    Dispatcher, Entity, ExecCapabilities, ExtensionContributionKind, ExtensionId,
+    ExtensionManifest, ExtensionRegistrar, ExtensionVersion, LocalContributionKey,
 };
 
 const TEST_SOURCE_KIND: SourceKindId =
@@ -284,6 +285,266 @@ unsafe impl Source for DecodeThenUnregisterFailureSource {
 struct SubscriptionState {
     values: Vec<u32>,
     subscription: Option<Subscription>,
+}
+
+#[test]
+fn extension_handler_entity_subscriptions_keep_execution_origin_and_both_close_fences() {
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let first_hub = TestSourceHub::default();
+    let second_hub = TestSourceHub::default();
+    let first = app.new_entity(SubscriptionState::default()).unwrap();
+    let second = app.new_entity(SubscriptionState::default()).unwrap();
+    let first_origin = app.entity_origin(first.id()).unwrap();
+    let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3580);
+    let contribution = LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3581);
+    let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+        extension,
+        "cross-origin-entity-subscription-extension",
+        ExtensionVersion::new(1, 0, 0),
+    ))
+    .unwrap();
+    registrar
+        .declare_owned_capability(contribution, ExtensionContributionKind::Handler)
+        .unwrap();
+    let mut commit = app.install_extension(registrar.finish()).unwrap();
+    let activation = commit.take_activation(extension).unwrap();
+    let extension_owner = activation.owner();
+    let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
+    let mut first_target = Some(first.clone());
+    let mut second_target = Some(second.clone());
+    let first_source = first_hub.source(None);
+    let second_source = second_hub.source(None);
+    let child_slot = Rc::new(RefCell::new(None::<Entity<u32>>));
+    let callback_child_slot = Rc::clone(&child_slot);
+    let mut first_source = Some(first_source);
+    let mut second_source = Some(second_source);
+    let handler = app
+        .activate_extension(activation, |cx| {
+            cx.register_handler(contribution, route, move |handler_cx| {
+                let first_source = first_source
+                    .take()
+                    .expect("the first source installs exactly once");
+                let second_source = second_source
+                    .take()
+                    .expect("the second source installs exactly once");
+                let first_target = first_target
+                    .take()
+                    .expect("the first target binds exactly once");
+                let second_target = second_target
+                    .take()
+                    .expect("the second target binds exactly once");
+                let first_child_slot = Rc::clone(&callback_child_slot);
+                handler_cx
+                    .update(&first_target, move |state, update| {
+                        state.subscription = Some(
+                            update
+                                .subscribe(
+                                    "first cross-origin Entity source",
+                                    first_source,
+                                    move |state, value, update| {
+                                        state.values.push(value);
+                                        first_child_slot
+                                            .borrow_mut()
+                                            .replace(update.try_new_entity(value).unwrap());
+                                    },
+                                )
+                                .unwrap(),
+                        );
+                    })
+                    .unwrap();
+                handler_cx
+                    .update(&second_target, move |state, update| {
+                        state.subscription = Some(
+                            update
+                                .subscribe(
+                                    "second cross-origin Entity source",
+                                    second_source,
+                                    |state, value, _update| state.values.push(value),
+                                )
+                                .unwrap(),
+                        );
+                    })
+                    .unwrap();
+            })
+        })
+        .unwrap();
+
+    assert_eq!(app.census().owner_total(extension_owner), 1);
+    app.invoke_handler(handler, route).unwrap();
+    assert_eq!(app.census().owner_total(extension_owner), 3);
+    assert_eq!(spawner.poll_drivers(), [Poll::Pending, Poll::Pending]);
+
+    first_hub.submit(11).unwrap();
+    assert!(app.poll_async_work().made_progress());
+    let child = child_slot.borrow_mut().take().unwrap();
+    assert_eq!(child.read(&app, |value| *value).unwrap(), 11);
+    let child_weak = child.downgrade();
+
+    drop(first);
+    assert!(first_hub.submit(12).is_err());
+    let outcomes = spawner.poll_drivers();
+    assert_eq!(
+        outcomes.iter().filter(|outcome| outcome.is_ready()).count(),
+        1
+    );
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|outcome| outcome.is_pending())
+            .count(),
+        1
+    );
+    assert!(app.poll_async_work().made_progress());
+    assert!(app.owner_state(first_origin.owner()).is_err());
+    assert_eq!(first_hub.unregisters.load(Ordering::SeqCst), 1);
+    assert_eq!(app.census().owner_total(extension_owner), 2);
+
+    second_hub.submit(22).unwrap();
+    assert!(app.poll_async_work().made_progress());
+    assert_eq!(
+        second.read(&app, |state| state.values.clone()).unwrap(),
+        [22]
+    );
+
+    second_hub.submit(23).unwrap();
+    let mut transaction = app.begin_uninstall_extension(extension).unwrap();
+    assert!(matches!(
+        app.poll_extension_transaction(&mut transaction),
+        Poll::Pending
+    ));
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+    assert!(app.poll_async_work().made_progress());
+    let removed = match app.poll_extension_transaction(&mut transaction) {
+        Poll::Ready(Ok(commit)) => commit,
+        other => panic!("cross-origin source exit must allow exact uninstall: {other:?}"),
+    };
+
+    assert_eq!(removed.removed(), &[extension]);
+    assert!(child_weak.upgrade().is_none());
+    assert!(child.read(&app, |_| ()).is_err());
+    assert_eq!(second_hub.unregisters.load(Ordering::SeqCst), 1);
+    assert!(
+        second
+            .read(&app, |state| {
+                state
+                    .subscription
+                    .as_ref()
+                    .is_some_and(Subscription::is_cancel_requested)
+            })
+            .unwrap()
+    );
+    assert_eq!(
+        second.read(&app, |state| state.values.clone()).unwrap(),
+        [22],
+        "queued source ingress cannot cross execution-owner close"
+    );
+    assert_eq!(app.census().owner_total(extension_owner), 0);
+    assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn unrelated_extension_domains_reject_entity_subscription_before_source_publication() {
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
+    let target_extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3582);
+    let target_local_key =
+        LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3583);
+    let execution_extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3584);
+    let execution_local_key =
+        LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3585);
+    let seed = app.new_entity(()).unwrap();
+    let target_slot = Rc::new(RefCell::new(None::<Entity<SubscriptionState>>));
+    let created_target_slot = Rc::clone(&target_slot);
+    let seed_target = seed.clone();
+    let mut target_registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+        target_extension,
+        "target-entity-extension",
+        ExtensionVersion::new(1, 0, 0),
+    ))
+    .unwrap();
+    target_registrar
+        .declare_owned_capability(target_local_key, ExtensionContributionKind::Handler)
+        .unwrap();
+    let mut target_commit = app.install_extension(target_registrar.finish()).unwrap();
+    let target_activation = target_commit.take_activation(target_extension).unwrap();
+    let target_handler = app
+        .activate_extension(target_activation, |cx| {
+            cx.register_handler(target_local_key, route, move |handler_cx| {
+                handler_cx
+                    .update(&seed_target, |_seed, update| {
+                        created_target_slot
+                            .borrow_mut()
+                            .replace(update.try_new_entity(SubscriptionState::default()).unwrap());
+                    })
+                    .unwrap();
+            })
+        })
+        .unwrap();
+    app.invoke_handler(target_handler, route).unwrap();
+    let target = target_slot.borrow_mut().take().unwrap();
+
+    let hub = TestSourceHub::default();
+    let mut execution_registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+        execution_extension,
+        "execution-source-extension",
+        ExtensionVersion::new(1, 0, 0),
+    ))
+    .unwrap();
+    execution_registrar
+        .declare_owned_capability(execution_local_key, ExtensionContributionKind::Handler)
+        .unwrap();
+    let mut execution_commit = app.install_extension(execution_registrar.finish()).unwrap();
+    let execution_activation = execution_commit
+        .take_activation(execution_extension)
+        .unwrap();
+    let execution_owner = execution_activation.owner();
+    let rejected_slot = Rc::new(RefCell::new(None::<SubscriptionError>));
+    let observed_rejection = Rc::clone(&rejected_slot);
+    let target_for_handler = target.clone();
+    let mut source = Some(hub.source(None));
+    let execution_handler = app
+        .activate_extension(execution_activation, |cx| {
+            cx.register_handler(execution_local_key, route, move |handler_cx| {
+                let source = source
+                    .take()
+                    .expect("the rejected source is attempted once");
+                let result = handler_cx
+                    .update(&target_for_handler, |_state, update| {
+                        update.subscribe(
+                            "unrelated cross-origin Entity source",
+                            source,
+                            |_state, _value, _update| {},
+                        )
+                    })
+                    .unwrap();
+                observed_rejection.borrow_mut().replace(result.unwrap_err());
+            })
+        })
+        .unwrap();
+
+    assert_eq!(app.census().owner_total(execution_owner), 1);
+    app.invoke_handler(execution_handler, route).unwrap();
+
+    assert!(matches!(
+        rejected_slot.borrow().as_ref(),
+        Some(SubscriptionError::Entity(
+            fret_runtime::entity::EntityError::IncomparableLifetimeDomains
+        ))
+    ));
+    assert!(hub.receiver.lock().unwrap().is_none());
+    assert_eq!(hub.unregisters.load(Ordering::SeqCst), 0);
+    assert!(spawner.poll_drivers().is_empty());
+    assert_eq!(app.census().owner_total(execution_owner), 1);
+    assert!(target.read(&app, |_| ()).is_ok());
+    assert!(app.restart_reason().is_none());
 }
 
 #[test]
@@ -1029,7 +1290,7 @@ fn extension_session_retains_a_dropped_subscription_handle_until_uninstall() {
     let mut app =
         application_with_execution_ports(Arc::new(dispatcher.clone()), Arc::new(spawner.clone()));
     let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3570);
-    let contribution = ContributionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3571);
+    let contribution = LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3571);
     let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
         extension,
         "retained-subscription-extension",
@@ -1087,7 +1348,7 @@ fn extension_subscription_decode_failure_is_attributed_and_reaped() {
         Arc::new(spawner.clone()),
     );
     let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3572);
-    let contribution = ContributionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3573);
+    let contribution = LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3573);
     let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
         extension,
         "failing-subscription-extension",
@@ -1131,10 +1392,10 @@ fn extension_subscription_decode_failure_is_attributed_and_reaped() {
         diagnostic.target(),
         SourceFailureTarget::Extension {
             extension: actual_extension,
-            contribution: actual_contribution,
+            local_key: actual_local_key,
             label,
         } if *actual_extension == extension
-            && *actual_contribution == contribution
+            && *actual_local_key == contribution
             && label.as_ref() == "failing Extension source"
     ));
     drop(subscription);
@@ -1147,7 +1408,7 @@ fn extension_subscription_decode_panic_preserves_exact_attribution_and_blockers(
         Arc::new(RetainedSpawner::default()),
     );
     let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3576);
-    let contribution = ContributionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3577);
+    let contribution = LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3577);
     let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
         extension,
         "decode-panicking-subscription-extension",
@@ -1196,10 +1457,10 @@ fn extension_subscription_decode_panic_preserves_exact_attribution_and_blockers(
         diagnostic.target(),
         SourceFailureTarget::Extension {
             extension: actual_extension,
-            contribution: actual_contribution,
+            local_key: actual_local_key,
             label,
         } if *actual_extension == extension
-            && *actual_contribution == contribution
+            && *actual_local_key == contribution
             && label.as_ref() == "decode-panicking Extension source"
     ));
     assert_eq!(
@@ -1216,7 +1477,7 @@ fn extension_subscription_callback_panic_preserves_exact_attribution_and_blocker
         Arc::new(RetainedSpawner::default()),
     );
     let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3574);
-    let contribution = ContributionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3575);
+    let contribution = LocalContributionKey::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3575);
     let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
         extension,
         "panicking-subscription-extension",
@@ -1265,10 +1526,10 @@ fn extension_subscription_callback_panic_preserves_exact_attribution_and_blocker
         diagnostic.target(),
         SourceFailureTarget::Extension {
             extension: actual_extension,
-            contribution: actual_contribution,
+            local_key: actual_local_key,
             label,
         } if *actual_extension == extension
-            && *actual_contribution == contribution
+            && *actual_local_key == contribution
             && label.as_ref() == "panicking Extension source"
     ));
     assert_eq!(

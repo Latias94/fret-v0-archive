@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError, sync_cha
 use std::sync::{Arc, Mutex};
 
 use crate::application::Application;
-use crate::entity::{EntityError, EntityId, UpdateCx};
+use crate::entity::{EntityError, EntityId, EntityWorkTarget, UpdateCx};
 use crate::owner::CodeOrigin;
 
 use super::{TASK_COMPLETION_BATCH_LIMIT, TASK_COMPLETION_CAPACITY, TaskId};
@@ -325,18 +325,28 @@ impl TaskCompletionQueue {
 }
 
 type CompletionDispatch = Box<
-    dyn FnOnce(&mut Application, EntityId, Box<dyn Any + 'static>) -> Result<(), EntityError>
+    dyn FnOnce(
+            &mut Application,
+            EntityWorkTarget,
+            CodeOrigin,
+            Box<dyn Any + 'static>,
+        ) -> Result<(), EntityError>
         + 'static,
 >;
 
 /// Main-thread-only route from one Task result back into its owning Entity.
 pub(crate) struct EntityTaskCompletionRoute {
-    target: EntityId,
+    target: EntityWorkTarget,
+    execution_origin: CodeOrigin,
     dispatch: CompletionDispatch,
 }
 
 impl EntityTaskCompletionRoute {
-    pub(crate) fn new<V, O, C>(target: EntityId, complete: C) -> Self
+    pub(crate) fn new<V, O, C>(
+        target: EntityWorkTarget,
+        execution_origin: CodeOrigin,
+        complete: C,
+    ) -> Self
     where
         V: 'static,
         O: 'static,
@@ -344,7 +354,8 @@ impl EntityTaskCompletionRoute {
     {
         Self {
             target,
-            dispatch: Box::new(move |app, target, output| {
+            execution_origin,
+            dispatch: Box::new(move |app, target, execution_origin, output| {
                 let output = match output.downcast::<O>() {
                     Ok(output) => *output,
                     Err(_) => {
@@ -352,9 +363,11 @@ impl EntityTaskCompletionRoute {
                     }
                 };
                 let scope = app.app_scope();
-                app.update_entity_by_id(
-                    target,
+                app.update_entity_by_id_from_origin_with_recovery(
+                    target.entity(),
+                    execution_origin,
                     scope,
+                    None,
                     "Entity Task completion",
                     move |entity, cx| complete(entity, output, cx),
                 )
@@ -362,8 +375,12 @@ impl EntityTaskCompletionRoute {
         }
     }
 
-    pub(crate) const fn target(&self) -> EntityId {
+    pub(crate) const fn target_binding(&self) -> EntityWorkTarget {
         self.target
+    }
+
+    pub(crate) const fn execution_origin(&self) -> CodeOrigin {
+        self.execution_origin
     }
 
     pub(crate) fn dispatch(
@@ -371,7 +388,7 @@ impl EntityTaskCompletionRoute {
         app: &mut Application,
         output: Box<dyn Any + 'static>,
     ) -> Result<(), EntityError> {
-        (self.dispatch)(app, self.target, output)
+        (self.dispatch)(app, self.target, self.execution_origin, output)
     }
 }
 

@@ -17,9 +17,9 @@ use crate::resource::{
 };
 
 use super::{
-    ContributionId, ContributionMode, ExtensionContributionDeclaration, ExtensionContributionKind,
+    ContributionMode, ExtensionContributionDeclaration, ExtensionContributionKind,
     ExtensionManifest, ExtensionManifestError, ExtensionPoint, ExtensionPointCardinality,
-    ExtensionPointDescriptor, ExtensionPointError, ExtensionScopeTarget,
+    ExtensionPointDescriptor, ExtensionPointError, ExtensionScopeTarget, LocalContributionKey,
 };
 
 /// A frozen Extension is an inert manifest plus staged data. It has no live Application handle.
@@ -99,7 +99,7 @@ impl std::fmt::Debug for Extension {
 pub struct ExtensionRegistrar {
     manifest: ExtensionManifest,
     contributions: Vec<StagedContribution>,
-    contribution_ids: HashSet<ContributionId>,
+    local_keys: HashSet<LocalContributionKey>,
 }
 
 impl ExtensionRegistrar {
@@ -113,27 +113,25 @@ impl ExtensionRegistrar {
         Ok(Self {
             manifest,
             contributions: Vec::new(),
-            contribution_ids: HashSet::new(),
+            local_keys: HashSet::new(),
         })
     }
 
     pub fn provide_resource<T: 'static>(
         &mut self,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         target: ExtensionScopeTarget,
         resource: Resource<T>,
         value: T,
     ) -> Result<(), Box<RejectedResourceContribution<T>>> {
-        if let Err(reason) = self.validate_contribution_id(contribution) {
+        if let Err(reason) = self.validate_local_key(local_key) {
             return Err(Box::new(RejectedResourceContribution::new(
-                contribution,
-                reason,
-                value,
+                local_key, reason, value,
             )));
         }
         if let Err(reason) = resource.validate() {
             return Err(Box::new(RejectedResourceContribution::new(
-                contribution,
+                local_key,
                 ExtensionStageError::Resource(reason),
                 value,
             )));
@@ -142,15 +140,15 @@ impl ExtensionRegistrar {
             .validate_provider_authority(ResourceProviderAuthority::Extension(self.manifest.id()))
         {
             return Err(Box::new(RejectedResourceContribution::new(
-                contribution,
+                local_key,
                 ExtensionStageError::Resource(reason),
                 value,
             )));
         }
-        self.contribution_ids.insert(contribution);
+        self.local_keys.insert(local_key);
         self.contributions
             .push(StagedContribution::Resource(StagedResource {
-                contribution,
+                local_key,
                 target,
                 descriptor: OwnedResourceDescriptor::from_resource(resource),
                 type_id: TypeId::of::<T>(),
@@ -169,23 +167,20 @@ impl ExtensionRegistrar {
     )]
     pub(crate) fn provide_migratable_resource<T: 'static>(
         &mut self,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         target: ExtensionScopeTarget,
         resource: Resource<T>,
         value: T,
         migration: TypedResourceMigrationCodec<T>,
     ) -> Result<(), Box<RejectedMigratableResourceContribution<T>>> {
-        if let Err(reason) = self.validate_contribution_id(contribution) {
+        if let Err(reason) = self.validate_local_key(local_key) {
             return Err(Box::new(RejectedMigratableResourceContribution::new(
-                contribution,
-                reason,
-                value,
-                migration,
+                local_key, reason, value, migration,
             )));
         }
         if let Err(reason) = resource.validate() {
             return Err(Box::new(RejectedMigratableResourceContribution::new(
-                contribution,
+                local_key,
                 ExtensionStageError::Resource(reason),
                 value,
                 migration,
@@ -195,7 +190,7 @@ impl ExtensionRegistrar {
             .validate_provider_authority(ResourceProviderAuthority::Extension(self.manifest.id()))
         {
             return Err(Box::new(RejectedMigratableResourceContribution::new(
-                contribution,
+                local_key,
                 ExtensionStageError::Resource(reason),
                 value,
                 migration,
@@ -203,7 +198,7 @@ impl ExtensionRegistrar {
         }
         if let Err(reason) = migration.validate(resource) {
             return Err(Box::new(RejectedMigratableResourceContribution::new(
-                contribution,
+                local_key,
                 ExtensionStageError::Migration(reason),
                 value,
                 migration,
@@ -212,10 +207,10 @@ impl ExtensionRegistrar {
         let migration = migration
             .erase(resource)
             .expect("a validated Resource migration codec must erase infallibly");
-        self.contribution_ids.insert(contribution);
+        self.local_keys.insert(local_key);
         self.contributions
             .push(StagedContribution::Resource(StagedResource {
-                contribution,
+                local_key,
                 target,
                 descriptor: OwnedResourceDescriptor::from_resource(resource),
                 type_id: TypeId::of::<T>(),
@@ -227,22 +222,22 @@ impl ExtensionRegistrar {
 
     pub fn command(
         &mut self,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         command: CommandId,
         metadata: CommandMeta,
         mode: ContributionMode,
     ) -> Result<(), ExtensionStageError> {
-        self.validate_contribution_id(contribution)?;
+        self.validate_local_key(local_key)?;
         if command.as_str().trim().is_empty() {
             return Err(ExtensionStageError::InvalidCommandId);
         }
         if mode == ContributionMode::Multiple {
-            return Err(ExtensionStageError::InvalidContributionMode { contribution });
+            return Err(ExtensionStageError::InvalidContributionMode { local_key });
         }
-        self.contribution_ids.insert(contribution);
+        self.local_keys.insert(local_key);
         self.contributions
             .push(StagedContribution::Command(CommandContribution {
-                contribution,
+                local_key,
                 command,
                 metadata,
                 mode,
@@ -252,12 +247,12 @@ impl ExtensionRegistrar {
 
     pub fn keymap_binding(
         &mut self,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         priority: i32,
         binding: Binding,
         mode: ContributionMode,
     ) -> Result<(), ExtensionStageError> {
-        self.validate_contribution_id(contribution)?;
+        self.validate_local_key(local_key)?;
         if binding.sequence.is_empty()
             || binding
                 .command
@@ -268,12 +263,12 @@ impl ExtensionRegistrar {
                 .as_ref()
                 .is_some_and(|when| when.validate().is_err())
         {
-            return Err(ExtensionStageError::InvalidKeymapBinding { contribution });
+            return Err(ExtensionStageError::InvalidKeymapBinding { local_key });
         }
-        self.contribution_ids.insert(contribution);
+        self.local_keys.insert(local_key);
         self.contributions
             .push(StagedContribution::Keymap(KeymapContribution {
-                contribution,
+                local_key,
                 priority,
                 binding,
                 mode,
@@ -283,17 +278,17 @@ impl ExtensionRegistrar {
 
     pub fn menu(
         &mut self,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         priority: i32,
         menu: Menu,
         mode: ContributionMode,
     ) -> Result<(), ExtensionStageError> {
-        self.validate_contribution_id(contribution)?;
-        validate_menu(&menu).map_err(|_| ExtensionStageError::InvalidMenu { contribution })?;
-        self.contribution_ids.insert(contribution);
+        self.validate_local_key(local_key)?;
+        validate_menu(&menu).map_err(|_| ExtensionStageError::InvalidMenu { local_key })?;
+        self.local_keys.insert(local_key);
         self.contributions
             .push(StagedContribution::Menu(MenuContribution {
-                contribution,
+                local_key,
                 priority,
                 menu,
                 mode,
@@ -303,16 +298,16 @@ impl ExtensionRegistrar {
 
     pub fn extension_point<T>(
         &mut self,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         point: ExtensionPoint<T>,
     ) -> Result<(), ExtensionStageError> {
-        self.validate_contribution_id(contribution)?;
+        self.validate_local_key(local_key)?;
         let descriptor = point.descriptor();
         descriptor.validate()?;
-        self.contribution_ids.insert(contribution);
+        self.local_keys.insert(local_key);
         self.contributions
             .push(StagedContribution::PointDeclaration(PointDeclaration {
-                contribution,
+                local_key,
                 descriptor,
             }));
         Ok(())
@@ -320,33 +315,33 @@ impl ExtensionRegistrar {
 
     pub fn contribute<T: Serialize>(
         &mut self,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         target: ExtensionScopeTarget,
         point: ExtensionPoint<T>,
         priority: i32,
         mode: ContributionMode,
         value: &T,
     ) -> Result<(), ExtensionStageError> {
-        self.validate_contribution_id(contribution)?;
+        self.validate_local_key(local_key)?;
         let descriptor = point.descriptor();
         descriptor.validate()?;
         match (descriptor.cardinality, mode) {
             (ExtensionPointCardinality::Exclusive, ContributionMode::Multiple)
             | (ExtensionPointCardinality::Multiple, ContributionMode::Exclusive)
             | (ExtensionPointCardinality::Multiple, ContributionMode::Override { .. }) => {
-                return Err(ExtensionStageError::InvalidContributionMode { contribution });
+                return Err(ExtensionStageError::InvalidContributionMode { local_key });
             }
             (ExtensionPointCardinality::Exclusive, _)
             | (ExtensionPointCardinality::Multiple, ContributionMode::Multiple) => {}
         }
         let payload = serde_json::to_vec(value).map_err(|error| ExtensionStageError::Codec {
-            contribution,
+            local_key,
             message: Arc::from(error.to_string()),
         })?;
-        self.contribution_ids.insert(contribution);
+        self.local_keys.insert(local_key);
         self.contributions
             .push(StagedContribution::PointEntry(PointContribution {
-                contribution,
+                local_key,
                 target,
                 point: descriptor,
                 priority,
@@ -358,7 +353,7 @@ impl ExtensionRegistrar {
 
     pub fn declare_owned_capability(
         &mut self,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         kind: ExtensionContributionKind,
     ) -> Result<(), ExtensionStageError> {
         if !matches!(
@@ -369,11 +364,11 @@ impl ExtensionRegistrar {
         ) {
             return Err(ExtensionStageError::InvalidCapabilityKind { kind });
         }
-        self.validate_contribution_id(contribution)?;
-        self.contribution_ids.insert(contribution);
+        self.validate_local_key(local_key)?;
+        self.local_keys.insert(local_key);
         self.contributions
             .push(StagedContribution::Capability(CapabilityContribution {
-                contribution,
+                local_key,
                 kind,
             }));
         Ok(())
@@ -384,7 +379,7 @@ impl ExtensionRegistrar {
             .contributions
             .iter()
             .map(|contribution| {
-                ExtensionContributionDeclaration::new(contribution.id(), contribution.kind())
+                ExtensionContributionDeclaration::new(contribution.local_key(), contribution.kind())
             })
             .collect();
         self.manifest.freeze_contributions(declarations);
@@ -394,15 +389,21 @@ impl ExtensionRegistrar {
         }
     }
 
-    fn validate_contribution_id(
+    fn validate_local_key(
         &self,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
     ) -> Result<(), ExtensionStageError> {
-        if contribution.is_nil() {
-            return Err(ExtensionStageError::InvalidContributionId { contribution });
+        if local_key.is_nil() {
+            return Err(ExtensionStageError::InvalidLocalContributionKey {
+                extension: self.manifest.id(),
+                local_key,
+            });
         }
-        if self.contribution_ids.contains(&contribution) {
-            return Err(ExtensionStageError::DuplicateContribution { contribution });
+        if self.local_keys.contains(&local_key) {
+            return Err(ExtensionStageError::DuplicateLocalContributionKey {
+                extension: self.manifest.id(),
+                local_key,
+            });
         }
         Ok(())
     }
@@ -419,15 +420,15 @@ pub(crate) enum StagedContribution {
 }
 
 impl StagedContribution {
-    pub(crate) fn id(&self) -> ContributionId {
+    pub(crate) fn local_key(&self) -> LocalContributionKey {
         match self {
-            Self::Resource(value) => value.contribution,
-            Self::Command(value) => value.contribution,
-            Self::Keymap(value) => value.contribution,
-            Self::Menu(value) => value.contribution,
-            Self::PointDeclaration(value) => value.contribution,
-            Self::PointEntry(value) => value.contribution,
-            Self::Capability(value) => value.contribution,
+            Self::Resource(value) => value.local_key,
+            Self::Command(value) => value.local_key,
+            Self::Keymap(value) => value.local_key,
+            Self::Menu(value) => value.local_key,
+            Self::PointDeclaration(value) => value.local_key,
+            Self::PointEntry(value) => value.local_key,
+            Self::Capability(value) => value.local_key,
         }
     }
 
@@ -445,7 +446,7 @@ impl StagedContribution {
 }
 
 pub(crate) struct StagedResource {
-    pub(crate) contribution: ContributionId,
+    pub(crate) local_key: LocalContributionKey,
     pub(crate) target: ExtensionScopeTarget,
     pub(crate) descriptor: OwnedResourceDescriptor,
     pub(crate) type_id: TypeId,
@@ -690,7 +691,7 @@ impl StagedResource {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CommandContribution {
-    pub(crate) contribution: ContributionId,
+    pub(crate) local_key: LocalContributionKey,
     pub(crate) command: CommandId,
     pub(crate) metadata: CommandMeta,
     pub(crate) mode: ContributionMode,
@@ -698,7 +699,7 @@ pub(crate) struct CommandContribution {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct KeymapContribution {
-    pub(crate) contribution: ContributionId,
+    pub(crate) local_key: LocalContributionKey,
     pub(crate) priority: i32,
     pub(crate) binding: Binding,
     pub(crate) mode: ContributionMode,
@@ -706,7 +707,7 @@ pub(crate) struct KeymapContribution {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MenuContribution {
-    pub(crate) contribution: ContributionId,
+    pub(crate) local_key: LocalContributionKey,
     pub(crate) priority: i32,
     pub(crate) menu: Menu,
     pub(crate) mode: ContributionMode,
@@ -714,13 +715,13 @@ pub(crate) struct MenuContribution {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PointDeclaration {
-    pub(crate) contribution: ContributionId,
+    pub(crate) local_key: LocalContributionKey,
     pub(crate) descriptor: ExtensionPointDescriptor,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PointContribution {
-    pub(crate) contribution: ContributionId,
+    pub(crate) local_key: LocalContributionKey,
     pub(crate) target: ExtensionScopeTarget,
     pub(crate) point: ExtensionPointDescriptor,
     pub(crate) priority: i32,
@@ -730,28 +731,28 @@ pub(crate) struct PointContribution {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CapabilityContribution {
-    pub(crate) contribution: ContributionId,
+    pub(crate) local_key: LocalContributionKey,
     pub(crate) kind: ExtensionContributionKind,
 }
 
 /// A Resource contribution rejected before the registrar takes ownership of its typed value.
 pub struct RejectedResourceContribution<T> {
-    contribution: ContributionId,
+    local_key: LocalContributionKey,
     reason: ExtensionStageError,
     value: T,
 }
 
 impl<T> RejectedResourceContribution<T> {
-    fn new(contribution: ContributionId, reason: ExtensionStageError, value: T) -> Self {
+    fn new(local_key: LocalContributionKey, reason: ExtensionStageError, value: T) -> Self {
         Self {
-            contribution,
+            local_key,
             reason,
             value,
         }
     }
 
-    pub const fn contribution(&self) -> ContributionId {
-        self.contribution
+    pub const fn local_key(&self) -> LocalContributionKey {
+        self.local_key
     }
 
     pub fn reason(&self) -> &ExtensionStageError {
@@ -767,7 +768,7 @@ impl<T> std::fmt::Debug for RejectedResourceContribution<T> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("RejectedResourceContribution")
-            .field("contribution", &self.contribution)
+            .field("local_key", &self.local_key)
             .field("reason", &self.reason)
             .finish_non_exhaustive()
     }
@@ -781,7 +782,7 @@ impl<T> std::fmt::Debug for RejectedResourceContribution<T> {
     )
 )]
 pub(crate) struct RejectedMigratableResourceContribution<T> {
-    contribution: ContributionId,
+    local_key: LocalContributionKey,
     reason: ExtensionStageError,
     value: T,
     migration: TypedResourceMigrationCodec<T>,
@@ -796,13 +797,13 @@ pub(crate) struct RejectedMigratableResourceContribution<T> {
 )]
 impl<T> RejectedMigratableResourceContribution<T> {
     fn new(
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         reason: ExtensionStageError,
         value: T,
         migration: TypedResourceMigrationCodec<T>,
     ) -> Self {
         Self {
-            contribution,
+            local_key,
             reason,
             value,
             migration,
@@ -813,12 +814,12 @@ impl<T> RejectedMigratableResourceContribution<T> {
     pub(crate) fn into_parts(
         self,
     ) -> (
-        ContributionId,
+        LocalContributionKey,
         ExtensionStageError,
         T,
         TypedResourceMigrationCodec<T>,
     ) {
-        (self.contribution, self.reason, self.value, self.migration)
+        (self.local_key, self.reason, self.value, self.migration)
     }
 }
 
@@ -826,7 +827,7 @@ impl<T> std::fmt::Debug for RejectedMigratableResourceContribution<T> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("RejectedMigratableResourceContribution")
-            .field("contribution", &self.contribution)
+            .field("local_key", &self.local_key)
             .field("reason", &self.reason)
             .finish_non_exhaustive()
     }
@@ -843,25 +844,31 @@ pub enum ExtensionStageError {
     Resource(#[from] ResourceError),
     #[error(transparent)]
     Migration(#[from] crate::resource::ResourceMigrationError),
-    #[error("invalid nil contribution ID {contribution}")]
-    InvalidContributionId { contribution: ContributionId },
-    #[error("duplicate contribution ID {contribution}")]
-    DuplicateContribution { contribution: ContributionId },
+    #[error("Extension {extension} declared the nil local contribution key {local_key}")]
+    InvalidLocalContributionKey {
+        extension: super::ExtensionId,
+        local_key: LocalContributionKey,
+    },
+    #[error("Extension {extension} declared duplicate local contribution key {local_key}")]
+    DuplicateLocalContributionKey {
+        extension: super::ExtensionId,
+        local_key: LocalContributionKey,
+    },
     #[error("command ID must not be empty")]
     InvalidCommandId,
-    #[error("contribution {contribution} uses a mode incompatible with its contribution family")]
-    InvalidContributionMode { contribution: ContributionId },
-    #[error("contribution {contribution} could not be encoded: {message}")]
+    #[error("local contribution key {local_key} uses a mode incompatible with its family")]
+    InvalidContributionMode { local_key: LocalContributionKey },
+    #[error("local contribution key {local_key} could not be encoded: {message}")]
     Codec {
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         message: Arc<str>,
     },
     #[error("{kind:?} is not a deferred owner capability declaration")]
     InvalidCapabilityKind { kind: ExtensionContributionKind },
-    #[error("contribution {contribution} contains an invalid keymap binding")]
-    InvalidKeymapBinding { contribution: ContributionId },
-    #[error("contribution {contribution} contains an invalid menu descriptor")]
-    InvalidMenu { contribution: ContributionId },
+    #[error("local contribution key {local_key} contains an invalid keymap binding")]
+    InvalidKeymapBinding { local_key: LocalContributionKey },
+    #[error("local contribution key {local_key} contains an invalid menu descriptor")]
+    InvalidMenu { local_key: LocalContributionKey },
 }
 
 fn validate_menu(menu: &Menu) -> Result<(), ()> {
@@ -905,8 +912,8 @@ mod tests {
     use crate::ExtensionId;
     use crate::WhenExpr;
     use crate::extension::{
-        ContributionId, ExtensionContributionKind, ExtensionManifest, ExtensionRegistrar,
-        ExtensionScopeTarget, ExtensionVersion,
+        ExtensionContributionKind, ExtensionManifest, ExtensionRegistrar, ExtensionScopeTarget,
+        ExtensionVersion, LocalContributionKey,
     };
     use crate::menu::{Menu, MenuItem};
     use crate::resource::{
@@ -944,19 +951,19 @@ mod tests {
 
         registrar
             .declare_owned_capability(
-                ContributionId::from_u128(0x9f2),
+                LocalContributionKey::from_u128(0x9f2),
                 ExtensionContributionKind::Task,
             )
             .unwrap();
         registrar
             .declare_owned_capability(
-                ContributionId::from_u128(0x9f3),
+                LocalContributionKey::from_u128(0x9f3),
                 ExtensionContributionKind::Subscription,
             )
             .unwrap();
         assert_eq!(
             registrar.declare_owned_capability(
-                ContributionId::from_u128(0x9f4),
+                LocalContributionKey::from_u128(0x9f4),
                 ExtensionContributionKind::Registry,
             ),
             Err(ExtensionStageError::InvalidCapabilityKind {
@@ -988,16 +995,16 @@ mod tests {
 
         let rejected = registrar
             .provide_migratable_resource(
-                ContributionId::from_u128(0x9f12),
+                LocalContributionKey::from_u128(0x9f12),
                 ExtensionScopeTarget::App,
                 transient,
                 41_u32,
                 codec,
             )
             .unwrap_err();
-        let (contribution, reason, value, codec) = rejected.into_parts();
+        let (local_key, reason, value, codec) = rejected.into_parts();
 
-        assert_eq!(contribution, ContributionId::from_u128(0x9f12));
+        assert_eq!(local_key, LocalContributionKey::from_u128(0x9f12));
         assert!(matches!(
             reason,
             ExtensionStageError::Migration(ResourceMigrationError::SnapshotNotAllowed {
@@ -1027,7 +1034,7 @@ mod tests {
         .unwrap();
         declaring
             .provide_resource(
-                ContributionId::from_u128(0x9f23),
+                LocalContributionKey::from_u128(0x9f23),
                 ExtensionScopeTarget::App,
                 resource,
                 41_u32,
@@ -1042,7 +1049,7 @@ mod tests {
         .unwrap();
         let rejected = unrelated
             .provide_resource(
-                ContributionId::from_u128(0x9f24),
+                LocalContributionKey::from_u128(0x9f24),
                 ExtensionScopeTarget::App,
                 resource,
                 42_u32,
@@ -1065,7 +1072,7 @@ mod tests {
         );
         let rejected = unrelated
             .provide_resource(
-                ContributionId::from_u128(0x9f26),
+                LocalContributionKey::from_u128(0x9f26),
                 ExtensionScopeTarget::App,
                 runtime_resource,
                 43_u32,

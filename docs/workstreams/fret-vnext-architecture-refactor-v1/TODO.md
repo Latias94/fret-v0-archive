@@ -88,13 +88,29 @@ direct dynamic allocator in the ordinary update capability: target and execution
 the most restrictive comparable Application/Extension lifetime domain, the new Entity is a sibling
 of its creator, and unrelated Extension domains reject with the original value and zero owner/
 Entity/carrier residue. Nested updates, Handler ingress, and View-nested stateless Window ingress
-preserve the execution origin. Entity Task/TaskLocal/Subscription starts and their completion/event
-re-entry still need a dual-axis correction: the target Entity binding must remain separate from the
-executable origin so cross-owner asynchronous work cannot be attributed to the target owner. Domain
-close fences surviving strong handles before controlled carrier teardown, and a later author panic
-does not roll back an accepted allocation. A real press activation creates and releases a child
-Entity, while compiler-backed fixtures reject direct allocation from ViewCx, ComponentCx, and
-ActionCx.
+preserve the execution origin. Domain close fences surviving strong handles before controlled
+carrier teardown, and a later author panic does not roll back an accepted allocation. A real press
+activation creates and releases a child Entity, while compiler-backed fixtures reject direct
+allocation from ViewCx, ComponentCx, and ActionCx.
+
+On 2026-08-10 Entity-bound Task, TaskLocal, and Subscription work gained the same dual-axis
+contract. A sealed target binding retains exact Entity admission and target-close cancellation,
+while a distinct executable origin owns code carriers, ingress, callback execution, restart
+attribution, and nested allocation. Separate registry indexes cancel and fence the work when either
+the target owner or executable owner closes. Extension-to-App callback re-entry therefore remains
+in the Extension lifetime domain, unrelated Extension domains reject before runtime publication,
+and queued completions or source events cannot cross execution-owner close. Production-path tests
+exercise the complete Extension activation, Handler invocation, `UpdateCx` registration, completion
+or event ingress, and uninstall sequence rather than injecting an origin through a test-only seam.
+
+On 2026-08-10 the Extension graph also stopped treating contribution keys as ecosystem-global IDs.
+`LocalContributionKey` is provider-local on the manifest wire contract, while every graph-global
+lookup uses the exact `(ExtensionId, LocalContributionKey)` identity. Resource scope preparation,
+activation claims, ExtensionPoint entries, and Subscription diagnostics retain the provider
+coordinate. Two Extensions may reuse one local key for independent commands, Resources, runtime
+capabilities, and multi-provider point entries; a duplicate within one Extension still fails with
+the exact provider and key. The old `ContributionId` name and wire field are removed rather than
+kept as an alias or compatibility path.
 
 The second U8a author-contract slice now gives stateful and stateless Pressable activation one fixed
 `Result<ActivateOutcome, ActionFailure>` protocol. Exact target/publication admission runs before and
@@ -464,10 +480,11 @@ into the U14a/U14b owners.
    focus/caret/IME/shared-Scroll/VirtualList, presentation, or final-epoch work under U9a.
 3. Continue U8a before U14a or U15a: owner-bound dynamic Entity allocation, fixed typed activation
    outcomes, canonical fixed/keyed child identity, explicit conditional composition, exact
-   Resource provider authority, and View-nested stateless handler origin are now landed. Next
-   preserve executable origin separately from the target binding for Entity Task/TaskLocal/
-   Subscription work, then close managed third-party Extension sessions and one hidden Application
-   lifecycle core. U8a must teach the two-mode Extension
+   Resource provider authority, provider-local contribution identity, View-nested stateless handler
+   origin, and dual-axis Entity Task/TaskLocal/Subscription execution-origin fencing are now landed.
+   Next close managed third-party Extension sessions and one hidden Application lifecycle core.
+   U8a must teach the
+   two-mode Extension
    outcome honestly: UI-free and complete disjoint transactions may finish in-process, while
    retained-UI intersections surface `RecoveryRequired` until conditional U10b enablement.
 4. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with

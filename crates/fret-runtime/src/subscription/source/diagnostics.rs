@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use crate::entity::EntityId;
-use crate::extension::{ContributionId, ExtensionId};
+use crate::extension::{ExtensionId, LocalContributionKey};
 use crate::owner::CodeOrigin;
 use crate::resource::ScopeId;
 use crate::window_publication::ViewPlacementId;
@@ -109,7 +109,7 @@ pub enum SourceFailureTarget {
     },
     Extension {
         extension: ExtensionId,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         label: Arc<str>,
     },
 }
@@ -132,12 +132,12 @@ impl SourceFailureTarget {
 
     pub(crate) fn extension(
         extension: ExtensionId,
-        contribution: ContributionId,
+        local_key: LocalContributionKey,
         label: &str,
     ) -> Self {
         Self::Extension {
             extension,
-            contribution,
+            local_key,
             label: bounded_arc_str(label, SOURCE_FAILURE_LABEL_MAX_BYTES),
         }
     }

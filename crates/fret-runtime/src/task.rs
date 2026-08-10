@@ -14,7 +14,7 @@ use slotmap::SlotMap;
 
 use crate::census::CarrierId;
 use crate::driver_exit::ExitWakeOnce;
-use crate::entity::EntityId;
+use crate::entity::EntityWorkTarget;
 use crate::execution::{DispatcherHandle, LocalDriver, Runnable, SendDriver};
 use crate::origin::OriginEnvelope;
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, RuntimeId};
@@ -881,7 +881,10 @@ impl Drop for TaskDriverExit {
 
 pub(crate) struct TaskRecord {
     pub(crate) id: TaskId,
+    /// Origin of the executable future, callback, and drop glue.
     pub(crate) origin: CodeOrigin,
+    /// Optional Entity binding used for target admission and cancellation.
+    pub(crate) target: Option<EntityWorkTarget>,
     pub(crate) carrier: CarrierId,
     pub(crate) label: &'static str,
     type_id: TypeId,
@@ -925,16 +928,27 @@ pub(crate) fn dispose_panic_payload(panic: Box<dyn Any + Send + 'static>) -> boo
 pub(crate) struct TaskRegistry {
     runtime: RuntimeId,
     tasks: SlotMap<TaskSlot, TaskRecord>,
-    by_owner: HashMap<OwnerId, HashSet<TaskSlot>>,
+    by_execution_owner: HashMap<OwnerId, HashSet<TaskSlot>>,
+    by_target_owner: HashMap<OwnerId, HashSet<TaskSlot>>,
 }
 
 enum TaskCompletionRegistration {
     Manual,
     Entity {
+        target: EntityWorkTarget,
         route: EntityTaskCompletionRoute,
         sender: TaskCompletionSender,
         permit: TaskCompletionPermit,
     },
+}
+
+/// Atomic registration bundle for one Entity-bound Task.
+pub(crate) struct EntityTaskRegistration {
+    pub(crate) carrier: CarrierId,
+    pub(crate) label: &'static str,
+    pub(crate) completion: EntityTaskCompletionRoute,
+    pub(crate) completion_sender: TaskCompletionSender,
+    pub(crate) completion_permit: TaskCompletionPermit,
 }
 
 impl TaskRegistry {
@@ -942,7 +956,8 @@ impl TaskRegistry {
         Self {
             runtime,
             tasks: SlotMap::with_key(),
-            by_owner: HashMap::new(),
+            by_execution_owner: HashMap::new(),
+            by_target_owner: HashMap::new(),
         }
     }
 
@@ -957,18 +972,23 @@ impl TaskRegistry {
 
     pub(crate) fn register_entity<T: 'static>(
         &mut self,
-        origin: CodeOrigin,
-        carrier: CarrierId,
-        label: &'static str,
-        completion: EntityTaskCompletionRoute,
-        completion_sender: TaskCompletionSender,
-        completion_permit: TaskCompletionPermit,
+        registration: EntityTaskRegistration,
     ) -> (Task, TaskTicket<T>) {
+        let EntityTaskRegistration {
+            carrier,
+            label,
+            completion,
+            completion_sender,
+            completion_permit,
+        } = registration;
+        let origin = completion.execution_origin();
+        let target = completion.target_binding();
         self.register_inner(
             origin,
             carrier,
             label,
             TaskCompletionRegistration::Entity {
+                target,
                 route: completion,
                 sender: completion_sender,
                 permit: completion_permit,
@@ -986,10 +1006,15 @@ impl TaskRegistry {
         let (completion, completion_signal) = match completion {
             TaskCompletionRegistration::Manual => (None, None),
             TaskCompletionRegistration::Entity {
+                target,
                 route,
                 sender,
                 permit,
-            } => (Some(route), Some((sender, permit))),
+            } => (Some((target, route)), Some((sender, permit))),
+        };
+        let (completion, target) = match completion {
+            Some((target, route)) => (Some(route), Some(target)),
+            None => (None, None),
         };
         let control = Arc::new(TaskControl::new());
         let payload = Arc::new(TaskPayload::new());
@@ -997,6 +1022,7 @@ impl TaskRegistry {
         let slot = self.tasks.insert_with_key(|slot| TaskRecord {
             id: TaskId::new(self.runtime, slot),
             origin,
+            target,
             carrier,
             label,
             type_id: TypeId::of::<T>(),
@@ -1004,10 +1030,16 @@ impl TaskRegistry {
             payload: erased_payload,
             completion,
         });
-        self.by_owner
+        self.by_execution_owner
             .entry(origin.owner())
             .or_default()
             .insert(slot);
+        if let Some(target) = target {
+            self.by_target_owner
+                .entry(target.origin().owner())
+                .or_default()
+                .insert(slot);
+        }
         let id = TaskId::new(self.runtime, slot);
         if let Some((sender, permit)) = completion_signal {
             let installed =
@@ -1121,13 +1153,13 @@ impl TaskRegistry {
     pub(crate) fn inspect_entity_completion(
         &self,
         completion: &TaskCompletionEnvelope,
-    ) -> Result<EntityId, TaskError> {
+    ) -> Result<EntityWorkTarget, TaskError> {
         Ok(self
             .validated_entity_completion_record(completion)?
             .completion
             .as_ref()
             .expect("a validated Entity completion retains one route")
-            .target())
+            .target_binding())
     }
 
     fn validated_entity_completion_record(
@@ -1167,24 +1199,17 @@ impl TaskRegistry {
     }
 
     pub(crate) fn begin_close_owners(&self, owners: &[OwnerId], deadline: QuiescenceDeadline) {
-        for owner in owners {
-            let Some(slots) = self.by_owner.get(owner) else {
-                continue;
-            };
-            for slot in slots {
-                if let Some(task) = self.tasks.get(*slot) {
-                    task.control.begin_close(deadline);
-                }
+        for slot in self.slots_for_owners(owners) {
+            if let Some(task) = self.tasks.get(slot) {
+                task.control.begin_close(deadline);
             }
         }
     }
 
     pub(crate) fn ids_for_owners(&self, owners: &[OwnerId]) -> Vec<TaskId> {
-        owners
-            .iter()
-            .filter_map(|owner| self.by_owner.get(owner))
-            .flat_map(|slots| slots.iter())
-            .filter_map(|slot| self.tasks.get(*slot).map(|task| task.id))
+        self.slots_for_owners(owners)
+            .into_iter()
+            .filter_map(|slot| self.tasks.get(slot).map(|task| task.id))
             .collect()
     }
 
@@ -1194,6 +1219,9 @@ impl TaskRegistry {
             .filter(|record| {
                 record.control.is_acknowledged()
                     && (closing.contains(&record.origin.owner())
+                        || record
+                            .target
+                            .is_some_and(|target| closing.contains(&target.origin().owner()))
                         || record.control.is_abandoned()
                         || !matches!(
                             record.status(),
@@ -1230,22 +1258,48 @@ impl TaskRegistry {
             return None;
         }
         let record = self.tasks.remove(id.slot)?;
-        let remove_owner = self
-            .by_owner
+        let remove_execution_owner = self
+            .by_execution_owner
             .get_mut(&record.origin.owner())
             .is_some_and(|slots| {
                 slots.remove(&id.slot);
                 slots.is_empty()
             });
-        if remove_owner {
-            self.by_owner.remove(&record.origin.owner());
+        if remove_execution_owner {
+            self.by_execution_owner.remove(&record.origin.owner());
+        }
+        if let Some(target) = record.target {
+            let remove_target_owner = self
+                .by_target_owner
+                .get_mut(&target.origin().owner())
+                .is_some_and(|slots| {
+                    slots.remove(&id.slot);
+                    slots.is_empty()
+                });
+            if remove_target_owner {
+                self.by_target_owner.remove(&target.origin().owner());
+            }
         }
         Some(record)
     }
 
     pub(crate) fn remove_all(&mut self) -> Vec<TaskRecord> {
-        self.by_owner.clear();
+        self.by_execution_owner.clear();
+        self.by_target_owner.clear();
         self.tasks.drain().map(|(_, record)| record).collect()
+    }
+
+    fn slots_for_owners(&self, owners: &[OwnerId]) -> HashSet<TaskSlot> {
+        let mut slots = HashSet::new();
+        for owner in owners {
+            if let Some(owned) = self.by_execution_owner.get(owner) {
+                slots.extend(owned.iter().copied());
+            }
+            if let Some(targeted) = self.by_target_owner.get(owner) {
+                slots.extend(targeted.iter().copied());
+            }
+        }
+        slots
     }
 }
 

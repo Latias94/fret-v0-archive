@@ -611,7 +611,7 @@ fn subscription_callback_runs_only_after_origin_validation() {
 fn extension_subscription_requires_a_declared_single_use_capability() {
     let mut app = Application::new();
     let extension = crate::ExtensionId::from_u128(0xB1);
-    let contribution = crate::ContributionId::from_u128(0xB2);
+    let contribution = crate::LocalContributionKey::from_u128(0xB2);
     let mut registrar = crate::ExtensionRegistrar::new(crate::ExtensionManifest::new(
         extension,
         "subscription-extension",
@@ -769,7 +769,7 @@ fn extension_uninstall_timeout_keeps_the_graph_and_requests_restart() {
     app.set_quiescence_timeout(Duration::ZERO);
     app.set_extension_transaction_timeout_for_test(Duration::ZERO);
     let extension = crate::ExtensionId::from_u128(0xC1);
-    let contribution = crate::ContributionId::from_u128(0xC2);
+    let contribution = crate::LocalContributionKey::from_u128(0xC2);
     let mut registrar = crate::ExtensionRegistrar::new(crate::ExtensionManifest::new(
         extension,
         "blocking-subscription-extension",
@@ -821,7 +821,7 @@ fn forgotten_extension_uninstall_deadline_preserves_the_subscription_first_fault
     app.set_quiescence_timeout(Duration::ZERO);
     app.set_extension_transaction_timeout_for_test(Duration::ZERO);
     let extension = crate::ExtensionId::from_u128(0xC3);
-    let contribution = crate::ContributionId::from_u128(0xC4);
+    let contribution = crate::LocalContributionKey::from_u128(0xC4);
     let mut registrar = crate::ExtensionRegistrar::new(crate::ExtensionManifest::new(
         extension,
         "forgotten-blocking-subscription-extension",
@@ -867,7 +867,7 @@ fn extension_uninstall_waits_across_driver_turns_for_unregister_exit() {
     let mut app = Application::new();
     app.set_quiescence_timeout(Duration::from_secs(1));
     let extension = crate::ExtensionId::from_u128(0xD1);
-    let contribution = crate::ContributionId::from_u128(0xD2);
+    let contribution = crate::LocalContributionKey::from_u128(0xD2);
     let mut registrar = crate::ExtensionRegistrar::new(crate::ExtensionManifest::new(
         extension,
         "cooperative-subscription-extension",
