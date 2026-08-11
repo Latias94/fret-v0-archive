@@ -1,5 +1,5 @@
 use std::any::Any;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::{Rc, Weak};
@@ -99,6 +99,42 @@ struct PendingOwnerClose {
 struct UnwindFirstFaultReservationEntry {
     token: u64,
     reason: RuntimeRestartReason,
+}
+
+#[derive(Clone, Copy)]
+struct WindowEnrollmentRecovery {
+    window: ScopeId,
+    publication: WindowPublicationId,
+    reason: WindowEnrollmentRecoveryReason,
+}
+
+#[derive(Clone, Copy)]
+enum WindowEnrollmentRecoveryReason {
+    UiPlacementWorkFailed,
+    UiPublicationRetirementFailed,
+}
+
+impl WindowEnrollmentRecovery {
+    fn runtime_reason(self) -> RuntimeRestartReason {
+        match self.reason {
+            WindowEnrollmentRecoveryReason::UiPlacementWorkFailed => {
+                RuntimeRestartReason::UiPlacementWorkFailed
+            }
+            WindowEnrollmentRecoveryReason::UiPublicationRetirementFailed => {
+                RuntimeRestartReason::UiPublicationRetirementFailed {
+                    window: self.window,
+                    publication: self.publication,
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WindowEnrollmentRecoveryState {
+    Clear,
+    Pending,
+    Contended,
 }
 
 /// Code-free reservation for the structured reason owned by one active unwind boundary.
@@ -508,6 +544,8 @@ pub(crate) struct RuntimeInner {
     owner_reap_deferrals: Rc<Cell<usize>>,
     legacy_host_epoch_blocker_registered: Cell<bool>,
     pub(crate) window_ui_products: RefCell<WindowUiProductIndex>,
+    pending_window_enrollment_recovery: Cell<Option<WindowEnrollmentRecovery>>,
+    first_restart_reason: OnceCell<RuntimeRestartReason>,
     pending_restart_reason: RefCell<Option<RuntimeRestartReason>>,
     runtime_gate: RefCell<RuntimeGate>,
     next_unwind_first_fault_token: Cell<u64>,
@@ -639,6 +677,8 @@ impl Application {
                 owner_reap_deferrals: Rc::new(Cell::new(0)),
                 legacy_host_epoch_blocker_registered: Cell::new(false),
                 window_ui_products: RefCell::new(WindowUiProductIndex::default()),
+                pending_window_enrollment_recovery: Cell::new(None),
+                first_restart_reason: OnceCell::new(),
                 pending_restart_reason: RefCell::new(None),
                 runtime_gate: RefCell::new(RuntimeGate::Open),
                 next_unwind_first_fault_token: Cell::new(1),
@@ -2228,6 +2268,24 @@ impl RuntimeInner {
         operation()
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_pending_restart_reason_borrowed_for_test<R>(
+        &self,
+        operation: impl FnOnce() -> R,
+    ) -> R {
+        let _reason = self.pending_restart_reason.borrow_mut();
+        operation()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_unwind_first_fault_reservations_borrowed_for_test<R>(
+        &self,
+        operation: impl FnOnce() -> R,
+    ) -> R {
+        let _reservations = self.unwind_first_fault_reservations.borrow_mut();
+        operation()
+    }
+
     pub(crate) fn weak_self(&self) -> Weak<RuntimeInner> {
         self.self_weak.clone()
     }
@@ -2269,18 +2327,95 @@ impl RuntimeInner {
         }
     }
 
-    pub(crate) fn window_enrollment_recovery_pending(&self) -> bool {
+    pub(crate) fn window_enrollment_recovery_state(&self) -> WindowEnrollmentRecoveryState {
+        if self.pending_window_enrollment_recovery.get().is_some() {
+            return WindowEnrollmentRecoveryState::Pending;
+        }
         let Ok(pending_restart_reason) = self.pending_restart_reason.try_borrow() else {
-            return true;
+            return WindowEnrollmentRecoveryState::Contended;
         };
         if pending_restart_reason.is_some() {
-            return true;
+            return WindowEnrollmentRecoveryState::Pending;
         }
         drop(pending_restart_reason);
 
         match self.runtime_gate.try_borrow().as_deref() {
-            Ok(RuntimeGate::Open | RuntimeGate::ExtensionClosing) => false,
-            Ok(RuntimeGate::RestartPending(_)) | Err(_) => true,
+            Ok(RuntimeGate::Open | RuntimeGate::ExtensionClosing) => {
+                WindowEnrollmentRecoveryState::Clear
+            }
+            Ok(RuntimeGate::RestartPending(_)) => WindowEnrollmentRecoveryState::Pending,
+            Err(_) => WindowEnrollmentRecoveryState::Contended,
+        }
+    }
+
+    pub(crate) fn record_window_enrollment_recovery(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) {
+        self.record_window_enrollment_recovery_with_reason(
+            window,
+            publication,
+            WindowEnrollmentRecoveryReason::UiPublicationRetirementFailed,
+        );
+    }
+
+    pub(crate) fn record_window_frame_recovery(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> RuntimeRestartReason {
+        let fallback = RuntimeRestartReason::UiPlacementWorkFailed;
+        if let Some(reason) = self.current_first_restart_reason() {
+            return reason;
+        }
+        self.record_window_enrollment_recovery_with_reason(
+            window,
+            publication,
+            WindowEnrollmentRecoveryReason::UiPlacementWorkFailed,
+        );
+        self.pending_window_enrollment_recovery
+            .get()
+            .map(WindowEnrollmentRecovery::runtime_reason)
+            .unwrap_or(fallback)
+    }
+
+    pub(crate) fn current_first_restart_reason(&self) -> Option<RuntimeRestartReason> {
+        if let Some(reason) = self.first_restart_reason.get() {
+            return Some(reason.clone());
+        }
+        if let Ok(pending) = self.pending_restart_reason.try_borrow()
+            && let Some(reason) = pending.as_ref()
+        {
+            return Some(reason.clone());
+        }
+        if let Ok(gate) = self.runtime_gate.try_borrow()
+            && let RuntimeGate::RestartPending(reason) = &*gate
+        {
+            return Some(reason.clone());
+        }
+        if let Some(recovery) = self.pending_window_enrollment_recovery.get() {
+            return Some(recovery.runtime_reason());
+        }
+        None
+    }
+
+    fn record_window_enrollment_recovery_with_reason(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        reason: WindowEnrollmentRecoveryReason,
+    ) {
+        if self.pending_window_enrollment_recovery.get().is_none() {
+            let recovery = WindowEnrollmentRecovery {
+                window,
+                publication,
+                reason,
+            };
+            // Keep the first-fault snapshot outside the borrowable gate so settlement
+            // can return the same reason even while restart state is being unwound.
+            let _ = self.first_restart_reason.set(recovery.runtime_reason());
+            self.pending_window_enrollment_recovery.set(Some(recovery));
         }
     }
 
@@ -2429,6 +2564,7 @@ impl RuntimeInner {
     }
 
     fn request_restart_if_new(&self, reason: impl Into<RuntimeRestartReason>) -> bool {
+        self.materialize_window_enrollment_recovery();
         let mut reason = reason.into();
         if std::thread::panicking()
             && let Some(reserved) = self.unwind_first_fault_reservations.borrow().last()
@@ -2444,6 +2580,7 @@ impl RuntimeInner {
         // Keep the first code-free reason outside the gate so Drop-time gate contention cannot
         // erase it before the next admission or diagnostic read.
         {
+            let _ = self.first_restart_reason.set(reason.clone());
             let mut pending = self.pending_restart_reason.borrow_mut();
             if pending.is_none() {
                 *pending = Some(reason);
@@ -2453,9 +2590,11 @@ impl RuntimeInner {
     }
 
     fn flush_pending_restart_reason(&self) -> bool {
+        self.materialize_window_enrollment_recovery();
         let Some(reason) = self.pending_restart_reason.borrow().clone() else {
             return false;
         };
+        let _ = self.first_restart_reason.set(reason.clone());
         let Ok(mut gate) = self.runtime_gate.try_borrow_mut() else {
             return false;
         };
@@ -2466,6 +2605,19 @@ impl RuntimeInner {
         drop(gate);
         self.pending_restart_reason.borrow_mut().take();
         transitioned
+    }
+
+    fn materialize_window_enrollment_recovery(&self) {
+        let Some(recovery) = self.pending_window_enrollment_recovery.get() else {
+            return;
+        };
+        let Ok(mut pending) = self.pending_restart_reason.try_borrow_mut() else {
+            return;
+        };
+        if pending.is_none() {
+            *pending = Some(recovery.runtime_reason());
+        }
+        self.pending_window_enrollment_recovery.set(None);
     }
 
     pub(crate) fn register_carrier(

@@ -5,7 +5,7 @@ use std::rc::{Rc, Weak};
 
 use fret_core::AppWindowId;
 
-use crate::application::{Application, RuntimeInner};
+use crate::application::{Application, RuntimeInner, WindowEnrollmentRecoveryState};
 use crate::census::FrameCodeScope;
 use crate::code_registry::TakeCodeError;
 use crate::entity::EntityId;
@@ -137,21 +137,56 @@ impl WindowPublicationFrameScope {
             .expect("an active Window publication frame owns its code scope")
     }
 
+    fn record_settlement_recovery(&self) -> RuntimeRestartReason {
+        let reason = RuntimeRestartReason::UiPlacementWorkFailed;
+        let Some(runtime) = self.runtime.upgrade() else {
+            return reason;
+        };
+        match self.attempt.as_ref() {
+            Some(attempt) => {
+                runtime.record_window_frame_recovery(attempt.window, attempt.publication)
+            }
+            None => {
+                let reason = runtime.current_first_restart_reason().unwrap_or(reason);
+                let result = catch_unwind(AssertUnwindSafe(|| {
+                    runtime.request_restart(reason.clone());
+                }));
+                if let Err(panic) = result {
+                    let _ = dispose_panic_payload(panic);
+                }
+                reason
+            }
+        }
+    }
+
     pub fn finish(mut self) -> Result<(), RuntimeEntryError> {
-        let outcome = self
+        let frame_scope = self
             .frame_scope
             .take()
-            .expect("a Window publication frame can finish only once")
-            .finish();
+            .expect("a Window publication frame can finish only once");
+        let outcome = catch_unwind(AssertUnwindSafe(|| frame_scope.finish()));
+        let outcome = match outcome {
+            Ok(outcome) => outcome,
+            Err(panic) => {
+                let reason = self.record_settlement_recovery();
+                let _ = dispose_panic_payload(panic);
+                Err(RuntimeEntryError::RestartPending { reason })
+            }
+        };
         drop(self.attempt.take());
         outcome
     }
 
     pub fn fail_closed(mut self) {
-        self.frame_scope
+        self.record_settlement_recovery();
+        let frame_scope = self
+            .frame_scope
             .take()
-            .expect("a Window publication frame can fail closed only once")
-            .fail_closed();
+            .expect("a Window publication frame can fail closed only once");
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| frame_scope.fail_closed())) {
+            self.record_settlement_recovery();
+            let _ = dispose_panic_payload(panic);
+        }
         drop(self.attempt.take());
     }
 }
@@ -161,10 +196,15 @@ impl Drop for WindowPublicationFrameScope {
         let Some(frame_scope) = self.frame_scope.take() else {
             return;
         };
-        if std::thread::panicking() {
-            frame_scope.fail_closed();
+        let outcome = if std::thread::panicking() {
+            self.record_settlement_recovery();
+            catch_unwind(AssertUnwindSafe(|| frame_scope.fail_closed())).map(|_| ())
         } else {
-            let _ = frame_scope.finish();
+            catch_unwind(AssertUnwindSafe(|| frame_scope.finish())).map(|_| ())
+        };
+        if let Err(panic) = outcome {
+            self.record_settlement_recovery();
+            let _ = dispose_panic_payload(panic);
         }
         drop(self.attempt.take());
     }
@@ -1273,21 +1313,17 @@ impl RuntimeInner {
         window: ScopeId,
         publication: WindowPublicationId,
     ) {
-        let recovery_pending = self.window_enrollment_recovery_pending();
+        let recovery = self.window_enrollment_recovery_state();
+        if recovery == WindowEnrollmentRecoveryState::Contended {
+            self.record_window_enrollment_recovery(window, publication);
+            return;
+        }
         let Ok(mut publications) = self.window_publications.try_borrow_mut() else {
-            let result = catch_unwind(AssertUnwindSafe(|| {
-                self.request_restart(RuntimeRestartReason::UiPublicationRetirementFailed {
-                    window,
-                    publication,
-                });
-            }));
-            if let Err(panic) = result {
-                let _ = dispose_panic_payload(panic);
-            }
+            self.record_window_enrollment_recovery(window, publication);
             return;
         };
         publications.release_initial_publication_attempt(window, publication);
-        if !recovery_pending {
+        if recovery == WindowEnrollmentRecoveryState::Clear {
             publications.release_uncommitted_window_if_empty(window);
         }
     }

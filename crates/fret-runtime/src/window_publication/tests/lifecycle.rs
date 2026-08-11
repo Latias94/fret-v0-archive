@@ -458,6 +458,293 @@ fn attempt_release_borrow_contention_retains_enrollment_and_requests_recovery() 
 }
 
 #[test]
+fn pending_reason_borrow_contention_retains_exact_attempt_for_recovery() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let publication = draft.id();
+    let cleanup_lifetime = draft.cleanup_barrier().clone();
+    drop(draft);
+
+    app.runtime()
+        .with_pending_restart_reason_borrowed_for_test(|| drop(cleanup_lifetime));
+
+    assert_eq!(
+        app.restart_reason(),
+        Some(
+            crate::restart::RuntimeRestartReason::UiPublicationRetirementFailed {
+                window,
+                publication,
+            }
+        )
+    );
+    assert!(
+        authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window),
+        "pending-reason contention must preserve enrollment and the exact attempt count"
+    );
+    app.shutdown_ui_managed_window_scopes(&authority, &[window])
+        .unwrap();
+}
+
+#[test]
+fn frame_settlement_gate_contention_preserves_first_window_recovery() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let frame = bound_publication_frame(&app, &authority, &draft);
+    drop(draft);
+
+    let error = app
+        .runtime()
+        .with_runtime_gate_borrowed_for_test(|| frame.finish())
+        .expect_err("frame settlement contention must require recovery");
+
+    assert_eq!(
+        error.restart_reason(),
+        Some(&crate::restart::RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+    assert_eq!(
+        app.restart_reason(),
+        Some(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+    assert!(
+        authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window),
+        "frame settlement failure must retain the uncommitted Window for recovery"
+    );
+    assert_eq!(app.window_publication_head(window).unwrap(), None);
+    assert_eq!(
+        app.census()
+            .count(app.origin(), crate::census::CodeCarrierKind::FrameLocal),
+        1,
+        "the failed frame boundary must retain its named blocker"
+    );
+    app.shutdown_ui_managed_window_scopes(&authority, &[window])
+        .unwrap();
+    assert_eq!(
+        app.restart_reason(),
+        Some(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+}
+
+#[test]
+fn frame_reservation_drop_contention_preserves_frame_recovery() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let frame = bound_publication_frame(&app, &authority, &draft);
+    drop(draft);
+
+    let error = app
+        .runtime()
+        .with_unwind_first_fault_reservations_borrowed_for_test(|| frame.finish())
+        .expect_err("reservation teardown contention must require recovery");
+
+    assert_eq!(
+        error.restart_reason(),
+        Some(&crate::restart::RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+    assert_eq!(
+        app.restart_reason(),
+        Some(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+    assert!(
+        authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window)
+    );
+    app.shutdown_ui_managed_window_scopes(&authority, &[window])
+        .unwrap();
+}
+
+#[test]
+fn frame_fail_closed_contention_preserves_the_frame_first_fault() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let frame = bound_publication_frame(&app, &authority, &draft);
+    drop(draft);
+
+    app.runtime()
+        .with_pending_restart_reason_borrowed_for_test(|| frame.fail_closed());
+
+    assert_eq!(
+        app.restart_reason(),
+        Some(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+    assert!(
+        authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window)
+    );
+    app.shutdown_ui_managed_window_scopes(&authority, &[window])
+        .unwrap();
+}
+
+#[test]
+fn frame_settlement_returns_an_existing_enrollment_first_fault() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let publication = draft.id();
+    let frame = bound_publication_frame(&app, &authority, &draft);
+    drop(draft);
+    app.runtime()
+        .record_window_enrollment_recovery(window, publication);
+
+    let error = app
+        .runtime()
+        .with_pending_restart_reason_borrowed_for_test(|| frame.finish())
+        .expect_err("an existing enrollment fault must remain the settlement result");
+    let expected = crate::restart::RuntimeRestartReason::UiPublicationRetirementFailed {
+        window,
+        publication,
+    };
+
+    assert_eq!(error.restart_reason(), Some(&expected));
+    assert_eq!(app.restart_reason(), Some(expected));
+    app.shutdown_ui_managed_window_scopes(&authority, &[window])
+        .unwrap();
+}
+
+#[test]
+fn frame_settlement_returns_a_sticky_gate_fault_during_gate_contention() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let frame = bound_publication_frame(&app, &authority, &draft);
+    drop(draft);
+    let expected = crate::restart::RuntimeRestartReason::UiRuntimeAbandoned;
+    app.runtime().request_restart(expected.clone());
+
+    let error = app
+        .runtime()
+        .with_runtime_gate_borrowed_for_test(|| frame.finish())
+        .expect_err("gate contention must retain the earlier sticky first fault");
+
+    assert_eq!(error.restart_reason(), Some(&expected));
+    assert_eq!(app.restart_reason(), Some(expected));
+    app.shutdown_ui_managed_window_scopes(&authority, &[window])
+        .unwrap();
+}
+
+#[test]
+fn ordinary_publication_cannot_mint_reconstruction_cleanup_authority() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let publication = draft.id();
+    let frame = bound_publication_frame(&app, &authority, &draft);
+
+    assert!(matches!(
+        draft.sibling_cleanup_guard_for_reconstruction(),
+        Err(WindowPublicationError::PublicationAdmissionMismatch {
+            publication: rejected,
+        }) if rejected == publication
+    ));
+
+    drop(draft);
+    frame.finish().unwrap();
+    assert!(
+        !authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window)
+    );
+    app.close_window_scope(window).unwrap();
+}
+
+#[test]
+fn stale_ordinary_draft_cannot_retain_a_new_frame_attempt() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let publication = draft.id();
+    assert!(
+        app.runtime()
+            .window_publications
+            .borrow_mut()
+            .abort(publication)
+            .is_some()
+    );
+
+    let mut frame = app.begin_window_publication_frame_scope();
+    assert_eq!(
+        app.bind_window_publication_frame_scope(&authority, &draft, &mut frame),
+        Err(WindowPublicationError::StalePublication { publication })
+    );
+
+    drop(draft);
+    frame.finish().unwrap();
+    assert!(
+        !authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window),
+        "the final original attempt must still release an uncommitted stale publication"
+    );
+    app.close_window_scope(window).unwrap();
+}
+
+#[test]
+fn bound_frame_cannot_transfer_cleanup_after_its_draft_is_removed() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let publication = draft.id();
+    let mut frame = bound_publication_frame(&app, &authority, &draft);
+    assert!(
+        app.runtime()
+            .window_publications
+            .borrow_mut()
+            .abort(publication)
+            .is_some()
+    );
+
+    assert!(matches!(
+        draft.sibling_cleanup_guard_from_publication_frame(&mut frame),
+        Err(WindowPublicationError::StalePublication {
+            publication: rejected,
+        }) if rejected == publication
+    ));
+
+    drop(draft);
+    frame.finish().unwrap();
+    assert!(
+        !authority
+            .managed_window_scopes(&app)
+            .unwrap()
+            .contains(&window)
+    );
+    app.close_window_scope(window).unwrap();
+}
+
+#[test]
 fn successful_first_publication_keeps_enrollment_after_sibling_abort() {
     let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();

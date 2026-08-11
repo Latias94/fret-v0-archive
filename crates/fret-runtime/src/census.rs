@@ -842,16 +842,20 @@ impl FrameCodeScope {
     }
 
     fn finish_inner(&mut self) -> Result<(), RuntimeEntryError> {
-        let lease = self
+        let runtime = self
             .lease
-            .take()
-            .expect("a live frame code scope owns one lease");
-        let runtime = lease.runtime();
+            .as_ref()
+            .expect("a live frame code scope owns one lease")
+            .runtime();
         if matches!(
             self.cleanup_transfer_state.get(),
             FrameCodeScopeCleanupTransferState::Transferred
                 | FrameCodeScopeCleanupTransferState::Failed
         ) {
+            let lease = self
+                .lease
+                .take()
+                .expect("a live frame code scope owns one lease");
             lease.retain_for_restart(self.panic_reason.clone());
             return Err(runtime
                 .as_ref()
@@ -863,6 +867,10 @@ impl FrameCodeScope {
         if let Some(runtime) = runtime.as_ref()
             && let Err(error) = runtime.require_user_dispatch_open()
         {
+            let lease = self
+                .lease
+                .take()
+                .expect("a live frame code scope owns one lease");
             let outcome = lease.finish_frame_value_without_reap(());
             if let Some(deferral) = self.owner_reap_deferral.take() {
                 deferral.release_without_flush();
@@ -877,6 +885,10 @@ impl FrameCodeScope {
         if let Some(deferral) = self.owner_reap_deferral.as_ref()
             && !deferral.flush()
         {
+            let lease = self
+                .lease
+                .take()
+                .expect("a live frame code scope owns one lease");
             lease.retain_for_restart(self.panic_reason.clone());
             self.owner_reap_deferral
                 .take()
@@ -890,6 +902,10 @@ impl FrameCodeScope {
                 });
             return Err(error);
         }
+        let lease = self
+            .lease
+            .take()
+            .expect("a live frame code scope owns one lease");
         let outcome = lease.finish_frame_value(());
         if let Some(deferral) = self.owner_reap_deferral.take() {
             deferral.release_without_flush();

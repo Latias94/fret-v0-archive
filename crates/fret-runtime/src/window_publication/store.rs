@@ -326,6 +326,7 @@ impl WindowPublicationStore {
         window: ScopeId,
         publication: WindowPublicationId,
     ) -> Result<(), WindowPublicationError> {
+        self.validate_initial_publication_attempt(window, publication)?;
         let management = self
             .ui_managed_windows
             .get_mut(&window)
@@ -346,6 +347,21 @@ impl WindowPublicationStore {
         *count = count
             .checked_add(1)
             .ok_or(WindowPublicationError::UiManagementCapacity { window })?;
+        Ok(())
+    }
+
+    pub(super) fn validate_initial_publication_attempt(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> Result<(), WindowPublicationError> {
+        let publication_record = self.publication(publication)?;
+        if publication_record.window != window {
+            return Err(WindowPublicationError::StalePublication { publication });
+        }
+        if publication_record.state != PublicationState::Draft {
+            return Err(WindowPublicationError::DraftAlreadyConsumed { publication });
+        }
         Ok(())
     }
 

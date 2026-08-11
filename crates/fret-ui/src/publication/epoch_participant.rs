@@ -1041,7 +1041,7 @@ impl WindowUiRuntime {
         let replacement = draft.id();
         let empty_placements = std::collections::HashMap::new();
         let empty_key_identities = std::collections::HashMap::new();
-        let cleanup_guard = draft.sibling_cleanup_guard()?;
+        let cleanup_guard = draft.sibling_cleanup_guard_for_reconstruction()?;
         let mut build = build_detached_window_ui(
             app,
             &draft,

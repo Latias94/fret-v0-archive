@@ -192,9 +192,12 @@ established Window provisional again. Author panic, cleanup, accounting, owner-r
 release-time borrow contention, or an unresolved lease retains the exact managed enrollment for
 recovery shutdown instead of claiming rollback. `WindowUiRuntime` close and shutdown status now
 report whether the Application requires recovery after teardown, including a sticky reason that may
-predate the operation. This closes neither the full Window transaction nor the public lifecycle:
-scope/platform/target creation, value-preserving initial root intake, lifecycle-owned Extension
-install/uninstall, pending driving, and final exit remain open.
+predate the operation. Ordinary sibling cleanup no longer has a public raw path that can bypass the
+exact frame; reconstruction uses a separately named, admission-checked seam. Release-time gate,
+pending-reason, reservation, and publication-store contention records a code-free recovery latch
+before the attempt can be released. This closes neither the full Window transaction nor the public
+lifecycle: scope/platform/target creation, value-preserving initial root intake, lifecycle-owned
+Extension install/uninstall, pending driving, and final exit remain open.
 
 The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction

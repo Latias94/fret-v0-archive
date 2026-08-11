@@ -379,10 +379,9 @@ impl WindowPublicationDraft {
         self.id
     }
 
-    /// Retain the exact draft cleanup lifetime while a sibling UI product is being constructed.
-    #[doc(hidden)]
-    pub fn sibling_cleanup_guard(
+    fn sibling_cleanup_guard_inner(
         &self,
+        allow_extension_closing: bool,
     ) -> Result<WindowPublicationSiblingCleanupGuard, WindowPublicationError> {
         let runtime = self
             .runtime
@@ -393,8 +392,6 @@ impl WindowPublicationDraft {
         self.cleanup_barrier().require_open(self.id)?;
         runtime.validate_window_publication_admission(&self.admission, self.window)?;
         let cleanup_barrier = self.cleanup_barrier().clone();
-        let allow_extension_closing =
-            cleanup_barrier.inner.kind == WindowPublicationCleanupKind::ExtensionReconstruction;
         Ok(WindowPublicationSiblingCleanupGuard {
             reporter: WindowPublicationSiblingCleanupReporter {
                 runtime: Rc::downgrade(&runtime),
@@ -408,11 +405,30 @@ impl WindowPublicationDraft {
         })
     }
 
+    /// Retains sibling cleanup authority for an exact Extension reconstruction draft.
+    ///
+    /// Ordinary publication drafts must use
+    /// [`Self::sibling_cleanup_guard_from_publication_frame`] so the complete authoring attempt
+    /// remains inside one runtime-issued frame boundary.
+    #[doc(hidden)]
+    pub fn sibling_cleanup_guard_for_reconstruction(
+        &self,
+    ) -> Result<WindowPublicationSiblingCleanupGuard, WindowPublicationError> {
+        if !self.cleanup_barrier().is_extension_reconstruction()
+            || self.admission.reconstruction().is_none()
+        {
+            return Err(WindowPublicationError::PublicationAdmissionMismatch {
+                publication: self.id,
+            });
+        }
+        self.sibling_cleanup_guard_inner(true)
+    }
+
     /// Transfers an entry-level owner-reap deferral into this exact sibling cleanup lifetime.
     ///
     /// Validation completes before the scope relinquishes its deferral, so an early error leaves
     /// the caller's root/drop ordering protected by the original frame scope.
-    pub(crate) fn sibling_cleanup_guard_from_frame_scope(
+    fn sibling_cleanup_guard_from_frame_scope(
         &self,
         frame_scope: &mut FrameCodeScope,
     ) -> Result<WindowPublicationSiblingCleanupGuard, WindowPublicationError> {
@@ -464,6 +480,10 @@ impl WindowPublicationDraft {
                 publication: self.id,
             });
         }
+        runtime
+            .window_publications
+            .borrow()
+            .validate_initial_publication_attempt(self.window, self.id)?;
         self.sibling_cleanup_guard_from_frame_scope(publication_frame.frame_code_scope_mut())
     }
 

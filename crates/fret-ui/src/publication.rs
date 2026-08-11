@@ -5128,9 +5128,14 @@ mod tests {
             )
             .unwrap();
         let entity = app.new_entity(ListenerTarget::default()).unwrap();
+        let mut frame_scope = app.begin_window_publication_frame_scope();
         let draft = app.begin_window_publication(&authority, window).unwrap();
+        app.bind_window_publication_frame_scope(&authority, &draft, &mut frame_scope)
+            .unwrap();
         let publication = draft.id();
-        let cleanup_guard = draft.sibling_cleanup_guard().unwrap();
+        let cleanup_guard = draft
+            .sibling_cleanup_guard_from_publication_frame(&mut frame_scope)
+            .unwrap();
         let mut build = DetachedWindowUiBuild::new(cleanup_guard, app.frame_id());
         let state_kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
         build.element_state_mut().with_state_mut(
@@ -5200,6 +5205,7 @@ mod tests {
         assert!(matches!(error, AuthoringError::HandlerBindingMismatch));
 
         let cleanup = catch_unwind(AssertUnwindSafe(|| drop(prepared)));
+        let _ = frame_scope.finish();
 
         assert!(cleanup.is_ok());
         assert_eq!(drops.borrow().as_slice(), ["ui", "runtime-handler"]);
@@ -5234,7 +5240,10 @@ mod tests {
                 drops: Rc::clone(&drops),
             })
             .unwrap();
+        let mut frame_scope = app.begin_window_publication_frame_scope();
         let draft = app.begin_window_publication(&authority, window).unwrap();
+        app.bind_window_publication_frame_scope(&authority, &draft, &mut frame_scope)
+            .unwrap();
         let publication = draft.id();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -5247,7 +5256,9 @@ mod tests {
             window,
             bounds,
             "prepare-failure-sibling-root",
-            draft.sibling_cleanup_guard().unwrap(),
+            draft
+                .sibling_cleanup_guard_from_publication_frame(&mut frame_scope)
+                .unwrap(),
             entity.clone(),
             &HashMap::new(),
             &HashMap::new(),
@@ -5279,6 +5290,7 @@ mod tests {
             Ok(_) => panic!("a Subscription candidate without execution ports must be rejected"),
             Err(error) => error,
         };
+        let _ = frame_scope.finish();
 
         assert!(matches!(
             error,
@@ -5346,7 +5358,10 @@ mod tests {
                 drops: Rc::clone(&drops),
             })
             .unwrap();
+        let mut frame_scope = app.begin_window_publication_frame_scope();
         let draft = app.begin_window_publication(&authority, window).unwrap();
+        app.bind_window_publication_frame_scope(&authority, &draft, &mut frame_scope)
+            .unwrap();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(180.0)),
@@ -5358,7 +5373,9 @@ mod tests {
             window,
             bounds,
             "registration-rejection-sibling-root",
-            draft.sibling_cleanup_guard().unwrap(),
+            draft
+                .sibling_cleanup_guard_from_publication_frame(&mut frame_scope)
+                .unwrap(),
             entity.clone(),
             &HashMap::new(),
             &HashMap::new(),
@@ -5400,6 +5417,7 @@ mod tests {
             Ok(_) => panic!("a foreign attribution must not register a sibling UI product"),
             Err(error) => error,
         };
+        let _ = frame_scope.finish();
 
         assert!(matches!(
             error,
