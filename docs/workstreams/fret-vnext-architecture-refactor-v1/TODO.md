@@ -223,12 +223,28 @@ without claiming `Closed`. A retryable target error retains the already-retired 
 close fault; a release panic has unknown external disposition and is neither retried nor
 automatically dropped. A no-unwind cleanup request cannot replace an active structured unwind fault,
 including while the reservation ledger is temporarily borrowed.
-Until explicit final exit lands, dropping an unresolved lifecycle requests recovery and forgets the
-whole connected target/authority/Application state rather than violating release order. This is
-fake-port, single-Window lifecycle evidence, not the public startup product. Multi-Window startup
-staging and shutdown, scheduler/deadline driving, lifecycle-owned Extension install/uninstall,
-renderer release acknowledgement, explicit final-exit failure, and Test/native/web adapters remain
-open.
+
+The third U8a lifecycle slice adds a consuming, non-relaunching final-exit typestate over that same
+owner. A non-borrowable latch closes new user and Extension admission immediately, including while
+the runtime gate is contended, and an in-progress Extension close hands the gate directly to
+`FinalExit` without reopening dispatch. Final exit freezes a deterministic order across already
+retired Windows, exact pending retirement tokens, fresh Windows, and quarantined targets. It drives
+bounded runtime work, exposes the next quiescence deadline and explicit repoll demand, resumes the
+same pending token, retries only an exactly retired target with a reversible release error, and
+forgets an outcome-unknown target only after exact retired-state validation. First-fault reporting
+is independent from progress classification: a later structural owner/retirement blocker cannot be
+hidden by an earlier recovery reason or retried forever. One blocked Window does not prevent later
+Windows from reaching terminal teardown, but any unauthenticated Window state retains the whole
+port/authority/Application bundle at the process boundary. Only an empty Window/quarantine state
+drops the port, UI authority, and Application in that order, isolating destructor panics into one
+structured `ExitedWithFailure` result. Dropping an unresolved ordinary lifecycle or final-exit
+typestate still requests recovery and forgets the connected state rather than violating release
+order.
+
+This remains fake-port lifecycle evidence, not the public startup product. Atomic multi-Window
+startup staging, lifecycle-owned Extension install/uninstall, managed Task/Handler recipes, exact
+child sessions and observation, renderer release acknowledgement, host scheduler integration, and
+Test/native/web adapters remain open.
 
 The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
@@ -550,11 +566,12 @@ into the U14a/U14b owners.
    Resource provider authority, provider-local contribution identity, View-nested stateless handler
    origin, dual-axis Entity Task/TaskLocal/Subscription execution-origin fencing, and the first
    managed Extension builder/root-Subscription session, provisional first-publication enrollment
-   rollback, explicit Window teardown recovery status, and the first hidden single-Window lifecycle
-   transaction are now landed. Next extend that same owner to atomic multi-Window startup,
-   shutdown/final-exit and scheduler driving, then make it own Extension install/uninstall before
-   managed Task/Handler and exact child-session/observation paths. Do not build a second lifecycle
-   in Test/native/web adapters.
+   rollback, explicit Window teardown recovery status, the hidden lifecycle transaction, and its
+   deterministic consuming multi-Window final-exit driver are now landed. Next extend that same
+   owner to atomic multi-Window startup staging and lifecycle-owned Extension install/uninstall,
+   then add managed Task/Handler and exact child-session/observation paths before connecting real
+   scheduler, renderer, Test, native, or web adapters. Do not build a second lifecycle in those
+   adapters.
    U8a must teach the
    two-mode Extension
    outcome honestly: UI-free and complete disjoint transactions may finish in-process, while

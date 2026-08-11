@@ -8,10 +8,12 @@ use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
+use std::time::Instant;
 
 use fret_core::AppWindowId;
+use slotmap::Key;
 
-use crate::application::Application;
+use crate::application::{Application, LifecycleFinalExitGateState};
 use crate::entity::{Entity, EntityError, EntityReclaim, EntityReclaimError};
 use crate::owner::{OwnerError, OwnerId};
 use crate::resource::{ScopeError, ScopeId, ScopeKey};
@@ -65,7 +67,10 @@ impl LifecyclePortError {
 /// The lifecycle retains only the kernel-owned `LifecycleWindowRetirementToken` and
 /// `LifecyclePortError` DTOs. This trait therefore cannot smuggle callbacks, trait-object vtables,
 /// or author Drop glue through an associated pending value. `WindowTarget` remains subject to the
-/// explicit release/unknown-outcome protocol.
+/// explicit release/unknown-outcome protocol. Dropping the port must not implicitly release,
+/// retry, or destroy a retained Window target; exact target authority lives in
+/// [`ApplicationLifecycle`] until an acknowledged release or an explicit final-exit quarantine
+/// disposition consumes it.
 #[doc(hidden)]
 pub trait ApplicationLifecyclePort {
     type WindowTarget;
@@ -317,6 +322,19 @@ pub enum LifecycleProtocolError {
     MissingRootOwner {
         window: ScopeId,
     },
+    FinalExitTargetNotRetired {
+        window: ScopeId,
+    },
+    FinalExitWindowStateIncomplete {
+        window: ScopeId,
+    },
+    QuarantinedTargetMissing {
+        platform_window: AppWindowId,
+    },
+    FinalExitStateNotEmpty {
+        windows: usize,
+        quarantined_targets: usize,
+    },
     RetirementTokenOverflow,
 }
 
@@ -373,6 +391,56 @@ pub enum LifecycleTargetReleaseOutcome<E> {
     RecoveryRequired {
         platform_window: AppWindowId,
         error: LifecycleTargetReleaseError<E>,
+    },
+}
+
+/// First failure retained while an explicit final exit continues best-effort teardown.
+#[doc(hidden)]
+#[derive(Debug)]
+pub enum LifecycleFinalExitError {
+    RuntimeRecovery(RuntimeRestartReason),
+    RuntimeGatePanicked,
+    RuntimeDrivePanicked,
+    WindowDrivePanicked {
+        window: LifecycleWindowId,
+    },
+    Window {
+        window: LifecycleWindowId,
+        error: Rc<LifecycleWindowCloseError<LifecyclePortError>>,
+    },
+    QuarantinedTarget {
+        platform_window: AppWindowId,
+        error: Rc<LifecycleTargetReleaseError<LifecyclePortError>>,
+    },
+    QuarantinedTargetReleasedWithRecovery {
+        platform_window: AppWindowId,
+    },
+    PortDropPanicked,
+    AuthorityDropPanicked,
+    ApplicationDropPanicked,
+    Protocol(LifecycleProtocolError),
+}
+
+/// Progress and terminal disposition for one explicit, non-relaunching Application exit.
+#[doc(hidden)]
+#[derive(Clone)]
+#[must_use = "final exit must be polled until it exits or retains recovery authority"]
+pub enum LifecycleFinalExitOutcome {
+    Pending {
+        window: Option<LifecycleWindowId>,
+        first_failure: Option<Rc<LifecycleFinalExitError>>,
+        next_deadline: Option<Instant>,
+        needs_repoll: bool,
+    },
+    Exited,
+    ExitedWithFailure {
+        first_failure: Rc<LifecycleFinalExitError>,
+        leaked_unknown_targets: usize,
+    },
+    RetainedAtProcessBoundary {
+        first_failure: Rc<LifecycleFinalExitError>,
+        blocked_windows: usize,
+        leaked_unknown_targets: usize,
     },
 }
 
@@ -438,6 +506,7 @@ struct LifecycleWindow<P: ApplicationLifecyclePort> {
     runtime_retired: bool,
     retirement: Option<LifecycleWindowRetirementToken>,
     retirement_recovery: bool,
+    close_progress_blocked: bool,
     target_release_unknown: bool,
     first_close_fault: Option<Rc<LifecycleWindowCloseError<LifecyclePortError>>>,
 }
@@ -455,6 +524,41 @@ pub struct ApplicationLifecycle<P: ApplicationLifecyclePort> {
     app: Option<Application>,
 }
 
+/// Consuming final-exit typestate for one lifecycle-owned Application.
+///
+/// Entering this state permanently removes ordinary open/close access. Polling resumes exact
+/// pending retirement tokens, processes every Window in a frozen deterministic order, and tears
+/// down the port, UI authority, and Application only after no recoverable target remains.
+#[doc(hidden)]
+#[must_use = "an explicit final exit must be polled to a terminal disposition"]
+pub struct ApplicationLifecycleFinalExit<P: ApplicationLifecyclePort> {
+    lifecycle: Option<ApplicationLifecycle<P>>,
+    window_order: Vec<LifecycleWindowId>,
+    next_window: usize,
+    quarantine_order: Vec<AppWindowId>,
+    next_quarantine: usize,
+    gate_ready: bool,
+    first_failure: Option<Rc<LifecycleFinalExitError>>,
+    blocked_windows: usize,
+    leaked_unknown_targets: usize,
+    runtime_needs_repoll: bool,
+    terminal: Option<LifecycleFinalExitOutcome>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FinalExitGateProgress {
+    Ready,
+    ExtensionClosing,
+    Contended,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FinalExitWindowDisposition {
+    Retryable,
+    ForgetUnknownTarget,
+    Blocked,
+}
+
 impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
     pub fn new(mut app: Application, port: P) -> Result<Self, WindowPublicationError> {
         let authority = app.acquire_window_ui_authority()?;
@@ -466,6 +570,44 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             authority: Some(authority),
             app: Some(app),
         })
+    }
+
+    /// Permanently enter the explicit, non-relaunching final-exit state.
+    pub fn begin_final_exit(self) -> ApplicationLifecycleFinalExit<P> {
+        let mut window_order: Vec<_> = self.windows.values().map(|window| window.id).collect();
+        window_order.sort_by_key(|id| {
+            let window = self
+                .windows
+                .get(&id.platform_window)
+                .expect("a frozen lifecycle Window order references a live Window");
+            let phase = if window.runtime_retired {
+                0_u8
+            } else if window.retirement.is_some() || window.retirement_recovery {
+                1
+            } else {
+                2
+            };
+            let retirement = window
+                .retirement
+                .as_ref()
+                .map_or(u64::MAX, LifecycleWindowRetirementToken::raw);
+            (phase, retirement, id.platform_window.data().as_ffi())
+        });
+        let mut quarantine_order: Vec<_> = self.quarantined_targets.keys().copied().collect();
+        quarantine_order.sort_by_key(|window| window.data().as_ffi());
+        ApplicationLifecycleFinalExit {
+            lifecycle: Some(self),
+            window_order,
+            next_window: 0,
+            quarantine_order,
+            next_quarantine: 0,
+            gate_ready: false,
+            first_failure: None,
+            blocked_windows: 0,
+            leaked_unknown_targets: 0,
+            runtime_needs_repoll: false,
+            terminal: None,
+        }
     }
 
     /// Atomically enroll one host target, logical Window, root Entity, and first publication.
@@ -1193,7 +1335,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             };
         }
 
-        if window.retirement_recovery {
+        if window.retirement_recovery || window.close_progress_blocked {
             let error = window.first_close_fault.clone().unwrap_or_else(|| {
                 Rc::new(LifecycleWindowCloseError::RuntimeRecovery(
                     self.app
@@ -1417,6 +1559,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         }
 
         if window.root.is_some() && window.root_owner.is_none() {
+            window.close_progress_blocked = true;
             let fault = window
                 .first_close_fault
                 .get_or_insert_with(|| {
@@ -1489,6 +1632,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                     };
                 }
                 Ok(Err(error)) => {
+                    window.close_progress_blocked = true;
                     let fault = window
                         .first_close_fault
                         .get_or_insert_with(|| {
@@ -1510,6 +1654,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                     };
                 }
                 Err(panic) => {
+                    window.close_progress_blocked = true;
                     let fault = window
                         .first_close_fault
                         .get_or_insert_with(|| {
@@ -1990,6 +2135,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                 runtime_retired: false,
                 retirement: None,
                 retirement_recovery: false,
+                close_progress_blocked: false,
                 target_release_unknown: false,
                 first_close_fault: None,
             },
@@ -2024,9 +2170,568 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
     }
 }
 
+impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
+    /// Advance bounded final-exit work until one exact operation remains pending or teardown ends.
+    pub fn poll(&mut self) -> LifecycleFinalExitOutcome {
+        if let Some(outcome) = &self.terminal {
+            return outcome.clone();
+        }
+
+        match self.ensure_final_exit_gate() {
+            FinalExitGateProgress::Ready => {}
+            FinalExitGateProgress::Contended => {
+                return self.gate_pending_outcome(self.current_window());
+            }
+            FinalExitGateProgress::ExtensionClosing => {
+                // ExtensionClosing already fences ordinary user dispatch. Drive one bounded pass
+                // so the exact transaction can finish before FinalExit becomes the permanent gate.
+                self.drive_runtime();
+                match self.ensure_final_exit_gate() {
+                    FinalExitGateProgress::Ready => {}
+                    FinalExitGateProgress::ExtensionClosing => {
+                        return self.pending_outcome(self.current_window());
+                    }
+                    FinalExitGateProgress::Contended => {
+                        return self.gate_pending_outcome(self.current_window());
+                    }
+                }
+            }
+        }
+        self.drive_runtime();
+
+        while self.next_window < self.window_order.len() {
+            let window = self.window_order[self.next_window];
+            let exists = self
+                .lifecycle()
+                .windows
+                .contains_key(&window.platform_window());
+            if !exists {
+                self.next_window += 1;
+                continue;
+            }
+
+            let started = {
+                let record = self
+                    .lifecycle()
+                    .windows
+                    .get(&window.platform_window())
+                    .expect("a frozen final-exit Window remains addressable");
+                record.retirement.is_some()
+                    || record.retirement_recovery
+                    || record.runtime_retired
+                    || record.target_release_unknown
+            };
+            let outcome = catch_unwind(AssertUnwindSafe(|| {
+                if started {
+                    self.lifecycle_mut().poll_window_close(window)
+                } else {
+                    self.lifecycle_mut().close_window(window)
+                }
+            }));
+            let outcome = match outcome {
+                Ok(outcome) => outcome,
+                Err(panic) => {
+                    self.request_final_exit_recovery();
+                    let _ = crate::task::dispose_panic_payload(panic);
+                    self.record_failure(LifecycleFinalExitError::WindowDrivePanicked { window });
+                    // A missing record after an escaping panic does not prove that only the target
+                    // was lost. The fail-closed transfer may retain the entire Window/root/owner
+                    // bundle, so terminal teardown must keep the connected lifecycle alive.
+                    self.blocked_windows += 1;
+                    self.next_window += 1;
+                    continue;
+                }
+            };
+
+            match outcome {
+                LifecycleWindowCloseOutcome::Pending { .. } => {
+                    return self.pending_outcome(Some(window));
+                }
+                LifecycleWindowCloseOutcome::Closed { .. } => {
+                    self.next_window += 1;
+                }
+                LifecycleWindowCloseOutcome::RecoveryRequired {
+                    closed: true,
+                    error,
+                    ..
+                } => {
+                    self.record_failure(LifecycleFinalExitError::Window { window, error });
+                    self.next_window += 1;
+                }
+                LifecycleWindowCloseOutcome::Rejected { error, .. } => {
+                    self.record_failure(LifecycleFinalExitError::Window {
+                        window,
+                        error: Rc::new(error),
+                    });
+                    self.blocked_windows += 1;
+                    self.next_window += 1;
+                }
+                LifecycleWindowCloseOutcome::RecoveryRequired {
+                    closed: false,
+                    error,
+                    ..
+                } => {
+                    let disposition = self.classify_unclosed_window(window);
+                    self.record_failure(LifecycleFinalExitError::Window { window, error });
+                    match disposition {
+                        FinalExitWindowDisposition::ForgetUnknownTarget => {
+                            match self.forget_unknown_retired_window_target(window) {
+                                Ok(()) => self.leaked_unknown_targets += 1,
+                                Err(error) => {
+                                    self.record_failure(LifecycleFinalExitError::Protocol(error));
+                                    self.blocked_windows += 1;
+                                }
+                            }
+                            self.next_window += 1;
+                        }
+                        FinalExitWindowDisposition::Blocked => {
+                            self.blocked_windows += 1;
+                            self.next_window += 1;
+                        }
+                        FinalExitWindowDisposition::Retryable => {
+                            return self.pending_outcome(Some(window));
+                        }
+                    }
+                }
+            }
+        }
+
+        while self.next_quarantine < self.quarantine_order.len() {
+            let platform_window = self.quarantine_order[self.next_quarantine];
+            if !self
+                .lifecycle()
+                .quarantined_targets
+                .contains_key(&platform_window)
+            {
+                self.next_quarantine += 1;
+                continue;
+            }
+            if self.process_quarantined_target(platform_window) {
+                self.next_quarantine += 1;
+            } else {
+                return self.pending_outcome(None);
+            }
+        }
+
+        if self.blocked_windows != 0 {
+            let first_failure = self
+                .first_failure
+                .clone()
+                .expect("a blocked final-exit Window records a failure");
+            let outcome = LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                first_failure,
+                blocked_windows: self.blocked_windows,
+                leaked_unknown_targets: self.leaked_unknown_targets,
+            };
+            self.terminal = Some(outcome.clone());
+            return outcome;
+        }
+
+        self.finish_teardown()
+    }
+
+    fn lifecycle(&self) -> &ApplicationLifecycle<P> {
+        self.lifecycle
+            .as_ref()
+            .expect("a non-terminal final exit retains its lifecycle")
+    }
+
+    fn lifecycle_mut(&mut self) -> &mut ApplicationLifecycle<P> {
+        self.lifecycle
+            .as_mut()
+            .expect("a non-terminal final exit retains its lifecycle")
+    }
+
+    fn ensure_final_exit_gate(&mut self) -> FinalExitGateProgress {
+        if self.gate_ready {
+            return FinalExitGateProgress::Ready;
+        }
+        let gate = catch_unwind(AssertUnwindSafe(|| {
+            self.lifecycle()
+                .app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .begin_lifecycle_final_exit()
+        }));
+        match gate {
+            Ok(LifecycleFinalExitGateState::Ready { recovery }) => {
+                self.gate_ready = true;
+                if let Some(reason) = recovery {
+                    self.record_failure(LifecycleFinalExitError::RuntimeRecovery(reason));
+                }
+                FinalExitGateProgress::Ready
+            }
+            Ok(LifecycleFinalExitGateState::ExtensionClosing) => {
+                FinalExitGateProgress::ExtensionClosing
+            }
+            Ok(LifecycleFinalExitGateState::Contended) => FinalExitGateProgress::Contended,
+            Err(panic) => {
+                self.request_final_exit_recovery();
+                let _ = crate::task::dispose_panic_payload(panic);
+                self.record_failure(LifecycleFinalExitError::RuntimeGatePanicked);
+                FinalExitGateProgress::Contended
+            }
+        }
+    }
+
+    fn current_window(&self) -> Option<LifecycleWindowId> {
+        self.window_order
+            .iter()
+            .copied()
+            .skip(self.next_window)
+            .find(|window| {
+                self.lifecycle()
+                    .windows
+                    .contains_key(&window.platform_window())
+            })
+    }
+
+    fn pending_outcome(&mut self, window: Option<LifecycleWindowId>) -> LifecycleFinalExitOutcome {
+        let deadline = catch_unwind(AssertUnwindSafe(|| {
+            self.lifecycle()
+                .app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .next_quiescence_deadline()
+        }));
+        let next_deadline = match deadline {
+            Ok(deadline) => deadline,
+            Err(panic) => {
+                self.request_final_exit_recovery();
+                let _ = crate::task::dispose_panic_payload(panic);
+                self.record_failure(LifecycleFinalExitError::RuntimeDrivePanicked);
+                None
+            }
+        };
+        LifecycleFinalExitOutcome::Pending {
+            window,
+            first_failure: self.first_failure.clone(),
+            next_deadline,
+            needs_repoll: self.runtime_needs_repoll,
+        }
+    }
+
+    fn gate_pending_outcome(
+        &mut self,
+        window: Option<LifecycleWindowId>,
+    ) -> LifecycleFinalExitOutcome {
+        self.runtime_needs_repoll = true;
+        LifecycleFinalExitOutcome::Pending {
+            window,
+            first_failure: self.first_failure.clone(),
+            next_deadline: None,
+            needs_repoll: true,
+        }
+    }
+
+    fn drive_runtime(&mut self) {
+        let poll = catch_unwind(AssertUnwindSafe(|| {
+            self.lifecycle_mut()
+                .app
+                .as_mut()
+                .expect("an active lifecycle retains its Application")
+                .poll_async_work()
+        }));
+        match poll {
+            Ok(poll) => self.runtime_needs_repoll = poll.needs_repoll(),
+            Err(panic) => {
+                self.runtime_needs_repoll = false;
+                self.request_final_exit_recovery();
+                let _ = crate::task::dispose_panic_payload(panic);
+                self.record_failure(LifecycleFinalExitError::RuntimeDrivePanicked);
+            }
+        }
+        let recovery = catch_unwind(AssertUnwindSafe(|| {
+            self.lifecycle()
+                .app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .runtime()
+                .current_first_restart_reason()
+        }));
+        match recovery {
+            Ok(Some(reason)) => {
+                self.record_failure(LifecycleFinalExitError::RuntimeRecovery(reason));
+            }
+            Ok(None) => {}
+            Err(panic) => {
+                self.request_final_exit_recovery();
+                let _ = crate::task::dispose_panic_payload(panic);
+                self.record_failure(LifecycleFinalExitError::RuntimeDrivePanicked);
+            }
+        }
+    }
+
+    fn record_failure(&mut self, error: LifecycleFinalExitError) {
+        if self.first_failure.is_none() {
+            self.first_failure = Some(Rc::new(error));
+        }
+    }
+
+    fn request_final_exit_recovery(&self) {
+        if let Some(app) = self.lifecycle().app.as_ref() {
+            app.request_ui_placement_work_restart_no_unwind();
+        }
+    }
+
+    fn classify_unclosed_window(&self, id: LifecycleWindowId) -> FinalExitWindowDisposition {
+        let Some(window) = self.lifecycle().windows.get(&id.platform_window()) else {
+            return FinalExitWindowDisposition::Blocked;
+        };
+
+        if window.target_release_unknown {
+            let exact_unknown_target = window.runtime_retired
+                && window.root.is_none()
+                && window.root_owner.is_none()
+                && window.retirement.is_none()
+                && window.publication == LifecycleWindowPublication::None;
+            return if exact_unknown_target {
+                FinalExitWindowDisposition::ForgetUnknownTarget
+            } else {
+                FinalExitWindowDisposition::Blocked
+            };
+        }
+
+        if window.retirement_recovery || window.close_progress_blocked {
+            return FinalExitWindowDisposition::Blocked;
+        }
+
+        if !window.runtime_retired {
+            return if window.retirement.is_some() {
+                FinalExitWindowDisposition::Retryable
+            } else {
+                FinalExitWindowDisposition::Blocked
+            };
+        }
+
+        if window.root.is_some() && window.root_owner.is_none() {
+            return FinalExitWindowDisposition::Blocked;
+        }
+
+        if window.root_owner.is_some() {
+            return FinalExitWindowDisposition::Retryable;
+        }
+
+        let exact_retryable_target = window.root.is_none()
+            && window.retirement.is_none()
+            && window.publication == LifecycleWindowPublication::None;
+        if exact_retryable_target {
+            FinalExitWindowDisposition::Retryable
+        } else {
+            FinalExitWindowDisposition::Blocked
+        }
+    }
+
+    fn forget_unknown_retired_window_target(
+        &mut self,
+        id: LifecycleWindowId,
+    ) -> Result<(), LifecycleProtocolError> {
+        let Some(window) = self.lifecycle_mut().windows.remove(&id.platform_window()) else {
+            return Err(LifecycleProtocolError::WindowNotOpen {
+                platform_window: id.platform_window(),
+            });
+        };
+        let mut window = FailClosedTransfer::new(window);
+        if window.id != id || !window.runtime_retired || !window.target_release_unknown {
+            self.lifecycle_mut()
+                .windows
+                .insert(window.id.platform_window(), window.take());
+            return Err(LifecycleProtocolError::FinalExitTargetNotRetired { window: id.scope() });
+        }
+        if window.root.is_some()
+            || window.root_owner.is_some()
+            || window.retirement.is_some()
+            || window.publication != LifecycleWindowPublication::None
+        {
+            self.lifecycle_mut()
+                .windows
+                .insert(window.id.platform_window(), window.take());
+            return Err(LifecycleProtocolError::FinalExitWindowStateIncomplete {
+                window: id.scope(),
+            });
+        }
+        let LifecycleWindow { target, .. } = window.take();
+        std::mem::forget(target);
+        Ok(())
+    }
+
+    /// Returns `true` when the frozen quarantine coordinate reached a terminal disposition.
+    fn process_quarantined_target(&mut self, platform_window: AppWindowId) -> bool {
+        let target = self
+            .lifecycle_mut()
+            .quarantined_targets
+            .remove(&platform_window);
+        let Some(target) = target else {
+            self.record_failure(LifecycleFinalExitError::Protocol(
+                LifecycleProtocolError::QuarantinedTargetMissing { platform_window },
+            ));
+            return true;
+        };
+        match target {
+            QuarantinedWindowTarget::PreparationOutcomeUnknown => {
+                self.record_failure(LifecycleFinalExitError::QuarantinedTarget {
+                    platform_window,
+                    error: Rc::new(LifecycleTargetReleaseError::PreparationPanicked {
+                        platform_window,
+                    }),
+                });
+                self.leaked_unknown_targets += 1;
+                true
+            }
+            QuarantinedWindowTarget::OpeningOutcomeUnknown(target) => {
+                self.record_failure(LifecycleFinalExitError::QuarantinedTarget {
+                    platform_window,
+                    error: Rc::new(LifecycleTargetReleaseError::OpeningPanicked {
+                        platform_window,
+                    }),
+                });
+                std::mem::forget(target);
+                self.leaked_unknown_targets += 1;
+                true
+            }
+            QuarantinedWindowTarget::ReleaseOutcomeUnknown(target) => {
+                self.record_failure(LifecycleFinalExitError::QuarantinedTarget {
+                    platform_window,
+                    error: Rc::new(LifecycleTargetReleaseError::ReleasePanicked {
+                        platform_window,
+                    }),
+                });
+                std::mem::forget(target);
+                self.leaked_unknown_targets += 1;
+                true
+            }
+            QuarantinedWindowTarget::Retryable(target) => {
+                let mut target = FailClosedTransfer::new(target);
+                let release = catch_unwind(AssertUnwindSafe(|| {
+                    self.lifecycle_mut()
+                        .port
+                        .as_mut()
+                        .expect("an active lifecycle retains its platform port")
+                        .release_window_target(&mut target)
+                }));
+                match release {
+                    Ok(Ok(())) => {
+                        let target = target.take();
+                        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(target))) {
+                            self.request_final_exit_recovery();
+                            let _ = crate::task::dispose_panic_payload(panic);
+                            self.record_failure(
+                                LifecycleFinalExitError::QuarantinedTargetReleasedWithRecovery {
+                                    platform_window,
+                                },
+                            );
+                        }
+                        true
+                    }
+                    Ok(Err(error)) => {
+                        self.lifecycle_mut().quarantined_targets.insert(
+                            platform_window,
+                            QuarantinedWindowTarget::Retryable(target.take()),
+                        );
+                        self.request_final_exit_recovery();
+                        self.record_failure(LifecycleFinalExitError::QuarantinedTarget {
+                            platform_window,
+                            error: Rc::new(LifecycleTargetReleaseError::Release(error)),
+                        });
+                        false
+                    }
+                    Err(panic) => {
+                        self.request_final_exit_recovery();
+                        let _ = crate::task::dispose_panic_payload(panic);
+                        self.record_failure(LifecycleFinalExitError::QuarantinedTarget {
+                            platform_window,
+                            error: Rc::new(LifecycleTargetReleaseError::ReleasePanicked {
+                                platform_window,
+                            }),
+                        });
+                        std::mem::forget(target.take());
+                        self.leaked_unknown_targets += 1;
+                        true
+                    }
+                }
+            }
+        }
+    }
+
+    fn finish_teardown(&mut self) -> LifecycleFinalExitOutcome {
+        let remaining_windows = self.lifecycle().windows.len();
+        let remaining_quarantined_targets = self.lifecycle().quarantined_targets.len();
+        if remaining_windows != 0 || remaining_quarantined_targets != 0 {
+            self.record_failure(LifecycleFinalExitError::Protocol(
+                LifecycleProtocolError::FinalExitStateNotEmpty {
+                    windows: remaining_windows,
+                    quarantined_targets: remaining_quarantined_targets,
+                },
+            ));
+            self.blocked_windows += remaining_windows;
+            let first_failure = self
+                .first_failure
+                .clone()
+                .expect("an incomplete final-exit state records a protocol failure");
+            let outcome = LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                first_failure,
+                blocked_windows: self.blocked_windows,
+                leaked_unknown_targets: self.leaked_unknown_targets,
+            };
+            self.terminal = Some(outcome.clone());
+            return outcome;
+        }
+
+        if let Some(port) = self.lifecycle_mut().port.take()
+            && let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(port)))
+        {
+            let _ = crate::task::dispose_panic_payload(panic);
+            self.record_failure(LifecycleFinalExitError::PortDropPanicked);
+        }
+        if let Some(authority) = self.lifecycle_mut().authority.take()
+            && let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(authority)))
+        {
+            let _ = crate::task::dispose_panic_payload(panic);
+            self.record_failure(LifecycleFinalExitError::AuthorityDropPanicked);
+        }
+        if let Some(app) = self.lifecycle_mut().app.take()
+            && let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(app)))
+        {
+            let _ = crate::task::dispose_panic_payload(panic);
+            self.record_failure(LifecycleFinalExitError::ApplicationDropPanicked);
+        }
+
+        let outcome = match self.first_failure.clone() {
+            Some(first_failure) => LifecycleFinalExitOutcome::ExitedWithFailure {
+                first_failure,
+                leaked_unknown_targets: self.leaked_unknown_targets,
+            },
+            None => LifecycleFinalExitOutcome::Exited,
+        };
+        self.terminal = Some(outcome.clone());
+        outcome
+    }
+
+    #[cfg(test)]
+    fn app(&self) -> &Application {
+        self.lifecycle()
+            .app
+            .as_ref()
+            .expect("an active final exit retains its Application")
+    }
+
+    #[cfg(test)]
+    fn port_mut(&mut self) -> &mut P {
+        self.lifecycle_mut()
+            .port
+            .as_mut()
+            .expect("an active final exit retains its platform port")
+    }
+}
+
 impl<P: ApplicationLifecyclePort> Drop for ApplicationLifecycle<P> {
     fn drop(&mut self) {
-        if self.windows.is_empty() && self.quarantined_targets.is_empty() {
+        if self.windows.is_empty()
+            && self.quarantined_targets.is_empty()
+            && self.port.is_none()
+            && self.authority.is_none()
+            && self.app.is_none()
+        {
             return;
         }
         if let Some(app) = self.app.as_ref() {
@@ -2166,8 +2871,40 @@ mod tests {
         panic_if_target_dropped_unreleased: bool,
         panic_on_target_drop: bool,
         skip_runtime_retirement: bool,
+        fail_retirement: bool,
         panic_retirement: bool,
         active_retirement: Option<(u64, LifecycleWindowId, LifecycleWindowPublication)>,
+        retirement_order: Option<Rc<RefCell<Vec<AppWindowId>>>>,
+        release_attempt_observer: Option<Rc<Cell<usize>>>,
+        _drop_probe: Option<PortDropProbe>,
+    }
+
+    struct PortDropProbe {
+        drops: Rc<Cell<usize>>,
+        panic_on_drop: bool,
+    }
+
+    impl PortDropProbe {
+        fn new(drops: Rc<Cell<usize>>) -> Self {
+            Self {
+                drops,
+                panic_on_drop: false,
+            }
+        }
+
+        fn panicking(drops: Rc<Cell<usize>>) -> Self {
+            Self {
+                drops,
+                panic_on_drop: true,
+            }
+        }
+    }
+
+    impl Drop for PortDropProbe {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+            assert!(!self.panic_on_drop, "lifecycle port destructor failed");
+        }
     }
 
     const PREPARE_ERROR: LifecyclePortError = LifecyclePortError::new(1);
@@ -2231,6 +2968,9 @@ mod tests {
             target: &mut Self::WindowTarget,
         ) -> Result<(), LifecyclePortError> {
             self.release_attempts += 1;
+            if let Some(attempts) = &self.release_attempt_observer {
+                attempts.set(attempts.get() + 1);
+            }
             assert!(!self.panic_release, "target release panicked");
             if self.fail_release {
                 return Err(RELEASE_ERROR);
@@ -2255,6 +2995,12 @@ mod tests {
         ) -> Result<(), LifecyclePortError> {
             assert_eq!(target.platform_window, window.platform_window());
             self.retirement_begun += 1;
+            if let Some(order) = &self.retirement_order {
+                order.borrow_mut().push(window.platform_window());
+            }
+            if self.fail_retirement {
+                return Err(RELEASE_ERROR);
+            }
             self.active_retirement = Some((retirement.raw(), window, publication));
             Ok(())
         }
@@ -2281,8 +3027,11 @@ mod tests {
             }
             if !self.skip_runtime_retirement {
                 assert_eq!(
-                    app.close_ui_managed_platform_window(authority, window.platform_window())
-                        .unwrap(),
+                    app.close_lifecycle_managed_platform_window(
+                        authority,
+                        window.platform_window(),
+                    )
+                    .unwrap(),
                     window.scope()
                 );
             }
@@ -2328,6 +3077,20 @@ mod tests {
         assert_eq!(outcome, WindowSubscriptionActivationOutcome::Activated);
         debug_assert_eq!(receipt.publication(), publication);
         InitialWindowPublication::Committed { receipt }
+    }
+
+    fn open_committed_window(
+        lifecycle: &mut ApplicationLifecycle<FakePort>,
+        raw: u64,
+    ) -> LifecycleWindowId {
+        match lifecycle.open_initial_window(
+            request(raw),
+            raw,
+            |_, app, authority, _, id, entity| commit_initial_root(app, authority, id, entity),
+        ) {
+            LifecycleWindowOpenOutcome::Committed { window } => window,
+            _ => panic!("the fake Window must commit"),
+        }
     }
 
     #[test]
@@ -3579,5 +4342,704 @@ mod tests {
         assert_eq!(lifecycle.port().release_attempts, 1);
         assert!(catch_unwind(AssertUnwindSafe(|| drop(lifecycle))).is_ok());
         assert_eq!(target_drops.get(), 0);
+    }
+
+    #[test]
+    fn explicit_final_exit_closes_windows_in_stable_platform_order() {
+        let retirement_order = Rc::new(RefCell::new(Vec::new()));
+        let target_drops = Rc::new(Cell::new(0));
+        let port_drops = Rc::new(Cell::new(0));
+        let mut lifecycle = ApplicationLifecycle::new(
+            Application::new(),
+            FakePort {
+                retirement_order: Some(Rc::clone(&retirement_order)),
+                target_drops: Some(Rc::clone(&target_drops)),
+                _drop_probe: Some(PortDropProbe::new(Rc::clone(&port_drops))),
+                ..FakePort::default()
+            },
+        )
+        .unwrap();
+        open_committed_window(&mut lifecycle, 30);
+        open_committed_window(&mut lifecycle, 10);
+        open_committed_window(&mut lifecycle, 20);
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+        assert_eq!(
+            retirement_order.borrow().as_slice(),
+            &[
+                platform_window(10),
+                platform_window(20),
+                platform_window(30)
+            ]
+        );
+        assert_eq!(target_drops.get(), 3);
+        assert_eq!(port_drops.get(), 1);
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+        assert_eq!(port_drops.get(), 1);
+    }
+
+    #[test]
+    fn final_exit_resumes_existing_pending_window_before_fresh_windows() {
+        let retirement_order = Rc::new(RefCell::new(Vec::new()));
+        let port_drops = Rc::new(Cell::new(0));
+        let mut lifecycle = ApplicationLifecycle::new(
+            Application::new(),
+            FakePort {
+                retirement_order: Some(Rc::clone(&retirement_order)),
+                _drop_probe: Some(PortDropProbe::new(Rc::clone(&port_drops))),
+                ..FakePort::default()
+            },
+        )
+        .unwrap();
+        let fresh = open_committed_window(&mut lifecycle, 10);
+        let pending = open_committed_window(&mut lifecycle, 20);
+        lifecycle.port_mut().retirement_pending_polls = 3;
+        assert!(matches!(
+            lifecycle.close_window(pending),
+            LifecycleWindowCloseOutcome::Pending { window } if window == pending
+        ));
+        let token = lifecycle
+            .window(pending.platform_window())
+            .and_then(|window| window.retirement.as_ref())
+            .map(LifecycleWindowRetirementToken::raw)
+            .unwrap();
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::Pending {
+                window: Some(window),
+                ..
+            } if window == pending
+        ));
+        assert!(matches!(
+            exit.app().require_user_dispatch_open(),
+            Err(RuntimeEntryError::FinalExit)
+        ));
+        assert_eq!(
+            exit.lifecycle()
+                .window(pending.platform_window())
+                .and_then(|window| window.retirement.as_ref())
+                .map(LifecycleWindowRetirementToken::raw),
+            Some(token)
+        );
+        assert_eq!(exit.lifecycle().port().retirement_begun, 1);
+        assert_eq!(
+            retirement_order.borrow().as_slice(),
+            &[pending.platform_window()]
+        );
+
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::Pending {
+                window: Some(window),
+                ..
+            } if window == pending
+        ));
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+        assert_eq!(
+            retirement_order.borrow().as_slice(),
+            &[pending.platform_window(), fresh.platform_window()]
+        );
+        assert_eq!(port_drops.get(), 1);
+    }
+
+    #[test]
+    fn final_exit_retries_the_exact_retired_target_after_release_error() {
+        let release_attempts = Rc::new(Cell::new(0));
+        let port_drops = Rc::new(Cell::new(0));
+        let mut lifecycle = ApplicationLifecycle::new(
+            Application::new(),
+            FakePort {
+                fail_release: true,
+                release_attempt_observer: Some(Rc::clone(&release_attempts)),
+                _drop_probe: Some(PortDropProbe::new(Rc::clone(&port_drops))),
+                ..FakePort::default()
+            },
+        )
+        .unwrap();
+        let window = open_committed_window(&mut lifecycle, 40);
+
+        let mut exit = lifecycle.begin_final_exit();
+        match exit.poll() {
+            LifecycleFinalExitOutcome::Pending {
+                window: Some(pending),
+                first_failure: Some(error),
+                ..
+            } => {
+                assert_eq!(pending, window);
+                assert!(matches!(
+                    error.as_ref(),
+                    LifecycleFinalExitError::Window {
+                        error,
+                        ..
+                    } if matches!(
+                        error.as_ref(),
+                        LifecycleWindowCloseError::TargetRelease(FakeError::Release)
+                    )
+                ));
+            }
+            _ => panic!("a retryable target release must remain pending"),
+        }
+        assert_eq!(release_attempts.get(), 1);
+        assert_eq!(exit.port_mut().retirement_begun, 1);
+        exit.port_mut().fail_release = false;
+
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure {
+                leaked_unknown_targets: 0,
+                ..
+            }
+        ));
+        assert_eq!(release_attempts.get(), 2);
+        assert_eq!(port_drops.get(), 1);
+    }
+
+    #[test]
+    fn final_exit_forgets_an_unknown_retired_target_without_retry_or_drop() {
+        let release_attempts = Rc::new(Cell::new(0));
+        let target_drops = Rc::new(Cell::new(0));
+        let port_drops = Rc::new(Cell::new(0));
+        let mut lifecycle = ApplicationLifecycle::new(
+            Application::new(),
+            FakePort {
+                panic_release_after_side_effect: true,
+                release_attempt_observer: Some(Rc::clone(&release_attempts)),
+                target_drops: Some(Rc::clone(&target_drops)),
+                panic_if_target_dropped_unreleased: true,
+                _drop_probe: Some(PortDropProbe::new(Rc::clone(&port_drops))),
+                ..FakePort::default()
+            },
+        )
+        .unwrap();
+        open_committed_window(&mut lifecycle, 50);
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure {
+                leaked_unknown_targets: 1,
+                ..
+            }
+        ));
+        assert_eq!(release_attempts.get(), 1);
+        assert_eq!(target_drops.get(), 0);
+        assert_eq!(port_drops.get(), 1);
+    }
+
+    #[test]
+    fn final_exit_retains_unretired_window_at_the_process_boundary() {
+        let target_drops = Rc::new(Cell::new(0));
+        let port_drops = Rc::new(Cell::new(0));
+        let mut lifecycle = ApplicationLifecycle::new(
+            Application::new(),
+            FakePort {
+                fail_retirement: true,
+                target_drops: Some(Rc::clone(&target_drops)),
+                panic_if_target_dropped_unreleased: true,
+                _drop_probe: Some(PortDropProbe::new(Rc::clone(&port_drops))),
+                ..FakePort::default()
+            },
+        )
+        .unwrap();
+        open_committed_window(&mut lifecycle, 60);
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                blocked_windows: 1,
+                leaked_unknown_targets: 0,
+                ..
+            }
+        ));
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                blocked_windows: 1,
+                ..
+            }
+        ));
+        assert_eq!(port_drops.get(), 0);
+        drop(exit);
+        assert_eq!(target_drops.get(), 0);
+        assert_eq!(port_drops.get(), 0);
+    }
+
+    #[test]
+    fn final_exit_forgets_quarantined_unknown_target_and_never_retries_it() {
+        let release_attempts = Rc::new(Cell::new(0));
+        let target_drops = Rc::new(Cell::new(0));
+        let port_drops = Rc::new(Cell::new(0));
+        let mut lifecycle = ApplicationLifecycle::new(
+            Application::new(),
+            FakePort {
+                panic_release_after_side_effect: true,
+                release_attempt_observer: Some(Rc::clone(&release_attempts)),
+                target_drops: Some(Rc::clone(&target_drops)),
+                panic_if_target_dropped_unreleased: true,
+                _drop_probe: Some(PortDropProbe::new(Rc::clone(&port_drops))),
+                ..FakePort::default()
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            lifecycle.open_initial_window(request(70), String::from("root"), |_, _, _, _, _, _| {
+                InitialWindowPublication::PrecommitRejected(FakeError::Publish)
+            },),
+            LifecycleWindowOpenOutcome::RecoveryRequired {
+                window: None,
+                value: Some(_),
+                error: LifecycleWindowOpenError::TargetReleasePanicked { .. },
+            }
+        ));
+        assert_eq!(release_attempts.get(), 1);
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure {
+                leaked_unknown_targets: 1,
+                ..
+            }
+        ));
+        assert_eq!(release_attempts.get(), 1);
+        assert_eq!(target_drops.get(), 0);
+        assert_eq!(port_drops.get(), 1);
+    }
+
+    #[test]
+    fn only_explicit_final_exit_drops_a_connected_empty_lifecycle() {
+        let abandoned_port_drops = Rc::new(Cell::new(0));
+        let lifecycle = ApplicationLifecycle::new(
+            Application::new(),
+            FakePort {
+                _drop_probe: Some(PortDropProbe::new(Rc::clone(&abandoned_port_drops))),
+                ..FakePort::default()
+            },
+        )
+        .unwrap();
+        drop(lifecycle);
+        assert_eq!(abandoned_port_drops.get(), 0);
+
+        let exited_port_drops = Rc::new(Cell::new(0));
+        let lifecycle = ApplicationLifecycle::new(
+            Application::new(),
+            FakePort {
+                _drop_probe: Some(PortDropProbe::new(Rc::clone(&exited_port_drops))),
+                ..FakePort::default()
+            },
+        )
+        .unwrap();
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+        assert_eq!(exited_port_drops.get(), 1);
+    }
+
+    #[test]
+    fn final_exit_waits_for_runtime_gate_contention_without_reopening_dispatch() {
+        let lifecycle = ApplicationLifecycle::new(Application::new(), FakePort::default()).unwrap();
+        let mut exit = lifecycle.begin_final_exit();
+        let runtime = Rc::clone(exit.app().runtime());
+
+        runtime.with_runtime_gate_borrowed_for_test(|| {
+            assert!(matches!(
+                exit.poll(),
+                LifecycleFinalExitOutcome::Pending {
+                    window: None,
+                    first_failure: None,
+                    ..
+                }
+            ));
+            assert!(matches!(
+                exit.app().require_user_dispatch_open(),
+                Err(RuntimeEntryError::FinalExit)
+            ));
+        });
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn finishing_an_extension_close_hands_the_gate_directly_to_final_exit() {
+        let lifecycle = ApplicationLifecycle::new(Application::new(), FakePort::default()).unwrap();
+        lifecycle.app().runtime().begin_extension_close().unwrap();
+        let mut exit = lifecycle.begin_final_exit();
+
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::Pending {
+                window: None,
+                needs_repoll: false,
+                ..
+            }
+        ));
+        assert!(matches!(
+            exit.app().require_user_dispatch_open(),
+            Err(RuntimeEntryError::FinalExit)
+        ));
+
+        exit.app().runtime().finish_extension_close();
+        assert!(matches!(
+            exit.app().require_user_dispatch_open(),
+            Err(RuntimeEntryError::FinalExit)
+        ));
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn final_exit_reports_existing_runtime_recovery_without_relaunching() {
+        let lifecycle = ApplicationLifecycle::new(Application::new(), FakePort::default()).unwrap();
+        lifecycle
+            .app()
+            .request_ui_placement_work_restart_no_unwind();
+        let mut exit = lifecycle.begin_final_exit();
+
+        match exit.poll() {
+            LifecycleFinalExitOutcome::ExitedWithFailure {
+                first_failure,
+                leaked_unknown_targets: 0,
+            } => assert!(matches!(
+                first_failure.as_ref(),
+                LifecycleFinalExitError::RuntimeRecovery(
+                    RuntimeRestartReason::UiPlacementWorkFailed
+                )
+            )),
+            _ => panic!("an existing recovery reason must remain a final-exit failure"),
+        }
+    }
+
+    #[test]
+    fn final_exit_gate_remains_sticky_when_recovery_is_requested_during_shutdown() {
+        let mut lifecycle = ApplicationLifecycle::new(
+            Application::new(),
+            FakePort {
+                retirement_pending_polls: 1,
+                ..FakePort::default()
+            },
+        )
+        .unwrap();
+        let window = open_committed_window(&mut lifecycle, 82);
+        let mut exit = lifecycle.begin_final_exit();
+
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::Pending {
+                window: Some(pending),
+                first_failure: None,
+                ..
+            } if pending == window
+        ));
+        assert!(matches!(
+            exit.app().require_user_dispatch_open(),
+            Err(RuntimeEntryError::FinalExit)
+        ));
+
+        exit.app().request_ui_placement_work_restart_no_unwind();
+        assert!(matches!(
+            exit.app().require_user_dispatch_open(),
+            Err(RuntimeEntryError::FinalExit)
+        ));
+        assert_eq!(
+            exit.app().restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
+
+        match exit.poll() {
+            LifecycleFinalExitOutcome::ExitedWithFailure {
+                first_failure,
+                leaked_unknown_targets: 0,
+            } => assert!(matches!(
+                first_failure.as_ref(),
+                LifecycleFinalExitError::RuntimeRecovery(
+                    RuntimeRestartReason::UiPlacementWorkFailed
+                )
+            )),
+            _ => panic!("final exit must preserve recovery without reopening dispatch"),
+        }
+    }
+
+    #[test]
+    fn final_exit_blocks_a_window_with_missing_root_owner() {
+        let target_drops = Rc::new(Cell::new(0));
+        let port_drops = Rc::new(Cell::new(0));
+        let mut lifecycle = ApplicationLifecycle::new(
+            Application::new(),
+            FakePort {
+                target_drops: Some(Rc::clone(&target_drops)),
+                panic_if_target_dropped_unreleased: true,
+                _drop_probe: Some(PortDropProbe::new(Rc::clone(&port_drops))),
+                ..FakePort::default()
+            },
+        )
+        .unwrap();
+        let window = open_committed_window(&mut lifecycle, 83);
+        lifecycle
+            .windows
+            .get_mut(&window.platform_window())
+            .expect("the committed Window remains lifecycle-owned")
+            .root_owner = None;
+
+        let mut exit = lifecycle.begin_final_exit();
+        match exit.poll() {
+            LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                first_failure,
+                blocked_windows: 1,
+                leaked_unknown_targets: 0,
+            } => assert!(matches!(
+                first_failure.as_ref(),
+                LifecycleFinalExitError::Window { error, .. }
+                    if matches!(
+                        error.as_ref(),
+                        LifecycleWindowCloseError::Protocol(
+                            LifecycleProtocolError::MissingRootOwner { .. }
+                        )
+                    )
+            )),
+            _ => panic!("a Window with no exact root owner must remain process-bound"),
+        }
+        assert_eq!(target_drops.get(), 0);
+        assert_eq!(port_drops.get(), 0);
+        drop(exit);
+        assert_eq!(target_drops.get(), 0);
+        assert_eq!(port_drops.get(), 0);
+    }
+
+    #[test]
+    fn final_exit_does_not_retry_a_preexisting_structural_window_blocker() {
+        let target_drops = Rc::new(Cell::new(0));
+        let mut lifecycle = ApplicationLifecycle::new(
+            Application::new(),
+            FakePort {
+                target_drops: Some(Rc::clone(&target_drops)),
+                panic_if_target_dropped_unreleased: true,
+                ..FakePort::default()
+            },
+        )
+        .unwrap();
+        let window = open_committed_window(&mut lifecycle, 87);
+        lifecycle
+            .windows
+            .get_mut(&window.platform_window())
+            .expect("the committed Window remains lifecycle-owned")
+            .root_owner = None;
+
+        assert!(matches!(
+            lifecycle.close_window(window),
+            LifecycleWindowCloseOutcome::RecoveryRequired {
+                closed: false,
+                error,
+                ..
+            } if matches!(
+                error.as_ref(),
+                LifecycleWindowCloseError::Protocol(
+                    LifecycleProtocolError::MissingRootOwner { .. }
+                )
+            )
+        ));
+        assert!(
+            lifecycle
+                .window(window.platform_window())
+                .expect("the blocked Window remains retained")
+                .close_progress_blocked
+        );
+        assert_eq!(lifecycle.port().release_attempts, 0);
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                blocked_windows: 1,
+                leaked_unknown_targets: 0,
+                ..
+            }
+        ));
+        assert_eq!(exit.lifecycle().port().release_attempts, 0);
+        assert_eq!(target_drops.get(), 0);
+    }
+
+    #[test]
+    fn final_exit_continues_later_windows_after_one_is_blocked() {
+        let target_drops = Rc::new(Cell::new(0));
+        let mut lifecycle = ApplicationLifecycle::new(
+            Application::new(),
+            FakePort {
+                target_drops: Some(Rc::clone(&target_drops)),
+                panic_if_target_dropped_unreleased: true,
+                ..FakePort::default()
+            },
+        )
+        .unwrap();
+        let blocked = open_committed_window(&mut lifecycle, 84);
+        let closed = open_committed_window(&mut lifecycle, 85);
+        lifecycle
+            .windows
+            .get_mut(&blocked.platform_window())
+            .expect("the committed Window remains lifecycle-owned")
+            .root_owner = None;
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                blocked_windows: 1,
+                leaked_unknown_targets: 0,
+                ..
+            }
+        ));
+        assert!(
+            exit.lifecycle()
+                .windows
+                .contains_key(&blocked.platform_window())
+        );
+        assert!(
+            !exit
+                .lifecycle()
+                .windows
+                .contains_key(&closed.platform_window())
+        );
+        assert_eq!(exit.lifecycle().port().released, 1);
+        assert_eq!(target_drops.get(), 1);
+    }
+
+    #[test]
+    fn final_exit_progress_blocker_is_independent_from_the_sticky_first_fault() {
+        struct RootWithTask {
+            task: Option<Task>,
+        }
+
+        let spawner = RetainedSpawner::default();
+        let app = Application::new_with_execution_ports(
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let mut lifecycle = ApplicationLifecycle::new(app, FakePort::default()).unwrap();
+        let opened = lifecycle.open_initial_window(
+            request(86),
+            RootWithTask { task: None },
+            |_, app, authority, _, id, entity| {
+                entity
+                    .update(app, |state, cx| {
+                        state.task = Some(
+                            cx.task(
+                                "final-exit blocked root task",
+                                std::future::pending::<()>(),
+                                |state, (), _| state.task = None,
+                            )
+                            .unwrap(),
+                        );
+                    })
+                    .unwrap();
+                commit_initial_root(app, authority, id, entity)
+            },
+        );
+        let window = match opened {
+            LifecycleWindowOpenOutcome::Committed { window } => window,
+            _ => panic!("the pending-task Window must commit before final exit"),
+        };
+        lifecycle
+            .app()
+            .request_ui_placement_work_restart_no_unwind();
+        let mut exit = lifecycle.begin_final_exit();
+
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::Pending {
+                window: Some(pending),
+                first_failure: Some(_),
+                ..
+            } if pending == window
+        ));
+        let owner = exit
+            .lifecycle()
+            .window(window.platform_window())
+            .and_then(|window| window.root_owner)
+            .expect("the pending root owner remains addressable");
+        exit.app().runtime().poison_owner(owner);
+
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                blocked_windows: 1,
+                leaked_unknown_targets: 0,
+                ..
+            }
+        ));
+        let retained = exit
+            .lifecycle()
+            .window(window.platform_window())
+            .expect("the structurally blocked Window remains retained");
+        assert!(retained.close_progress_blocked);
+        assert!(matches!(
+            retained.first_close_fault.as_deref(),
+            Some(LifecycleWindowCloseError::RuntimeRecovery(
+                RuntimeRestartReason::UiPlacementWorkFailed
+            ))
+        ));
+    }
+
+    #[test]
+    fn final_exit_catches_application_destructor_panic_after_dropping_the_port() {
+        let value_drops = Rc::new(Cell::new(0));
+        let port_drops = Rc::new(Cell::new(0));
+        let mut app = Application::new();
+        let entity = app
+            .new_entity(PanicRoot {
+                drops: Rc::clone(&value_drops),
+            })
+            .unwrap();
+        std::mem::forget(entity);
+        let lifecycle = ApplicationLifecycle::new(
+            app,
+            FakePort {
+                _drop_probe: Some(PortDropProbe::new(Rc::clone(&port_drops))),
+                ..FakePort::default()
+            },
+        )
+        .unwrap();
+        let mut exit = lifecycle.begin_final_exit();
+
+        match exit.poll() {
+            LifecycleFinalExitOutcome::ExitedWithFailure {
+                first_failure,
+                leaked_unknown_targets: 0,
+            } => assert!(matches!(
+                first_failure.as_ref(),
+                LifecycleFinalExitError::ApplicationDropPanicked
+            )),
+            _ => panic!("Application destructor panic must be isolated by final exit"),
+        }
+        assert_eq!(port_drops.get(), 1);
+        assert_eq!(value_drops.get(), 1);
+    }
+
+    #[test]
+    fn final_exit_catches_port_destructor_panic_and_finishes_teardown() {
+        let port_drops = Rc::new(Cell::new(0));
+        let lifecycle = ApplicationLifecycle::new(
+            Application::new(),
+            FakePort {
+                _drop_probe: Some(PortDropProbe::panicking(Rc::clone(&port_drops))),
+                ..FakePort::default()
+            },
+        )
+        .unwrap();
+        let mut exit = lifecycle.begin_final_exit();
+        match exit.poll() {
+            LifecycleFinalExitOutcome::ExitedWithFailure {
+                first_failure,
+                leaked_unknown_targets: 0,
+            } => assert!(matches!(
+                first_failure.as_ref(),
+                LifecycleFinalExitError::PortDropPanicked
+            )),
+            _ => panic!("a port destructor panic must be reported as final-exit failure"),
+        }
+        assert_eq!(port_drops.get(), 1);
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure { .. }
+        ));
     }
 }

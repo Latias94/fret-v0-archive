@@ -203,6 +203,26 @@ impl Application {
         Ok(window)
     }
 
+    /// Retire one lifecycle-owned Window while ordinary user dispatch is already closed.
+    ///
+    /// Only the hidden Application lifecycle and its host/UI retirement port retain both the
+    /// private Application and singleton UI authority needed to call this entry point. Ordinary
+    /// Window-close requests continue to use [`Self::close_ui_managed_platform_window`] and remain
+    /// subject to user-dispatch admission.
+    #[doc(hidden)]
+    pub fn close_lifecycle_managed_platform_window(
+        &mut self,
+        authority: &WindowUiAuthority,
+        platform_window: fret_core::AppWindowId,
+    ) -> Result<ScopeId, WindowPublicationError> {
+        authority.validate(self)?;
+        let window = self
+            .runtime()
+            .ui_window_scope_for_platform_window_cleanup(platform_window)?;
+        self.shutdown_ui_managed_window_scopes(authority, std::slice::from_ref(&window))?;
+        Ok(window)
+    }
+
     #[doc(hidden)]
     pub fn shutdown_ui_managed_window_scopes(
         &mut self,

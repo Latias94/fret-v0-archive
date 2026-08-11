@@ -167,6 +167,15 @@ pub(crate) enum WindowEnrollmentRecoveryState {
     Contended,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum LifecycleFinalExitGateState {
+    Ready {
+        recovery: Option<RuntimeRestartReason>,
+    },
+    ExtensionClosing,
+    Contended,
+}
+
 /// Code-free reservation for the structured reason owned by one active unwind boundary.
 ///
 /// Cleanup that requests restart while the thread is unwinding is attributed to the innermost
@@ -577,6 +586,7 @@ pub(crate) struct RuntimeInner {
     pending_window_enrollment_recovery: Cell<Option<WindowEnrollmentRecovery>>,
     first_restart_reason: OnceCell<RuntimeRestartReason>,
     pending_restart_reason: RefCell<Option<RuntimeRestartReason>>,
+    lifecycle_final_exit_requested: Cell<bool>,
     runtime_gate: RefCell<RuntimeGate>,
     next_unwind_first_fault_token: Cell<u64>,
     innermost_unwind_first_fault_token: Cell<Option<u64>>,
@@ -712,6 +722,7 @@ impl Application {
                 pending_window_enrollment_recovery: Cell::new(None),
                 first_restart_reason: OnceCell::new(),
                 pending_restart_reason: RefCell::new(None),
+                lifecycle_final_exit_requested: Cell::new(false),
                 runtime_gate: RefCell::new(RuntimeGate::Open),
                 next_unwind_first_fault_token: Cell::new(1),
                 innermost_unwind_first_fault_token: Cell::new(None),
@@ -766,6 +777,9 @@ impl Application {
 
     /// Returns whether user code and typed-state entry points may still run.
     pub fn user_dispatch_open(&self) -> bool {
+        if self.inner.lifecycle_final_exit_requested.get() {
+            return false;
+        }
         self.inner.flush_pending_restart_reason();
         matches!(*self.inner.runtime_gate.borrow(), RuntimeGate::Open)
     }
@@ -775,6 +789,7 @@ impl Application {
         self.inner.flush_pending_restart_reason();
         match &*self.inner.runtime_gate.borrow() {
             RuntimeGate::RestartPending(reason) => Some(reason.clone()),
+            RuntimeGate::FinalExit => self.inner.current_first_restart_reason(),
             RuntimeGate::Open | RuntimeGate::ExtensionClosing => None,
         }
     }
@@ -1387,6 +1402,10 @@ impl Application {
             Ok(OwnerState::Poisoned) => Err(OwnerError::Poisoned { owner }),
             Err(error) => Err(error),
         }
+    }
+
+    pub(crate) fn begin_lifecycle_final_exit(&self) -> LifecycleFinalExitGateState {
+        self.inner.begin_lifecycle_final_exit()
     }
 
     pub(crate) fn try_new_entity_from_update<T: 'static>(
@@ -2731,13 +2750,34 @@ impl RuntimeInner {
     }
 
     pub(crate) fn require_user_dispatch_open(&self) -> Result<(), RuntimeEntryError> {
+        if self.lifecycle_final_exit_requested.get() {
+            return Err(RuntimeEntryError::FinalExit);
+        }
         self.flush_pending_restart_reason();
         match &*self.runtime_gate.borrow() {
             RuntimeGate::Open => Ok(()),
             RuntimeGate::ExtensionClosing => Err(RuntimeEntryError::ExtensionClosing),
+            RuntimeGate::FinalExit => Err(RuntimeEntryError::FinalExit),
             RuntimeGate::RestartPending(reason) => Err(RuntimeEntryError::RestartPending {
                 reason: reason.clone(),
             }),
+        }
+    }
+
+    pub(crate) fn begin_lifecycle_final_exit(&self) -> LifecycleFinalExitGateState {
+        // This non-borrowable latch closes new admission even when the gate itself is temporarily
+        // borrowed. Once set, final exit is permanent for the lifetime of this runtime.
+        self.lifecycle_final_exit_requested.set(true);
+        let recovery = self.current_first_restart_reason();
+        let Ok(mut gate) = self.runtime_gate.try_borrow_mut() else {
+            return LifecycleFinalExitGateState::Contended;
+        };
+        match &*gate {
+            RuntimeGate::ExtensionClosing => LifecycleFinalExitGateState::ExtensionClosing,
+            RuntimeGate::Open | RuntimeGate::FinalExit | RuntimeGate::RestartPending(_) => {
+                *gate = RuntimeGate::FinalExit;
+                LifecycleFinalExitGateState::Ready { recovery }
+            }
         }
     }
 
@@ -2757,7 +2797,9 @@ impl RuntimeInner {
             Ok(RuntimeGate::Open | RuntimeGate::ExtensionClosing) => {
                 WindowEnrollmentRecoveryState::Clear
             }
-            Ok(RuntimeGate::RestartPending(_)) => WindowEnrollmentRecoveryState::Pending,
+            Ok(RuntimeGate::FinalExit | RuntimeGate::RestartPending(_)) => {
+                WindowEnrollmentRecoveryState::Pending
+            }
             Err(_) => WindowEnrollmentRecoveryState::Contended,
         }
     }
@@ -2837,7 +2879,7 @@ impl RuntimeInner {
         self.flush_pending_restart_reason();
         match &*self.runtime_gate.borrow() {
             RuntimeGate::ExtensionClosing => Ok(()),
-            RuntimeGate::Open => {
+            RuntimeGate::Open | RuntimeGate::FinalExit => {
                 panic!("managed Extension commit activation requires the close gate")
             }
             RuntimeGate::RestartPending(reason) => Err(RuntimeEntryError::RestartPending {
@@ -2855,6 +2897,7 @@ impl RuntimeInner {
             RuntimeGate::Open => Ok(()),
             RuntimeGate::ExtensionClosing if allow_extension_closing => Ok(()),
             RuntimeGate::ExtensionClosing => Err(RuntimeEntryError::ExtensionClosing),
+            RuntimeGate::FinalExit => Ok(()),
             RuntimeGate::RestartPending(reason) => Err(RuntimeEntryError::RestartPending {
                 reason: reason.clone(),
             }),
@@ -2864,12 +2907,15 @@ impl RuntimeInner {
     pub(crate) fn require_ui_shutdown_cleanup_admission(&self) -> Result<(), RuntimeEntryError> {
         self.flush_pending_restart_reason();
         match &*self.runtime_gate.borrow() {
-            RuntimeGate::Open | RuntimeGate::RestartPending(_) => Ok(()),
+            RuntimeGate::Open | RuntimeGate::FinalExit | RuntimeGate::RestartPending(_) => Ok(()),
             RuntimeGate::ExtensionClosing => Err(RuntimeEntryError::ExtensionClosing),
         }
     }
 
     pub(crate) fn begin_extension_close(&self) -> Result<(), RuntimeEntryError> {
+        if self.lifecycle_final_exit_requested.get() {
+            return Err(RuntimeEntryError::FinalExit);
+        }
         self.flush_pending_restart_reason();
         let mut gate = self.runtime_gate.borrow_mut();
         match &*gate {
@@ -2878,6 +2924,7 @@ impl RuntimeInner {
                 Ok(())
             }
             RuntimeGate::ExtensionClosing => Err(RuntimeEntryError::ExtensionClosing),
+            RuntimeGate::FinalExit => Err(RuntimeEntryError::FinalExit),
             RuntimeGate::RestartPending(reason) => Err(RuntimeEntryError::RestartPending {
                 reason: reason.clone(),
             }),
@@ -2888,8 +2935,13 @@ impl RuntimeInner {
         self.flush_pending_restart_reason();
         let mut gate = self.runtime_gate.borrow_mut();
         let reopened = if matches!(*gate, RuntimeGate::ExtensionClosing) {
-            *gate = RuntimeGate::Open;
-            true
+            if self.lifecycle_final_exit_requested.get() {
+                *gate = RuntimeGate::FinalExit;
+                false
+            } else {
+                *gate = RuntimeGate::Open;
+                true
+            }
         } else {
             false
         };
@@ -2960,7 +3012,10 @@ impl RuntimeInner {
             *pending = Some(reason.clone());
         }
         if let Ok(mut gate) = self.runtime_gate.try_borrow_mut()
-            && !matches!(*gate, RuntimeGate::RestartPending(_))
+            && !matches!(
+                *gate,
+                RuntimeGate::FinalExit | RuntimeGate::RestartPending(_)
+            )
         {
             *gate = RuntimeGate::RestartPending(reason.clone());
         }
@@ -3072,7 +3127,10 @@ impl RuntimeInner {
         let Ok(mut gate) = self.runtime_gate.try_borrow_mut() else {
             return false;
         };
-        let transitioned = !matches!(*gate, RuntimeGate::RestartPending(_));
+        let transitioned = !matches!(
+            *gate,
+            RuntimeGate::FinalExit | RuntimeGate::RestartPending(_)
+        );
         if transitioned {
             *gate = RuntimeGate::RestartPending(reason);
         }
@@ -4516,8 +4574,10 @@ impl RuntimeInner {
 
     fn record_unattributed_owner_reap_fault(&self, fallback_owner: OwnerId) {
         self.flush_pending_restart_reason();
-        let already_attributed =
-            matches!(&*self.runtime_gate.borrow(), RuntimeGate::RestartPending(_));
+        let already_attributed = matches!(
+            &*self.runtime_gate.borrow(),
+            RuntimeGate::FinalExit | RuntimeGate::RestartPending(_)
+        );
         if !already_attributed {
             self.record_carrier_accounting_fault(fallback_owner);
         }

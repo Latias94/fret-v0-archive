@@ -10,6 +10,7 @@ use crate::window_publication::WindowPublicationId;
 pub(crate) enum RuntimeGate {
     Open,
     ExtensionClosing,
+    FinalExit,
     RestartPending(RuntimeRestartReason),
 }
 
@@ -140,6 +141,8 @@ impl From<QuiescenceRestartReason> for RuntimeRestartReason {
 pub enum RuntimeEntryError {
     #[error("runtime user dispatch is closed while an Extension graph commits")]
     ExtensionClosing,
+    #[error("runtime user dispatch is closed because the Application is exiting")]
+    FinalExit,
     #[error("runtime user dispatch is closed because a supervised restart is pending: {reason:?}")]
     RestartPending { reason: RuntimeRestartReason },
 }
@@ -147,7 +150,7 @@ pub enum RuntimeEntryError {
 impl RuntimeEntryError {
     pub fn restart_reason(&self) -> Option<&RuntimeRestartReason> {
         match self {
-            Self::ExtensionClosing => None,
+            Self::ExtensionClosing | Self::FinalExit => None,
             Self::RestartPending { reason } => Some(reason),
         }
     }
