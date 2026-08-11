@@ -29,15 +29,17 @@ use super::authority::{
 use super::handler_binding::PendingWindowHandler;
 use super::subscription_binding::{PendingWindowSubscription, PendingWindowSubscriptionBinding};
 use super::transaction::{
-    PreparedExtensionWindowPublication, PreparedExtensionWindowPublicationBatchAdmission,
+    InitialWindowRootPlacement, PreparedExtensionWindowPublication,
+    PreparedExtensionWindowPublicationBatchAdmission,
     PreparedExtensionWindowPublicationWithUiRetention, PreparedWindowPublication,
     PreparedWindowPublicationParts, WindowPublicationAdmission, WindowPublicationCleanupBarrier,
     WindowPublicationDraft, WindowPublicationPreparation, WindowPublicationSiblingCleanupGuard,
     WindowPublicationSiblingPreCleanup, WindowPublicationSiblingPreparation,
 };
 use super::{
-    InvalidatedViewPlacement, PreparedWindowHandlerBinding, ViewPlacementId, WindowHandlerBinding,
-    WindowHandlerKindId, WindowPublicationError, WindowPublicationId,
+    InitialWindowPublicationCommitReceipt, InvalidatedViewPlacement, PreparedWindowHandlerBinding,
+    ViewPlacementId, WindowHandlerBinding, WindowHandlerKindId, WindowPublicationError,
+    WindowPublicationId,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -243,10 +245,150 @@ impl Application {
             }
             .into());
         }
+        self.ensure_scope_open(scope)?;
         self.runtime()
             .window_publications
             .borrow_mut()
             .bind_platform_window(platform_window, scope)
+    }
+
+    /// Roll back a Window scope and platform binding that never committed a first publication.
+    ///
+    /// The exact UI authority proves that no sibling lifecycle owner can concurrently claim the
+    /// enrollment. A live draft, initial-publication lease, managed head, or recovery gate rejects
+    /// rollback instead of deleting partially owned state.
+    pub(crate) fn rollback_uncommitted_window_lifecycle_enrollment(
+        &mut self,
+        authority: &WindowUiAuthority,
+        platform_window: AppWindowId,
+        window: ScopeId,
+    ) -> Result<(), WindowPublicationError> {
+        authority.validate(self)?;
+        self.require_user_dispatch_open()?;
+        if self.scope_kind(window)? != ScopeKind::Window {
+            return Err(ScopeError::KindMismatch {
+                scope: window,
+                expected: ScopeKind::Window,
+                actual: self.scope_kind(window)?,
+            }
+            .into());
+        }
+        self.ensure_scope_open(window)?;
+        {
+            let mut publications = self.runtime().window_publications.borrow_mut();
+            publications.release_uncommitted_window_if_empty(window);
+            if publications.is_ui_managed(window) {
+                return Err(WindowPublicationError::UncommittedWindowEnrollmentBusy { window });
+            }
+            publications.unbind_platform_window(platform_window, window)?;
+        }
+        let close = catch_unwind(AssertUnwindSafe(|| self.close_window_scope(window)));
+        match close {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                let restored = catch_unwind(AssertUnwindSafe(|| {
+                    let managed = self
+                        .runtime()
+                        .window_publications
+                        .borrow_mut()
+                        .manage_window(window)
+                        .is_ok();
+                    let rebound = self.ensure_scope_open(window).is_ok()
+                        && self
+                            .runtime()
+                            .window_publications
+                            .borrow_mut()
+                            .bind_platform_window(platform_window, window)
+                            .is_ok();
+                    managed && rebound
+                }))
+                .unwrap_or(false);
+                if !restored {
+                    self.runtime().request_restart_no_unwind(
+                        RuntimeRestartReason::UiWindowShutdownPanicked { window },
+                    );
+                }
+                return Err(WindowPublicationError::Resource(error));
+            }
+            Err(panic) => {
+                let _ = catch_unwind(AssertUnwindSafe(|| {
+                    let _ = self
+                        .runtime()
+                        .window_publications
+                        .borrow_mut()
+                        .manage_window(window);
+                    if self.ensure_scope_open(window).is_ok() {
+                        let _ = self
+                            .runtime()
+                            .window_publications
+                            .borrow_mut()
+                            .bind_platform_window(platform_window, window);
+                    }
+                }));
+                self.runtime().request_restart_no_unwind(
+                    RuntimeRestartReason::UiWindowShutdownPanicked { window },
+                );
+                let _ = dispose_panic_payload(panic);
+                return Err(WindowPublicationError::UiWindowRetirementFailed { window });
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate_window_lifecycle_retired(
+        &self,
+        authority: &WindowUiAuthority,
+        platform_window: AppWindowId,
+        window: ScopeId,
+    ) -> Result<(), WindowPublicationError> {
+        authority.validate(self)?;
+        if !matches!(self.scope_kind(window), Err(ScopeError::Stale { .. })) {
+            return Err(WindowPublicationError::UiWindowRetirementFailed { window });
+        }
+        let publications = self.runtime().window_publications.borrow();
+        if publications.is_ui_managed(window) || publications.head(window).is_some() {
+            return Err(WindowPublicationError::UiWindowRetirementFailed { window });
+        }
+        match publications.scope_for_platform_window(platform_window) {
+            Err(WindowPublicationError::UnboundPlatformWindow { .. }) => Ok(()),
+            Ok(actual) => Err(WindowPublicationError::PlatformWindowBindingMismatch {
+                platform_window,
+                expected: window,
+                actual,
+            }),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(crate) fn accept_initial_window_publication_commit<R>(
+        &self,
+        authority: &WindowUiAuthority,
+        window: ScopeId,
+        root: &crate::entity::Entity<R>,
+        receipt: InitialWindowPublicationCommitReceipt,
+    ) -> Result<WindowPublicationId, WindowPublicationError> {
+        authority.validate(self)?;
+        let publication = receipt.publication();
+        if !receipt.matches(self.runtime(), window, publication, root.id()) {
+            return Err(WindowPublicationError::InitialRootCommitReceiptMismatch {
+                window,
+                publication,
+                entity: root.id(),
+            });
+        }
+        self.runtime()
+            .window_publications
+            .borrow()
+            .validate_initial_root_publication(
+                window,
+                publication,
+                root.id(),
+                receipt.root_placement(),
+            )?;
+        if !root.lease_authority_is_exclusive() {
+            return Err(WindowPublicationError::InitialRootLeaseEscaped { entity: root.id() });
+        }
+        Ok(receipt.disarm())
     }
 
     #[doc(hidden)]
@@ -370,6 +512,60 @@ impl Application {
             self.runtime().queue_owner_close(placement_owner);
         }
         placement
+    }
+
+    /// Begin rendering the exact stateful View occurrence designated as the first Window root.
+    ///
+    /// This is the only placement path that can mint [`InitialWindowRootPlacement`]. Generic child
+    /// lowering remains unable to authenticate a lifecycle root commit.
+    #[doc(hidden)]
+    pub fn begin_initial_window_root_render<R>(
+        &mut self,
+        draft: &WindowPublicationDraft,
+        root: &crate::entity::Entity<R>,
+    ) -> Result<(InitialWindowRootPlacement, ViewRenderAttempt), WindowPublicationError> {
+        let runtime = draft
+            .runtime
+            .upgrade()
+            .ok_or(WindowPublicationError::StalePublication {
+                publication: draft.id,
+            })?;
+        if !Rc::ptr_eq(&runtime, self.runtime()) {
+            return Err(WindowPublicationError::ForeignPublication {
+                publication: draft.id,
+            });
+        }
+        runtime.validate_window_publication_admission(&draft.admission, draft.window)?;
+        self.runtime().entity_revision(root.id())?;
+        let entity_owner = self.runtime().entity_origin(root.id())?.owner();
+        let placement_owner = self
+            .create_owner_internal(OwnerKind::ViewPlacement, Some(entity_owner))
+            .map_err(|_| WindowPublicationError::PlacementLifetimeUnavailable {
+                entity: root.id(),
+            })?;
+        let placement = self
+            .runtime()
+            .window_publications
+            .borrow_mut()
+            .create_initial_root_placement(draft.id, root.id(), placement_owner);
+        let placement = match placement {
+            Ok(placement) => placement,
+            Err(error) => {
+                self.runtime().queue_owner_close(placement_owner);
+                return Err(error);
+            }
+        };
+        let attempt = self.begin_view_render(draft, placement)?;
+        Ok((
+            InitialWindowRootPlacement::new(
+                self.runtime(),
+                draft.window,
+                draft.id,
+                root.id(),
+                placement,
+            ),
+            attempt,
+        ))
     }
 
     #[doc(hidden)]
@@ -1171,6 +1367,14 @@ impl Application {
             .into());
         }
         Ok(self.runtime().window_publications.borrow().head(window))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn panic_next_window_publication_head_query_for_test(&self) {
+        self.runtime()
+            .window_publications
+            .borrow()
+            .panic_next_head_query_for_test();
     }
 
     /// Retires one exact current publication while preserving Window management and platform

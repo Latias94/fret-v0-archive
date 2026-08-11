@@ -11,6 +11,7 @@ use crate::census::{CarrierId, CodeLease};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, RuntimeId};
 use crate::resource::{Resource, ResourceError, ScopeId};
 use crate::restart::RuntimeEntryError;
+use crate::restart::RuntimeRestartReason;
 use crate::subscription::source::Source;
 use crate::subscription::{Subscription, SubscriptionError};
 use crate::task::{Task, TaskError};
@@ -32,6 +33,10 @@ pub struct EntityId {
 impl EntityId {
     fn new(runtime: RuntimeId, slot: EntitySlot) -> Self {
         Self { runtime, slot }
+    }
+
+    pub(crate) const fn runtime_id(self) -> RuntimeId {
+        self.runtime
     }
 }
 
@@ -162,6 +167,7 @@ pub(crate) struct TakenEntity<T> {
 
 struct EntityEntry {
     value: Option<Box<dyn Any>>,
+    value_drop_armed: bool,
     revision: u64,
     lease_alive: bool,
     render_pins: u32,
@@ -169,11 +175,52 @@ struct EntityEntry {
     carrier: CarrierId,
 }
 
+impl Drop for EntityEntry {
+    fn drop(&mut self) {
+        if !self.value_drop_armed
+            && let Some(value) = self.value.take()
+        {
+            std::mem::forget(value);
+        }
+    }
+}
+
 pub(crate) struct RemovedEntity {
     pub(crate) id: EntityId,
     pub(crate) value: Box<dyn Any>,
     pub(crate) origin: CodeOrigin,
     pub(crate) carrier: CarrierId,
+}
+
+#[derive(Debug)]
+pub(crate) enum EntityReclaimError {
+    Entity(EntityError),
+    WindowPlacementLive,
+    LeaseNotUnique,
+}
+
+impl From<EntityError> for EntityReclaimError {
+    fn from(error: EntityError) -> Self {
+        Self::Entity(error)
+    }
+}
+
+/// Result of returning an initial root value after a failed lifecycle intake.
+///
+/// A clean return proves that the Entity owner and its carrier were retired. The recovery form
+/// keeps the value unowned for the caller but records that runtime cleanup could not authenticate
+/// a residue-free return; the caller must therefore surface a recovery handoff.
+pub(crate) enum EntityReclaim<T> {
+    Returned(T),
+    RecoveryRequired {
+        value: T,
+        owner: OwnerId,
+        reason: RuntimeRestartReason,
+    },
+    StillOwned {
+        entity: Entity<T>,
+        error: EntityReclaimError,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,17 +248,20 @@ impl EntityStore {
         origin: CodeOrigin,
         carrier: CarrierId,
     ) -> EntityId {
-        EntityId::new(
-            self.runtime,
-            self.entries.insert(EntityEntry {
-                value: Some(Box::new(value)),
-                revision: 0,
-                lease_alive: true,
-                render_pins: 0,
-                origin,
-                carrier,
-            }),
-        )
+        let slot = self.entries.insert(EntityEntry {
+            value: Some(Box::new(value)),
+            value_drop_armed: false,
+            revision: 0,
+            lease_alive: true,
+            render_pins: 0,
+            origin,
+            carrier,
+        });
+        self.entries
+            .get_mut(slot)
+            .expect("a newly inserted Entity entry must remain present")
+            .value_drop_armed = true;
+        EntityId::new(self.runtime, slot)
     }
 
     pub(crate) fn is_live(&self, entity: EntityId) -> bool {
@@ -439,6 +489,26 @@ impl EntityStore {
                 carrier: entry.carrier,
             })
             .collect()
+    }
+
+    pub(crate) fn remove_live_for_reclaim<T: Any>(
+        &mut self,
+        entity: EntityId,
+    ) -> Result<RemovedEntity, EntityError> {
+        let entry = self.entry(entity)?;
+        if !entry.lease_alive {
+            return Err(EntityError::Stale { entity });
+        }
+        if entry.render_pins != 0 {
+            return Err(EntityError::AlreadyUpdating { entity });
+        }
+        if entry.value.is_none() {
+            return Err(EntityError::AlreadyUpdating { entity });
+        }
+        if !entry.value.as_ref().is_some_and(|value| value.is::<T>()) {
+            return Err(EntityError::TypeMismatch { entity });
+        }
+        self.remove(entity).ok_or(EntityError::Stale { entity })
     }
 
     fn entry(&self, entity: EntityId) -> Result<&EntityEntry, EntityError> {
@@ -778,6 +848,34 @@ impl<T> Entity<T> {
             .runtime
             .upgrade()
             .ok_or(EntityError::Stale { entity: self.id() })
+    }
+
+    pub(crate) fn lease_authority_is_exclusive(&self) -> bool {
+        Rc::strong_count(&self.lease) == 1 && Rc::weak_count(&self.lease) == 0
+    }
+
+    pub(crate) fn try_into_lease(self) -> Result<EntityLease, Self> {
+        match Rc::try_unwrap(self.lease) {
+            Ok(lease) => Ok(lease),
+            Err(lease) => Err(Self {
+                lease,
+                _type: PhantomData,
+            }),
+        }
+    }
+
+    pub(crate) fn from_lease(lease: EntityLease) -> Self {
+        Self {
+            lease: Rc::new(lease),
+            _type: PhantomData,
+        }
+    }
+
+    pub(crate) fn erase(self) -> Entity<()> {
+        Entity {
+            lease: self.lease,
+            _type: PhantomData,
+        }
     }
 }
 

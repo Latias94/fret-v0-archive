@@ -43,7 +43,8 @@ pub use subscription_binding::{
 #[doc(hidden)]
 pub use transaction::{
     ActivatedExtensionWindowPublicationBatch, CommittedExtensionWindowPublicationBatch,
-    ExtensionWindowPublicationHeadBatchCommit, KernelReadyNoProofExtensionWindowPublicationBatch,
+    ExtensionWindowPublicationHeadBatchCommit, InitialWindowPublicationCommitReceipt,
+    InitialWindowRootPlacement, KernelReadyNoProofExtensionWindowPublicationBatch,
     PreparedExtensionWindowPublication, PreparedExtensionWindowPublicationBatchAdmission,
     PreparedExtensionWindowPublicationWithUiRetention, PreparedWindowPublication,
     PreparedWindowPublicationWithUiRetention, WindowPublicationActivation, WindowPublicationDraft,

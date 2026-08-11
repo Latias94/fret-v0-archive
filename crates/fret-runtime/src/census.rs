@@ -162,6 +162,14 @@ impl CarrierLedger {
             .count()
     }
 
+    #[cfg(test)]
+    pub(crate) fn count_kind(&self, kind: CodeCarrierKind) -> usize {
+        self.carriers
+            .values()
+            .filter(|record| record.kind == kind)
+            .count()
+    }
+
     fn blockers_for_epoch(&self, epoch: CodeEpoch) -> Vec<CensusBlocker> {
         self.carriers
             .values()

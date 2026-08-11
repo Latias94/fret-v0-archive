@@ -4,7 +4,7 @@
 {
   "schema_version": 1,
   "status": "accepted-vnext-contract-freeze",
-  "alignment": "not-implemented",
+  "alignment": "partially-aligned",
   "vnext_contract_domains": [
     "crate-topology",
     "render-host-boundary"
@@ -54,11 +54,11 @@
 
 Status: Accepted (vNext contract freeze)
 
-Alignment: Not implemented
+Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-08-04
+Last amended: 2026-08-11
 
 Decision owner: vNext package responsibilities, the shared Application lifecycle, backend-neutral
 rendering, native/web host isolation, surface-target lifetime, presentation, accessibility ingress,
@@ -156,6 +156,11 @@ allocation or Window preparation is rejected with no owner/census residue. After
 `UpdateCx::try_new_entity` remains the sole ordinary dynamic Entity allocator. A stateless Window
 spec may carry another accepted owned `IntoElement` root through the same publication path.
 
+The initial stateful root commit consumes a runtime-issued, move-only proof minted only by the
+dedicated initial-root lowering path. The proof binds the exact Application, logical Window, first
+publication, root Entity, and designated root placement. A raw placement ID, a sibling placement,
+or an ordinary lowering path cannot authenticate the lifecycle commit.
+
 Opening, closing, or tearing out a Window preserves the distinction among logical Window identity,
 Resource scope, placement/publication identity, host target, and renderer binding. Multi-window
 shutdown is descendants-first and cannot report success until every exact UI retirement and target
@@ -174,6 +179,13 @@ the typed supervised-native-restart or deterministic-web-reload outcome. During 
 user exit, the lifecycle reports an exit failure and completes best-effort teardown without handing
 the closed application back for relaunch. `TestApp` observes the same typed states and may inject the
 same failures without accessing private runtime internals.
+
+Any value retained across a pending lifecycle operation is a runtime-defined, move-only, code-free
+token or fixed code-free failure datum. A host adapter cannot substitute an associated callback,
+trait object, error object, or author-owned Drop payload for that retained state. The host target
+itself remains under the explicit release/quarantine protocol: a release error preserves the exact
+target for retry, while a release panic has unknown external disposition and is never retried or
+automatically destroyed.
 
 Startup Window specs are app-scope declarations accepted before any publication and cannot carry
 placement effects. After startup, placement-aware command, focus, Dialog, and Window requests enter

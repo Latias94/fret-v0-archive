@@ -170,6 +170,14 @@ impl OwnerArena {
         self.root
     }
 
+    #[cfg(test)]
+    pub(crate) fn count_kind(&self, kind: OwnerKind) -> usize {
+        self.owners
+            .values()
+            .filter(|record| record.kind == kind)
+            .count()
+    }
+
     pub(crate) fn create(
         &mut self,
         kind: OwnerKind,

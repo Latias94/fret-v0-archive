@@ -310,6 +310,14 @@ pub enum WindowPublicationError {
         scope: ScopeId,
         platform_window: AppWindowId,
     },
+    #[error(
+        "platform Window {platform_window:?} is bound to Window scope {actual:?}, not {expected:?}"
+    )]
+    PlatformWindowBindingMismatch {
+        platform_window: AppWindowId,
+        expected: ScopeId,
+        actual: ScopeId,
+    },
     #[error("this Application already has an attached Window UI authority")]
     UiAuthorityAlreadyAttached,
     #[error("the Window UI authority is stale or belongs to another Application")]
@@ -390,6 +398,29 @@ pub enum WindowPublicationError {
     UiManagementCapacity { window: ScopeId },
     #[error("Window scope {window:?} is not managed by this Window UI authority")]
     WindowNotUiManaged { window: ScopeId },
+    #[error(
+        "committed Window publication {publication:?} does not contain initial root placement {placement:?} for Entity {entity:?} in Window scope {window:?}"
+    )]
+    InitialRootNotPublished {
+        window: ScopeId,
+        publication: WindowPublicationId,
+        entity: EntityId,
+        placement: ViewPlacementId,
+    },
+    #[error("publication {publication:?} already has a designated initial root placement")]
+    InitialRootAlreadyDesignated { publication: WindowPublicationId },
+    #[error(
+        "initial root commit receipt does not match Window scope {window:?}, publication {publication:?}, and Entity {entity:?}"
+    )]
+    InitialRootCommitReceiptMismatch {
+        window: ScopeId,
+        publication: WindowPublicationId,
+        entity: EntityId,
+    },
+    #[error("initial root Entity {entity:?} escaped the lifecycle's exclusive lease authority")]
+    InitialRootLeaseEscaped { entity: EntityId },
+    #[error("uncommitted Window scope {window:?} still has lifecycle or publication ownership")]
+    UncommittedWindowEnrollmentBusy { window: ScopeId },
     #[error("Window scope {window:?} is waiting for placement-local asynchronous cleanup")]
     UiWindowRetirementPending { window: ScopeId },
     #[error("Window scope {window:?} could not finish placement-local cleanup")]

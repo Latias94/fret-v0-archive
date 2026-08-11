@@ -17,8 +17,8 @@ use crate::code_registry::{CodeEntry, TakeCodeError};
 use crate::commands::OriginatedCommand;
 use crate::effect::{Effect, OriginatedEffect};
 use crate::entity::{
-    Entity, EntityError, EntityId, EntityRenderPin, EntityStore, EntityUpdateAdmission,
-    EntityWorkTarget, RejectedEntity, RemovedEntity,
+    Entity, EntityError, EntityId, EntityLease, EntityReclaim, EntityReclaimError, EntityRenderPin,
+    EntityStore, EntityUpdateAdmission, EntityWorkTarget, RejectedEntity, RemovedEntity,
 };
 use crate::execution::{
     ASYNC_WORK_CALLBACK_BUDGET, ASYNC_WORK_ITERATION_LIMIT, ApplicationExecutionPorts,
@@ -77,6 +77,36 @@ const DEFAULT_QUIESCENCE_TIMEOUT: Duration = Duration::from_secs(1);
 // any one `Application`. Once observed, every later runtime in this process must reject old-epoch
 // zero until U20 deletes the legacy host generation.
 static LEGACY_PROCESS_HOST_CODE_LIVE: AtomicBool = AtomicBool::new(false);
+
+struct FailClosedApplicationTransfer<T> {
+    value: Option<T>,
+}
+
+impl<T> FailClosedApplicationTransfer<T> {
+    fn new(value: T) -> Self {
+        Self { value: Some(value) }
+    }
+
+    fn get(&self) -> &T {
+        self.value
+            .as_ref()
+            .expect("an active fail-closed transfer retains its value")
+    }
+
+    fn take(&mut self) -> T {
+        self.value
+            .take()
+            .expect("a fail-closed transfer can be consumed only once")
+    }
+}
+
+impl<T> Drop for FailClosedApplicationTransfer<T> {
+    fn drop(&mut self) {
+        if let Some(value) = self.value.take() {
+            std::mem::forget(value);
+        }
+    }
+}
 
 #[derive(Default)]
 struct ChangedEntities {
@@ -549,6 +579,8 @@ pub(crate) struct RuntimeInner {
     pending_restart_reason: RefCell<Option<RuntimeRestartReason>>,
     runtime_gate: RefCell<RuntimeGate>,
     next_unwind_first_fault_token: Cell<u64>,
+    innermost_unwind_first_fault_token: Cell<Option<u64>>,
+    pending_no_unwind_first_fault_token: Cell<Option<u64>>,
     unwind_first_fault_reservations: RefCell<Vec<UnwindFirstFaultReservationEntry>>,
 }
 
@@ -682,6 +714,8 @@ impl Application {
                 pending_restart_reason: RefCell::new(None),
                 runtime_gate: RefCell::new(RuntimeGate::Open),
                 next_unwind_first_fault_token: Cell::new(1),
+                innermost_unwind_first_fault_token: Cell::new(None),
+                pending_no_unwind_first_fault_token: Cell::new(None),
                 unwind_first_fault_reservations: RefCell::new(Vec::new()),
             })),
         }
@@ -748,6 +782,11 @@ impl Application {
     pub(crate) fn request_ui_placement_work_restart(&self) {
         self.inner
             .request_restart(RuntimeRestartReason::UiPlacementWorkFailed);
+    }
+
+    pub(crate) fn request_ui_placement_work_restart_no_unwind(&self) -> RuntimeRestartReason {
+        self.inner
+            .request_restart_no_unwind(RuntimeRestartReason::UiPlacementWorkFailed)
     }
 
     /// Reserves the structured reason for cleanup that occurs during one caught unwind boundary.
@@ -1109,21 +1148,276 @@ impl Application {
         self.create_entity_in_lifetime_domain(lifetime_domain, value)
     }
 
+    pub(crate) fn new_lifecycle_root_entity<T: 'static>(
+        &mut self,
+        value: T,
+    ) -> Result<(Entity<T>, OwnerId), Box<RejectedEntity<T>>> {
+        let lifetime_domain = self.owner();
+        let mut value = FailClosedApplicationTransfer::new(value);
+        if let Err(error) = self.require_entity_allocation_admission(lifetime_domain) {
+            return Err(Box::new(RejectedEntity::new(error, value.take())));
+        }
+        self.create_entity_candidate_in_lifetime_domain_after_admission(
+            lifetime_domain,
+            value.take(),
+        )
+    }
+
+    /// Return a uniquely owned initial root value after a failed lifecycle intake.
+    ///
+    /// This is intentionally narrower than ordinary Entity release. It requires the candidate to
+    /// be the only strong lease, have no live placement, and have a quiescent owner subtree. A
+    /// clean result proves that the typed-state carrier and Entity owner were retired without
+    /// dropping the user value. Any cleanup uncertainty returns the value with a recovery
+    /// disposition instead of claiming a reversible rejection.
+    #[doc(hidden)]
+    pub(crate) fn reclaim_initial_entity<T: Any>(&mut self, entity: Entity<T>) -> EntityReclaim<T> {
+        let mut entity = FailClosedApplicationTransfer::new(entity);
+        let entity_id = entity.get().id();
+        let preflight = catch_unwind(AssertUnwindSafe(|| -> Result<_, EntityReclaimError> {
+            if !entity.get().lease_authority_is_exclusive() {
+                return Err(EntityReclaimError::LeaseNotUnique);
+            }
+            if self
+                .runtime()
+                .window_publications
+                .borrow()
+                .has_placements_for_entity(entity_id)
+            {
+                return Err(EntityReclaimError::WindowPlacementLive);
+            }
+
+            let origin = self
+                .runtime()
+                .entity_origin(entity_id)
+                .map_err(EntityReclaimError::from)?;
+            let owner = origin.owner();
+            let owners = self
+                .preflight_immediate_owner_close_internal(owner)
+                .map_err(EntityError::from)
+                .map_err(EntityReclaimError::from)?;
+            let entity_carriers = self
+                .runtime()
+                .entities
+                .borrow()
+                .carrier_ids_for_owners(&owners)
+                .map_err(|owner| EntityError::from(OwnerError::BusyCode { owner }))
+                .map_err(EntityReclaimError::from)?;
+            if entity_carriers.len() != 1 {
+                return Err(EntityReclaimError::Entity(
+                    OwnerError::ActiveCarriers { owner }.into(),
+                ));
+            }
+            Ok((origin, owner, entity_carriers))
+        }));
+        let (origin, owner, entity_carriers) = match preflight {
+            Ok(Ok(preflight)) => preflight,
+            Ok(Err(error)) => {
+                return EntityReclaim::StillOwned {
+                    entity: entity.take(),
+                    error,
+                };
+            }
+            Err(panic) => {
+                let _ = dispose_panic_payload(panic);
+                let reason = self.runtime().request_restart_no_unwind(
+                    RuntimeRestartReason::AsyncWorkAccounting {
+                        owner: self.owner(),
+                    },
+                );
+                return EntityReclaim::StillOwned {
+                    entity: entity.take(),
+                    error: EntityReclaimError::Entity(EntityError::Runtime(
+                        RuntimeEntryError::RestartPending { reason },
+                    )),
+                };
+            }
+        };
+
+        let lease = match entity.take().try_into_lease() {
+            Ok(lease) => lease,
+            Err(entity) => {
+                return EntityReclaim::StillOwned {
+                    entity,
+                    error: EntityReclaimError::LeaseNotUnique,
+                };
+            }
+        };
+        let mut lease = FailClosedApplicationTransfer::<EntityLease>::new(lease);
+        let removed = match catch_unwind(AssertUnwindSafe(|| {
+            self.runtime()
+                .entities
+                .borrow_mut()
+                .remove_live_for_reclaim::<T>(entity_id)
+        })) {
+            Ok(Ok(removed)) => removed,
+            Ok(Err(error)) => {
+                let entity = Entity::from_lease(lease.take());
+                return EntityReclaim::StillOwned {
+                    entity,
+                    error: error.into(),
+                };
+            }
+            Err(panic) => {
+                let _ = dispose_panic_payload(panic);
+                let reason = self
+                    .runtime()
+                    .request_restart_no_unwind(RuntimeRestartReason::AsyncWorkAccounting { owner });
+                let entity = Entity::from_lease(lease.take());
+                return EntityReclaim::StillOwned {
+                    entity,
+                    error: EntityReclaimError::Entity(EntityError::Runtime(
+                        RuntimeEntryError::RestartPending { reason },
+                    )),
+                };
+            }
+        };
+        let mut removed = FailClosedApplicationTransfer::new(removed);
+        // The store entry is gone before owner fencing starts. From this point onward no failure
+        // may reconstruct an ordinary Entity lease; the typed value is the only transferable
+        // authority and every uncertain cleanup result is recovery-required.
+        let mut recovery_reason = None;
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(lease.take()))) {
+            let _ = dispose_panic_payload(panic);
+            recovery_reason = Some(RuntimeRestartReason::AsyncWorkAccounting { owner });
+        }
+
+        debug_assert_eq!(removed.get().origin, origin);
+        debug_assert_eq!(entity_carriers.as_slice(), [removed.get().carrier]);
+        let removed = removed.take();
+        let carrier = removed.carrier;
+        let value = match removed.value.downcast::<T>() {
+            Ok(value) => *value,
+            Err(value) => {
+                std::mem::forget(value);
+                self.runtime()
+                    .request_restart_no_unwind(RuntimeRestartReason::AsyncWorkAccounting { owner });
+                panic!("EntityStore::remove_for_reclaim returned the wrong root value type");
+            }
+        };
+        let mut value = FailClosedApplicationTransfer::new(value);
+
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
+            self.runtime()
+                .resource_dependencies
+                .borrow_mut()
+                .remove(entity_id);
+        })) {
+            let _ = dispose_panic_payload(panic);
+            recovery_reason = Some(RuntimeRestartReason::AsyncWorkAccounting { owner });
+        }
+
+        match catch_unwind(AssertUnwindSafe(|| {
+            self.runtime().unregister_carrier(carrier)
+        })) {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => {
+                recovery_reason = Some(RuntimeRestartReason::AsyncWorkAccounting { owner });
+            }
+            Err(panic) => {
+                let _ = dispose_panic_payload(panic);
+                recovery_reason = Some(RuntimeRestartReason::AsyncWorkAccounting { owner });
+            }
+        }
+
+        if recovery_reason.is_none() {
+            match catch_unwind(AssertUnwindSafe(|| self.begin_owner_close_internal(owner))) {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => {
+                    recovery_reason = Some(RuntimeRestartReason::AsyncWorkAccounting { owner });
+                }
+                Err(panic) => {
+                    let _ = dispose_panic_payload(panic);
+                    recovery_reason = Some(RuntimeRestartReason::AsyncWorkAccounting { owner });
+                }
+            }
+        }
+
+        if recovery_reason.is_none() {
+            match catch_unwind(AssertUnwindSafe(|| {
+                self.poll_immediate_owner_quiescence_internal(owner)
+            })) {
+                Ok(Ok(proof)) => {
+                    match catch_unwind(AssertUnwindSafe(|| {
+                        self.finish_owner_close_internal(owner, proof)
+                    })) {
+                        Ok(Ok(())) => {}
+                        Ok(Err(_)) => {
+                            recovery_reason =
+                                Some(RuntimeRestartReason::AsyncWorkAccounting { owner });
+                        }
+                        Err(panic) => {
+                            let _ = dispose_panic_payload(panic);
+                            recovery_reason =
+                                Some(RuntimeRestartReason::AsyncWorkAccounting { owner });
+                        }
+                    }
+                }
+                Ok(Err(_)) => {
+                    recovery_reason = Some(RuntimeRestartReason::AsyncWorkAccounting { owner });
+                }
+                Err(panic) => {
+                    let _ = dispose_panic_payload(panic);
+                    recovery_reason = Some(RuntimeRestartReason::AsyncWorkAccounting { owner });
+                }
+            }
+        }
+
+        if let Some(reason) = recovery_reason {
+            let reason = self.runtime().request_restart_no_unwind(reason);
+            EntityReclaim::RecoveryRequired {
+                value: value.take(),
+                owner,
+                reason,
+            }
+        } else {
+            EntityReclaim::Returned(value.take())
+        }
+    }
+
+    pub(crate) fn poll_lifecycle_entity_owner_retirement(
+        &mut self,
+        owner: OwnerId,
+    ) -> Result<bool, OwnerError> {
+        self.inner.reap_pending_owner_closures();
+        match self.owner_state(owner) {
+            Err(OwnerError::Stale { .. }) => Ok(true),
+            Ok(OwnerState::Closing) => Ok(false),
+            Ok(OwnerState::Open) => Err(OwnerError::NotClosing { owner }),
+            Ok(OwnerState::Poisoned) => Err(OwnerError::Poisoned { owner }),
+            Err(error) => Err(error),
+        }
+    }
+
     pub(crate) fn try_new_entity_from_update<T: 'static>(
         &mut self,
         target_origin: CodeOrigin,
         execution_origin: CodeOrigin,
         value: T,
     ) -> Result<Entity<T>, Box<RejectedEntity<T>>> {
-        if let Err(error) = self.require_user_dispatch_open() {
-            return Err(Box::new(RejectedEntity::new(error.into(), value)));
+        let mut value = FailClosedApplicationTransfer::new(value);
+        if let Err(error) = self.require_entity_allocation_admission(self.owner()) {
+            return Err(Box::new(RejectedEntity::new(error, value.take())));
         }
-        let lifetime_domain =
-            match self.resolve_entity_execution_lifetime_domain(target_origin, execution_origin) {
-                Ok(lifetime_domain) => lifetime_domain,
-                Err(error) => return Err(Box::new(RejectedEntity::new(error, value))),
-            };
-        self.create_entity_in_lifetime_domain_after_admission(lifetime_domain, value)
+        let lifetime_domain = match catch_unwind(AssertUnwindSafe(|| {
+            self.resolve_entity_execution_lifetime_domain(target_origin, execution_origin)
+        })) {
+            Ok(Ok(lifetime_domain)) => lifetime_domain,
+            Ok(Err(error)) => return Err(Box::new(RejectedEntity::new(error, value.take()))),
+            Err(panic) => {
+                let _ = dispose_panic_payload(panic);
+                let reason = self.inner.request_restart_no_unwind(
+                    RuntimeRestartReason::AsyncWorkAccounting {
+                        owner: self.owner(),
+                    },
+                );
+                return Err(Box::new(RejectedEntity::new(
+                    EntityError::Runtime(RuntimeEntryError::RestartPending { reason }),
+                    value.take(),
+                )));
+            }
+        };
+        self.create_entity_in_lifetime_domain_after_admission(lifetime_domain, value.take())
     }
 
     fn resolve_entity_execution_lifetime_domain(
@@ -1169,10 +1463,32 @@ impl Application {
         lifetime_domain: OwnerId,
         value: T,
     ) -> Result<Entity<T>, Box<RejectedEntity<T>>> {
-        if let Err(error) = self.require_user_dispatch_open() {
-            return Err(Box::new(RejectedEntity::new(error.into(), value)));
+        let mut value = FailClosedApplicationTransfer::new(value);
+        if let Err(error) = self.require_entity_allocation_admission(lifetime_domain) {
+            return Err(Box::new(RejectedEntity::new(error, value.take())));
         }
-        self.create_entity_in_lifetime_domain_after_admission(lifetime_domain, value)
+        self.create_entity_in_lifetime_domain_after_admission(lifetime_domain, value.take())
+    }
+
+    fn require_entity_allocation_admission(
+        &self,
+        lifetime_domain: OwnerId,
+    ) -> Result<(), EntityError> {
+        match catch_unwind(AssertUnwindSafe(|| self.require_user_dispatch_open())) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) => Err(error.into()),
+            Err(panic) => {
+                let reason = self.inner.request_restart_no_unwind(
+                    RuntimeRestartReason::AsyncWorkAccounting {
+                        owner: lifetime_domain,
+                    },
+                );
+                let _ = dispose_panic_payload(panic);
+                Err(EntityError::Runtime(RuntimeEntryError::RestartPending {
+                    reason,
+                }))
+            }
+        }
     }
 
     fn create_entity_in_lifetime_domain_after_admission<T: 'static>(
@@ -1180,30 +1496,83 @@ impl Application {
         lifetime_domain: OwnerId,
         value: T,
     ) -> Result<Entity<T>, Box<RejectedEntity<T>>> {
+        self.create_entity_candidate_in_lifetime_domain_after_admission(lifetime_domain, value)
+            .map(|(entity, _owner)| entity)
+    }
+
+    fn create_entity_candidate_in_lifetime_domain_after_admission<T: 'static>(
+        &mut self,
+        lifetime_domain: OwnerId,
+        value: T,
+    ) -> Result<(Entity<T>, OwnerId), Box<RejectedEntity<T>>> {
+        let mut value = FailClosedApplicationTransfer::new(value);
+        let epoch = self.code_epoch();
+        let mut entities = match self.inner.entities.try_borrow_mut() {
+            Ok(entities) => entities,
+            Err(_) => {
+                let reason = self.inner.request_restart_no_unwind(
+                    RuntimeRestartReason::AsyncWorkAccounting {
+                        owner: lifetime_domain,
+                    },
+                );
+                return Err(Box::new(RejectedEntity::new(
+                    EntityError::Runtime(RuntimeEntryError::RestartPending { reason }),
+                    value.take(),
+                )));
+            }
+        };
+        let mut owners = match self.inner.owners.try_borrow_mut() {
+            Ok(owners) => owners,
+            Err(_) => {
+                drop(entities);
+                let reason = self.inner.request_restart_no_unwind(
+                    RuntimeRestartReason::AsyncWorkAccounting {
+                        owner: lifetime_domain,
+                    },
+                );
+                return Err(Box::new(RejectedEntity::new(
+                    EntityError::Runtime(RuntimeEntryError::RestartPending { reason }),
+                    value.take(),
+                )));
+            }
+        };
         debug_assert!(matches!(
-            self.owner_kind(lifetime_domain),
+            owners.kind(lifetime_domain),
             Ok(OwnerKind::Runtime | OwnerKind::Extension)
         ));
-        let owner = match self.inner.owners.borrow_mut().create(
-            OwnerKind::Entity,
-            Some(lifetime_domain),
-            self.code_epoch(),
-        ) {
-            Ok(owner) => owner,
-            Err(error) => return Err(Box::new(RejectedEntity::new(error.into(), value))),
+        let mut census = match self.inner.census.try_borrow_mut() {
+            Ok(census) => census,
+            Err(_) => {
+                drop(owners);
+                drop(entities);
+                let reason = self.inner.request_restart_no_unwind(
+                    RuntimeRestartReason::AsyncWorkAccounting {
+                        owner: lifetime_domain,
+                    },
+                );
+                return Err(Box::new(RejectedEntity::new(
+                    EntityError::Runtime(RuntimeEntryError::RestartPending { reason }),
+                    value.take(),
+                )));
+            }
         };
-        let origin = CodeOrigin::new(owner, self.code_epoch());
-        let carrier = self.inner.register_carrier(
+        let owner = match owners.create(OwnerKind::Entity, Some(lifetime_domain), epoch) {
+            Ok(owner) => owner,
+            Err(error) => {
+                return Err(Box::new(RejectedEntity::new(error.into(), value.take())));
+            }
+        };
+        let origin = CodeOrigin::new(owner, epoch);
+        let carrier = census.register(
             origin,
             CodeCarrierKind::TypedState,
             std::any::type_name::<T>(),
         );
-        let entity = self
-            .inner
-            .entities
-            .borrow_mut()
-            .insert(value, origin, carrier);
-        Ok(Entity::new(Rc::downgrade(self.inner.runtime()), entity))
+        let entity = entities.insert(value.take(), origin, carrier);
+        Ok((
+            Entity::new(Rc::downgrade(self.inner.runtime()), entity),
+            owner,
+        ))
     }
 
     pub fn take_changed_entities(&mut self) -> Vec<EntityId> {
@@ -2286,6 +2655,51 @@ impl RuntimeInner {
         operation()
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_entities_borrowed_for_test<R>(&self, operation: impl FnOnce() -> R) -> R {
+        let _entities = self.entities.borrow_mut();
+        operation()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_owners_borrowed_for_test<R>(&self, operation: impl FnOnce() -> R) -> R {
+        let _owners = self.owners.borrow_mut();
+        operation()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_census_borrowed_for_test<R>(&self, operation: impl FnOnce() -> R) -> R {
+        let _census = self.census.borrow_mut();
+        operation()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_resource_scopes_borrowed_for_test<R>(
+        &self,
+        operation: impl FnOnce() -> R,
+    ) -> R {
+        let _scopes = self.resource_scopes.borrow_mut();
+        operation()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_window_publications_borrowed_for_test<R>(
+        &self,
+        operation: impl FnOnce() -> R,
+    ) -> R {
+        let _publications = self.window_publications.borrow_mut();
+        operation()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn lifecycle_entity_allocation_counts_for_test(&self) -> (usize, usize, usize) {
+        (
+            self.owners.borrow().count_kind(OwnerKind::Entity),
+            self.census.borrow().count_kind(CodeCarrierKind::TypedState),
+            self.entities.borrow().len(),
+        )
+    }
+
     pub(crate) fn weak_self(&self) -> Weak<RuntimeInner> {
         self.self_weak.clone()
     }
@@ -2509,6 +2923,50 @@ impl RuntimeInner {
         self.request_restart_if_new(reason);
     }
 
+    /// Preserve a restart disposition without borrowing any runtime cell infallibly.
+    ///
+    /// This is the final fail-closed fallback for Drop and ownership-transfer boundaries. It may
+    /// leave materialization into the ordinary gate pending, but it always retains the canonical
+    /// first reason in the non-borrowable snapshot before returning.
+    pub(crate) fn request_restart_no_unwind(
+        &self,
+        reason: RuntimeRestartReason,
+    ) -> RuntimeRestartReason {
+        let first_reason = self.current_first_restart_reason();
+        let mut reason = first_reason.clone().unwrap_or(reason);
+        if first_reason.is_none() && std::thread::panicking() {
+            match self.unwind_first_fault_reservations.try_borrow() {
+                Ok(reservations) => {
+                    if let Some(reserved) = reservations.last() {
+                        reason = reserved.reason.clone();
+                    }
+                }
+                Err(_) => {
+                    if let Some(token) = self.innermost_unwind_first_fault_token.get() {
+                        self.pending_no_unwind_first_fault_token.set(Some(token));
+                        return reason;
+                    }
+                }
+            }
+        }
+        self.persist_restart_no_unwind(reason)
+    }
+
+    fn persist_restart_no_unwind(&self, reason: RuntimeRestartReason) -> RuntimeRestartReason {
+        let _ = self.first_restart_reason.set(reason.clone());
+        if let Ok(mut pending) = self.pending_restart_reason.try_borrow_mut()
+            && pending.is_none()
+        {
+            *pending = Some(reason.clone());
+        }
+        if let Ok(mut gate) = self.runtime_gate.try_borrow_mut()
+            && !matches!(*gate, RuntimeGate::RestartPending(_))
+        {
+            *gate = RuntimeGate::RestartPending(reason.clone());
+        }
+        reason
+    }
+
     fn reserve_unwind_first_fault(
         self: &Rc<Self>,
         reason: RuntimeRestartReason,
@@ -2522,6 +2980,7 @@ impl RuntimeInner {
         self.unwind_first_fault_reservations
             .borrow_mut()
             .push(UnwindFirstFaultReservationEntry { token, reason });
+        self.innermost_unwind_first_fault_token.set(Some(token));
         UnwindFirstFaultReservation {
             runtime: Rc::downgrade(self),
             token,
@@ -2537,7 +2996,17 @@ impl RuntimeInner {
         else {
             return;
         };
-        reservations.remove(index);
+        let reservation = reservations.remove(index);
+        let next_innermost = reservations.last().map(|reservation| reservation.token);
+        drop(reservations);
+        self.innermost_unwind_first_fault_token.set(next_innermost);
+        if self.pending_no_unwind_first_fault_token.get() == Some(token) {
+            self.pending_no_unwind_first_fault_token.set(None);
+            let reason = self
+                .current_first_restart_reason()
+                .unwrap_or(reservation.reason);
+            self.persist_restart_no_unwind(reason);
+        }
     }
 
     fn commit_unwind_first_fault_reservation(&self, token: u64) -> bool {
@@ -2591,7 +3060,12 @@ impl RuntimeInner {
 
     fn flush_pending_restart_reason(&self) -> bool {
         self.materialize_window_enrollment_recovery();
-        let Some(reason) = self.pending_restart_reason.borrow().clone() else {
+        let Some(reason) = self
+            .pending_restart_reason
+            .borrow()
+            .clone()
+            .or_else(|| self.first_restart_reason.get().cloned())
+        else {
             return false;
         };
         let _ = self.first_restart_reason.set(reason.clone());
@@ -4698,6 +5172,17 @@ mod panic_tests {
         }
     }
 
+    struct NoUnwindRestartOnDrop {
+        runtime: Rc<RuntimeInner>,
+        reason: RuntimeRestartReason,
+    }
+
+    impl Drop for NoUnwindRestartOnDrop {
+        fn drop(&mut self) {
+            self.runtime.request_restart_no_unwind(self.reason.clone());
+        }
+    }
+
     struct CountDrop<'a> {
         drops: Rc<Cell<usize>>,
         census: crate::census::Census<'a>,
@@ -4738,6 +5223,26 @@ mod panic_tests {
             Some(RuntimeRestartReason::Extension(
                 ExtensionRestartReason::CommitPanic
             ))
+        );
+    }
+
+    #[test]
+    fn no_unwind_restart_persists_reason_across_gate_and_pending_borrows() {
+        let app = Application::new();
+        let runtime = Rc::clone(app.runtime());
+
+        runtime.with_runtime_gate_borrowed_for_test(|| {
+            runtime.with_pending_restart_reason_borrowed_for_test(|| {
+                assert_eq!(
+                    runtime.request_restart_no_unwind(RuntimeRestartReason::UiPlacementWorkFailed,),
+                    RuntimeRestartReason::UiPlacementWorkFailed
+                );
+            });
+        });
+
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
         );
     }
 
@@ -5295,6 +5800,36 @@ mod panic_tests {
         .expect_err("the primary unwind marker must escape");
 
         assert!(panic.is::<PrimaryUnwind>());
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
+    }
+
+    #[test]
+    fn unwind_first_fault_reservation_wins_over_no_unwind_cleanup_during_reservation_contention() {
+        struct PrimaryUnwind;
+
+        let app = Application::new();
+        let reservation =
+            app.begin_unwind_first_fault_reservation(RuntimeRestartReason::UiPlacementWorkFailed);
+        let cleanup = NoUnwindRestartOnDrop {
+            runtime: Rc::clone(app.inner.runtime()),
+            reason: RuntimeRestartReason::UiRuntimeAbandoned,
+        };
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            app.inner
+                .with_unwind_first_fault_reservations_borrowed_for_test(|| {
+                    let _cleanup = cleanup;
+                    panic_any(PrimaryUnwind);
+                });
+        }))
+        .expect_err("the primary unwind marker must escape");
+
+        assert!(panic.is::<PrimaryUnwind>());
+        assert_eq!(app.restart_reason(), None);
+        drop(reservation);
         assert_eq!(
             app.restart_reason(),
             Some(RuntimeRestartReason::UiPlacementWorkFailed)

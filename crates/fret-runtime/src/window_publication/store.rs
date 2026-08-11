@@ -1,3 +1,5 @@
+#[cfg(test)]
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 use slotmap::SlotMap;
@@ -81,6 +83,7 @@ pub(super) struct PublicationRecord {
     window: ScopeId,
     expected_head: Option<WindowPublicationId>,
     state: PublicationState,
+    initial_root_placement: Option<ViewPlacementId>,
     created_placements: Vec<ViewPlacementId>,
     pub(super) placements: HashMap<ViewPlacementId, PublishedPlacementProduct>,
     handlers: Vec<PublishedWindowHandler>,
@@ -131,6 +134,8 @@ pub(crate) struct WindowPublicationStore {
         HashMap<(ViewPlacementId, ResourceId), UnsatisfiedResourceInterest>,
     invalidated: Vec<InvalidatedViewPlacement>,
     invalidated_set: HashSet<(ViewPlacementId, WindowPublicationId)>,
+    #[cfg(test)]
+    panic_next_head_query: Cell<bool>,
 }
 
 impl WindowPublicationStore {
@@ -149,6 +154,8 @@ impl WindowPublicationStore {
             unsatisfied_resource_interests: HashMap::new(),
             invalidated: Vec::new(),
             invalidated_set: HashSet::new(),
+            #[cfg(test)]
+            panic_next_head_query: Cell::new(false),
         }
     }
 
@@ -277,6 +284,7 @@ impl WindowPublicationStore {
             window,
             expected_head,
             state: PublicationState::Draft,
+            initial_root_placement: None,
             created_placements: Vec::new(),
             placements: HashMap::new(),
             handlers: Vec::new(),
@@ -413,6 +421,78 @@ impl WindowPublicationStore {
         self.ui_managed_windows.contains_key(&window)
     }
 
+    pub(crate) fn has_placements_for_entity(&self, entity: EntityId) -> bool {
+        self.placements_by_entity
+            .get(&entity)
+            .is_some_and(|placements| !placements.is_empty())
+    }
+
+    pub(crate) fn validate_initial_root_publication(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        entity: EntityId,
+        placement: ViewPlacementId,
+    ) -> Result<(), WindowPublicationError> {
+        let record = self.publication(publication)?;
+        let management = self.ui_managed_windows.get(&window);
+        if publication.runtime != self.runtime
+            || placement.runtime != self.runtime
+            || entity.runtime_id() != self.runtime
+            || record.state != PublicationState::Prepared
+            || record.expected_head.is_some()
+            || record.window != window
+            || record.initial_root_placement != Some(placement)
+            || self.head(window) != Some(publication)
+            || !management.is_some_and(|record| record.first_publication_committed)
+        {
+            return Err(WindowPublicationError::StalePublication { publication });
+        }
+        let product = record.placements.get(&placement);
+        let placement_record = self.placement(placement).ok();
+        if !product.is_some_and(|product| {
+            product.placement == placement
+                && product.owner == entity
+                && product.attempt.placement == placement
+        }) || !placement_record.is_some_and(|record| {
+            record.entity == entity
+                && record.window == window
+                && record.created_in == publication
+                && !record.detached
+        }) {
+            return Err(WindowPublicationError::InitialRootNotPublished {
+                window,
+                publication,
+                entity,
+                placement,
+            });
+        }
+        Ok(())
+    }
+
+    pub(super) fn create_initial_root_placement(
+        &mut self,
+        publication: WindowPublicationId,
+        entity: EntityId,
+        lifetime_owner: OwnerId,
+    ) -> Result<ViewPlacementId, WindowPublicationError> {
+        let record = self.publication(publication)?;
+        let management = self.ui_managed_windows.get(&record.window);
+        if record.state != PublicationState::Draft
+            || record.expected_head.is_some()
+            || self.head(record.window).is_some()
+            || management.is_none_or(|management| management.first_publication_committed)
+        {
+            return Err(WindowPublicationError::StalePublication { publication });
+        }
+        if record.initial_root_placement.is_some() {
+            return Err(WindowPublicationError::InitialRootAlreadyDesignated { publication });
+        }
+        let placement = self.create_placement(publication, entity, lifetime_owner)?;
+        self.publication_mut(publication)?.initial_root_placement = Some(placement);
+        Ok(placement)
+    }
+
     pub(super) fn managed_window_scopes(&self) -> Vec<ScopeId> {
         self.ui_managed_windows.keys().copied().collect()
     }
@@ -451,6 +531,32 @@ impl WindowPublicationStore {
         }
         self.scope_by_platform_window.insert(platform_window, scope);
         self.platform_window_by_scope.insert(scope, platform_window);
+        Ok(())
+    }
+
+    pub(super) fn unbind_platform_window(
+        &mut self,
+        platform_window: AppWindowId,
+        scope: ScopeId,
+    ) -> Result<(), WindowPublicationError> {
+        let actual = self
+            .scope_by_platform_window
+            .get(&platform_window)
+            .copied()
+            .ok_or(WindowPublicationError::UnboundPlatformWindow { platform_window })?;
+        if actual != scope {
+            return Err(WindowPublicationError::PlatformWindowBindingMismatch {
+                platform_window,
+                expected: scope,
+                actual,
+            });
+        }
+        let reverse = self.platform_window_by_scope.get(&scope).copied();
+        if reverse != Some(platform_window) {
+            return Err(WindowPublicationError::UnboundWindowScope { scope });
+        }
+        self.scope_by_platform_window.remove(&platform_window);
+        self.platform_window_by_scope.remove(&scope);
         Ok(())
     }
 
@@ -836,7 +942,17 @@ impl WindowPublicationStore {
     }
 
     pub(super) fn head(&self, window: ScopeId) -> Option<WindowPublicationId> {
+        #[cfg(test)]
+        assert!(
+            !self.panic_next_head_query.replace(false),
+            "injected Window publication head query panic"
+        );
         self.heads.get(&window).copied().flatten()
+    }
+
+    #[cfg(test)]
+    pub(super) fn panic_next_head_query_for_test(&self) {
+        self.panic_next_head_query.set(true);
     }
 
     pub(super) fn publication_window(

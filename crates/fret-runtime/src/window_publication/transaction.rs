@@ -6,6 +6,7 @@ use crate::application::{Application, OwnedOwnerReapDeferralGuard, RuntimeInner}
 use crate::census::{
     FrameCodeScope, FrameCodeScopeCleanupFaultReporter, FrameCodeScopeCleanupTransfer,
 };
+use crate::entity::{Entity, EntityId};
 use crate::execution::{DispatcherHandle, FutureSpawner};
 use crate::extension::ExtensionTransaction;
 use crate::resource::ScopeId;
@@ -29,7 +30,7 @@ use super::subscription_binding::{
     PendingWindowSubscriptionParts, PreparedWindowSubscriptionActivationBatch,
 };
 use super::{
-    PendingWindowHandler, PendingWindowSubscription, PreparedWindowHandlerBinding,
+    PendingWindowHandler, PendingWindowSubscription, PreparedWindowHandlerBinding, ViewPlacementId,
     WindowPublicationError, WindowPublicationId, WindowSubscriptionActivationOutcome,
     WindowUiAuthority, WindowUiProductAttribution, WindowUiRetention,
 };
@@ -2696,10 +2697,119 @@ pub struct WindowPublicationSwap<'app> {
 #[must_use = "the committed Window publication must activate or fail closed"]
 pub struct WindowPublicationActivation<'app> {
     app: Option<&'app mut Application>,
+    window: ScopeId,
     publication: WindowPublicationId,
     attempt_pins: Option<PreparedPinBatch>,
     cleanup_barrier: Option<WindowPublicationCleanupBarrier>,
     active: bool,
+}
+
+/// Move-only proof minted by the initial Window root-lowering boundary.
+///
+/// Ordinary placement creation cannot produce this value. It binds the lifecycle root Entity to
+/// one exact root View occurrence before the first Window publication is prepared.
+#[doc(hidden)]
+#[must_use = "an initial Window root placement must commit or be abandoned with its draft"]
+pub struct InitialWindowRootPlacement {
+    runtime: Weak<RuntimeInner>,
+    window: ScopeId,
+    publication: WindowPublicationId,
+    root: EntityId,
+    placement: ViewPlacementId,
+}
+
+impl InitialWindowRootPlacement {
+    pub(crate) fn new(
+        runtime: &Rc<RuntimeInner>,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        root: EntityId,
+        placement: ViewPlacementId,
+    ) -> Self {
+        Self {
+            runtime: Rc::downgrade(runtime),
+            window,
+            publication,
+            root,
+            placement,
+        }
+    }
+
+    fn matches(
+        &self,
+        runtime: &Rc<RuntimeInner>,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        root: EntityId,
+    ) -> bool {
+        self.window == window
+            && self.publication == publication
+            && self.root == root
+            && self
+                .runtime
+                .upgrade()
+                .is_some_and(|candidate| Rc::ptr_eq(&candidate, runtime))
+    }
+
+    pub(crate) const fn placement_id(&self) -> ViewPlacementId {
+        self.placement
+    }
+}
+
+/// Linear proof that one exact initial root placement committed as the first Window publication.
+#[doc(hidden)]
+#[must_use = "the committed initial Window publication must be accepted by its lifecycle"]
+pub struct InitialWindowPublicationCommitReceipt {
+    runtime: Weak<RuntimeInner>,
+    window: ScopeId,
+    publication: WindowPublicationId,
+    root: EntityId,
+    root_placement: ViewPlacementId,
+    armed: bool,
+}
+
+impl InitialWindowPublicationCommitReceipt {
+    pub(crate) fn matches(
+        &self,
+        runtime: &Rc<RuntimeInner>,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        root: EntityId,
+    ) -> bool {
+        self.armed
+            && self.window == window
+            && self.publication == publication
+            && self.root == root
+            && self
+                .runtime
+                .upgrade()
+                .is_some_and(|candidate| Rc::ptr_eq(&candidate, runtime))
+    }
+
+    pub(crate) const fn publication(&self) -> WindowPublicationId {
+        self.publication
+    }
+
+    pub(crate) const fn root_placement(&self) -> ViewPlacementId {
+        self.root_placement
+    }
+
+    pub(crate) fn disarm(mut self) -> WindowPublicationId {
+        self.armed = false;
+        self.publication
+    }
+}
+
+impl Drop for InitialWindowPublicationCommitReceipt {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        if let Some(runtime) = self.runtime.upgrade() {
+            runtime.request_restart_no_unwind(RuntimeRestartReason::UiPlacementWorkFailed);
+        }
+        self.armed = false;
+    }
 }
 
 impl std::fmt::Debug for WindowPublicationSwap<'_> {
@@ -2818,6 +2928,7 @@ impl<'app> WindowPublicationSwap<'app> {
         self.external_retirement_required = false;
         WindowPublicationActivation {
             app: self.app.take(),
+            window: self.window,
             publication: self.publication,
             attempt_pins: self.attempt_pins.take(),
             cleanup_barrier: self.cleanup_barrier.take(),
@@ -2868,6 +2979,59 @@ impl WindowPublicationActivation<'_> {
             .execution_ports()
             .unzip();
         self.complete_with_optional_execution(dispatcher, spawner.as_deref())
+    }
+
+    /// Finish one initial root activation and issue the only commit receipt accepted by the
+    /// runtime-owned application lifecycle.
+    #[doc(hidden)]
+    pub fn complete_initial_root<R>(
+        mut self,
+        root: &Entity<R>,
+        root_placement: InitialWindowRootPlacement,
+    ) -> Result<
+        (
+            InitialWindowPublicationCommitReceipt,
+            WindowSubscriptionActivationOutcome,
+        ),
+        WindowPublicationError,
+    > {
+        let app = self
+            .app
+            .as_deref_mut()
+            .expect("an active Window publication activation retains Application authority");
+        if !root_placement.matches(app.runtime(), self.window, self.publication, root.id()) {
+            return Err(WindowPublicationError::InitialRootCommitReceiptMismatch {
+                window: self.window,
+                publication: self.publication,
+                entity: root.id(),
+            });
+        }
+        let root_placement = root_placement.placement_id();
+        app.runtime()
+            .window_publications
+            .borrow()
+            .validate_initial_root_publication(
+                self.window,
+                self.publication,
+                root.id(),
+                root_placement,
+            )?;
+        let receipt = InitialWindowPublicationCommitReceipt {
+            runtime: Rc::downgrade(app.runtime()),
+            window: self.window,
+            publication: self.publication,
+            root: root.id(),
+            root_placement,
+            armed: true,
+        };
+        let (dispatcher, spawner) = app.execution_ports().unzip();
+        let outcome = app.activate_window_subscription_sources(
+            self.publication,
+            dispatcher,
+            spawner.as_deref(),
+        );
+        self.active = false;
+        Ok((receipt, outcome))
     }
 
     #[cfg(test)]

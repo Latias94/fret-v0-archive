@@ -195,9 +195,40 @@ report whether the Application requires recovery after teardown, including a sti
 predate the operation. Ordinary sibling cleanup no longer has a public raw path that can bypass the
 exact frame; reconstruction uses a separately named, admission-checked seam. Release-time gate,
 pending-reason, reservation, and publication-store contention records a code-free recovery latch
-before the attempt can be released. This closes neither the full Window transaction nor the public
-lifecycle: scope/platform/target creation, value-preserving initial root intake, lifecycle-owned
-Extension install/uninstall, pending driving, and final exit remain open.
+before the attempt can be released. This lower-level correction does not by itself close the full
+Window transaction or public lifecycle.
+
+The second U8a lifecycle slice introduces the single runtime-owned lifecycle core instead of
+wrapping the old public startup sequence. `ApplicationLifecycle` holds the private `Application`,
+singleton UI authority, exact logical/platform Window identity, host target, and initial root
+Entity. A single-Window intake now prepares the target, creates and binds the Window scope,
+allocates the root, delegates detached publication, and reverses every clean pre-commit step before
+returning the original root value. Reclaim requires exclusive strong and weak root authority, no
+live placement, an immediately quiescent owner subtree, exact carrier removal, and zero owner
+census. It removes the live Entity entry before owner fencing; any later uncertainty returns the
+value with a recovery disposition instead of reconstructing an ordinary Entity or claiming no
+residue. Commit requires a sealed runtime-issued initial-root placement proof plus a linear receipt
+for the exact first publication and root Entity, then revalidates the current head and exclusive root
+custody after the port returns. Ordinary and sibling placements cannot authenticate that transition.
+Allocation admission, lifetime-domain resolution, Entity/owner/census preborrows, and reclaim
+preflight keep the author value or exact owned Entity behind fail-closed transfer guards across the
+tested borrow/panic boundaries. Recovery records publication
+state as exact present, exact absent, or unknown; callback/receipt uncertainty is never reported as
+an authenticated empty head. Close keeps one runtime-defined code-free move-only retirement token
+and fixed code-free failure data under the same Window record
+while `Pending`, accepts `Retired` only after exact scope/head/management/binding validation, and
+then releases the root handle. The host target is released only after the root owner and census are
+terminal. A root destructor or owner-retirement failure retains the target and reports recovery
+without claiming `Closed`. A retryable target error retains the already-retired target and the first
+close fault; a release panic has unknown external disposition and is neither retried nor
+automatically dropped. A no-unwind cleanup request cannot replace an active structured unwind fault,
+including while the reservation ledger is temporarily borrowed.
+Until explicit final exit lands, dropping an unresolved lifecycle requests recovery and forgets the
+whole connected target/authority/Application state rather than violating release order. This is
+fake-port, single-Window lifecycle evidence, not the public startup product. Multi-Window startup
+staging and shutdown, scheduler/deadline driving, lifecycle-owned Extension install/uninstall,
+renderer release acknowledgement, explicit final-exit failure, and Test/native/web adapters remain
+open.
 
 The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
@@ -519,10 +550,11 @@ into the U14a/U14b owners.
    Resource provider authority, provider-local contribution identity, View-nested stateless handler
    origin, dual-axis Entity Task/TaskLocal/Subscription execution-origin fencing, and the first
    managed Extension builder/root-Subscription session, provisional first-publication enrollment
-   rollback, and explicit Window teardown recovery status are now landed. Next bind scope/platform/
-   target enrollment and initial root intake into one hidden lifecycle transaction, then make that
-   lifecycle own Extension install/uninstall before managed Task/Handler and exact child-session/
-   observation paths.
+   rollback, explicit Window teardown recovery status, and the first hidden single-Window lifecycle
+   transaction are now landed. Next extend that same owner to atomic multi-Window startup,
+   shutdown/final-exit and scheduler driving, then make it own Extension install/uninstall before
+   managed Task/Handler and exact child-session/observation paths. Do not build a second lifecycle
+   in Test/native/web adapters.
    U8a must teach the
    two-mode Extension
    outcome honestly: UI-free and complete disjoint transactions may finish in-process, while

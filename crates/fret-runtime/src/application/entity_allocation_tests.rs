@@ -3,7 +3,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use super::Application;
-use crate::entity::{Entity, EntityError};
+use crate::entity::{Entity, EntityError, EntityReclaim};
 use crate::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind};
 
@@ -152,6 +152,164 @@ fn unrelated_extension_domains_reject_the_original_value_without_residue() {
     assert_eq!(owner_count(&app), baseline_owners);
     assert_eq!(entity_count(&app), baseline_entities);
     assert_eq!(carrier_count(&app), baseline_carriers);
+}
+
+#[test]
+fn entity_store_contention_rejects_the_original_value_before_owner_or_carrier_creation() {
+    let drops = Rc::new(Cell::new(0));
+    let mut app = Application::new();
+    let runtime = Rc::clone(app.runtime());
+    let baseline_owners = owner_count(&app);
+    let baseline_entities = entity_count(&app);
+    let baseline_carriers = carrier_count(&app);
+
+    let rejected = runtime.with_entities_borrowed_for_test(|| {
+        app.new_entity(DropProbe(Rc::clone(&drops)))
+            .expect_err("EntityStore contention must reject before ownership transfer")
+    });
+    let (reason, value) = rejected.into_parts();
+
+    assert!(matches!(
+        reason,
+        EntityError::Runtime(crate::restart::RuntimeEntryError::RestartPending { .. })
+    ));
+    assert_eq!(owner_count(&app), baseline_owners);
+    assert_eq!(entity_count(&app), baseline_entities);
+    assert_eq!(carrier_count(&app), baseline_carriers);
+    assert_eq!(drops.get(), 0);
+    drop(value);
+    assert_eq!(drops.get(), 1);
+}
+
+#[test]
+fn owner_and_census_contention_reject_before_allocation_side_effects() {
+    for borrow_census in [false, true] {
+        let drops = Rc::new(Cell::new(0));
+        let mut app = Application::new();
+        let runtime = Rc::clone(app.runtime());
+        let baseline_owners = owner_count(&app);
+        let baseline_entities = entity_count(&app);
+        let baseline_carriers = carrier_count(&app);
+
+        let allocate = || {
+            app.new_entity(DropProbe(Rc::clone(&drops)))
+                .expect_err("ledger contention must reject before ownership transfer")
+        };
+        let rejected = if borrow_census {
+            runtime.with_census_borrowed_for_test(allocate)
+        } else {
+            runtime.with_owners_borrowed_for_test(allocate)
+        };
+        let (reason, value) = rejected.into_parts();
+
+        assert!(matches!(
+            reason,
+            EntityError::Runtime(crate::restart::RuntimeEntryError::RestartPending { .. })
+        ));
+        assert_eq!(owner_count(&app), baseline_owners);
+        assert_eq!(entity_count(&app), baseline_entities);
+        assert_eq!(carrier_count(&app), baseline_carriers);
+        assert_eq!(drops.get(), 0);
+        drop(value);
+        assert_eq!(drops.get(), 1);
+    }
+}
+
+#[test]
+fn update_allocation_resolution_contention_returns_the_original_value() {
+    let drops = Rc::new(Cell::new(0));
+    let mut app = Application::new();
+    let target = app.new_entity(()).unwrap();
+    let target_origin = app.entity_origin(target.id()).unwrap();
+    let runtime = Rc::clone(app.runtime());
+    let baseline_owners = owner_count(&app);
+    let baseline_entities = entity_count(&app);
+    let baseline_carriers = carrier_count(&app);
+
+    let rejected = runtime.with_owners_borrowed_for_test(|| {
+        app.try_new_entity_from_update(target_origin, target_origin, DropProbe(Rc::clone(&drops)))
+            .expect_err("origin resolution contention must return the original value")
+    });
+    let (reason, value) = rejected.into_parts();
+
+    assert!(matches!(
+        reason,
+        EntityError::Runtime(crate::restart::RuntimeEntryError::RestartPending { .. })
+    ));
+    assert_eq!(owner_count(&app), baseline_owners);
+    assert_eq!(entity_count(&app), baseline_entities);
+    assert_eq!(carrier_count(&app), baseline_carriers);
+    assert_eq!(drops.get(), 0);
+    drop(value);
+    assert_eq!(drops.get(), 1);
+}
+
+#[test]
+fn initial_entity_reclaim_contention_returns_the_exact_owned_entity() {
+    let drops = Rc::new(Cell::new(0));
+    let mut app = Application::new();
+    let (entity, owner) = app
+        .new_lifecycle_root_entity(DropProbe(Rc::clone(&drops)))
+        .unwrap();
+    let entity_id = entity.id();
+    let runtime = Rc::clone(app.runtime());
+
+    let reclaim =
+        runtime.with_window_publications_borrowed_for_test(|| app.reclaim_initial_entity(entity));
+    let returned = match reclaim {
+        EntityReclaim::StillOwned { entity, error } => {
+            assert!(matches!(
+                error,
+                crate::entity::EntityReclaimError::Entity(EntityError::Runtime(
+                    crate::restart::RuntimeEntryError::RestartPending { .. }
+                ))
+            ));
+            entity
+        }
+        EntityReclaim::Returned(_) | EntityReclaim::RecoveryRequired { .. } => {
+            panic!("reclaim contention must preserve the exact owned Entity")
+        }
+    };
+
+    assert_eq!(returned.id(), entity_id);
+    assert_eq!(app.entity_origin(entity_id).unwrap().owner(), owner);
+    assert_eq!(drops.get(), 0);
+    drop(returned);
+    assert_eq!(drops.get(), 1);
+}
+
+#[test]
+fn allocation_admission_contention_rejects_the_original_value_without_unwinding() {
+    for borrow_pending_reason in [false, true] {
+        let drops = Rc::new(Cell::new(0));
+        let mut app = Application::new();
+        let runtime = Rc::clone(app.runtime());
+        let baseline_owners = owner_count(&app);
+        let baseline_entities = entity_count(&app);
+        let baseline_carriers = carrier_count(&app);
+
+        let allocate = || {
+            app.new_lifecycle_root_entity(DropProbe(Rc::clone(&drops)))
+                .expect_err("allocation admission contention must reject the original value")
+        };
+        let rejected = if borrow_pending_reason {
+            runtime.with_pending_restart_reason_borrowed_for_test(allocate)
+        } else {
+            runtime.with_runtime_gate_borrowed_for_test(allocate)
+        };
+        let (reason, value) = rejected.into_parts();
+
+        assert!(matches!(
+            reason,
+            EntityError::Runtime(crate::restart::RuntimeEntryError::RestartPending { .. })
+        ));
+        assert_eq!(owner_count(&app), baseline_owners);
+        assert_eq!(entity_count(&app), baseline_entities);
+        assert_eq!(carrier_count(&app), baseline_carriers);
+        assert_eq!(drops.get(), 0);
+        drop(value);
+        assert_eq!(drops.get(), 1);
+    }
 }
 
 #[test]

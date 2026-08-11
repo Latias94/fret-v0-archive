@@ -52,6 +52,8 @@ mod injected_event_scope;
 pub mod input;
 pub mod interaction_diagnostics;
 pub mod keymap;
+#[doc(hidden)]
+pub mod lifecycle;
 pub mod menu;
 pub mod model;
 mod origin;
