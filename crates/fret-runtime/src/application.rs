@@ -2932,6 +2932,11 @@ impl RuntimeInner {
     }
 
     #[cfg(test)]
+    pub(crate) fn borrow_extensions_for_test(&self) -> std::cell::RefMut<'_, ExtensionLedger> {
+        self.extensions.borrow_mut()
+    }
+
+    #[cfg(test)]
     pub(crate) fn release_ui_authority_for_test(&self) {
         self.window_publications.borrow_mut().release_ui_authority();
     }

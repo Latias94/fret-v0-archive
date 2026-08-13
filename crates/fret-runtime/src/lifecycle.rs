@@ -21,8 +21,9 @@ use crate::application::{
 use crate::entity::{Entity, EntityError, EntityReclaim, EntityReclaimError};
 use crate::execution::{DispatcherHandle, FutureSpawnerHandle};
 use crate::extension::{
-    Extension, ExtensionError, ExtensionId, ExtensionRestartReason, LifecycleExtensionShutdown,
-    LifecycleExtensionShutdownReceipt,
+    Extension, ExtensionCommit, ExtensionError, ExtensionId, ExtensionRestartReason,
+    ExtensionTransaction, LifecycleExtensionShutdown, LifecycleExtensionShutdownReceipt,
+    RejectedExtensions,
 };
 use crate::owner::{OwnerError, OwnerId};
 use crate::resource::{ScopeError, ScopeId, ScopeKey};
@@ -340,6 +341,9 @@ pub enum LifecycleProtocolError {
     QuarantinedTargetMissing {
         platform_window: AppWindowId,
     },
+    ExtensionOperationPending {
+        extension: ExtensionId,
+    },
     FinalExitStateNotEmpty {
         windows: usize,
         quarantined_targets: usize,
@@ -376,6 +380,15 @@ pub struct LifecycleExtensionChange {
 }
 
 impl LifecycleExtensionChange {
+    fn from_commit(commit: &ExtensionCommit) -> Self {
+        Self {
+            revision: commit.revision(),
+            installed: commit.installed().to_vec(),
+            replaced: commit.replaced().to_vec(),
+            removed: commit.removed().to_vec(),
+        }
+    }
+
     pub const fn revision(&self) -> u64 {
         self.revision
     }
@@ -427,6 +440,108 @@ pub enum LifecycleExtensionInstallOutcome {
         value: Option<Extension>,
         error: LifecycleExtensionInstallError,
     },
+}
+
+/// Kind of one lifecycle-owned Extension graph operation.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LifecycleExtensionOperationKind {
+    Install,
+    Replace,
+    Uninstall,
+}
+
+/// Code-free error surfaced by the lifecycle-owned Extension operation seam.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LifecycleExtensionOperationError {
+    UnmanagedAuthoring {
+        extension: ExtensionId,
+    },
+    Extension(ExtensionError),
+    RuntimeRecovery(RuntimeRestartReason),
+    OperationAlreadyPending {
+        extension: ExtensionId,
+    },
+    WindowOperationPending {
+        window: LifecycleWindowId,
+    },
+    PendingActivationEscaped {
+        extension: ExtensionId,
+        pending: usize,
+    },
+    RejectedBatchMismatch {
+        extension: ExtensionId,
+        returned: usize,
+    },
+}
+
+/// Complete disposition for one lifecycle-owned Extension operation.
+///
+/// The lifecycle retains the opaque transaction while `Pending`; no caller-owned callback,
+/// runtime handle, ticket, or executable value crosses the pending boundary.
+#[doc(hidden)]
+#[must_use = "an Extension operation must be completed, polled, or handed to recovery"]
+pub enum LifecycleExtensionOperationOutcome {
+    Rejected {
+        kind: LifecycleExtensionOperationKind,
+        extension: ExtensionId,
+        value: Option<Extension>,
+        error: LifecycleExtensionOperationError,
+    },
+    Pending {
+        kind: LifecycleExtensionOperationKind,
+        extension: ExtensionId,
+        next_deadline: Option<Instant>,
+        needs_repoll: bool,
+    },
+    Committed {
+        kind: LifecycleExtensionOperationKind,
+        change: LifecycleExtensionChange,
+    },
+    RecoveryRequired {
+        kind: LifecycleExtensionOperationKind,
+        extension: ExtensionId,
+        value: Option<Extension>,
+        error: LifecycleExtensionOperationError,
+    },
+}
+
+enum LifecycleExtensionOperation {
+    Replace {
+        extension: ExtensionId,
+        transaction: ExtensionTransaction,
+    },
+    Uninstall {
+        extension: ExtensionId,
+        transaction: ExtensionTransaction,
+    },
+}
+
+enum LifecycleExtensionOperationStartFailure {
+    Rejected(LifecycleExtensionOperationError),
+    RecoveryRequired(LifecycleExtensionOperationError),
+}
+
+impl LifecycleExtensionOperation {
+    const fn kind(&self) -> LifecycleExtensionOperationKind {
+        match self {
+            Self::Replace { .. } => LifecycleExtensionOperationKind::Replace,
+            Self::Uninstall { .. } => LifecycleExtensionOperationKind::Uninstall,
+        }
+    }
+
+    const fn extension(&self) -> ExtensionId {
+        match self {
+            Self::Replace { extension, .. } | Self::Uninstall { extension, .. } => *extension,
+        }
+    }
+
+    fn transaction_mut(&mut self) -> &mut ExtensionTransaction {
+        match self {
+            Self::Replace { transaction, .. } | Self::Uninstall { transaction, .. } => transaction,
+        }
+    }
 }
 
 /// A healthy bootstrap cannot bypass lifecycle-owned Extension shutdown through the pre-UI
@@ -491,6 +606,11 @@ pub enum LifecycleFinalExitError {
     ExtensionShutdown(ExtensionError),
     ExtensionShutdownPanicked,
     ExtensionShutdownInvariant,
+    ExtensionOperation {
+        kind: LifecycleExtensionOperationKind,
+        extension: ExtensionId,
+        error: LifecycleExtensionOperationError,
+    },
     WindowUiShutdownInvariant(LifecycleWindowUiShutdownState),
     WindowDrivePanicked {
         window: LifecycleWindowId,
@@ -650,6 +770,7 @@ impl<P: ApplicationLifecyclePort> LifecycleBootstrapAttachFailure<P> {
 pub struct ApplicationLifecycle<P: ApplicationLifecyclePort> {
     windows: HashMap<AppWindowId, LifecycleWindow<P>>,
     quarantined_targets: HashMap<AppWindowId, QuarantinedWindowTarget<P::WindowTarget>>,
+    extension_operation: Option<LifecycleExtensionOperation>,
     next_retirement_token: u64,
     // Options let Drop leak unresolved roots, targets, and runtime state as one fail-closed unit
     // instead of invoking user or platform destructors outside the release protocol.
@@ -896,6 +1017,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleBootstrap<P> {
         Ok(ApplicationLifecycle {
             windows: HashMap::new(),
             quarantined_targets: HashMap::new(),
+            extension_operation: None,
             next_retirement_token: 0,
             port: self.port.take(),
             authority: Some(authority),
@@ -920,6 +1042,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleBootstrap<P> {
         Ok(ApplicationLifecycle {
             windows: HashMap::new(),
             quarantined_targets: HashMap::new(),
+            extension_operation: None,
             next_retirement_token: 0,
             port: self.port.take(),
             authority: None,
@@ -990,6 +1113,395 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         }
     }
 
+    /// Install one builder-complete Extension through the running lifecycle owner.
+    pub fn install_extension(
+        &mut self,
+        extension: Extension,
+    ) -> LifecycleExtensionOperationOutcome {
+        let kind = LifecycleExtensionOperationKind::Install;
+        let extension_id = extension.id();
+        if let Err(failure) = self.validate_extension_operation_start() {
+            return Self::finish_extension_start_failure(
+                kind,
+                extension_id,
+                Some(extension),
+                failure,
+            );
+        }
+        if !extension.is_managed_builder_artifact() {
+            return LifecycleExtensionOperationOutcome::Rejected {
+                kind,
+                extension: extension_id,
+                value: Some(extension),
+                error: LifecycleExtensionOperationError::UnmanagedAuthoring {
+                    extension: extension_id,
+                },
+            };
+        }
+        let mut extension = FailClosedTransfer::new(extension);
+        let installed = catch_unwind(AssertUnwindSafe(|| {
+            self.app
+                .as_mut()
+                .expect("an active lifecycle retains its Application")
+                .install_extension(extension.take())
+        }));
+        match installed {
+            Ok(Ok(commit)) => self.finish_extension_commit(kind, extension_id, commit),
+            Ok(Err(rejected)) => self.finish_rejected_extension(kind, extension_id, *rejected),
+            Err(panic) => {
+                self.request_extension_operation_recovery();
+                std::panic::resume_unwind(panic)
+            }
+        }
+    }
+
+    /// Begin replacement of one installed Extension generation.
+    pub fn replace_extension(
+        &mut self,
+        extension: Extension,
+    ) -> LifecycleExtensionOperationOutcome {
+        let kind = LifecycleExtensionOperationKind::Replace;
+        let extension_id = extension.id();
+        if let Err(failure) = self.validate_extension_operation_start() {
+            return Self::finish_extension_start_failure(
+                kind,
+                extension_id,
+                Some(extension),
+                failure,
+            );
+        }
+        if !extension.is_managed_builder_artifact() {
+            return LifecycleExtensionOperationOutcome::Rejected {
+                kind,
+                extension: extension_id,
+                value: Some(extension),
+                error: LifecycleExtensionOperationError::UnmanagedAuthoring {
+                    extension: extension_id,
+                },
+            };
+        }
+        let mut extension = FailClosedTransfer::new(extension);
+        let begun = catch_unwind(AssertUnwindSafe(|| {
+            self.app
+                .as_mut()
+                .expect("an active lifecycle retains its Application")
+                .begin_replace_extension(extension.take())
+        }));
+        match begun {
+            Ok(Ok(transaction)) => {
+                self.extension_operation = Some(LifecycleExtensionOperation::Replace {
+                    extension: extension_id,
+                    transaction,
+                });
+                self.poll_extension_operation().expect(
+                    "a newly installed lifecycle Extension operation remains available to poll",
+                )
+            }
+            Ok(Err(rejected)) => self.finish_rejected_extension(kind, extension_id, *rejected),
+            Err(panic) => {
+                self.request_extension_operation_recovery();
+                std::panic::resume_unwind(panic)
+            }
+        }
+    }
+
+    /// Begin uninstall of one installed Extension with no dependent cascade.
+    pub fn uninstall_extension(
+        &mut self,
+        extension: ExtensionId,
+    ) -> LifecycleExtensionOperationOutcome {
+        let kind = LifecycleExtensionOperationKind::Uninstall;
+        if let Err(failure) = self.validate_extension_operation_start() {
+            return Self::finish_extension_start_failure(kind, extension, None, failure);
+        }
+        let begun = catch_unwind(AssertUnwindSafe(|| {
+            self.app
+                .as_mut()
+                .expect("an active lifecycle retains its Application")
+                .begin_uninstall_extension(extension)
+        }));
+        match begun {
+            Ok(Ok(transaction)) => {
+                self.extension_operation = Some(LifecycleExtensionOperation::Uninstall {
+                    extension,
+                    transaction,
+                });
+                self.poll_extension_operation().expect(
+                    "a newly installed lifecycle Extension operation remains available to poll",
+                )
+            }
+            Ok(Err(error)) => self.finish_extension_start_error(kind, extension, None, error),
+            Err(panic) => {
+                self.request_extension_operation_recovery();
+                std::panic::resume_unwind(panic)
+            }
+        }
+    }
+
+    /// Advance the exact lifecycle-owned replacement or uninstall transaction.
+    pub fn poll_extension_operation(&mut self) -> Option<LifecycleExtensionOperationOutcome> {
+        let mut operation = self.extension_operation.take()?;
+        let kind = operation.kind();
+        let extension = operation.extension();
+        let runtime_poll = catch_unwind(AssertUnwindSafe(|| {
+            self.app
+                .as_mut()
+                .expect("an active lifecycle retains its Application")
+                .poll_async_work()
+        }));
+        let needs_repoll = match runtime_poll {
+            Ok(poll) => poll.needs_repoll(),
+            Err(panic) => {
+                self.extension_operation = Some(operation);
+                self.request_extension_operation_recovery();
+                std::panic::resume_unwind(panic)
+            }
+        };
+        let polled = catch_unwind(AssertUnwindSafe(|| {
+            self.app
+                .as_mut()
+                .expect("an active lifecycle retains its Application")
+                .poll_extension_transaction(operation.transaction_mut())
+        }));
+        match polled {
+            Ok(Poll::Pending) => {
+                self.extension_operation = Some(operation);
+                let next_deadline = match catch_unwind(AssertUnwindSafe(|| {
+                    self.app
+                        .as_ref()
+                        .expect("an active lifecycle retains its Application")
+                        .next_quiescence_deadline()
+                })) {
+                    Ok(next_deadline) => next_deadline,
+                    Err(panic) => {
+                        self.request_extension_operation_recovery();
+                        std::panic::resume_unwind(panic)
+                    }
+                };
+                Some(LifecycleExtensionOperationOutcome::Pending {
+                    kind,
+                    extension,
+                    next_deadline,
+                    needs_repoll,
+                })
+            }
+            Ok(Poll::Ready(Ok(commit))) => {
+                Some(self.finish_extension_commit(kind, extension, commit))
+            }
+            Ok(Poll::Ready(Err(rejected))) => {
+                Some(self.finish_rejected_extension(kind, extension, *rejected))
+            }
+            Err(panic) => {
+                self.request_extension_operation_recovery();
+                std::panic::resume_unwind(panic)
+            }
+        }
+    }
+
+    fn validate_extension_operation_start(
+        &self,
+    ) -> Result<(), LifecycleExtensionOperationStartFailure> {
+        if let Some(pending) = self.extension_operation.as_ref() {
+            return Err(LifecycleExtensionOperationStartFailure::Rejected(
+                LifecycleExtensionOperationError::OperationAlreadyPending {
+                    extension: pending.extension(),
+                },
+            ));
+        }
+        if let Some(window) = self.windows.values().find(|window| {
+            window.retirement.is_some()
+                || window.retirement_recovery
+                || window.runtime_retired
+                || window.close_progress_blocked
+                || window.target_release_unknown
+        }) {
+            return Err(LifecycleExtensionOperationStartFailure::Rejected(
+                LifecycleExtensionOperationError::WindowOperationPending { window: window.id },
+            ));
+        }
+        let recovery = catch_unwind(AssertUnwindSafe(|| {
+            self.app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .runtime()
+                .current_first_restart_reason()
+        }));
+        match recovery {
+            Ok(None) => Ok(()),
+            Ok(Some(reason)) => Err(LifecycleExtensionOperationStartFailure::RecoveryRequired(
+                LifecycleExtensionOperationError::RuntimeRecovery(reason),
+            )),
+            Err(panic) => {
+                let _ = crate::task::dispose_panic_payload(panic);
+                Err(LifecycleExtensionOperationStartFailure::RecoveryRequired(
+                    self.operation_panic_error(),
+                ))
+            }
+        }
+    }
+
+    fn finish_extension_start_failure(
+        kind: LifecycleExtensionOperationKind,
+        extension: ExtensionId,
+        value: Option<Extension>,
+        failure: LifecycleExtensionOperationStartFailure,
+    ) -> LifecycleExtensionOperationOutcome {
+        match failure {
+            LifecycleExtensionOperationStartFailure::Rejected(error) => {
+                LifecycleExtensionOperationOutcome::Rejected {
+                    kind,
+                    extension,
+                    value,
+                    error,
+                }
+            }
+            LifecycleExtensionOperationStartFailure::RecoveryRequired(error) => {
+                LifecycleExtensionOperationOutcome::RecoveryRequired {
+                    kind,
+                    extension,
+                    value,
+                    error,
+                }
+            }
+        }
+    }
+
+    fn finish_extension_start_error(
+        &self,
+        kind: LifecycleExtensionOperationKind,
+        extension: ExtensionId,
+        value: Option<Extension>,
+        error: ExtensionError,
+    ) -> LifecycleExtensionOperationOutcome {
+        if let Some(reason) = self
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .runtime()
+            .current_first_restart_reason()
+        {
+            LifecycleExtensionOperationOutcome::RecoveryRequired {
+                kind,
+                extension,
+                value,
+                error: LifecycleExtensionOperationError::RuntimeRecovery(reason),
+            }
+        } else {
+            LifecycleExtensionOperationOutcome::Rejected {
+                kind,
+                extension,
+                value,
+                error: LifecycleExtensionOperationError::Extension(error),
+            }
+        }
+    }
+
+    fn finish_rejected_extension(
+        &self,
+        kind: LifecycleExtensionOperationKind,
+        extension: ExtensionId,
+        rejected: RejectedExtensions,
+    ) -> LifecycleExtensionOperationOutcome {
+        let error = rejected.reason().clone();
+        let mut returned = rejected.into_extensions();
+        let returned_count = returned.len();
+        let exact_value = matches!(
+            kind,
+            LifecycleExtensionOperationKind::Install | LifecycleExtensionOperationKind::Replace
+        ) && returned_count == 1
+            && returned
+                .first()
+                .is_some_and(|value| value.id() == extension);
+        let value = exact_value.then(|| {
+            returned
+                .pop()
+                .expect("one exact rejected Extension remains available")
+        });
+        let valid_empty = matches!(kind, LifecycleExtensionOperationKind::Uninstall)
+            || self
+                .app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .runtime()
+                .current_first_restart_reason()
+                .is_some();
+        for value in returned {
+            std::mem::forget(value);
+        }
+        if !(exact_value || returned_count == 0 && valid_empty) {
+            self.request_extension_operation_recovery();
+            return LifecycleExtensionOperationOutcome::RecoveryRequired {
+                kind,
+                extension,
+                value: None,
+                error: LifecycleExtensionOperationError::RejectedBatchMismatch {
+                    extension,
+                    returned: returned_count,
+                },
+            };
+        }
+        self.finish_extension_start_error(kind, extension, value, error)
+    }
+
+    fn finish_extension_commit(
+        &self,
+        kind: LifecycleExtensionOperationKind,
+        extension: ExtensionId,
+        commit: ExtensionCommit,
+    ) -> LifecycleExtensionOperationOutcome {
+        let pending = commit.pending_activation_count();
+        if pending != 0 {
+            self.app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .runtime()
+                .request_restart_no_unwind(
+                    ExtensionRestartReason::ActivationFailed { extension }.into(),
+                );
+            return LifecycleExtensionOperationOutcome::RecoveryRequired {
+                kind,
+                extension,
+                value: None,
+                error: LifecycleExtensionOperationError::PendingActivationEscaped {
+                    extension,
+                    pending,
+                },
+            };
+        }
+        if let Some(reason) = self
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .runtime()
+            .current_first_restart_reason()
+        {
+            return LifecycleExtensionOperationOutcome::RecoveryRequired {
+                kind,
+                extension,
+                value: None,
+                error: LifecycleExtensionOperationError::RuntimeRecovery(reason),
+            };
+        }
+        LifecycleExtensionOperationOutcome::Committed {
+            kind,
+            change: LifecycleExtensionChange::from_commit(&commit),
+        }
+    }
+
+    fn request_extension_operation_recovery(&self) -> RuntimeRestartReason {
+        self.app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .runtime()
+            .request_restart_no_unwind(ExtensionRestartReason::CommitPanic.into())
+    }
+
+    fn operation_panic_error(&self) -> LifecycleExtensionOperationError {
+        LifecycleExtensionOperationError::RuntimeRecovery(
+            self.request_extension_operation_recovery(),
+        )
+    }
+
     /// Atomically enroll one host target, logical Window, root Entity, and first publication.
     ///
     /// The publication callback is an owner-crate port, not an author hook. It receives a cloned
@@ -1015,6 +1527,16 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
     {
         let mut root = FailClosedTransfer::new(root);
         let platform_window = request.platform_window();
+        if let Some(operation) = self.extension_operation.as_ref() {
+            return LifecycleWindowOpenOutcome::Rejected {
+                value: root.take(),
+                error: LifecycleWindowOpenError::Protocol(
+                    LifecycleProtocolError::ExtensionOperationPending {
+                        extension: operation.extension(),
+                    },
+                ),
+            };
+        }
         if let Some(reason) = self
             .app
             .as_ref()
@@ -1561,6 +2083,16 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         &mut self,
         id: LifecycleWindowId,
     ) -> LifecycleWindowCloseOutcome<LifecyclePortError> {
+        if let Some(operation) = self.extension_operation.as_ref() {
+            return LifecycleWindowCloseOutcome::Rejected {
+                window: id,
+                error: LifecycleWindowCloseError::Protocol(
+                    LifecycleProtocolError::ExtensionOperationPending {
+                        extension: operation.extension(),
+                    },
+                ),
+            };
+        }
         let Some(window) = self.windows.remove(&id.platform_window) else {
             return LifecycleWindowCloseOutcome::Rejected {
                 window: id,
@@ -2531,6 +3063,24 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
     }
 
     #[cfg(test)]
+    fn app_mut(&mut self) -> &mut Application {
+        self.app
+            .as_mut()
+            .expect("an active lifecycle retains its Application")
+    }
+
+    #[cfg(test)]
+    fn expire_extension_operation_now_for_test(&mut self) {
+        let mut operation = self
+            .extension_operation
+            .take()
+            .expect("the lifecycle retains one pending Extension operation");
+        self.app_mut()
+            .expire_extension_transaction_now_for_test(operation.transaction_mut());
+        self.extension_operation = Some(operation);
+    }
+
+    #[cfg(test)]
     fn port(&self) -> &P {
         self.port
             .as_ref()
@@ -2563,9 +3113,16 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
                 return self.gate_pending_outcome(self.current_window());
             }
             FinalExitGateProgress::ExtensionClosing => {
-                // ExtensionClosing already fences ordinary user dispatch. Drive one bounded pass
-                // so the exact transaction can finish before FinalExit becomes the permanent gate.
-                self.drive_runtime();
+                // ExtensionClosing already fences ordinary user dispatch. If this lifecycle owns
+                // the exact transaction, advance that same handle before falling back to generic
+                // runtime progress for an owner-crate transaction outside this coordinator.
+                if self.lifecycle().extension_operation.is_some() {
+                    if !self.poll_active_extension_operation() {
+                        return self.pending_outcome(self.current_window());
+                    }
+                } else {
+                    self.drive_runtime();
+                }
                 match self.ensure_final_exit_gate() {
                     FinalExitGateProgress::Ready => {}
                     FinalExitGateProgress::ExtensionClosing => {
@@ -2576,6 +3133,10 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
                     }
                 }
             }
+        }
+        if self.lifecycle().extension_operation.is_some() && !self.poll_active_extension_operation()
+        {
+            return self.pending_outcome(self.current_window());
         }
         self.drive_runtime();
 
@@ -2744,6 +3305,64 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
         self.lifecycle
             .as_mut()
             .expect("a non-terminal final exit retains its lifecycle")
+    }
+
+    fn poll_active_extension_operation(&mut self) -> bool {
+        let Some(operation) = self.lifecycle().extension_operation.as_ref() else {
+            return true;
+        };
+        let kind = operation.kind();
+        let extension = operation.extension();
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            self.lifecycle_mut().poll_extension_operation()
+        }));
+        let Some(outcome) = (match outcome {
+            Ok(outcome) => outcome,
+            Err(panic) => {
+                let error = self.lifecycle().operation_panic_error();
+                let _ = crate::task::dispose_panic_payload(panic);
+                self.record_failure(LifecycleFinalExitError::ExtensionOperation {
+                    kind,
+                    extension,
+                    error,
+                });
+                return self.lifecycle().extension_operation.is_none();
+            }
+        }) else {
+            return true;
+        };
+        match outcome {
+            LifecycleExtensionOperationOutcome::Pending { needs_repoll, .. } => {
+                self.runtime_needs_repoll = needs_repoll;
+                false
+            }
+            LifecycleExtensionOperationOutcome::Committed { .. } => true,
+            LifecycleExtensionOperationOutcome::Rejected {
+                kind,
+                extension,
+                value,
+                error,
+            }
+            | LifecycleExtensionOperationOutcome::RecoveryRequired {
+                kind,
+                extension,
+                value,
+                error,
+            } => {
+                // A transaction that has already returned Pending crossed the runtime-owned close
+                // gate, so no retryable Extension should re-emerge here. Retain any impossible
+                // value at process boundary rather than running author Drop glue during final exit.
+                if let Some(value) = value {
+                    std::mem::forget(value);
+                }
+                self.record_failure(LifecycleFinalExitError::ExtensionOperation {
+                    kind,
+                    extension,
+                    error,
+                });
+                self.lifecycle().extension_operation.is_none()
+            }
+        }
     }
 
     fn poll_extension_shutdown(&mut self) -> FinalExitExtensionShutdownProgress {
@@ -3213,6 +3832,14 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
     ) -> LifecycleFinalExitOutcome {
         let remaining_windows = self.lifecycle().windows.len();
         let remaining_quarantined_targets = self.lifecycle().quarantined_targets.len();
+        if let Some(operation) = self.lifecycle().extension_operation.as_ref() {
+            self.record_failure(LifecycleFinalExitError::Protocol(
+                LifecycleProtocolError::ExtensionOperationPending {
+                    extension: operation.extension(),
+                },
+            ));
+            return self.retained_outcome();
+        }
         if remaining_windows != 0 || remaining_quarantined_targets != 0 {
             self.record_failure(LifecycleFinalExitError::Protocol(
                 LifecycleProtocolError::FinalExitStateNotEmpty {
@@ -3321,6 +3948,7 @@ impl<P: ApplicationLifecyclePort> Drop for ApplicationLifecycle<P> {
     fn drop(&mut self) {
         if self.windows.is_empty()
             && self.quarantined_targets.is_empty()
+            && self.extension_operation.is_none()
             && self.port.is_none()
             && self.authority.is_none()
             && self.app.is_none()
@@ -3336,6 +3964,7 @@ impl<P: ApplicationLifecyclePort> Drop for ApplicationLifecycle<P> {
         // protocol order, or double-release a target whose panic outcome is unknown.
         std::mem::forget(std::mem::take(&mut self.windows));
         std::mem::forget(std::mem::take(&mut self.quarantined_targets));
+        self.extension_operation = None;
         std::mem::forget(self.port.take());
         std::mem::forget(self.authority.take());
         std::mem::forget(self.app.take());
@@ -3360,10 +3989,10 @@ mod tests {
         FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
     };
     use crate::extension::{
-        ExtensionContributionKind, ExtensionManifest, ExtensionRegistrar, ExtensionVersion,
-        LocalContributionKey,
+        ExtensionBuilderReplacementPolicy, ExtensionContributionKind, ExtensionManifest,
+        ExtensionRegistrar, ExtensionVersion, LocalContributionKey,
     };
-    use crate::owner::OwnerKind;
+    use crate::owner::{OwnerKind, OwnerState};
     use crate::resource::{
         Resource, ResourceId, ResourceRetention, ResourceSchema, ResourceScopes,
     };
@@ -3372,7 +4001,10 @@ mod tests {
         SourceDecodeError, SourceDriverKind, SourceKindId, byte_channel,
     };
     use crate::task::Task;
-    use crate::window_publication::WindowSubscriptionActivationOutcome;
+    use crate::window_publication::{
+        WindowPublicationPostCommit, WindowSubscriptionActivationOutcome, WindowUiRetention,
+        WindowUiRetentionFinish,
+    };
 
     #[derive(Default)]
     struct LifecycleTestDispatcher;
@@ -3499,6 +4131,7 @@ mod tests {
         active_retirement: Option<(u64, LifecycleWindowId, LifecycleWindowPublication)>,
         retirement_order: Option<Rc<RefCell<Vec<AppWindowId>>>>,
         release_attempt_observer: Option<Rc<Cell<usize>>>,
+        ui_retentions: HashMap<AppWindowId, WindowUiRetention>,
         _drop_probe: Option<PortDropProbe>,
     }
 
@@ -3545,6 +4178,14 @@ mod tests {
         ResourceRetention::Transient,
     )
     .provided_by_extension(MANAGED_EXTENSION);
+    const SECOND_MANAGED_RESOURCE: Resource<CountedExtensionValue> = Resource::new(
+        ResourceId::from_u128(0x1a16),
+        "lifecycle-managed-counted-resource",
+        ResourceSchema::new("lifecycle-managed-counted-resource", 1),
+        ResourceScopes::APP,
+        ResourceRetention::Transient,
+    )
+    .provided_by_extension(SECOND_MANAGED_EXTENSION);
 
     #[allow(non_upper_case_globals)]
     struct FakeError;
@@ -3572,6 +4213,16 @@ mod tests {
     }
 
     impl Drop for CountedRoot {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+        }
+    }
+
+    struct CountedExtensionValue {
+        drops: Rc<Cell<usize>>,
+    }
+
+    impl Drop for CountedExtensionValue {
         fn drop(&mut self) {
             self.drops.set(self.drops.get() + 1);
         }
@@ -3772,6 +4423,7 @@ mod tests {
                 self.retirement_pending_polls -= 1;
                 return LifecycleWindowRetirement::Pending;
             }
+            let mut recovery_required = app.restart_reason().is_some();
             if !self.skip_runtime_retirement {
                 assert_eq!(
                     app.close_lifecycle_managed_platform_window(
@@ -3781,9 +4433,16 @@ mod tests {
                     .unwrap(),
                     window.scope()
                 );
+                if let Some(retention) = self.ui_retentions.remove(&window.platform_window()) {
+                    // SAFETY: the fake sibling product retains no field other than this receipt.
+                    recovery_required |= matches!(
+                        unsafe { retention.release_after_cleanup() },
+                        WindowUiRetentionFinish::RestartRequired
+                    );
+                }
             }
             LifecycleWindowRetirement::Retired {
-                recovery_required: app.restart_reason().is_some(),
+                recovery_required: recovery_required || app.restart_reason().is_some(),
             }
         }
     }
@@ -3826,6 +4485,51 @@ mod tests {
         InitialWindowPublication::Committed { receipt }
     }
 
+    fn commit_initial_root_observing_managed_resource<T: 'static>(
+        port: &mut FakePort,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        id: LifecycleWindowId,
+        entity: Entity<T>,
+        expected: u32,
+    ) -> InitialWindowPublication<LifecyclePortError> {
+        let draft = app.begin_window_publication(authority, id.scope()).unwrap();
+        let publication = draft.id();
+        let (root_placement, mut attempt) = app
+            .begin_initial_window_root_render(&draft, &entity)
+            .unwrap();
+        assert_eq!(
+            attempt
+                .read_resource(MANAGED_RESOURCE, |value| *value)
+                .unwrap(),
+            expected
+        );
+        let mut prepared = app
+            .prepare_window_publication(authority, draft, vec![attempt.seal()])
+            .unwrap();
+        let mut attribution = prepared.take_external_ui_product_attribution().unwrap();
+        // SAFETY: this fake sibling retains only the framework-issued retention receipt. The
+        // runtime-derived inventory already contains the exact Resource provider origin.
+        unsafe { attribution.mark_complete() };
+        let (prepared, retention) =
+            unsafe { prepared.register_external_ui_retention_with_attribution(attribution) }
+                .unwrap();
+        let replaced = port.ui_retentions.insert(id.platform_window(), retention);
+        assert!(replaced.is_none());
+        let activation = match prepared.publish().unwrap() {
+            WindowPublicationPostCommit::Ready(activation) => activation,
+            WindowPublicationPostCommit::RetirementRequired(_) => {
+                panic!("the first retained publication cannot require retirement")
+            }
+        };
+        let (receipt, outcome) = activation
+            .complete_initial_root(&entity, root_placement)
+            .unwrap();
+        assert_eq!(outcome, WindowSubscriptionActivationOutcome::Activated);
+        debug_assert_eq!(receipt.publication(), publication);
+        InitialWindowPublication::Committed { receipt }
+    }
+
     fn open_committed_window(
         lifecycle: &mut ApplicationLifecycle<FakePort>,
         raw: u64,
@@ -3841,12 +4545,22 @@ mod tests {
     }
 
     fn managed_extension(id: ExtensionId, value: Option<u32>) -> Extension {
-        let mut builder = Extension::builder(
+        managed_extension_version(
             id,
-            "lifecycle-managed-extension",
             ExtensionVersion::new(1, 0, 0),
+            ExtensionBuilderReplacementPolicy::Reject,
+            value,
         )
-        .unwrap();
+    }
+
+    fn managed_extension_version(
+        id: ExtensionId,
+        version: ExtensionVersion,
+        replacement_policy: ExtensionBuilderReplacementPolicy,
+        value: Option<u32>,
+    ) -> Extension {
+        let mut builder = Extension::builder(id, "lifecycle-managed-extension", version).unwrap();
+        builder.replacement_policy(replacement_policy).unwrap();
         if let Some(value) = value {
             builder
                 .provide_app_resource(MANAGED_RESOURCE_KEY, MANAGED_RESOURCE, value)
@@ -3855,13 +4569,46 @@ mod tests {
         builder.finish().unwrap()
     }
 
-    fn managed_subscription_extension<S: Source>(id: ExtensionId, source: S) -> Extension {
+    fn managed_counted_extension_version(
+        version: ExtensionVersion,
+        replacement_policy: ExtensionBuilderReplacementPolicy,
+        drops: Rc<Cell<usize>>,
+    ) -> Extension {
         let mut builder = Extension::builder(
-            id,
-            "lifecycle-managed-subscription",
-            ExtensionVersion::new(1, 0, 0),
+            SECOND_MANAGED_EXTENSION,
+            "lifecycle-managed-counted-extension",
+            version,
         )
         .unwrap();
+        builder.replacement_policy(replacement_policy).unwrap();
+        builder
+            .provide_app_resource(
+                LocalContributionKey::from_u128(0x1a17),
+                SECOND_MANAGED_RESOURCE,
+                CountedExtensionValue { drops },
+            )
+            .unwrap();
+        builder.finish().unwrap()
+    }
+
+    fn managed_subscription_extension<S: Source>(id: ExtensionId, source: S) -> Extension {
+        managed_subscription_extension_version(
+            id,
+            ExtensionVersion::new(1, 0, 0),
+            ExtensionBuilderReplacementPolicy::Reject,
+            source,
+        )
+    }
+
+    fn managed_subscription_extension_version<S: Source>(
+        id: ExtensionId,
+        version: ExtensionVersion,
+        replacement_policy: ExtensionBuilderReplacementPolicy,
+        source: S,
+    ) -> Extension {
+        let mut builder =
+            Extension::builder(id, "lifecycle-managed-subscription", version).unwrap();
+        builder.replacement_policy(replacement_policy).unwrap();
         builder
             .subscription(RAW_CAPABILITY_KEY)
             .unwrap()
@@ -3928,6 +4675,473 @@ mod tests {
         ));
         let mut exit = lifecycle.begin_final_exit();
         assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn running_lifecycle_installs_replaces_and_uninstalls_managed_extension() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+
+        let installed = lifecycle.install_extension(managed_extension(MANAGED_EXTENSION, Some(7)));
+        let LifecycleExtensionOperationOutcome::Committed { kind, change } = installed else {
+            panic!("a fresh managed Extension must install through the running lifecycle")
+        };
+        assert_eq!(kind, LifecycleExtensionOperationKind::Install);
+        assert_eq!(change.installed(), &[MANAGED_EXTENSION]);
+        assert_eq!(
+            lifecycle
+                .app()
+                .read_resource(lifecycle.app().app_scope(), MANAGED_RESOURCE, |value| {
+                    *value
+                })
+                .unwrap(),
+            7
+        );
+
+        let replacement = managed_extension_version(
+            MANAGED_EXTENSION,
+            ExtensionVersion::new(1, 1, 0),
+            ExtensionBuilderReplacementPolicy::Reset,
+            Some(11),
+        );
+        let replaced = lifecycle.replace_extension(replacement);
+        let LifecycleExtensionOperationOutcome::Committed { kind, change } = replaced else {
+            panic!("a UI-free reset replacement must commit in process")
+        };
+        assert_eq!(kind, LifecycleExtensionOperationKind::Replace);
+        assert_eq!(change.replaced(), &[MANAGED_EXTENSION]);
+        assert_eq!(
+            lifecycle
+                .app()
+                .read_resource(lifecycle.app().app_scope(), MANAGED_RESOURCE, |value| {
+                    *value
+                })
+                .unwrap(),
+            11
+        );
+
+        let removed = lifecycle.uninstall_extension(MANAGED_EXTENSION);
+        let LifecycleExtensionOperationOutcome::Committed { kind, change } = removed else {
+            panic!("a UI-free managed uninstall must commit in process")
+        };
+        assert_eq!(kind, LifecycleExtensionOperationKind::Uninstall);
+        assert_eq!(change.removed(), &[MANAGED_EXTENSION]);
+        assert!(
+            lifecycle
+                .app()
+                .read_resource(lifecycle.app().app_scope(), MANAGED_RESOURCE, |value| {
+                    *value
+                })
+                .is_err()
+        );
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn running_lifecycle_install_preflight_panic_does_not_drop_the_transferred_extension() {
+        let drops = Rc::new(Cell::new(0));
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+
+        let runtime = Rc::clone(lifecycle.app().runtime());
+        let extensions = runtime.borrow_extensions_for_test();
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            lifecycle.install_extension(managed_counted_extension_version(
+                ExtensionVersion::new(1, 0, 0),
+                ExtensionBuilderReplacementPolicy::Reject,
+                Rc::clone(&drops),
+            ))
+        }));
+        drop(extensions);
+
+        assert!(panic.is_err());
+        assert_eq!(
+            drops.get(),
+            0,
+            "a transferred Extension must remain fail-closed when runtime preflight panics"
+        );
+        assert_eq!(
+            lifecycle.app().restart_reason(),
+            Some(RuntimeRestartReason::Extension(
+                ExtensionRestartReason::CommitPanic
+            ))
+        );
+        assert_eq!(lifecycle.app().extension_graph_revision(), 0);
+        assert!(
+            lifecycle
+                .app()
+                .runtime()
+                .extensions
+                .borrow()
+                .live
+                .snapshot
+                .extensions
+                .is_empty()
+        );
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure { .. }
+        ));
+        assert_eq!(drops.get(), 0);
+    }
+
+    #[test]
+    fn running_lifecycle_replace_preflight_panic_does_not_drop_the_transferred_extension() {
+        let installed_drops = Rc::new(Cell::new(0));
+        let incoming_drops = Rc::new(Cell::new(0));
+        let mut bootstrap = ApplicationLifecycleBootstrap::new(FakePort::default());
+        assert!(matches!(
+            bootstrap.install_extension(managed_counted_extension_version(
+                ExtensionVersion::new(1, 0, 0),
+                ExtensionBuilderReplacementPolicy::Reject,
+                Rc::clone(&installed_drops),
+            )),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+        let mut lifecycle = attach_bootstrap(bootstrap);
+        let revision = lifecycle.app().extension_graph_revision();
+        let runtime = Rc::clone(lifecycle.app().runtime());
+        let extensions = runtime.borrow_extensions_for_test();
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            lifecycle.replace_extension(managed_counted_extension_version(
+                ExtensionVersion::new(1, 1, 0),
+                ExtensionBuilderReplacementPolicy::Reset,
+                Rc::clone(&incoming_drops),
+            ))
+        }));
+        drop(extensions);
+
+        assert!(panic.is_err());
+        assert_eq!(incoming_drops.get(), 0);
+        assert_eq!(installed_drops.get(), 0);
+        assert_eq!(lifecycle.app().extension_graph_revision(), revision);
+        assert_eq!(
+            lifecycle.app().restart_reason(),
+            Some(RuntimeRestartReason::Extension(
+                ExtensionRestartReason::CommitPanic
+            ))
+        );
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure { .. }
+        ));
+        assert_eq!(incoming_drops.get(), 0);
+        assert_eq!(installed_drops.get(), 1);
+    }
+
+    #[test]
+    fn running_lifecycle_returns_exact_preclose_replacement_rejection() {
+        let mut bootstrap = ApplicationLifecycleBootstrap::new(FakePort::default());
+        assert!(matches!(
+            bootstrap.install_extension(managed_extension(MANAGED_EXTENSION, Some(7))),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+        let mut lifecycle = attach_bootstrap(bootstrap);
+        let revision = lifecycle.app().extension_graph_revision();
+        let replacement = managed_extension_version(
+            MANAGED_EXTENSION,
+            ExtensionVersion::new(1, 1, 0),
+            ExtensionBuilderReplacementPolicy::Reject,
+            Some(11),
+        );
+
+        let returned = match lifecycle.replace_extension(replacement) {
+            LifecycleExtensionOperationOutcome::Rejected {
+                kind: LifecycleExtensionOperationKind::Replace,
+                extension: MANAGED_EXTENSION,
+                value: Some(extension),
+                error:
+                    LifecycleExtensionOperationError::Extension(ExtensionError::ReplacementRejected {
+                        extension: MANAGED_EXTENSION,
+                    }),
+            } => extension,
+            _ => panic!("a Reject replacement must return the exact staged Extension"),
+        };
+        assert_eq!(returned.id(), MANAGED_EXTENSION);
+        assert_eq!(lifecycle.app().extension_graph_revision(), revision);
+        assert!(lifecycle.app().restart_reason().is_none());
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn retained_window_ui_forces_recovery_before_extension_owner_closing() {
+        let mut bootstrap = ApplicationLifecycleBootstrap::new(FakePort::default());
+        assert!(matches!(
+            bootstrap.install_extension(managed_extension(MANAGED_EXTENSION, Some(7))),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+        let mut lifecycle = attach_bootstrap(bootstrap);
+        let revision = lifecycle.app().extension_graph_revision();
+        let graph = lifecycle.app().extension_graph_fingerprint();
+        let owner = lifecycle
+            .app()
+            .runtime()
+            .extensions
+            .borrow()
+            .owner(MANAGED_EXTENSION)
+            .unwrap();
+        let window = match lifecycle.open_initial_window(
+            request(72),
+            (),
+            |port, app, authority, _, id, entity| {
+                commit_initial_root_observing_managed_resource(port, app, authority, id, entity, 7)
+            },
+        ) {
+            LifecycleWindowOpenOutcome::Committed { window } => window,
+            _ => panic!("the resource-observing Window must commit"),
+        };
+        let reason = RuntimeRestartReason::Extension(
+            ExtensionRestartReason::WindowUiReconstructionUnavailable {
+                departing: vec![MANAGED_EXTENSION],
+                product_count: 1,
+            },
+        );
+        let replacement = managed_extension_version(
+            MANAGED_EXTENSION,
+            ExtensionVersion::new(1, 1, 0),
+            ExtensionBuilderReplacementPolicy::Reset,
+            Some(11),
+        );
+
+        assert_eq!(
+            lifecycle
+                .app()
+                .runtime()
+                .outstanding_window_ui_product_count(),
+            1
+        );
+        let returned = match lifecycle.replace_extension(replacement) {
+            LifecycleExtensionOperationOutcome::RecoveryRequired {
+                kind: LifecycleExtensionOperationKind::Replace,
+                extension: MANAGED_EXTENSION,
+                value: Some(extension),
+                error: LifecycleExtensionOperationError::RuntimeRecovery(observed),
+            } if observed == reason => extension,
+            LifecycleExtensionOperationOutcome::Rejected { value, error, .. } => panic!(
+                "retained UI was reversibly rejected: value={}, error={error:?}",
+                value.is_some()
+            ),
+            LifecycleExtensionOperationOutcome::Pending { .. } => {
+                panic!("retained UI unexpectedly entered a pending transaction")
+            }
+            LifecycleExtensionOperationOutcome::Committed { .. } => {
+                panic!("retained UI unexpectedly committed in process")
+            }
+            LifecycleExtensionOperationOutcome::RecoveryRequired { value, error, .. } => panic!(
+                "retained UI returned the wrong recovery: value={}, error={error:?}",
+                value.is_some()
+            ),
+        };
+        assert_eq!(returned.id(), MANAGED_EXTENSION);
+        assert_eq!(lifecycle.app().extension_graph_revision(), revision);
+        assert_eq!(lifecycle.app().extension_graph_fingerprint(), graph);
+        assert_eq!(lifecycle.app().owner_state(owner), Ok(OwnerState::Open));
+        assert_eq!(lifecycle.app().restart_reason(), Some(reason.clone()));
+        assert_eq!(
+            lifecycle.window(window.platform_window()).unwrap().id,
+            window
+        );
+
+        let mut exit = lifecycle.begin_final_exit();
+        match exit.poll() {
+            LifecycleFinalExitOutcome::ExitedWithFailure { first_failure, .. } => {
+                assert!(matches!(
+                    first_failure.as_ref(),
+                    LifecycleFinalExitError::RuntimeRecovery(observed) if observed == &reason
+                ));
+            }
+            _ => panic!("restart-only retained UI must exit with the preserved failure"),
+        }
+    }
+
+    #[test]
+    fn running_lifecycle_retains_exact_pending_uninstall_and_blocks_window_changes() {
+        let spawner = RetainedSpawner::default();
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let (_sender, source) = byte_channel();
+        assert!(matches!(
+            bootstrap.install_extension(managed_subscription_extension(MANAGED_EXTENSION, source,)),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+        let mut lifecycle = attach_bootstrap(bootstrap);
+
+        assert!(matches!(
+            lifecycle.uninstall_extension(MANAGED_EXTENSION),
+            LifecycleExtensionOperationOutcome::Pending {
+                kind: LifecycleExtensionOperationKind::Uninstall,
+                extension: MANAGED_EXTENSION,
+                next_deadline: Some(_),
+                ..
+            }
+        ));
+        assert!(matches!(
+            lifecycle.install_extension(managed_extension(SECOND_MANAGED_EXTENSION, None)),
+            LifecycleExtensionOperationOutcome::Rejected {
+                value: Some(_),
+                error: LifecycleExtensionOperationError::OperationAlreadyPending {
+                    extension: MANAGED_EXTENSION,
+                },
+                ..
+            }
+        ));
+        assert!(matches!(
+            lifecycle.open_initial_window(
+                request(71),
+                71_u64,
+                |_, app, authority, _, id, entity| {
+                    commit_initial_root(app, authority, id, entity)
+                },
+            ),
+            LifecycleWindowOpenOutcome::Rejected {
+                value: 71,
+                error: LifecycleWindowOpenError::Protocol(
+                    LifecycleProtocolError::ExtensionOperationPending {
+                        extension: MANAGED_EXTENSION,
+                    }
+                ),
+            }
+        ));
+
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        let completed = lifecycle
+            .poll_extension_operation()
+            .expect("the lifecycle retains the exact pending uninstall");
+        assert!(matches!(
+            completed,
+            LifecycleExtensionOperationOutcome::Committed {
+                kind: LifecycleExtensionOperationKind::Uninstall,
+                change,
+            } if change.removed() == [MANAGED_EXTENSION]
+        ));
+        assert!(lifecycle.poll_extension_operation().is_none());
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn final_exit_completes_the_exact_pending_lifecycle_extension_operation() {
+        let spawner = RetainedSpawner::default();
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let (sender, source) = byte_channel();
+        assert!(matches!(
+            bootstrap.install_extension(managed_subscription_extension(MANAGED_EXTENSION, source,)),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+        let mut lifecycle = attach_bootstrap(bootstrap);
+        assert!(matches!(
+            lifecycle.uninstall_extension(MANAGED_EXTENSION),
+            LifecycleExtensionOperationOutcome::Pending { .. }
+        ));
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::Pending { .. }
+        ));
+        assert!(sender.try_send([1_u8]).is_err());
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn running_lifecycle_preserves_activation_panic_and_canonical_recovery() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new_with_execution_ports(
+                FakePort::default(),
+                Arc::new(LifecycleTestDispatcher),
+                Arc::new(RetainedSpawner::default()),
+            ));
+        let reason = RuntimeRestartReason::Extension(ExtensionRestartReason::ActivationPanic {
+            extension: MANAGED_EXTENSION,
+        });
+
+        let panic = match catch_unwind(AssertUnwindSafe(|| {
+            lifecycle.install_extension(managed_subscription_extension(
+                MANAGED_EXTENSION,
+                PanickingBootstrapSource,
+            ))
+        })) {
+            Ok(_) => panic!("the running lifecycle must resume the original activation panic"),
+            Err(panic) => panic,
+        };
+        assert_eq!(
+            panic.downcast_ref::<&str>(),
+            Some(&"bootstrap source activation panicked")
+        );
+        assert_eq!(lifecycle.app().restart_reason(), Some(reason.clone()));
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure { .. }
+        ));
+    }
+
+    #[test]
+    fn pending_lifecycle_extension_deadline_clears_the_exact_operation_for_final_exit() {
+        let spawner = RetainedSpawner::default();
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let (_sender, source) = byte_channel();
+        assert!(matches!(
+            bootstrap.install_extension(managed_subscription_extension(MANAGED_EXTENSION, source,)),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+        let mut lifecycle = attach_bootstrap(bootstrap);
+        assert!(matches!(
+            lifecycle.uninstall_extension(MANAGED_EXTENSION),
+            LifecycleExtensionOperationOutcome::Pending { .. }
+        ));
+        lifecycle.expire_extension_operation_now_for_test();
+        let reason =
+            RuntimeRestartReason::Extension(ExtensionRestartReason::TransactionDeadlineExceeded {
+                departing: vec![MANAGED_EXTENSION],
+            });
+
+        assert!(matches!(
+            lifecycle
+                .poll_extension_operation()
+                .expect("the expired operation still has one terminal disposition"),
+            LifecycleExtensionOperationOutcome::RecoveryRequired {
+                kind: LifecycleExtensionOperationKind::Uninstall,
+                extension: MANAGED_EXTENSION,
+                value: None,
+                error: LifecycleExtensionOperationError::RuntimeRecovery(observed),
+            } if observed == reason
+        ));
+        assert!(lifecycle.poll_extension_operation().is_none());
+        assert_eq!(lifecycle.app().restart_reason(), Some(reason));
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure { .. }
+        ));
     }
 
     #[test]

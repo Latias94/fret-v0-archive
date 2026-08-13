@@ -364,6 +364,9 @@ impl ExtensionTransactionLedger {
             for carrier in carriers.activation_programs {
                 remember_shutdown_carrier(runtime, carrier, &mut first_panic);
             }
+            if !drop_settled_extension_transaction_batch(&mut transaction) {
+                runtime.request_restart_no_unwind(ExtensionRestartReason::CommitPanic.into());
+            }
         }
         drop(reap_deferral);
         first_panic
@@ -419,6 +422,93 @@ fn remember_shutdown_carrier<T>(
     }
 }
 
+struct ExtensionBatchTransfer {
+    extensions: Option<Vec<Extension>>,
+}
+
+impl Default for ExtensionBatchTransfer {
+    fn default() -> Self {
+        Self::new(Vec::new())
+    }
+}
+
+impl ExtensionBatchTransfer {
+    fn new(extensions: Vec<Extension>) -> Self {
+        Self {
+            extensions: Some(extensions),
+        }
+    }
+
+    fn one(extension: Extension) -> Self {
+        Self::new(vec![extension])
+    }
+
+    fn into_extensions(mut self) -> Vec<Extension> {
+        self.extensions
+            .take()
+            .expect("an active Extension batch transfer retains its values")
+    }
+
+    fn into_extension(mut self) -> Extension {
+        let mut extensions = self
+            .extensions
+            .take()
+            .expect("an active Extension batch transfer retains its values");
+        if extensions.len() != 1 {
+            std::mem::forget(extensions);
+            panic!("an exact Extension transfer must contain one value");
+        }
+        extensions
+            .pop()
+            .expect("an exact Extension transfer contains one value")
+    }
+
+    /// Destroy a batch only after every code-bearing staged slot has left the Extension shells.
+    ///
+    /// The default `Drop` remains fail-closed because an unexpected unwind cannot prove whether
+    /// those values are still counted by the runtime. Known deadline/shutdown teardown first
+    /// extracts and settles every carrier, then uses this consuming path for the remaining
+    /// code-free manifest and contribution metadata.
+    fn drop_settled(self) -> bool {
+        let extensions = self.into_extensions();
+        if !extensions
+            .iter()
+            .all(Extension::staged_code_slots_are_empty)
+        {
+            std::mem::forget(extensions);
+            return false;
+        }
+        drop(extensions);
+        true
+    }
+}
+
+impl std::ops::Deref for ExtensionBatchTransfer {
+    type Target = [Extension];
+
+    fn deref(&self) -> &Self::Target {
+        self.extensions
+            .as_deref()
+            .expect("an active Extension batch transfer retains its values")
+    }
+}
+
+impl std::ops::DerefMut for ExtensionBatchTransfer {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.extensions
+            .as_deref_mut()
+            .expect("an active Extension batch transfer retains its values")
+    }
+}
+
+impl Drop for ExtensionBatchTransfer {
+    fn drop(&mut self) {
+        if let Some(extensions) = self.extensions.take() {
+            std::mem::forget(extensions);
+        }
+    }
+}
+
 fn take_opening_resource_carriers(staged: &mut [Extension]) -> OpeningResourceCarriers {
     let mut values = Vec::new();
     let mut codecs = Vec::new();
@@ -462,6 +552,13 @@ fn take_extension_transaction_carriers(
     carriers
 }
 
+fn drop_settled_extension_transaction_batch(transaction: &mut RuntimeExtensionTransaction) -> bool {
+    let Some(prepared) = transaction.prepared.take() else {
+        return true;
+    };
+    prepared.staged.drop_settled()
+}
+
 fn dispose_restart_only_carrier(outcome: CarrierTeardownOutcome) {
     match outcome {
         CarrierTeardownOutcome::Released | CarrierTeardownOutcome::AccountingFault => {}
@@ -489,7 +586,7 @@ fn discard_opening_resource_carriers(runtime: &RuntimeInner, carriers: OpeningRe
 struct PreparedExtensionTransaction {
     snapshot: Arc<ExtensionSnapshot>,
     owners: BTreeMap<ExtensionId, Option<crate::owner::OwnerId>>,
-    staged: Vec<Extension>,
+    staged: ExtensionBatchTransfer,
     departing: Vec<ExtensionId>,
     opening: Vec<ExtensionId>,
     installed: Vec<ExtensionId>,
@@ -587,14 +684,24 @@ impl std::fmt::Debug for ExtensionTransaction {
 impl Drop for RuntimeExtensionTransaction {
     fn drop(&mut self) {
         let close_guard = self.close_guard.take();
-        let mut carriers = take_extension_transaction_carriers(self);
+        let carriers = take_extension_transaction_carriers(self);
         let runtime = close_guard
             .as_ref()
             .and_then(ExtensionCloseGuard::runtime_handle)
             .or_else(|| carriers.runtime_handle());
         drop(close_guard);
-        if let Some(runtime) = runtime {
-            discard_opening_resource_carriers(runtime.as_ref(), std::mem::take(&mut carriers));
+        if let Some(runtime) = runtime.as_ref() {
+            discard_opening_resource_carriers(runtime.as_ref(), carriers);
+            if !drop_settled_extension_transaction_batch(self) {
+                runtime.request_restart_no_unwind(ExtensionRestartReason::CommitPanic.into());
+            }
+        } else if carriers.values.is_empty()
+            && carriers.codecs.is_empty()
+            && carriers.activation_programs.is_empty()
+        {
+            let _ = drop_settled_extension_transaction_batch(self);
+        } else {
+            std::mem::forget(carriers);
         }
     }
 }
@@ -611,16 +718,17 @@ impl Application {
         &mut self,
         extensions: Vec<Extension>,
     ) -> Result<ExtensionCommit, Box<RejectedExtensions>> {
+        let extensions = ExtensionBatchTransfer::new(extensions);
         if let Err(reason) = self.require_user_dispatch_open() {
             return Err(Box::new(RejectedExtensions::new(
                 ExtensionError::RuntimeUnavailable(reason),
-                extensions,
+                extensions.into_extensions(),
             )));
         }
         if extensions.is_empty() {
             return Err(Box::new(RejectedExtensions::new(
                 ExtensionError::EmptyBatch,
-                extensions,
+                extensions.into_extensions(),
             )));
         }
         let prepared = match self.prepare_install(extensions) {
@@ -644,6 +752,7 @@ impl Application {
         &mut self,
         extension: Extension,
     ) -> Result<ExtensionTransaction, Box<RejectedExtensions>> {
+        let extension = ExtensionBatchTransfer::one(extension);
         let prepared = match self.prepare_replace(extension) {
             Ok(prepared) => prepared,
             Err(rejected) => {
@@ -688,6 +797,7 @@ impl Application {
             authority.matches(self.runtime()),
             "conditional reconstruction test authority belongs to a different or dropped runtime"
         );
+        let extension = ExtensionBatchTransfer::one(extension);
         let prepared = match self.prepare_replace_with_window_ui_policy(
             extension,
             WindowUiDeparturePolicy::ConditionalReconstruction,
@@ -766,7 +876,7 @@ impl Application {
         let prepared = self
             .finish_preparation(
                 ExtensionSnapshot::default(),
-                Vec::new(),
+                ExtensionBatchTransfer::default(),
                 removed.clone(),
                 Vec::new(),
                 Vec::new(),
@@ -1362,23 +1472,26 @@ impl Application {
 
     fn prepare_install(
         &self,
-        extensions: Vec<Extension>,
+        extensions: ExtensionBatchTransfer,
     ) -> Result<PreparedExtensionTransaction, (ExtensionError, Vec<Extension>)> {
         if let Err(reason) = self.require_user_dispatch_open() {
-            return Err((ExtensionError::RuntimeUnavailable(reason), extensions));
+            return Err((
+                ExtensionError::RuntimeUnavailable(reason),
+                extensions.into_extensions(),
+            ));
         }
         if let Err(reason) = self.require_extension_activation_resolved() {
-            return Err((reason, extensions));
+            return Err((reason, extensions.into_extensions()));
         }
         let mut batch_ids = HashSet::new();
         {
             let ledger = self.runtime().extensions.borrow();
-            for extension in &extensions {
+            for extension in extensions.iter() {
                 let id = extension.manifest.id();
                 if !batch_ids.insert(id) || ledger.live.snapshot.extensions.contains_key(&id) {
                     return Err((
                         ExtensionError::DuplicateExtension { extension: id },
-                        extensions,
+                        extensions.into_extensions(),
                     ));
                 }
             }
@@ -1390,7 +1503,7 @@ impl Application {
             .map(|extension| extension.manifest.id())
             .collect();
         installed.sort();
-        for extension in &extensions {
+        for extension in extensions.iter() {
             snapshot.extensions.insert(
                 extension.manifest.id(),
                 ExtensionRecord::from_extension(extension),
@@ -1410,7 +1523,7 @@ impl Application {
 
     fn prepare_replace(
         &self,
-        extension: Extension,
+        extension: ExtensionBatchTransfer,
     ) -> Result<PreparedExtensionTransaction, Box<(ExtensionError, Extension)>> {
         self.prepare_replace_with_window_ui_policy(
             extension,
@@ -1420,50 +1533,50 @@ impl Application {
 
     fn prepare_replace_with_window_ui_policy(
         &self,
-        extension: Extension,
+        extension: ExtensionBatchTransfer,
         window_ui_policy: WindowUiDeparturePolicy,
     ) -> Result<PreparedExtensionTransaction, Box<(ExtensionError, Extension)>> {
         if let Err(reason) = self.require_user_dispatch_open() {
             return Err(Box::new((
                 ExtensionError::RuntimeUnavailable(reason),
-                extension,
+                extension.into_extension(),
             )));
         }
         if let Err(reason) = self.require_extension_activation_resolved() {
-            return Err(Box::new((reason, extension)));
+            return Err(Box::new((reason, extension.into_extension())));
         }
-        let id = extension.manifest.id();
+        let id = extension[0].manifest.id();
         let (current_version, current_record, current_owner) = {
             let ledger = self.runtime().extensions.borrow();
             let Some(current) = ledger.live.snapshot.extensions.get(&id) else {
                 return Err(Box::new((
                     ExtensionError::MissingExtension { extension: id },
-                    extension,
+                    extension.into_extension(),
                 )));
             };
             let Some(owner) = ledger.live.owners.get(&id).copied().flatten() else {
                 return Err(Box::new((
                     ExtensionError::OwnerMappingMissing { extension: id },
-                    extension,
+                    extension.into_extension(),
                 )));
             };
             (current.manifest.version(), current.clone(), owner)
         };
-        if extension.manifest.version() <= current_version {
+        if extension[0].manifest.version() <= current_version {
             return Err(Box::new((
                 ExtensionError::ReplacementVersionNotNewer {
                     extension: id,
                     current: current_version,
                 },
-                extension,
+                extension.into_extension(),
             )));
         }
-        let replacement_policy = extension.manifest.replacement_policy_value();
+        let replacement_policy = extension[0].manifest.replacement_policy_value();
         match replacement_policy {
             ExtensionReplacementPolicy::Reject => {
                 return Err(Box::new((
                     ExtensionError::ReplacementRejected { extension: id },
-                    extension,
+                    extension.into_extension(),
                 )));
             }
             ExtensionReplacementPolicy::Reset => {}
@@ -1472,11 +1585,11 @@ impl Application {
         let mut snapshot = (*self.runtime().extensions.borrow().live.snapshot).clone();
         snapshot
             .extensions
-            .insert(id, ExtensionRecord::from_extension(&extension));
+            .insert(id, ExtensionRecord::from_extension(&extension[0]));
         let mut prepared = self
             .finish_preparation(
                 snapshot,
-                vec![extension],
+                extension,
                 vec![id],
                 vec![id],
                 Vec::new(),
@@ -1496,10 +1609,7 @@ impl Application {
             match self.prepare_resource_migration(id, current_owner, &current_record, &prepared) {
                 Ok(migration) => prepared.resource_migration = Some(migration),
                 Err(reason) => {
-                    let extension = prepared
-                        .staged
-                        .pop()
-                        .expect("replacement preparation retains its staged Extension");
+                    let extension = prepared.staged.into_extension();
                     return Err(Box::new((reason, extension)));
                 }
             }
@@ -1540,7 +1650,7 @@ impl Application {
             .retain(|id, _| !removed_set.contains(id));
         self.finish_preparation(
             snapshot,
-            Vec::new(),
+            ExtensionBatchTransfer::default(),
             removed.clone(),
             Vec::new(),
             Vec::new(),
@@ -1555,7 +1665,7 @@ impl Application {
     fn finish_preparation(
         &self,
         mut snapshot: ExtensionSnapshot,
-        staged: Vec<Extension>,
+        staged: ExtensionBatchTransfer,
         departing_ids: Vec<ExtensionId>,
         opening: Vec<ExtensionId>,
         installed: Vec<ExtensionId>,
@@ -1571,17 +1681,22 @@ impl Application {
         let resource_scopes =
             match validate_snapshot(self, &mut snapshot, &staged, &departing_owners) {
                 Ok(resource_scopes) => resource_scopes,
-                Err(reason) => return Err((reason, staged)),
+                Err(reason) => return Err((reason, staged.into_extensions())),
             };
         // A true pre-close safe point includes departing owners. Active execution or a frame lease
         // must leave before any owner entry gate closes; otherwise the transaction would cross a
         // destructive boundary merely to discover work that cannot be quiesced yet.
         match self.first_executing_owner_outside(&[]) {
             Ok(Some(owner)) => {
-                return Err((ExtensionError::SafePointBusy { owner }, staged));
+                return Err((
+                    ExtensionError::SafePointBusy { owner },
+                    staged.into_extensions(),
+                ));
             }
             Ok(None) => {}
-            Err(error) => return Err((ExtensionError::Owner(error), staged)),
+            Err(error) => {
+                return Err((ExtensionError::Owner(error), staged.into_extensions()));
+            }
         }
         let window_ui_retirement = if departing_ids.is_empty() {
             None
@@ -1604,7 +1719,10 @@ impl Application {
                             product_count: plan.product_count(),
                         };
                         self.runtime().request_restart(reason.clone());
-                        return Err((ExtensionError::RestartRequired { reason }, staged));
+                        return Err((
+                            ExtensionError::RestartRequired { reason },
+                            staged.into_extensions(),
+                        ));
                     }
                 },
                 Some(WindowUiProductDeparture::Incomplete { product_count }) => {
@@ -1615,14 +1733,20 @@ impl Application {
                         product_count,
                     };
                     self.runtime().request_restart(reason.clone());
-                    return Err((ExtensionError::RestartRequired { reason }, staged));
+                    return Err((
+                        ExtensionError::RestartRequired { reason },
+                        staged.into_extensions(),
+                    ));
                 }
             }
         };
         let Some(revision) = self.extension_graph_revision().checked_add(1) else {
             let reason = ExtensionRestartReason::GraphRevisionOverflow;
             self.runtime().request_restart(reason.clone());
-            return Err((ExtensionError::RestartRequired { reason }, staged));
+            return Err((
+                ExtensionError::RestartRequired { reason },
+                staged.into_extensions(),
+            ));
         };
         let mut owners = current_owners;
         for id in &departing_ids {
@@ -2278,7 +2402,7 @@ impl Application {
             }
         }
 
-        for extension in &prepared.staged {
+        for extension in prepared.staged.iter() {
             let id = extension.manifest.id();
             if !opening_origins.contains_key(&id) {
                 let error = ExtensionError::Owner(OwnerError::Stale {
@@ -2742,7 +2866,7 @@ impl Application {
                 _ => None,
             })
             .collect::<HashSet<_>>();
-        let staged = std::mem::take(&mut prepared.staged);
+        let staged = std::mem::take(&mut prepared.staged).into_extensions();
         let mut managed_activations = BTreeMap::new();
         for mut extension in staged {
             let id = extension.manifest.id();
@@ -3285,7 +3409,7 @@ impl Application {
             .prepared
             .take()
             .expect("an active Extension transaction retains its preparation");
-        drop(prepared.staged);
+        drop(prepared.staged.into_extensions());
         discard_opening_resource_carriers(self.runtime(), carriers);
         self.cleanup_opening_owners(&transaction.opening_owners);
         transaction
@@ -3305,7 +3429,7 @@ impl Application {
             ExtensionError::RuntimeUnavailable(RuntimeEntryError::RestartPending { reason });
         let carriers = take_extension_transaction_carriers(transaction);
         if let Some(prepared) = transaction.prepared.take() {
-            drop(prepared.staged);
+            drop(prepared.staged.into_extensions());
             discard_opening_resource_carriers(self.runtime(), carriers);
             self.cleanup_opening_owners(&transaction.opening_owners);
         } else {
@@ -3336,7 +3460,7 @@ impl Application {
             .prepared
             .take()
             .expect("an active Extension transaction retains its preparation");
-        drop(prepared.staged);
+        drop(prepared.staged.into_extensions());
         discard_opening_resource_carriers(self.runtime(), carriers);
         self.cleanup_opening_owners(&transaction.opening_owners);
         transaction
@@ -3385,7 +3509,7 @@ impl Application {
         prepared: &mut PreparedExtensionTransaction,
         opening_origins: &BTreeMap<ExtensionId, CodeOrigin>,
     ) {
-        for extension in &mut prepared.staged {
+        for extension in prepared.staged.iter_mut() {
             let provider = ResourceProviderAuthority::Extension(extension.manifest.id());
             let origin = opening_origins
                 .get(&extension.manifest.id())
@@ -3449,18 +3573,19 @@ impl Application {
         opening: &[(ExtensionId, OwnerId)],
         close_guard: ExtensionCloseGuard,
         error: ExtensionError,
-        mut staged: Vec<Extension>,
+        mut staged: ExtensionBatchTransfer,
     ) -> (ExtensionError, Vec<Extension>) {
         let admissions_released = Self::release_staged_resource_admissions(&mut staged);
         let opening_released = self.cleanup_opening_owners(opening);
-        close_guard.finish();
         if admissions_released && opening_released {
-            return (error, staged);
+            close_guard.finish();
+            return (error, staged.into_extensions());
         }
         let reason = ExtensionRestartReason::CommitPanic;
         self.runtime().request_restart(reason.clone());
         let error = self.current_restart_error(ExtensionError::RestartRequired { reason });
-        (error, staged)
+        close_guard.finish();
+        (error, Vec::new())
     }
 
     fn restart_preclose_extension_transaction(
@@ -3469,12 +3594,12 @@ impl Application {
         close_guard: ExtensionCloseGuard,
         reason: ExtensionRestartReason,
         error: ExtensionError,
-        mut staged: Vec<Extension>,
+        mut staged: ExtensionBatchTransfer,
     ) -> (ExtensionError, Vec<Extension>) {
         self.runtime().request_restart(reason);
         let error = self.current_restart_error(error);
         let carriers = take_opening_resource_carriers(&mut staged);
-        drop(staged);
+        drop(staged.into_extensions());
         discard_opening_resource_carriers(self.runtime(), carriers);
         self.cleanup_opening_owners(opening);
         close_guard.finish();
@@ -3486,12 +3611,12 @@ impl Application {
         opening: &[(ExtensionId, crate::owner::OwnerId)],
         reason: ExtensionRestartReason,
         error: ExtensionError,
-        mut staged: Vec<Extension>,
+        mut staged: ExtensionBatchTransfer,
     ) -> (ExtensionError, Vec<Extension>) {
         self.runtime().request_restart(reason.clone());
         let error = self.current_restart_error(error);
         let carriers = take_opening_resource_carriers(&mut staged);
-        drop(staged);
+        drop(staged.into_extensions());
         discard_opening_resource_carriers(self.runtime(), carriers);
         self.cleanup_opening_owners(opening);
         (error, Vec::new())
@@ -3501,15 +3626,16 @@ impl Application {
         &mut self,
         opening: &[(ExtensionId, crate::owner::OwnerId)],
         error: ExtensionError,
-        mut staged: Vec<Extension>,
+        mut staged: ExtensionBatchTransfer,
     ) -> (ExtensionError, Vec<Extension>) {
         let admissions_released = Self::release_staged_resource_admissions(&mut staged);
         if admissions_released && self.cleanup_opening_owners(opening) {
-            return (error, staged);
+            return (error, staged.into_extensions());
         }
         let reason = ExtensionRestartReason::CommitPanic;
         self.runtime().request_restart(reason.clone());
-        (ExtensionError::RestartRequired { reason }, staged)
+        let error = self.current_restart_error(ExtensionError::RestartRequired { reason });
+        (error, Vec::new())
     }
 
     fn cleanup_opening_owners(&mut self, opening: &[(ExtensionId, crate::owner::OwnerId)]) -> bool {
@@ -4765,12 +4891,12 @@ mod tests {
         let extension = ExtensionId::from_u128(0xfeed_2001);
         let mut app = Application::new();
         let prepared = app
-            .prepare_install(vec![managed_probe_extension(
+            .prepare_install(ExtensionBatchTransfer::new(vec![managed_probe_extension(
                 extension,
                 0xfeed_2010,
                 &source_drops,
                 &callback_drops,
-            )])
+            )]))
             .unwrap();
         let transaction = app.begin_extension_transaction(prepared).unwrap();
 
@@ -4832,6 +4958,30 @@ mod tests {
         assert_eq!(source_drops.get(), 2);
         assert_eq!(callback_drops.get(), 2);
         assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 0);
+    }
+
+    #[test]
+    fn runtime_shutdown_drops_settled_staged_extension_shells() {
+        let mut app = Application::new();
+        let name: Arc<str> = Arc::from("pending-settled-extension-shell");
+        let retained_name = Arc::downgrade(&name);
+        let prepared = app
+            .prepare_install(ExtensionBatchTransfer::one(extension_with_observable_name(
+                EXTENSION,
+                Arc::clone(&name),
+                ExtensionVersion::new(1, 0, 0),
+            )))
+            .unwrap();
+        drop(name);
+        let transaction = app.begin_extension_transaction(prepared).unwrap();
+
+        drop(app);
+        drop(transaction);
+
+        assert!(
+            retained_name.upgrade().is_none(),
+            "runtime shutdown must destroy settled manifest/contribution metadata after carrier teardown"
+        );
     }
 
     #[test]
@@ -5219,6 +5369,19 @@ mod tests {
     }
 
     fn extension_for(id: ExtensionId, name: &'static str, version: ExtensionVersion) -> Extension {
+        ExtensionRegistrar::new(
+            ExtensionManifest::new(id, name, version)
+                .replacement_policy(ExtensionReplacementPolicy::Reset),
+        )
+        .expect("test manifest is valid")
+        .finish()
+    }
+
+    fn extension_with_observable_name(
+        id: ExtensionId,
+        name: Arc<str>,
+        version: ExtensionVersion,
+    ) -> Extension {
         ExtensionRegistrar::new(
             ExtensionManifest::new(id, name, version)
                 .replacement_policy(ExtensionReplacementPolicy::Reset),
@@ -8788,7 +8951,7 @@ mod tests {
     fn destructive_commit_panic_is_caught_by_the_runtime_gate_guard() {
         let mut app = Application::new();
         let mut prepared = app
-            .prepare_install(vec![extension_with_resource()])
+            .prepare_install(ExtensionBatchTransfer::one(extension_with_resource()))
             .unwrap();
         prepared.resource_scopes.clear();
 
@@ -10301,11 +10464,13 @@ mod tests {
         let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let old_origin = app.owner_origin(old_owner).unwrap();
         let prepared = app
-            .prepare_replace(extension_with_migratable_resource(
-                1,
-                2,
-                false,
-                migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+            .prepare_replace(ExtensionBatchTransfer::one(
+                extension_with_migratable_resource(
+                    1,
+                    2,
+                    false,
+                    migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+                ),
             ))
             .unwrap();
         let guard = app.begin_extension_close_guard(Vec::new()).unwrap();
@@ -10393,7 +10558,7 @@ mod tests {
             ))
             .unwrap();
         let prepared = app
-            .prepare_install(vec![builder.finish().unwrap()])
+            .prepare_install(ExtensionBatchTransfer::one(builder.finish().unwrap()))
             .unwrap();
         let guard = app.begin_extension_close_guard(Vec::new()).unwrap();
 
@@ -10435,6 +10600,99 @@ mod tests {
             sender.try_send([3_u8]).unwrap_err().kind(),
             SourceSubmitErrorKind::Closed
         );
+    }
+
+    #[test]
+    fn preclose_carrier_accounting_fault_does_not_return_or_drop_the_extension() {
+        let source_drops = Rc::new(Cell::new(0));
+        let callback_drops = Rc::new(Cell::new(0));
+        let extension = ExtensionId::from_u128(0xfeed_1003);
+        let mut app = Application::new();
+        let mut prepared = app
+            .prepare_install(ExtensionBatchTransfer::one(managed_probe_extension(
+                extension,
+                0xfeed_1010,
+                &source_drops,
+                &callback_drops,
+            )))
+            .unwrap();
+        let guard = app.begin_extension_close_guard(Vec::new()).unwrap();
+        let opening = app
+            .create_owner_internal(OwnerKind::Extension, Some(app.owner()))
+            .unwrap();
+        let origin = app.owner_origin(opening).unwrap();
+        let program = prepared.staged[0]
+            .take_unadmitted_managed_activation()
+            .expect("the prepared managed Extension has one unadmitted program");
+        let lease = app.runtime().register_code_carrier(
+            origin,
+            CodeCarrierKind::CodeRegistry,
+            "preclose accounting fault probe",
+        );
+        let carrier = TransferableCodeCarrier::new(lease, program);
+        let carrier_id = carrier.carrier_id();
+        prepared.staged[0].admit_managed_activation(carrier);
+        app.runtime().unregister_carrier(carrier_id).unwrap();
+
+        let (error, staged) = app.abort_preclose_extension_transaction(
+            &[(extension, opening)],
+            guard,
+            ExtensionError::SafePointBusy { owner: opening },
+            prepared.staged,
+        );
+
+        assert!(staged.is_empty());
+        assert!(matches!(
+            error,
+            ExtensionError::RuntimeUnavailable(RuntimeEntryError::RestartPending {
+                reason: RuntimeRestartReason::AsyncWorkAccounting { .. },
+            })
+        ));
+        assert_eq!(source_drops.get(), 0);
+        assert_eq!(callback_drops.get(), 0);
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn preclose_opening_owner_cleanup_fault_does_not_return_or_drop_the_extension() {
+        let source_drops = Rc::new(Cell::new(0));
+        let callback_drops = Rc::new(Cell::new(0));
+        let mut app = Application::new();
+        let prepared = app
+            .prepare_install(ExtensionBatchTransfer::one(managed_probe_extension(
+                EXTENSION,
+                0xfeed_1020,
+                &source_drops,
+                &callback_drops,
+            )))
+            .unwrap();
+        let guard = app.begin_extension_close_guard(Vec::new()).unwrap();
+        let opening = app
+            .create_owner_internal(OwnerKind::Extension, Some(app.owner()))
+            .unwrap();
+        app.runtime().poison_owner(opening);
+
+        let (error, staged) = app.abort_preclose_extension_transaction(
+            &[(EXTENSION, opening)],
+            guard,
+            ExtensionError::SafePointBusy { owner: opening },
+            prepared.staged,
+        );
+
+        assert!(staged.is_empty());
+        assert!(matches!(
+            error,
+            ExtensionError::RestartRequired {
+                reason: ExtensionRestartReason::CommitPanic,
+            }
+        ));
+        assert_eq!(source_drops.get(), 0);
+        assert_eq!(callback_drops.get(), 0);
+        assert_eq!(
+            app.owner_state(opening),
+            Ok(crate::owner::OwnerState::Poisoned)
+        );
+        assert!(!app.user_dispatch_open());
     }
 
     #[test]

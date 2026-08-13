@@ -175,11 +175,20 @@ program/source/callback teardown isolates every sibling Drop. The root session r
 Subscription until uninstall or shutdown, while `ExtensionSessionCx` exposes only exact-provider
 App Resource reads and updates. The defaults-disabled facade can define this Extension without
 manifest, registrar, commit, transaction, ticket, dispatcher, raw Source/codec, owner, or epoch
-access; compiler fixtures reject slot cloning and reuse. The hidden pre-UI lifecycle bootstrap now
-owns fresh installation and exact builder-artifact rejection, but this is not yet a complete
-third-party product path: the public lifecycle controller, replace/uninstall, managed Task/Handler
-recipes, dependency/replacement policy, exact child sessions and `EachWorkspace`/`EachWindow`
-factories, ExtensionPoint observation, and Test/native/web startup adapters remain open.
+access; compiler fixtures reject slot cloning and reuse. The hidden pre-UI lifecycle bootstrap owns
+fresh installation and exact builder-artifact rejection. The running lifecycle now owns one exact
+managed install/replace/uninstall operation, retains its opaque transaction across `Pending`,
+returns the exact replacement artifact only after reversible carrier and opening-owner cleanup is
+fully authenticated, surfaces retained-UI departure as `RecoveryRequired` before owner `Closing`,
+and consumes the same pending operation during final exit. Focused builder artifacts explicitly
+select `Reject` or destructive `Reset`, with `Reject` as the default. Typed `Migrate` authoring
+remains low-level until exact codec and route declarations exist. Runtime-owned fail-closed custody
+also prevents an unexpected install/replace preflight panic or uncertain cleanup from exposing or
+dropping uncounted author values after transfer. Authenticated deadline/shutdown teardown removes
+every carrier before destroying the settled code-free Extension shells. This is not yet a complete
+third-party product path: the focused public lifecycle controller, managed Task/Handler recipes,
+dependency authoring, exact child sessions and `EachWorkspace`/`EachWindow` factories,
+ExtensionPoint observation, and Test/native/web startup adapters remain open.
 
 The first U8a lifecycle-substrate correction makes first-publication UI management provisional.
 Every ordinary candidate created before the first committed head participates in the same
@@ -254,9 +263,9 @@ final-exit typestate still requests recovery and forgets the connected state rat
 release order.
 
 This remains fake-port lifecycle evidence, not the public startup product. Atomic multi-Window
-startup staging, the public Extension controller and replace/uninstall path, managed Task/Handler
-recipes, exact child sessions and observation, renderer release acknowledgement, host scheduler
-integration, and Test/native/web adapters remain open.
+startup staging, the focused public Extension controller, managed Task/Handler recipes, exact child
+sessions and observation, renderer release acknowledgement, host scheduler integration, and
+Test/native/web adapters remain open.
 
 The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
@@ -466,10 +475,11 @@ sealing, across reconstruction, candidate construction, admission, publication, 
 and the final kernel-ready reaper. Attachment ABA fails closed without reattachment. Active IME
 preedit is now an explicit restart-only blocker before an exact retirement target can be consumed;
 this does not claim host-mediated text-state transfer.
-U8a still owns the remainder of the third-party Extension product path: lifecycle-owned
-install/uninstall, managed Task/Handler recipes, dependency/replacement policy, exact child
-sessions/factories, observation, and per-scope authoring. The focused builder, provider-local keys,
-runtime-private activation slots, and first managed root Subscription session are landed.
+U8a still owns the remainder of the third-party Extension product path: managed Task/Handler
+recipes, dependency authoring, exact child sessions/factories, observation, per-scope authoring, and
+the focused facade controller. The focused builder, provider-local keys, explicit replacement
+policy, runtime-private activation slots, first managed root Subscription session, and hidden
+lifecycle-owned install/replace/uninstall path are landed.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root-only handlers use explicit runtime-root
@@ -579,11 +589,12 @@ into the U14a/U14b owners.
    origin, dual-axis Entity Task/TaskLocal/Subscription execution-origin fencing, and the first
    managed Extension builder/root-Subscription session, provisional first-publication enrollment
    rollback, explicit Window teardown recovery status, hidden pre-UI fresh Extension install, the
-   lifecycle transaction, and its deterministic consuming multi-Window final-exit driver are now
-   landed. Next extend that same owner to atomic multi-Window startup staging, a public Extension
-   controller, and replace/uninstall, then add managed Task/Handler and exact child-session/
-   observation paths before connecting real scheduler, renderer, Test, native, or web adapters. Do
-   not build a second lifecycle in those adapters.
+   lifecycle transaction, its deterministic consuming multi-Window final-exit driver, one exact
+   lifecycle-owned managed Extension operation, and explicit focused `Reject | Reset` replacement
+   policy are now landed. Typed migration authoring remains open. Next extend that same owner to
+   atomic multi-Window startup staging and the focused public Extension controller, then add managed
+   Task/Handler and exact child-session/observation paths before connecting real scheduler,
+   renderer, Test, native, or web adapters. Do not build a second lifecycle in those adapters.
    U8a must teach the
    two-mode Extension
    outcome honestly: UI-free and complete disjoint transactions may finish in-process, while

@@ -491,6 +491,27 @@ pub struct ExtensionBuilder {
     extension: ExtensionId,
     registrar: Option<ExtensionRegistrar>,
     activation: Rc<RefCell<BuilderActivationState>>,
+    replacement_policy: ExtensionBuilderReplacementPolicy,
+}
+
+/// Replacement dispositions available to the focused third-party Extension builder.
+///
+/// Typed migration remains a maintainer/runtime capability until the builder can declare both
+/// exact codecs and migration routes. The facade therefore cannot construct a migration artifact
+/// that is guaranteed to fail with `CodecMissing`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtensionBuilderReplacementPolicy {
+    Reject,
+    Reset,
+}
+
+impl From<ExtensionBuilderReplacementPolicy> for super::ExtensionReplacementPolicy {
+    fn from(policy: ExtensionBuilderReplacementPolicy) -> Self {
+        match policy {
+            ExtensionBuilderReplacementPolicy::Reject => Self::Reject,
+            ExtensionBuilderReplacementPolicy::Reset => Self::Reset,
+        }
+    }
 }
 
 impl ExtensionBuilder {
@@ -505,11 +526,30 @@ impl ExtensionBuilder {
             extension: id,
             registrar: Some(registrar),
             activation: Rc::new(RefCell::new(BuilderActivationState::new())),
+            replacement_policy: ExtensionBuilderReplacementPolicy::Reject,
         })
     }
 
     pub const fn extension(&self) -> ExtensionId {
         self.extension
+    }
+
+    /// Select the exact in-process disposition for an installed generation.
+    ///
+    /// Fresh installation ignores this field. Replacement remains `Reject` unless the author
+    /// explicitly opts into a destructive `Reset`. Typed migration remains unavailable through
+    /// the focused builder until it can declare exact codecs and migration routes.
+    pub fn replacement_policy(
+        &mut self,
+        policy: ExtensionBuilderReplacementPolicy,
+    ) -> Result<(), ExtensionBuildError> {
+        if self.registrar.is_none() {
+            return Err(ExtensionBuildError::BuilderFinished {
+                extension: self.extension,
+            });
+        }
+        self.replacement_policy = policy;
+        Ok(())
     }
 
     pub fn provide_app_resource<T: 'static>(
@@ -591,6 +631,10 @@ impl ExtensionBuilder {
             .take()
             .expect("an open Extension builder retains its registrar");
         let mut extension = registrar.finish();
+        extension.manifest = extension
+            .manifest
+            .clone()
+            .replacement_policy(self.replacement_policy.into());
         if !program.steps.is_empty() {
             extension.set_managed_activation_program(program);
         }
@@ -1001,6 +1045,43 @@ mod tests {
             drop(subscription);
             Ok(())
         }
+    }
+
+    #[test]
+    fn managed_builder_freezes_the_explicit_replacement_policy() {
+        let extension = ExtensionId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_0006);
+        let mut default_builder = Extension::builder(
+            extension,
+            "managed-default-replacement-policy",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        assert_eq!(
+            default_builder
+                .finish()
+                .unwrap()
+                .manifest
+                .replacement_policy_value(),
+            crate::extension::ExtensionReplacementPolicy::Reject
+        );
+
+        let mut reset_builder = Extension::builder(
+            extension,
+            "managed-reset-replacement-policy",
+            ExtensionVersion::new(1, 1, 0),
+        )
+        .unwrap();
+        reset_builder
+            .replacement_policy(ExtensionBuilderReplacementPolicy::Reset)
+            .unwrap();
+        assert_eq!(
+            reset_builder
+                .finish()
+                .unwrap()
+                .manifest
+                .replacement_policy_value(),
+            crate::extension::ExtensionReplacementPolicy::Reset
+        );
     }
 
     #[test]

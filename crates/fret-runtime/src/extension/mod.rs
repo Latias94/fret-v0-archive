@@ -15,8 +15,9 @@ pub(crate) use authoring::{
     StagedManagedActivationProgram,
 };
 pub use authoring::{
-    DeclaredSlot, ExtensionBuildError, ExtensionBuilder, ExtensionFailure, ExtensionSessionCx,
-    RejectedActivation, RejectedExtensionResource, SubscriptionSlot, subscription,
+    DeclaredSlot, ExtensionBuildError, ExtensionBuilder, ExtensionBuilderReplacementPolicy,
+    ExtensionFailure, ExtensionSessionCx, RejectedActivation, RejectedExtensionResource,
+    SubscriptionSlot, subscription,
 };
 pub(crate) use id::ExtensionContributionIdentity;
 pub use id::{ExtensionId, ExtensionPointId, LocalContributionKey};

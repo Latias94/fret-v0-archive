@@ -131,6 +131,22 @@ impl Extension {
             }
         }
     }
+
+    pub(crate) fn staged_code_slots_are_empty(&self) -> bool {
+        self.managed_activation.is_none()
+            && self
+                .contributions
+                .iter()
+                .all(|contribution| match contribution {
+                    StagedContribution::Resource(resource) => resource.code_slots_are_empty(),
+                    StagedContribution::Command(_)
+                    | StagedContribution::Keymap(_)
+                    | StagedContribution::Menu(_)
+                    | StagedContribution::PointDeclaration(_)
+                    | StagedContribution::PointEntry(_)
+                    | StagedContribution::Capability(_) => true,
+                })
+    }
 }
 
 impl std::fmt::Debug for Extension {
@@ -781,6 +797,10 @@ impl StagedResource {
                 Some(carrier.value_ref().descriptor())
             }
         }
+    }
+
+    fn code_slots_are_empty(&self) -> bool {
+        self.value.is_none() && self.migration.is_none()
     }
 
     #[cfg(test)]

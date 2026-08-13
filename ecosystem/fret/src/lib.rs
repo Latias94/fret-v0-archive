@@ -33,7 +33,8 @@ pub mod authoring {
 /// ticket, dispatcher, owner, and epoch machinery deliberately remain outside this facade.
 pub mod extension {
     pub use fret_runtime::{
-        DeclaredSlot, ExtensionBuildError, ExtensionBuilder, ExtensionFailure, ExtensionId,
+        DeclaredSlot, ExtensionBuildError, ExtensionBuilder,
+        ExtensionBuilderReplacementPolicy as ReplacementPolicy, ExtensionFailure, ExtensionId,
         ExtensionSessionCx, ExtensionVersion as Version, LocalContributionKey, RejectedActivation,
         RejectedExtensionResource, SubscriptionSlot,
     };

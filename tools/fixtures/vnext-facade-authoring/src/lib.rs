@@ -3,7 +3,9 @@ use fret::authoring::{
     ParentElement,
 };
 use fret::sources::{ByteChannelSender, byte_channel};
-use fret::extension::{ExtensionId, LocalContributionKey, Version, subscription};
+use fret::extension::{
+    ExtensionId, LocalContributionKey, ReplacementPolicy, Version, subscription,
+};
 use fret::resource::{ResourceId, ResourceScopes};
 use fret::{
     ComponentCx, Entity, Extension, ExtensionPoint, IntoElement, RenderOnce, Resource,
@@ -128,6 +130,9 @@ pub fn managed_extension_definition(
         Version::new(1, 0, 0),
     )
     .expect("the facade fixture uses a valid Extension identity");
+    builder
+        .replacement_policy(ReplacementPolicy::Reset)
+        .expect("the facade fixture explicitly selects its in-process replacement disposition");
     builder
         .provide_app_resource(FIXTURE_RESOURCE_KEY, FIXTURE_RESOURCE, "ready".to_owned())
         .expect("the facade fixture Resource names the exact Extension provider");
