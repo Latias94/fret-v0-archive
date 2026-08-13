@@ -127,6 +127,12 @@ enum WindowUiDeparturePolicy {
     ConditionalReconstruction,
 }
 
+#[derive(Clone, Copy)]
+enum ExtensionTransactionAdmission {
+    Ordinary,
+    FinalExit,
+}
+
 /// Runtime-bound authority for owner-crate tests of the conditional Window UI substrate.
 ///
 /// Safe application code cannot construct this capability. It exists only so the runtime and UI
@@ -370,8 +376,7 @@ impl ExtensionTransactionLedger {
             .and_then(|stored| stored.state.as_ref())
     }
 
-    #[cfg(test)]
-    fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.transactions.len()
     }
 
@@ -525,6 +530,7 @@ impl PendingExtensionCommit {
 }
 
 struct RuntimeExtensionTransaction {
+    admission: ExtensionTransactionAdmission,
     prepared: Option<PreparedExtensionTransaction>,
     opening_owners: Vec<(ExtensionId, OwnerId)>,
     opening_origins: BTreeMap<ExtensionId, CodeOrigin>,
@@ -542,6 +548,31 @@ struct RuntimeExtensionTransaction {
 #[must_use = "poll the handle to observe the runtime-owned Extension transaction disposition"]
 pub struct ExtensionTransaction {
     id: ExtensionTransactionId,
+}
+
+/// Exact runtime-owned whole-graph shutdown issued only after the permanent final-exit fence.
+pub(crate) struct LifecycleExtensionShutdown {
+    transaction: ExtensionTransaction,
+    departing_extensions: Vec<ExtensionId>,
+    departing_owners: Vec<OwnerId>,
+}
+
+/// Code-free proof coordinates retained after the whole live graph commits empty.
+#[derive(Debug, Clone)]
+pub(crate) struct LifecycleExtensionShutdownReceipt {
+    departing_owners: Vec<OwnerId>,
+}
+
+impl LifecycleExtensionShutdownReceipt {
+    pub(crate) fn empty() -> Self {
+        Self {
+            departing_owners: Vec::new(),
+        }
+    }
+
+    pub(crate) fn departing_owners(&self) -> &[OwnerId] {
+        &self.departing_owners
+    }
 }
 
 impl std::fmt::Debug for ExtensionTransaction {
@@ -691,6 +722,107 @@ impl Application {
         let prepared = self.prepare_uninstall(extension, true)?;
         self.begin_extension_transaction(prepared)
             .map_err(|(reason, _)| reason)
+    }
+
+    /// Begin one runtime-owned final-exit transaction that removes the complete live graph.
+    ///
+    /// The lifecycle starts this after every Window product has retired and the permanent
+    /// `FinalExit` admission latch is installed. Existing Extension transaction machinery then
+    /// owns cancellation, quiescence, reverse teardown, and session destruction; no public
+    /// uninstall handle or author value escapes.
+    pub(crate) fn begin_lifecycle_extension_shutdown(
+        &mut self,
+    ) -> Result<Option<LifecycleExtensionShutdown>, ExtensionError> {
+        let (current, current_owners) = {
+            let ledger = self.runtime().extensions.borrow();
+            ledger.validate_lifecycle_shutdown_graph()?;
+            (ledger.live.snapshot.clone(), ledger.live.owners.clone())
+        };
+        if current.extensions.is_empty() {
+            if self.lifecycle_extension_owner_count() != 0 {
+                return Err(ExtensionError::LifecycleShutdownInvariant);
+            }
+            return Ok(None);
+        }
+        let removed = current.topology.clone();
+        let departing_roots = removed
+            .iter()
+            .copied()
+            .map(|extension| {
+                current_owners
+                    .get(&extension)
+                    .copied()
+                    .flatten()
+                    .map(|owner| (extension, owner))
+                    .ok_or(ExtensionError::OwnerMappingMissing { extension })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let departing_owners = self.lifecycle_owner_subtrees_postorder(
+            &departing_roots
+                .iter()
+                .map(|(_, owner)| *owner)
+                .collect::<Vec<_>>(),
+        )?;
+        let prepared = self
+            .finish_preparation(
+                ExtensionSnapshot::default(),
+                Vec::new(),
+                removed.clone(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                removed,
+                WindowUiDeparturePolicy::RestartBeforeClosing,
+            )
+            .map_err(|(reason, _)| reason)?;
+        let transaction = self
+            .begin_extension_transaction_with_admission(
+                prepared,
+                ExtensionTransactionAdmission::FinalExit,
+            )
+            .map_err(|(reason, _)| reason)?;
+        Ok(Some(LifecycleExtensionShutdown {
+            transaction,
+            departing_extensions: departing_roots
+                .iter()
+                .map(|(extension, _)| *extension)
+                .collect(),
+            departing_owners,
+        }))
+    }
+
+    /// Advance the lifecycle-owned whole-graph shutdown while the permanent final-exit gate stays
+    /// closed. Existing recovery remains the sticky first fault but does not abort teardown.
+    pub(crate) fn poll_lifecycle_extension_shutdown(
+        &mut self,
+        shutdown: &mut LifecycleExtensionShutdown,
+    ) -> Poll<Result<LifecycleExtensionShutdownReceipt, Box<RejectedExtensions>>> {
+        let polled = self.poll_extension_transaction_with_admission(
+            &mut shutdown.transaction,
+            ExtensionTransactionAdmission::FinalExit,
+        );
+        let Poll::Ready(result) = polled else {
+            return Poll::Pending;
+        };
+        let commit = match result {
+            Ok(commit) => commit,
+            Err(rejected) => return Poll::Ready(Err(rejected)),
+        };
+        if !commit.installed().is_empty()
+            || !commit.replaced().is_empty()
+            || commit.removed() != shutdown.departing_extensions
+            || commit.pending_activation_count() != 0
+        {
+            let reason = ExtensionRestartReason::CommitPanic;
+            self.runtime().request_restart(reason.clone());
+            return Poll::Ready(Err(Box::new(RejectedExtensions::new(
+                ExtensionError::RestartRequired { reason },
+                Vec::new(),
+            ))));
+        }
+        Poll::Ready(Ok(LifecycleExtensionShutdownReceipt {
+            departing_owners: shutdown.departing_owners.clone(),
+        }))
     }
 
     /// Takes the one runtime-issued Window UI retirement request for this transaction.
@@ -943,6 +1075,17 @@ impl Application {
         &mut self,
         transaction: &mut ExtensionTransaction,
     ) -> Poll<Result<ExtensionCommit, Box<RejectedExtensions>>> {
+        self.poll_extension_transaction_with_admission(
+            transaction,
+            ExtensionTransactionAdmission::Ordinary,
+        )
+    }
+
+    fn poll_extension_transaction_with_admission(
+        &mut self,
+        transaction: &mut ExtensionTransaction,
+        admission: ExtensionTransactionAdmission,
+    ) -> Poll<Result<ExtensionCommit, Box<RejectedExtensions>>> {
         assert_eq!(
             transaction.id.runtime_owner,
             self.owner(),
@@ -1001,7 +1144,14 @@ impl Application {
             ))));
         }
         let polled = catch_unwind(AssertUnwindSafe(|| {
-            if let Some(reason) = self.restart_reason() {
+            assert!(
+                matches!(state.admission, ExtensionTransactionAdmission::Ordinary)
+                    == matches!(admission, ExtensionTransactionAdmission::Ordinary),
+                "an Extension transaction must be polled through its issuing admission mode"
+            );
+            if matches!(state.admission, ExtensionTransactionAdmission::Ordinary)
+                && let Some(reason) = self.restart_reason()
+            {
                 Poll::Ready(Err(self.fail_extension_transaction_for_existing_restart(
                     &mut state, reason,
                 )))
@@ -2040,9 +2190,50 @@ impl Application {
         Ok(())
     }
 
+    fn begin_final_exit_departing_extension_owners(
+        &mut self,
+        departing: &[ExtensionId],
+    ) -> Result<(), Box<(ExtensionRestartReason, ExtensionError)>> {
+        for extension in departing.iter().copied() {
+            let owner_result = { self.runtime().extensions.borrow().owner(extension) };
+            let owner = match owner_result {
+                Ok(owner) => owner,
+                Err(_) => {
+                    let reason = ExtensionRestartReason::OwnerMappingMissing { extension };
+                    return Err(Box::new((
+                        reason.clone(),
+                        ExtensionError::RestartRequired { reason },
+                    )));
+                }
+            };
+            if let Err(error) = self.begin_final_exit_owner_close_internal(owner) {
+                let reason = ExtensionRestartReason::OwnerTeardown {
+                    extension,
+                    error: error.clone(),
+                };
+                return Err(Box::new((
+                    reason.clone(),
+                    ExtensionError::RestartRequired { reason },
+                )));
+            }
+        }
+        Ok(())
+    }
+
     fn begin_extension_transaction(
         &mut self,
+        prepared: PreparedExtensionTransaction,
+    ) -> Result<ExtensionTransaction, (ExtensionError, Vec<Extension>)> {
+        self.begin_extension_transaction_with_admission(
+            prepared,
+            ExtensionTransactionAdmission::Ordinary,
+        )
+    }
+
+    fn begin_extension_transaction_with_admission(
+        &mut self,
         mut prepared: PreparedExtensionTransaction,
+        admission: ExtensionTransactionAdmission,
     ) -> Result<ExtensionTransaction, (ExtensionError, Vec<Extension>)> {
         // Reserve and validate every incoming owner while the old graph is still fully live. Once
         // destructive close begins, activation contains no fallible owner allocation or lookup.
@@ -2100,10 +2291,10 @@ impl Application {
                 ));
             }
         }
-        let admission = catch_unwind(AssertUnwindSafe(|| {
+        let resource_admission = catch_unwind(AssertUnwindSafe(|| {
             self.admit_staged_resource_values(&mut prepared, &opening_origins)
         }));
-        if let Err(panic) = admission {
+        if let Err(panic) = resource_admission {
             self.runtime()
                 .request_restart(ExtensionRestartReason::CommitPanic);
             let cleanup = catch_unwind(AssertUnwindSafe(|| {
@@ -2115,9 +2306,16 @@ impl Application {
             }
             resume_unwind(panic);
         }
-        let mut close_guard = match self
-            .begin_extension_close_guard(opening_owners.iter().map(|(_, owner)| *owner).collect())
-        {
+        let opening_owner_ids = opening_owners.iter().map(|(_, owner)| *owner).collect();
+        let close_guard = match admission {
+            ExtensionTransactionAdmission::Ordinary => {
+                self.begin_extension_close_guard(opening_owner_ids)
+            }
+            ExtensionTransactionAdmission::FinalExit => {
+                self.begin_final_exit_extension_close_guard(opening_owner_ids)
+            }
+        };
+        let mut close_guard = match close_guard {
             Ok(guard) => guard,
             Err(error) => {
                 return Err(self.preclose_extension_failure_with_opening(
@@ -2171,7 +2369,15 @@ impl Application {
         let window_ui_epoch = match prepared.window_ui_retirement.take() {
             Some(plan) => ExtensionWindowUiEpochState::RetirementRequestAvailable(plan),
             None => {
-                if let Err(error) = self.begin_departing_extension_owners(&prepared.departing) {
+                let departing = match admission {
+                    ExtensionTransactionAdmission::Ordinary => {
+                        self.begin_departing_extension_owners(&prepared.departing)
+                    }
+                    ExtensionTransactionAdmission::FinalExit => {
+                        self.begin_final_exit_departing_extension_owners(&prepared.departing)
+                    }
+                };
+                if let Err(error) = departing {
                     let (reason, error) = *error;
                     return Err(self.extension_restart_failure_with_opening(
                         &opening_owners,
@@ -2210,6 +2416,7 @@ impl Application {
         close_guard.set_abandonment_reason(abandonment_reason);
 
         let state = RuntimeExtensionTransaction {
+            admission,
             prepared: Some(prepared),
             opening_owners,
             opening_origins,
@@ -2298,15 +2505,26 @@ impl Application {
                             pending_commit.revision,
                         )
                     };
-                    let commit =
-                        self.finish_pending_extension_commit(pending_commit, activations)?;
-                    finalization.guard.complete_success();
-                    transaction
-                        .close_guard
-                        .take()
-                        .expect("an active Extension transaction retains its close guard")
-                        .finish();
-                    return Poll::Ready(Ok(commit));
+                    let commit = self.finish_pending_extension_commit(pending_commit, activations);
+                    match commit {
+                        Ok(commit) => {
+                            finalization.guard.complete_success();
+                            transaction
+                                .close_guard
+                                .take()
+                                .expect("an active Extension transaction retains its close guard")
+                                .finish();
+                            return Poll::Ready(Ok(commit));
+                        }
+                        Err(error) => {
+                            transaction
+                                .close_guard
+                                .take()
+                                .expect("an active Extension transaction retains its close guard")
+                                .finish();
+                            return Poll::Ready(Err(error));
+                        }
+                    }
                 }
                 #[cfg(test)]
                 ExtensionWindowUiEpochState::ReconstructionProofAcceptedForTest(_) => {
@@ -2323,14 +2541,13 @@ impl Application {
                             pending_commit.revision,
                         )
                     };
-                    let commit =
-                        self.finish_pending_extension_commit(pending_commit, activations)?;
+                    let commit = self.finish_pending_extension_commit(pending_commit, activations);
                     transaction
                         .close_guard
                         .take()
                         .expect("an active Extension transaction retains its close guard")
                         .finish();
-                    return Poll::Ready(Ok(commit));
+                    return Poll::Ready(commit);
                 }
                 other => {
                     transaction.window_ui_epoch = other;
@@ -2601,13 +2818,13 @@ impl Application {
                 pending_commit.revision,
             )
         };
-        let commit = self.finish_pending_extension_commit(pending_commit, activations)?;
+        let commit = self.finish_pending_extension_commit(pending_commit, activations);
         transaction
             .close_guard
             .take()
             .expect("an active Extension transaction retains its close guard")
             .finish();
-        Poll::Ready(Ok(commit))
+        Poll::Ready(commit)
     }
 
     fn finish_pending_extension_commit(
@@ -4589,6 +4806,7 @@ mod tests {
         let mut managed_activations = BTreeMap::new();
         managed_activations.insert(extension, carrier);
         let state = RuntimeExtensionTransaction {
+            admission: ExtensionTransactionAdmission::Ordinary,
             prepared: None,
             opening_owners: vec![(extension, owner)],
             opening_origins: BTreeMap::from([(extension, origin)]),
@@ -4679,6 +4897,7 @@ mod tests {
         }
 
         let state = RuntimeExtensionTransaction {
+            admission: ExtensionTransactionAdmission::Ordinary,
             prepared: None,
             opening_owners,
             opening_origins: opening_origins.clone(),

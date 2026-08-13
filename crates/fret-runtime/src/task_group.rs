@@ -149,6 +149,15 @@ impl TaskGroups {
             .min()
     }
 
+    #[cfg(test)]
+    pub(crate) fn expire_owner_now(&mut self, owner: OwnerId) {
+        let deadline = self
+            .deadlines
+            .get_mut(&owner)
+            .expect("a forced quiescence deadline requires one closing owner");
+        *deadline = QuiescenceDeadline::starting_at(Instant::now(), Duration::ZERO);
+    }
+
     pub(crate) fn begin_close(
         &mut self,
         owners: &[OwnerId],

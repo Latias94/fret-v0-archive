@@ -71,6 +71,24 @@ impl WindowSourceReadyIndex {
             .get(&window)
             .map_or(0, HashSet::len)
     }
+
+    #[cfg(test)]
+    pub(crate) fn inject_ready_for_test(
+        &self,
+        window: ScopeId,
+        source: WindowSubscriptionSourceId,
+    ) {
+        self.restore_ready(window, [source]);
+    }
+
+    pub(crate) fn entry_count(&self) -> usize {
+        self.sources_by_window
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .values()
+            .map(HashSet::len)
+            .sum()
+    }
 }
 
 struct WindowSourceReadyTarget {

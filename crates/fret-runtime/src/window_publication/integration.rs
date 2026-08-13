@@ -226,6 +226,8 @@ impl Application {
             lease: Some(WindowUiAuthorityLease {
                 anchor: self.lifetime_anchor(),
                 active: true,
+                #[cfg(test)]
+                skip_runtime_release_on_drop: false,
             }),
         })
     }
@@ -343,6 +345,13 @@ impl Application {
     ) -> Result<(), WindowPublicationError> {
         authority.validate(self)?;
         if !matches!(self.scope_kind(window), Err(ScopeError::Stale { .. })) {
+            return Err(WindowPublicationError::UiWindowRetirementFailed { window });
+        }
+        if self
+            .pending_ui_window_shutdown
+            .as_ref()
+            .is_some_and(|pending| pending.windows.contains(&window))
+        {
             return Err(WindowPublicationError::UiWindowRetirementFailed { window });
         }
         let publications = self.runtime().window_publications.borrow();

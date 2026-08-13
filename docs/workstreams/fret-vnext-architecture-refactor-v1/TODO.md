@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-10
+Last updated: 2026-08-13
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -175,10 +175,11 @@ program/source/callback teardown isolates every sibling Drop. The root session r
 Subscription until uninstall or shutdown, while `ExtensionSessionCx` exposes only exact-provider
 App Resource reads and updates. The defaults-disabled facade can define this Extension without
 manifest, registrar, commit, transaction, ticket, dispatcher, raw Source/codec, owner, or epoch
-access; compiler fixtures reject slot cloning and reuse. This is not yet a complete third-party
-product path: public lifecycle-owned install/uninstall, managed Task/Handler recipes,
-dependency/replacement policy, exact child sessions and `EachWorkspace`/`EachWindow` factories,
-ExtensionPoint observation, and the shared startup lifecycle core remain open.
+access; compiler fixtures reject slot cloning and reuse. The hidden pre-UI lifecycle bootstrap now
+owns fresh installation and exact builder-artifact rejection, but this is not yet a complete
+third-party product path: the public lifecycle controller, replace/uninstall, managed Task/Handler
+recipes, dependency/replacement policy, exact child sessions and `EachWorkspace`/`EachWindow`
+factories, ExtensionPoint observation, and Test/native/web startup adapters remain open.
 
 The first U8a lifecycle-substrate correction makes first-publication UI management provisional.
 Every ordinary candidate created before the first committed head participates in the same
@@ -237,14 +238,25 @@ hidden by an earlier recovery reason or retried forever. One blocked Window does
 Windows from reaching terminal teardown, but any unauthenticated Window state retains the whole
 port/authority/Application bundle at the process boundary. Only an empty Window/quarantine state
 drops the port, UI authority, and Application in that order, isolating destructor panics into one
-structured `ExitedWithFailure` result. Dropping an unresolved ordinary lifecycle or final-exit
-typestate still requests recovery and forgets the connected state rather than violating release
-order.
+structured `ExitedWithFailure` result. Before authority release, final exit proves the Window
+product/publication/placement/head stores, both platform-binding indexes, every Window source and
+reverse/ready/reuse-activator index, and pending UI shutdown empty while the local authority and
+runtime attachment bit agree. It then releases the authority and repeats that proof with the bit
+detached. Whole-graph Extension shutdown validates graph, topology, owner, session, reverse, and
+capability indexes before mutation, captures every departing owner subtree, and waits for Task,
+Subscription, and managed unregister acknowledgement. Delayed acknowledgement remains `Pending`;
+timeout, driver failure, orphan ledger/owner state, Window source residue, or authority mismatch
+retains the connected lifecycle at the process boundary. Activation panic after submitting a
+driver likewise cannot report exit until that exact driver acknowledges. A final runtime snapshot
+requires every departing owner stale and all carrier census, Task, Subscription, Window source,
+pending owner-reap, and transaction state empty. Dropping an unresolved ordinary lifecycle or
+final-exit typestate still requests recovery and forgets the connected state rather than violating
+release order.
 
 This remains fake-port lifecycle evidence, not the public startup product. Atomic multi-Window
-startup staging, lifecycle-owned Extension install/uninstall, managed Task/Handler recipes, exact
-child sessions and observation, renderer release acknowledgement, host scheduler integration, and
-Test/native/web adapters remain open.
+startup staging, the public Extension controller and replace/uninstall path, managed Task/Handler
+recipes, exact child sessions and observation, renderer release acknowledgement, host scheduler
+integration, and Test/native/web adapters remain open.
 
 The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
@@ -566,12 +578,12 @@ into the U14a/U14b owners.
    Resource provider authority, provider-local contribution identity, View-nested stateless handler
    origin, dual-axis Entity Task/TaskLocal/Subscription execution-origin fencing, and the first
    managed Extension builder/root-Subscription session, provisional first-publication enrollment
-   rollback, explicit Window teardown recovery status, the hidden lifecycle transaction, and its
-   deterministic consuming multi-Window final-exit driver are now landed. Next extend that same
-   owner to atomic multi-Window startup staging and lifecycle-owned Extension install/uninstall,
-   then add managed Task/Handler and exact child-session/observation paths before connecting real
-   scheduler, renderer, Test, native, or web adapters. Do not build a second lifecycle in those
-   adapters.
+   rollback, explicit Window teardown recovery status, hidden pre-UI fresh Extension install, the
+   lifecycle transaction, and its deterministic consuming multi-Window final-exit driver are now
+   landed. Next extend that same owner to atomic multi-Window startup staging, a public Extension
+   controller, and replace/uninstall, then add managed Task/Handler and exact child-session/
+   observation paths before connecting real scheduler, renderer, Test, native, or web adapters. Do
+   not build a second lifecycle in those adapters.
    U8a must teach the
    two-mode Extension
    outcome honestly: UI-free and complete disjoint transactions may finish in-process, while

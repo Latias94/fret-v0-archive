@@ -84,6 +84,23 @@ pub(crate) struct WindowSubscriptionRegistry {
     drain_source_visits: Cell<usize>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WindowSubscriptionLifecycleState {
+    pub(crate) sources: usize,
+    pub(crate) reverse_subscriptions: usize,
+    pub(crate) retained_reuse_activators: usize,
+    pub(crate) ready_sources: usize,
+}
+
+impl WindowSubscriptionLifecycleState {
+    pub(crate) const fn is_empty(self) -> bool {
+        self.sources == 0
+            && self.reverse_subscriptions == 0
+            && self.retained_reuse_activators == 0
+            && self.ready_sources == 0
+    }
+}
+
 impl WindowSubscriptionRegistry {
     pub(crate) fn new(runtime: RuntimeId) -> Self {
         Self {
@@ -116,6 +133,17 @@ impl WindowSubscriptionRegistry {
         self.ready_sources.ready_count(window)
     }
 
+    #[cfg(test)]
+    pub(crate) fn inject_ready_residue_for_test(&self, window: crate::resource::ScopeId) {
+        let slot = self
+            .sources
+            .keys()
+            .next()
+            .unwrap_or_else(slotmap::Key::null);
+        self.ready_sources
+            .inject_ready_for_test(window, WindowSubscriptionSourceId::new(self.runtime, slot));
+    }
+
     pub(crate) fn begin_shutdown(&mut self) {
         for record in self.sources.values_mut() {
             record.inbox.close();
@@ -127,6 +155,15 @@ impl WindowSubscriptionRegistry {
                 WindowSubscriptionSourceState::Prepared { .. }
                 | WindowSubscriptionSourceState::Activating => {}
             }
+        }
+    }
+
+    pub(crate) fn lifecycle_shutdown_state(&self) -> WindowSubscriptionLifecycleState {
+        WindowSubscriptionLifecycleState {
+            sources: self.sources.len(),
+            reverse_subscriptions: self.by_subscription.len(),
+            retained_reuse_activators: self.retained_reuse_activators.values().map(Vec::len).sum(),
+            ready_sources: self.ready_sources.entry_count(),
         }
     }
 

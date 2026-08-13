@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::CommandId;
@@ -467,6 +467,27 @@ pub(crate) struct ExtensionLedger {
     activation_timeout: Duration,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LifecycleExtensionLedgerState {
+    pub(crate) graph_extensions: usize,
+    pub(crate) topology_entries: usize,
+    pub(crate) owner_mappings: usize,
+    pub(crate) activated_capability_sets: usize,
+    pub(crate) sessions: usize,
+    pub(crate) reverse_owner_mappings: usize,
+}
+
+impl LifecycleExtensionLedgerState {
+    pub(crate) const fn is_empty(self) -> bool {
+        self.graph_extensions == 0
+            && self.topology_entries == 0
+            && self.owner_mappings == 0
+            && self.activated_capability_sets == 0
+            && self.sessions == 0
+            && self.reverse_owner_mappings == 0
+    }
+}
+
 impl Default for ExtensionLedger {
     fn default() -> Self {
         Self {
@@ -531,6 +552,52 @@ impl ExtensionLedger {
         self.sessions.clear();
         self.extension_by_owner.clear();
         self.live = LiveExtensionState::default();
+    }
+
+    pub(crate) fn lifecycle_shutdown_state(&self) -> LifecycleExtensionLedgerState {
+        LifecycleExtensionLedgerState {
+            graph_extensions: self.live.snapshot.extensions.len(),
+            topology_entries: self.live.snapshot.topology.len(),
+            owner_mappings: self.live.owners.len(),
+            activated_capability_sets: self.live.activated_capabilities.len(),
+            sessions: self.sessions.len(),
+            reverse_owner_mappings: self.extension_by_owner.len(),
+        }
+    }
+
+    pub(crate) fn validate_lifecycle_shutdown_graph(&self) -> Result<(), ExtensionError> {
+        let snapshot = self.live.snapshot.as_ref();
+        if snapshot.extensions.is_empty() {
+            if self.lifecycle_shutdown_state().is_empty() {
+                return Ok(());
+            }
+            return Err(ExtensionError::LifecycleShutdownInvariant);
+        }
+
+        let extension_ids = snapshot.extensions.keys().copied().collect::<HashSet<_>>();
+        let topology_ids = snapshot.topology.iter().copied().collect::<HashSet<_>>();
+        if snapshot.topology.len() != snapshot.extensions.len()
+            || topology_ids.len() != snapshot.topology.len()
+            || topology_ids != extension_ids
+            || self.live.owners.len() != extension_ids.len()
+            || self.live.owners.keys().copied().collect::<HashSet<_>>() != extension_ids
+            || self.sessions.len() != extension_ids.len()
+            || self.sessions.keys().copied().collect::<HashSet<_>>() != extension_ids
+            || self.extension_by_owner.len() != extension_ids.len()
+            || self.live.owners.iter().any(|(extension, owner)| {
+                owner.is_none()
+                    || owner.and_then(|owner| self.extension_by_owner.get(&owner).copied())
+                        != Some(*extension)
+            })
+            || self
+                .live
+                .activated_capabilities
+                .keys()
+                .any(|extension| !extension_ids.contains(extension))
+        {
+            return Err(ExtensionError::LifecycleShutdownInvariant);
+        }
+        Ok(())
     }
 
     pub(crate) fn next_activation_deadline(&self) -> Option<Instant> {
@@ -1272,6 +1339,8 @@ pub enum ExtensionError {
     },
     #[error("Extension graph mutation is blocked by pending required activation: {extensions:?}")]
     RequiredActivationPending { extensions: Vec<ExtensionId> },
+    #[error("Extension lifecycle shutdown found inconsistent live ledger state")]
+    LifecycleShutdownInvariant,
     #[error(transparent)]
     Resource(#[from] ResourceError),
     #[error(transparent)]
@@ -1373,6 +1442,10 @@ impl ExtensionCommit {
 
     pub fn removed(&self) -> &[ExtensionId] {
         &self.removed
+    }
+
+    pub(crate) fn pending_activation_count(&self) -> usize {
+        self.activations.len()
     }
 
     pub fn take_activation(

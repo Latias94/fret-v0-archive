@@ -62,7 +62,8 @@ pub(crate) use authority::{
 pub(crate) use store::WindowPublicationStore;
 pub(crate) use subscription_binding::{
     ExactReconstructionWindowSubscriptionRegistration,
-    RegisteredReconstructionWindowSubscriptionSource, WindowSubscriptionRegistry,
+    RegisteredReconstructionWindowSubscriptionSource, WindowSubscriptionLifecycleState,
+    WindowSubscriptionRegistry,
 };
 pub(crate) use transaction::{
     ExtensionWindowUiReconstructionFinalizationGuard, WindowPublicationAdmission,

@@ -170,7 +170,6 @@ impl OwnerArena {
         self.root
     }
 
-    #[cfg(test)]
     pub(crate) fn count_kind(&self, kind: OwnerKind) -> usize {
         self.owners
             .values()
@@ -316,6 +315,25 @@ impl OwnerArena {
             if self.record(*candidate)?.state == OwnerState::Open {
                 self.record_mut(*candidate)?.state = OwnerState::Closing;
             }
+        }
+        Ok(order)
+    }
+
+    /// Converts one fail-closed subtree into cleanup-only `Closing` state during permanent exit.
+    ///
+    /// This transition never re-admits user code. It exists only after the runtime has installed
+    /// its non-relaunching final-exit latch, when retaining a poisoned owner forever would prevent
+    /// exact Task, Subscription, Entity, Resource, and carrier teardown.
+    pub(crate) fn begin_final_exit_close_subtree(
+        &mut self,
+        owner: OwnerId,
+    ) -> Result<Vec<OwnerId>, OwnerError> {
+        if owner == self.root {
+            return Err(OwnerError::RootOwner);
+        }
+        let order = self.subtree_postorder(owner)?;
+        for candidate in &order {
+            self.record_mut(*candidate)?.state = OwnerState::Closing;
         }
         Ok(order)
     }

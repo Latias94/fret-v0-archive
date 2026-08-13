@@ -18,5 +18,6 @@ pub(in crate::window_publication) use registry::{
 };
 pub(crate) use registry::{
     ExactReconstructionWindowSubscriptionRegistration,
-    RegisteredReconstructionWindowSubscriptionSource, WindowSubscriptionRegistry,
+    RegisteredReconstructionWindowSubscriptionSource, WindowSubscriptionLifecycleState,
+    WindowSubscriptionRegistry,
 };

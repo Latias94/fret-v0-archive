@@ -8,13 +8,22 @@ use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
+use std::task::Poll;
 use std::time::Instant;
 
 use fret_core::AppWindowId;
 use slotmap::Key;
 
-use crate::application::{Application, LifecycleFinalExitGateState};
+use crate::application::{
+    Application, LifecycleFinalExitGateState, LifecycleRuntimeShutdownState,
+    LifecycleWindowUiShutdownState,
+};
 use crate::entity::{Entity, EntityError, EntityReclaim, EntityReclaimError};
+use crate::execution::{DispatcherHandle, FutureSpawnerHandle};
+use crate::extension::{
+    Extension, ExtensionError, ExtensionId, ExtensionRestartReason, LifecycleExtensionShutdown,
+    LifecycleExtensionShutdownReceipt,
+};
 use crate::owner::{OwnerError, OwnerId};
 use crate::resource::{ScopeError, ScopeId, ScopeKey};
 use crate::restart::{RuntimeEntryError, RuntimeRestartReason};
@@ -356,6 +365,84 @@ pub enum LifecycleWindowOpenOutcome<R, E> {
     },
 }
 
+/// Code-free graph change produced by one lifecycle-owned Extension installation.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LifecycleExtensionChange {
+    revision: u64,
+    installed: Vec<ExtensionId>,
+    replaced: Vec<ExtensionId>,
+    removed: Vec<ExtensionId>,
+}
+
+impl LifecycleExtensionChange {
+    pub const fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn installed(&self) -> &[ExtensionId] {
+        &self.installed
+    }
+
+    pub fn replaced(&self) -> &[ExtensionId] {
+        &self.replaced
+    }
+
+    pub fn removed(&self) -> &[ExtensionId] {
+        &self.removed
+    }
+}
+
+/// Failure to install one builder-complete Extension through the lifecycle bootstrap.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LifecycleExtensionInstallError {
+    UnmanagedAuthoring {
+        extension: ExtensionId,
+    },
+    Extension(ExtensionError),
+    PendingActivationEscaped {
+        extension: ExtensionId,
+        pending: usize,
+    },
+    RejectedBatchMismatch {
+        extension: ExtensionId,
+        returned: usize,
+    },
+}
+
+/// Complete value and recovery disposition for one lifecycle-owned fresh Extension install.
+#[doc(hidden)]
+#[must_use = "an Extension install retains either the original Extension or lifecycle ownership"]
+pub enum LifecycleExtensionInstallOutcome {
+    Rejected {
+        extension: Extension,
+        error: LifecycleExtensionInstallError,
+    },
+    Installed {
+        change: LifecycleExtensionChange,
+    },
+    RecoveryRequired {
+        extension: ExtensionId,
+        value: Option<Extension>,
+        error: LifecycleExtensionInstallError,
+    },
+}
+
+/// A healthy bootstrap cannot bypass lifecycle-owned Extension shutdown through the pre-UI
+/// recovery exit.
+#[doc(hidden)]
+#[must_use = "a healthy bootstrap must attach UI or remain owned by its caller"]
+pub struct LifecycleBootstrapFinalExitRejected<P: ApplicationLifecyclePort> {
+    bootstrap: Box<ApplicationLifecycleBootstrap<P>>,
+}
+
+impl<P: ApplicationLifecyclePort> LifecycleBootstrapFinalExitRejected<P> {
+    pub fn into_bootstrap(self) -> ApplicationLifecycleBootstrap<P> {
+        *self.bootstrap
+    }
+}
+
 /// Complete lifecycle disposition for one Window close attempt.
 #[doc(hidden)]
 #[must_use = "a Window close must be resumed while pending and recovery must be handled"]
@@ -401,6 +488,10 @@ pub enum LifecycleFinalExitError {
     RuntimeRecovery(RuntimeRestartReason),
     RuntimeGatePanicked,
     RuntimeDrivePanicked,
+    ExtensionShutdown(ExtensionError),
+    ExtensionShutdownPanicked,
+    ExtensionShutdownInvariant,
+    WindowUiShutdownInvariant(LifecycleWindowUiShutdownState),
     WindowDrivePanicked {
         window: LifecycleWindowId,
     },
@@ -419,6 +510,17 @@ pub enum LifecycleFinalExitError {
     AuthorityDropPanicked,
     ApplicationDropPanicked,
     Protocol(LifecycleProtocolError),
+}
+
+/// Exact runtime-side reason final exit must retain the connected lifecycle at process boundary.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LifecycleFinalExitRuntimeBlocker {
+    WindowUiProductsLive(LifecycleWindowUiShutdownState),
+    AuthorityDropPanicked,
+    ExtensionShutdown(ExtensionError),
+    ExtensionShutdownPanicked,
+    ExtensionShutdownInvariant(LifecycleRuntimeShutdownState),
 }
 
 /// Progress and terminal disposition for one explicit, non-relaunching Application exit.
@@ -440,6 +542,7 @@ pub enum LifecycleFinalExitOutcome {
     RetainedAtProcessBoundary {
         first_failure: Rc<LifecycleFinalExitError>,
         blocked_windows: usize,
+        runtime_blocker: Option<Rc<LifecycleFinalExitRuntimeBlocker>>,
         leaked_unknown_targets: usize,
     },
 }
@@ -511,6 +614,37 @@ struct LifecycleWindow<P: ApplicationLifecyclePort> {
     first_close_fault: Option<Rc<LifecycleWindowCloseError<LifecyclePortError>>>,
 }
 
+/// Pre-UI lifecycle owner that installs validated Extensions before any Window authority exists.
+///
+/// Only builder-complete Extensions are accepted. Raw registrar artifacts are returned intact
+/// before graph mutation so a maintainer activation ticket can never escape through the future
+/// ordinary startup path.
+#[doc(hidden)]
+#[must_use = "attach the bootstrap to the one UI lifecycle or retain it for recovery"]
+pub struct ApplicationLifecycleBootstrap<P: ApplicationLifecyclePort> {
+    port: Option<P>,
+    app: Option<Application>,
+    recovery_required: bool,
+}
+
+/// Failed one-way transfer from the pre-UI bootstrap into the Window lifecycle.
+#[doc(hidden)]
+#[must_use = "the bootstrap still owns the Application and platform port"]
+pub struct LifecycleBootstrapAttachFailure<P: ApplicationLifecyclePort> {
+    bootstrap: Box<ApplicationLifecycleBootstrap<P>>,
+    error: WindowPublicationError,
+}
+
+impl<P: ApplicationLifecyclePort> LifecycleBootstrapAttachFailure<P> {
+    pub fn error(&self) -> &WindowPublicationError {
+        &self.error
+    }
+
+    pub fn into_parts(self) -> (ApplicationLifecycleBootstrap<P>, WindowPublicationError) {
+        (*self.bootstrap, self.error)
+    }
+}
+
 /// Sole owner of the hidden Application, Window UI authority, and host targets.
 #[doc(hidden)]
 pub struct ApplicationLifecycle<P: ApplicationLifecyclePort> {
@@ -540,6 +674,8 @@ pub struct ApplicationLifecycleFinalExit<P: ApplicationLifecyclePort> {
     gate_ready: bool,
     first_failure: Option<Rc<LifecycleFinalExitError>>,
     blocked_windows: usize,
+    extension_shutdown: FinalExitExtensionShutdown,
+    runtime_blocker: Option<Rc<LifecycleFinalExitRuntimeBlocker>>,
     leaked_unknown_targets: usize,
     runtime_needs_repoll: bool,
     terminal: Option<LifecycleFinalExitOutcome>,
@@ -559,17 +695,259 @@ enum FinalExitWindowDisposition {
     Blocked,
 }
 
-impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
-    pub fn new(mut app: Application, port: P) -> Result<Self, WindowPublicationError> {
-        let authority = app.acquire_window_ui_authority()?;
-        Ok(Self {
+enum FinalExitExtensionShutdown {
+    NotStarted,
+    Pending(LifecycleExtensionShutdown),
+    Complete(LifecycleExtensionShutdownReceipt),
+    Blocked,
+}
+
+enum FinalExitExtensionShutdownProgress {
+    Pending,
+    Complete(LifecycleExtensionShutdownReceipt),
+    Blocked,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FinalExitRuntimePreparation {
+    AuthorityReleased,
+    Pending,
+    Blocked,
+}
+
+impl<P: ApplicationLifecyclePort> ApplicationLifecycleBootstrap<P> {
+    /// Create the private pristine Application owned by this lifecycle bootstrap.
+    pub fn new(port: P) -> Self {
+        Self::from_application(Application::new(), port)
+    }
+
+    /// Create the private pristine Application with its process-lifetime execution ports bound.
+    pub fn new_with_execution_ports(
+        port: P,
+        dispatcher: DispatcherHandle,
+        spawner: FutureSpawnerHandle,
+    ) -> Self {
+        Self::from_application(
+            Application::new_with_execution_ports(dispatcher, spawner),
+            port,
+        )
+    }
+
+    fn from_application(app: Application, port: P) -> Self {
+        Self {
+            port: Some(port),
+            app: Some(app),
+            recovery_required: false,
+        }
+    }
+
+    #[cfg(test)]
+    fn from_application_for_test(app: Application, port: P) -> Self {
+        Self::from_application(app, port)
+    }
+
+    /// Install one builder-complete Extension before Window startup consumes the bootstrap.
+    pub fn install_extension(&mut self, extension: Extension) -> LifecycleExtensionInstallOutcome {
+        let extension_id = extension.id();
+        if !extension.is_managed_builder_artifact() {
+            return LifecycleExtensionInstallOutcome::Rejected {
+                extension,
+                error: LifecycleExtensionInstallError::UnmanagedAuthoring {
+                    extension: extension_id,
+                },
+            };
+        }
+
+        let mut extension = FailClosedTransfer::new(extension);
+        let installed = catch_unwind(AssertUnwindSafe(|| {
+            self.app
+                .as_mut()
+                .expect("an active lifecycle bootstrap retains its Application")
+                .install_extension(extension.take())
+        }));
+        let installed = match installed {
+            Ok(installed) => installed,
+            Err(panic) => {
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle bootstrap retains its Application")
+                    .runtime()
+                    .request_restart_no_unwind(ExtensionRestartReason::CommitPanic.into());
+                self.recovery_required = true;
+                std::panic::resume_unwind(panic);
+            }
+        };
+
+        match installed {
+            Ok(commit) => {
+                let pending = commit.pending_activation_count();
+                if pending != 0 {
+                    self.app
+                        .as_ref()
+                        .expect("an active lifecycle bootstrap retains its Application")
+                        .runtime()
+                        .request_restart_no_unwind(
+                            ExtensionRestartReason::ActivationFailed {
+                                extension: extension_id,
+                            }
+                            .into(),
+                        );
+                    self.recovery_required = true;
+                    return LifecycleExtensionInstallOutcome::RecoveryRequired {
+                        extension: extension_id,
+                        value: None,
+                        error: LifecycleExtensionInstallError::PendingActivationEscaped {
+                            extension: extension_id,
+                            pending,
+                        },
+                    };
+                }
+                LifecycleExtensionInstallOutcome::Installed {
+                    change: LifecycleExtensionChange {
+                        revision: commit.revision(),
+                        installed: commit.installed().to_vec(),
+                        replaced: commit.replaced().to_vec(),
+                        removed: commit.removed().to_vec(),
+                    },
+                }
+            }
+            Err(rejected) => {
+                let error = rejected.reason().clone();
+                let mut returned = rejected.into_extensions();
+                let exact_return = returned.len() == 1 && returned[0].id() == extension_id;
+                let recovery = self
+                    .app
+                    .as_ref()
+                    .expect("an active lifecycle bootstrap retains its Application")
+                    .runtime()
+                    .current_first_restart_reason();
+                if exact_return && recovery.is_none() {
+                    return LifecycleExtensionInstallOutcome::Rejected {
+                        extension: returned
+                            .pop()
+                            .expect("one rejected Extension remains available"),
+                        error: LifecycleExtensionInstallError::Extension(error),
+                    };
+                }
+
+                if exact_return {
+                    self.recovery_required = true;
+                    return LifecycleExtensionInstallOutcome::RecoveryRequired {
+                        extension: extension_id,
+                        value: returned.pop(),
+                        error: LifecycleExtensionInstallError::Extension(error),
+                    };
+                }
+
+                let returned_count = returned.len();
+                for extension in returned {
+                    std::mem::forget(extension);
+                }
+                if self
+                    .app
+                    .as_ref()
+                    .expect("an active lifecycle bootstrap retains its Application")
+                    .runtime()
+                    .current_first_restart_reason()
+                    .is_none()
+                {
+                    self.app
+                        .as_ref()
+                        .expect("an active lifecycle bootstrap retains its Application")
+                        .runtime()
+                        .request_restart_no_unwind(ExtensionRestartReason::CommitPanic.into());
+                }
+                self.recovery_required = true;
+                let error = if returned_count == 0 {
+                    LifecycleExtensionInstallError::Extension(error)
+                } else {
+                    LifecycleExtensionInstallError::RejectedBatchMismatch {
+                        extension: extension_id,
+                        returned: returned_count,
+                    }
+                };
+                LifecycleExtensionInstallOutcome::RecoveryRequired {
+                    extension: extension_id,
+                    value: None,
+                    error,
+                }
+            }
+        }
+    }
+
+    /// Acquire the sole UI authority and transfer into the Window-owning lifecycle state.
+    pub fn attach_ui(
+        mut self,
+    ) -> Result<ApplicationLifecycle<P>, LifecycleBootstrapAttachFailure<P>> {
+        let authority = match self
+            .app
+            .as_mut()
+            .expect("an active lifecycle bootstrap retains its Application")
+            .acquire_window_ui_authority()
+        {
+            Ok(authority) => authority,
+            Err(error) => {
+                return Err(LifecycleBootstrapAttachFailure {
+                    bootstrap: Box::new(self),
+                    error,
+                });
+            }
+        };
+        Ok(ApplicationLifecycle {
             windows: HashMap::new(),
             quarantined_targets: HashMap::new(),
             next_retirement_token: 0,
-            port: Some(port),
+            port: self.port.take(),
             authority: Some(authority),
-            app: Some(app),
+            app: self.app.take(),
         })
+    }
+
+    /// Permanently enter final exit without acquiring UI authority.
+    ///
+    /// This is the recovery path for a pre-UI failure such as an Extension activation error,
+    /// panic, or deadline. No Window target or UI authority exists at this typestate, so the
+    /// lifecycle can still release the host port and Application through the same explicit,
+    /// non-relaunching exit protocol used after ordinary startup.
+    pub fn begin_final_exit(
+        mut self,
+    ) -> Result<ApplicationLifecycleFinalExit<P>, LifecycleBootstrapFinalExitRejected<P>> {
+        if !self.recovery_required {
+            return Err(LifecycleBootstrapFinalExitRejected {
+                bootstrap: Box::new(self),
+            });
+        }
+        Ok(ApplicationLifecycle {
+            windows: HashMap::new(),
+            quarantined_targets: HashMap::new(),
+            next_retirement_token: 0,
+            port: self.port.take(),
+            authority: None,
+            app: self.app.take(),
+        }
+        .begin_final_exit())
+    }
+}
+
+impl<P: ApplicationLifecyclePort> Drop for ApplicationLifecycleBootstrap<P> {
+    fn drop(&mut self) {
+        if self.port.is_none() && self.app.is_none() {
+            return;
+        }
+        if let Some(app) = self.app.as_ref() {
+            app.request_ui_placement_work_restart_no_unwind();
+        }
+        std::mem::forget(self.port.take());
+        std::mem::forget(self.app.take());
+    }
+}
+
+impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
+    #[cfg(test)]
+    fn new(app: Application, port: P) -> Result<Self, WindowPublicationError> {
+        ApplicationLifecycleBootstrap::from_application_for_test(app, port)
+            .attach_ui()
+            .map_err(|failure| failure.into_parts().1)
     }
 
     /// Permanently enter the explicit, non-relaunching final-exit state.
@@ -604,6 +982,8 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             gate_ready: false,
             first_failure: None,
             blocked_windows: 0,
+            extension_shutdown: FinalExitExtensionShutdown::NotStarted,
+            runtime_blocker: None,
             leaked_unknown_targets: 0,
             runtime_needs_repoll: false,
             terminal: None,
@@ -2321,13 +2701,37 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
             let outcome = LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
                 first_failure,
                 blocked_windows: self.blocked_windows,
+                runtime_blocker: self.runtime_blocker.clone(),
                 leaked_unknown_targets: self.leaked_unknown_targets,
             };
             self.terminal = Some(outcome.clone());
             return outcome;
         }
 
-        self.finish_teardown()
+        match self.prepare_runtime_shutdown() {
+            FinalExitRuntimePreparation::AuthorityReleased => {}
+            FinalExitRuntimePreparation::Pending => return self.pending_outcome(None),
+            FinalExitRuntimePreparation::Blocked => return self.retained_outcome(),
+        }
+
+        match self.poll_extension_shutdown() {
+            FinalExitExtensionShutdownProgress::Pending => self.pending_outcome(None),
+            FinalExitExtensionShutdownProgress::Blocked => {
+                let first_failure = self
+                    .first_failure
+                    .clone()
+                    .expect("a blocked final-exit runtime records a failure");
+                let outcome = LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                    first_failure,
+                    blocked_windows: self.blocked_windows,
+                    runtime_blocker: self.runtime_blocker.clone(),
+                    leaked_unknown_targets: self.leaked_unknown_targets,
+                };
+                self.terminal = Some(outcome.clone());
+                outcome
+            }
+            FinalExitExtensionShutdownProgress::Complete(receipt) => self.finish_teardown(receipt),
+        }
     }
 
     fn lifecycle(&self) -> &ApplicationLifecycle<P> {
@@ -2340,6 +2744,156 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
         self.lifecycle
             .as_mut()
             .expect("a non-terminal final exit retains its lifecycle")
+    }
+
+    fn poll_extension_shutdown(&mut self) -> FinalExitExtensionShutdownProgress {
+        let state = std::mem::replace(
+            &mut self.extension_shutdown,
+            FinalExitExtensionShutdown::Blocked,
+        );
+        let mut shutdown = match state {
+            FinalExitExtensionShutdown::NotStarted => {
+                let begun = catch_unwind(AssertUnwindSafe(|| {
+                    self.lifecycle_mut()
+                        .app
+                        .as_mut()
+                        .expect("an active lifecycle retains its Application")
+                        .begin_lifecycle_extension_shutdown()
+                }));
+                match begun {
+                    Ok(Ok(None)) => {
+                        let receipt = LifecycleExtensionShutdownReceipt::empty();
+                        self.extension_shutdown =
+                            FinalExitExtensionShutdown::Complete(receipt.clone());
+                        return FinalExitExtensionShutdownProgress::Complete(receipt);
+                    }
+                    Ok(Ok(Some(shutdown))) => shutdown,
+                    Ok(Err(ExtensionError::SafePointBusy { .. })) => {
+                        self.extension_shutdown = FinalExitExtensionShutdown::NotStarted;
+                        return FinalExitExtensionShutdownProgress::Pending;
+                    }
+                    Ok(Err(error)) => {
+                        self.block_extension_shutdown(
+                            LifecycleFinalExitRuntimeBlocker::ExtensionShutdown(error.clone()),
+                            LifecycleFinalExitError::ExtensionShutdown(error),
+                        );
+                        return FinalExitExtensionShutdownProgress::Blocked;
+                    }
+                    Err(panic) => {
+                        self.request_final_exit_recovery();
+                        let _ = crate::task::dispose_panic_payload(panic);
+                        self.block_extension_shutdown(
+                            LifecycleFinalExitRuntimeBlocker::ExtensionShutdownPanicked,
+                            LifecycleFinalExitError::ExtensionShutdownPanicked,
+                        );
+                        return FinalExitExtensionShutdownProgress::Blocked;
+                    }
+                }
+            }
+            FinalExitExtensionShutdown::Pending(shutdown) => shutdown,
+            FinalExitExtensionShutdown::Complete(receipt) => {
+                self.extension_shutdown = FinalExitExtensionShutdown::Complete(receipt.clone());
+                return FinalExitExtensionShutdownProgress::Complete(receipt);
+            }
+            FinalExitExtensionShutdown::Blocked => {
+                self.extension_shutdown = FinalExitExtensionShutdown::Blocked;
+                return FinalExitExtensionShutdownProgress::Blocked;
+            }
+        };
+
+        let polled = catch_unwind(AssertUnwindSafe(|| {
+            self.lifecycle_mut()
+                .app
+                .as_mut()
+                .expect("an active lifecycle retains its Application")
+                .poll_lifecycle_extension_shutdown(&mut shutdown)
+        }));
+        match polled {
+            Ok(Poll::Pending) => {
+                self.extension_shutdown = FinalExitExtensionShutdown::Pending(shutdown);
+                FinalExitExtensionShutdownProgress::Pending
+            }
+            Ok(Poll::Ready(Ok(receipt))) => {
+                self.extension_shutdown = FinalExitExtensionShutdown::Complete(receipt.clone());
+                FinalExitExtensionShutdownProgress::Complete(receipt)
+            }
+            Ok(Poll::Ready(Err(rejected))) => {
+                let error = rejected.reason().clone();
+                for extension in rejected.into_extensions() {
+                    std::mem::forget(extension);
+                }
+                self.block_extension_shutdown(
+                    LifecycleFinalExitRuntimeBlocker::ExtensionShutdown(error.clone()),
+                    LifecycleFinalExitError::ExtensionShutdown(error),
+                );
+                FinalExitExtensionShutdownProgress::Blocked
+            }
+            Err(panic) => {
+                self.request_final_exit_recovery();
+                let _ = crate::task::dispose_panic_payload(panic);
+                self.block_extension_shutdown(
+                    LifecycleFinalExitRuntimeBlocker::ExtensionShutdownPanicked,
+                    LifecycleFinalExitError::ExtensionShutdownPanicked,
+                );
+                FinalExitExtensionShutdownProgress::Blocked
+            }
+        }
+    }
+
+    fn prepare_runtime_shutdown(&mut self) -> FinalExitRuntimePreparation {
+        let before = self
+            .lifecycle()
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .try_lifecycle_window_ui_state();
+        let Some(before) = before else {
+            return FinalExitRuntimePreparation::Pending;
+        };
+        let authority_attached = self.lifecycle().authority.is_some();
+        if !before.has_empty_ui_state() || before.ui_authority_attached != authority_attached {
+            self.block_extension_shutdown(
+                LifecycleFinalExitRuntimeBlocker::WindowUiProductsLive(before),
+                LifecycleFinalExitError::WindowUiShutdownInvariant(before),
+            );
+            return FinalExitRuntimePreparation::Blocked;
+        }
+        if let Some(authority) = self.lifecycle_mut().authority.take()
+            && let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(authority)))
+        {
+            let _ = crate::task::dispose_panic_payload(panic);
+            self.block_extension_shutdown(
+                LifecycleFinalExitRuntimeBlocker::AuthorityDropPanicked,
+                LifecycleFinalExitError::AuthorityDropPanicked,
+            );
+            return FinalExitRuntimePreparation::Blocked;
+        }
+        let after = self
+            .lifecycle()
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .try_lifecycle_window_ui_state();
+        let Some(after) = after else {
+            return FinalExitRuntimePreparation::Pending;
+        };
+        if !after.has_empty_ui_state() || after.ui_authority_attached {
+            self.block_extension_shutdown(
+                LifecycleFinalExitRuntimeBlocker::WindowUiProductsLive(after),
+                LifecycleFinalExitError::WindowUiShutdownInvariant(after),
+            );
+            return FinalExitRuntimePreparation::Blocked;
+        }
+        FinalExitRuntimePreparation::AuthorityReleased
+    }
+
+    fn block_extension_shutdown(
+        &mut self,
+        blocker: LifecycleFinalExitRuntimeBlocker,
+        failure: LifecycleFinalExitError,
+    ) {
+        self.runtime_blocker.get_or_insert_with(|| Rc::new(blocker));
+        self.record_failure(failure);
     }
 
     fn ensure_final_exit_gate(&mut self) -> FinalExitGateProgress {
@@ -2653,7 +3207,10 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
         }
     }
 
-    fn finish_teardown(&mut self) -> LifecycleFinalExitOutcome {
+    fn finish_teardown(
+        &mut self,
+        receipt: LifecycleExtensionShutdownReceipt,
+    ) -> LifecycleFinalExitOutcome {
         let remaining_windows = self.lifecycle().windows.len();
         let remaining_quarantined_targets = self.lifecycle().quarantined_targets.len();
         if remaining_windows != 0 || remaining_quarantined_targets != 0 {
@@ -2671,10 +3228,28 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
             let outcome = LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
                 first_failure,
                 blocked_windows: self.blocked_windows,
+                runtime_blocker: self.runtime_blocker.clone(),
                 leaked_unknown_targets: self.leaked_unknown_targets,
             };
             self.terminal = Some(outcome.clone());
             return outcome;
+        }
+
+        let shutdown_state = self
+            .lifecycle()
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .try_lifecycle_runtime_shutdown_state(&receipt);
+        let Some(shutdown_state) = shutdown_state else {
+            return self.pending_outcome(None);
+        };
+        if !shutdown_state.is_terminal() {
+            self.block_extension_shutdown(
+                LifecycleFinalExitRuntimeBlocker::ExtensionShutdownInvariant(shutdown_state),
+                LifecycleFinalExitError::ExtensionShutdownInvariant,
+            );
+            return self.retained_outcome();
         }
 
         if let Some(port) = self.lifecycle_mut().port.take()
@@ -2682,12 +3257,6 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
         {
             let _ = crate::task::dispose_panic_payload(panic);
             self.record_failure(LifecycleFinalExitError::PortDropPanicked);
-        }
-        if let Some(authority) = self.lifecycle_mut().authority.take()
-            && let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(authority)))
-        {
-            let _ = crate::task::dispose_panic_payload(panic);
-            self.record_failure(LifecycleFinalExitError::AuthorityDropPanicked);
         }
         if let Some(app) = self.lifecycle_mut().app.take()
             && let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(app)))
@@ -2707,6 +3276,21 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
         outcome
     }
 
+    fn retained_outcome(&mut self) -> LifecycleFinalExitOutcome {
+        let first_failure = self
+            .first_failure
+            .clone()
+            .expect("a retained final exit records one exact failure");
+        let outcome = LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+            first_failure,
+            blocked_windows: self.blocked_windows,
+            runtime_blocker: self.runtime_blocker.clone(),
+            leaked_unknown_targets: self.leaked_unknown_targets,
+        };
+        self.terminal = Some(outcome.clone());
+        outcome
+    }
+
     #[cfg(test)]
     fn app(&self) -> &Application {
         self.lifecycle()
@@ -2721,6 +3305,15 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
             .port
             .as_mut()
             .expect("an active final exit retains its platform port")
+    }
+
+    #[cfg(test)]
+    fn skip_authority_runtime_release_on_drop(&mut self) {
+        self.lifecycle_mut()
+            .authority
+            .as_mut()
+            .expect("an active final exit retains its UI authority")
+            .skip_runtime_release_on_drop_for_test();
     }
 }
 
@@ -2752,8 +3345,11 @@ impl<P: ApplicationLifecyclePort> Drop for ApplicationLifecycle<P> {
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
+    use std::pin::Pin;
     use std::rc::Rc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
+    use std::task::{Context, Poll, Waker};
 
     use slotmap::KeyData;
 
@@ -2762,6 +3358,18 @@ mod tests {
     use crate::execution::{
         DispatchPriority, Dispatcher, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
         FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
+    };
+    use crate::extension::{
+        ExtensionContributionKind, ExtensionManifest, ExtensionRegistrar, ExtensionVersion,
+        LocalContributionKey,
+    };
+    use crate::owner::OwnerKind;
+    use crate::resource::{
+        Resource, ResourceId, ResourceRetention, ResourceSchema, ResourceScopes,
+    };
+    use crate::subscription::source::{
+        Source, SourceActivation, SourceActivationError, SourceActivationReceipt, SourceCodec,
+        SourceDecodeError, SourceDriverKind, SourceKindId, byte_channel,
     };
     use crate::task::Task;
     use crate::window_publication::WindowSubscriptionActivationOutcome;
@@ -2824,6 +3432,21 @@ mod tests {
     }
 
     impl RetainedSpawner {
+        fn poll_drivers(&self) -> Vec<Poll<()>> {
+            let mut drivers = self
+                .drivers
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut outcomes = Vec::with_capacity(drivers.len());
+            drivers.retain_mut(|driver| {
+                let mut cx = Context::from_waker(Waker::noop());
+                let outcome = Pin::new(driver).poll(&mut cx);
+                outcomes.push(outcome);
+                outcome.is_pending()
+            });
+            outcomes
+        }
+
         fn drop_all(&self) {
             self.drivers
                 .lock()
@@ -2910,6 +3533,18 @@ mod tests {
     const PREPARE_ERROR: LifecyclePortError = LifecyclePortError::new(1);
     const RELEASE_ERROR: LifecyclePortError = LifecyclePortError::new(2);
     const PUBLISH_ERROR: LifecyclePortError = LifecyclePortError::new(3);
+    const MANAGED_EXTENSION: ExtensionId = ExtensionId::from_u128(0x1a11);
+    const SECOND_MANAGED_EXTENSION: ExtensionId = ExtensionId::from_u128(0x1a15);
+    const MANAGED_RESOURCE_KEY: LocalContributionKey = LocalContributionKey::from_u128(0x1a12);
+    const RAW_CAPABILITY_KEY: LocalContributionKey = LocalContributionKey::from_u128(0x1a13);
+    const MANAGED_RESOURCE: Resource<u32> = Resource::new(
+        ResourceId::from_u128(0x1a14),
+        "lifecycle-managed-resource",
+        ResourceSchema::new("lifecycle-managed-resource", 1),
+        ResourceScopes::APP,
+        ResourceRetention::Transient,
+    )
+    .provided_by_extension(MANAGED_EXTENSION);
 
     #[allow(non_upper_case_globals)]
     struct FakeError;
@@ -2939,6 +3574,118 @@ mod tests {
     impl Drop for CountedRoot {
         fn drop(&mut self) {
             self.drops.set(self.drops.get() + 1);
+        }
+    }
+
+    struct FailingBootstrapSource;
+
+    struct PanickingBootstrapSource;
+
+    struct LateFailingBootstrapSource;
+
+    struct SubmittedThenPanickingBootstrapSource {
+        unregister_ready: Arc<AtomicBool>,
+    }
+
+    macro_rules! impl_bootstrap_source_codec {
+        ($source:ty, $kind:expr) => {
+            impl SourceCodec for $source {
+                type Event = ();
+                const KIND: SourceKindId = SourceKindId::from_u128($kind);
+                const SCHEMA: u32 = 1;
+
+                fn decode(_payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+                    Ok(())
+                }
+            }
+        };
+    }
+
+    impl_bootstrap_source_codec!(FailingBootstrapSource, 0x1a20);
+    impl_bootstrap_source_codec!(PanickingBootstrapSource, 0x1a21);
+    impl_bootstrap_source_codec!(LateFailingBootstrapSource, 0x1a22);
+    impl_bootstrap_source_codec!(SubmittedThenPanickingBootstrapSource, 0x1a23);
+
+    unsafe impl Source for FailingBootstrapSource {
+        fn driver_kind(&self) -> SourceDriverKind {
+            SourceDriverKind::Send
+        }
+
+        fn canonical_config(&self) -> Arc<[u8]> {
+            Arc::from([])
+        }
+
+        fn activate(
+            self,
+            _activation: SourceActivation,
+        ) -> Result<SourceActivationReceipt, SourceActivationError> {
+            Err(SourceActivationError::new(
+                "bootstrap source activation failed",
+            ))
+        }
+    }
+
+    unsafe impl Source for PanickingBootstrapSource {
+        fn driver_kind(&self) -> SourceDriverKind {
+            SourceDriverKind::Send
+        }
+
+        fn canonical_config(&self) -> Arc<[u8]> {
+            Arc::from([])
+        }
+
+        fn activate(
+            self,
+            _activation: SourceActivation,
+        ) -> Result<SourceActivationReceipt, SourceActivationError> {
+            panic!("bootstrap source activation panicked");
+        }
+    }
+
+    unsafe impl Source for LateFailingBootstrapSource {
+        fn driver_kind(&self) -> SourceDriverKind {
+            SourceDriverKind::Send
+        }
+
+        fn canonical_config(&self) -> Arc<[u8]> {
+            Arc::from([])
+        }
+
+        fn activate(
+            self,
+            _activation: SourceActivation,
+        ) -> Result<SourceActivationReceipt, SourceActivationError> {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            Err(SourceActivationError::new(
+                "late bootstrap source activation failed",
+            ))
+        }
+    }
+
+    unsafe impl Source for SubmittedThenPanickingBootstrapSource {
+        fn driver_kind(&self) -> SourceDriverKind {
+            SourceDriverKind::Send
+        }
+
+        fn canonical_config(&self) -> Arc<[u8]> {
+            Arc::from([])
+        }
+
+        fn activate(
+            self,
+            activation: SourceActivation,
+        ) -> Result<SourceActivationReceipt, SourceActivationError> {
+            let ready = Arc::clone(&self.unregister_ready);
+            let _activated = activation.into_send()?.submit_unregister(move || {
+                std::future::poll_fn(move |_| {
+                    if ready.load(Ordering::Acquire) {
+                        Poll::Ready(Ok(()))
+                    } else {
+                        Poll::Pending
+                    }
+                })
+            })?;
+            panic!("bootstrap source panicked after submitting unregister")
         }
     }
 
@@ -3091,6 +3838,703 @@ mod tests {
             LifecycleWindowOpenOutcome::Committed { window } => window,
             _ => panic!("the fake Window must commit"),
         }
+    }
+
+    fn managed_extension(id: ExtensionId, value: Option<u32>) -> Extension {
+        let mut builder = Extension::builder(
+            id,
+            "lifecycle-managed-extension",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        if let Some(value) = value {
+            builder
+                .provide_app_resource(MANAGED_RESOURCE_KEY, MANAGED_RESOURCE, value)
+                .unwrap();
+        }
+        builder.finish().unwrap()
+    }
+
+    fn managed_subscription_extension<S: Source>(id: ExtensionId, source: S) -> Extension {
+        let mut builder = Extension::builder(
+            id,
+            "lifecycle-managed-subscription",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .subscription(RAW_CAPABILITY_KEY)
+            .unwrap()
+            .bind(crate::extension::subscription::listen(
+                "lifecycle bootstrap source",
+                source,
+                |_, _| Ok(()),
+            ))
+            .unwrap();
+        builder.finish().unwrap()
+    }
+
+    fn attach_bootstrap(
+        bootstrap: ApplicationLifecycleBootstrap<FakePort>,
+    ) -> ApplicationLifecycle<FakePort> {
+        match bootstrap.attach_ui() {
+            Ok(lifecycle) => lifecycle,
+            Err(_) => panic!("the fake bootstrap must acquire its sole UI authority"),
+        }
+    }
+
+    #[test]
+    fn bootstrap_installs_managed_extension_before_ui_authority_and_root_startup() {
+        let mut bootstrap = ApplicationLifecycleBootstrap::new(FakePort::default());
+
+        let change =
+            match bootstrap.install_extension(managed_extension(MANAGED_EXTENSION, Some(73))) {
+                LifecycleExtensionInstallOutcome::Installed { change } => change,
+                _ => panic!("a builder-complete Extension must install during bootstrap"),
+            };
+
+        assert_eq!(change.revision(), 1);
+        assert_eq!(change.installed(), &[MANAGED_EXTENSION]);
+        assert!(change.replaced().is_empty());
+        assert!(change.removed().is_empty());
+
+        let mut lifecycle = attach_bootstrap(bootstrap);
+        let app_scope = lifecycle.app().app_scope();
+        assert_eq!(
+            lifecycle
+                .app()
+                .read_resource(app_scope, MANAGED_RESOURCE, |value| *value)
+                .unwrap(),
+            73
+        );
+        let window = match lifecycle.open_initial_window(
+            request(70),
+            (),
+            |_, app, authority, _, id, entity| {
+                assert_eq!(
+                    app.read_resource(app.app_scope(), MANAGED_RESOURCE, |value| *value)
+                        .unwrap(),
+                    73
+                );
+                commit_initial_root(app, authority, id, entity)
+            },
+        ) {
+            LifecycleWindowOpenOutcome::Committed { window } => window,
+            _ => panic!("root startup must observe the already active Extension Resource"),
+        };
+        assert!(matches!(
+            lifecycle.close_window(window),
+            LifecycleWindowCloseOutcome::Closed { window: closed } if closed == window
+        ));
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn final_exit_waits_for_managed_subscription_unregister_acknowledgement() {
+        let spawner = RetainedSpawner::default();
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let (sender, source) = byte_channel();
+
+        assert!(matches!(
+            bootstrap.install_extension(managed_subscription_extension(MANAGED_EXTENSION, source,)),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+
+        let mut exit = attach_bootstrap(bootstrap).begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::Pending { .. }
+        ));
+        assert!(sender.try_send([1_u8]).is_err());
+
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn final_exit_retains_an_unacknowledged_managed_subscription_after_its_deadline() {
+        let spawner = RetainedSpawner::default();
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let (_sender, source) = byte_channel();
+
+        assert!(matches!(
+            bootstrap.install_extension(managed_subscription_extension(MANAGED_EXTENSION, source,)),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+        let owner = bootstrap
+            .app
+            .as_ref()
+            .expect("bootstrap retains its Application")
+            .runtime()
+            .extensions
+            .borrow()
+            .owner(MANAGED_EXTENSION)
+            .unwrap();
+
+        let mut exit = attach_bootstrap(bootstrap).begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::Pending { .. }
+        ));
+        exit.app().expire_owner_quiescence_now_for_test(owner);
+
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                runtime_blocker: Some(blocker),
+                ..
+            } if matches!(
+                blocker.as_ref(),
+                LifecycleFinalExitRuntimeBlocker::ExtensionShutdown(
+                    ExtensionError::RuntimeUnavailable(RuntimeEntryError::RestartPending {
+                        reason: RuntimeRestartReason::Quiescence(reason),
+                    })
+                ) if reason.blockers().iter().any(|blocker| {
+                    blocker.label() == "lifecycle bootstrap source"
+                })
+            )
+        ));
+    }
+
+    #[test]
+    fn final_exit_preserves_managed_subscription_driver_failure_before_timeout() {
+        let spawner = RetainedSpawner::default();
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let (_sender, source) = byte_channel();
+
+        assert!(matches!(
+            bootstrap.install_extension(managed_subscription_extension(MANAGED_EXTENSION, source,)),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+        let owner = bootstrap
+            .app
+            .as_ref()
+            .expect("bootstrap retains its Application")
+            .runtime()
+            .extensions
+            .borrow()
+            .owner(MANAGED_EXTENSION)
+            .unwrap();
+
+        let mut exit = attach_bootstrap(bootstrap).begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::Pending { .. }
+        ));
+        spawner.drop_all();
+        exit.app().expire_owner_quiescence_now_for_test(owner);
+
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                first_failure,
+                runtime_blocker: Some(blocker),
+                ..
+            } if matches!(
+                first_failure.as_ref(),
+                LifecycleFinalExitError::RuntimeRecovery(
+                    RuntimeRestartReason::SubscriptionDriverFailed {
+                        owner: failed_owner,
+                        ..
+                    }
+                ) if *failed_owner == owner
+            ) && matches!(
+                blocker.as_ref(),
+                LifecycleFinalExitRuntimeBlocker::ExtensionShutdown(
+                    ExtensionError::RuntimeUnavailable(RuntimeEntryError::RestartPending {
+                        reason: RuntimeRestartReason::SubscriptionDriverFailed {
+                            owner: failed_owner,
+                            ..
+                        },
+                    })
+                ) if *failed_owner == owner
+            )
+        ));
+    }
+
+    #[test]
+    fn final_exit_blocks_when_runtime_authority_state_disagrees_with_lifecycle_ownership() {
+        let lifecycle = attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        lifecycle.app().runtime().release_ui_authority_for_test();
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                runtime_blocker: Some(blocker),
+                ..
+            } if matches!(
+                blocker.as_ref(),
+                LifecycleFinalExitRuntimeBlocker::WindowUiProductsLive(state)
+                    if !state.ui_authority_attached
+            )
+        ));
+    }
+
+    #[test]
+    fn final_exit_rechecks_authority_detachment_after_dropping_the_local_lease() {
+        let lifecycle = attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        let mut exit = lifecycle.begin_final_exit();
+        exit.skip_authority_runtime_release_on_drop();
+
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                runtime_blocker: Some(blocker),
+                ..
+            } if matches!(
+                blocker.as_ref(),
+                LifecycleFinalExitRuntimeBlocker::WindowUiProductsLive(state)
+                    if state.ui_authority_attached
+            )
+        ));
+    }
+
+    #[test]
+    fn final_exit_blocks_window_subscription_ready_index_residue() {
+        let lifecycle = attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        lifecycle
+            .app()
+            .runtime()
+            .inject_window_subscription_ready_residue_for_test(lifecycle.app().app_scope());
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                runtime_blocker: Some(blocker),
+                ..
+            } if matches!(
+                blocker.as_ref(),
+                LifecycleFinalExitRuntimeBlocker::WindowUiProductsLive(state)
+                    if state.window_subscriptions.ready_sources == 1
+            )
+        ));
+    }
+
+    #[test]
+    fn final_exit_blocks_an_empty_extension_graph_with_orphan_ledger_state() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        let root_owner = lifecycle.app().owner();
+        let orphan = lifecycle
+            .app
+            .as_mut()
+            .expect("an active lifecycle retains its Application")
+            .create_owner_internal(OwnerKind::Extension, Some(root_owner))
+            .unwrap();
+        lifecycle
+            .app()
+            .runtime()
+            .extensions
+            .borrow_mut()
+            .bind_owner_for_test(
+                MANAGED_EXTENSION,
+                lifecycle.app().owner_origin(orphan).unwrap(),
+            );
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                runtime_blocker: Some(blocker),
+                ..
+            } if matches!(
+                blocker.as_ref(),
+                LifecycleFinalExitRuntimeBlocker::ExtensionShutdown(
+                    ExtensionError::LifecycleShutdownInvariant
+                )
+            )
+        ));
+    }
+
+    #[test]
+    fn final_exit_blocks_an_empty_extension_graph_with_an_orphan_owner() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        let root_owner = lifecycle.app().owner();
+        lifecycle
+            .app
+            .as_mut()
+            .expect("an active lifecycle retains its Application")
+            .create_owner_internal(OwnerKind::Extension, Some(root_owner))
+            .unwrap();
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                runtime_blocker: Some(blocker),
+                ..
+            } if matches!(
+                blocker.as_ref(),
+                LifecycleFinalExitRuntimeBlocker::ExtensionShutdown(
+                    ExtensionError::LifecycleShutdownInvariant
+                )
+            )
+        ));
+    }
+
+    #[test]
+    fn bootstrap_rejects_maintainer_activation_artifact_before_graph_mutation() {
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            MANAGED_EXTENSION,
+            "raw-maintainer-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        registrar
+            .declare_owned_capability(RAW_CAPABILITY_KEY, ExtensionContributionKind::Subscription)
+            .unwrap();
+        let mut bootstrap = ApplicationLifecycleBootstrap::new(FakePort::default());
+
+        let returned = match bootstrap.install_extension(registrar.finish()) {
+            LifecycleExtensionInstallOutcome::Rejected { extension, error } => {
+                assert!(matches!(
+                    error,
+                    LifecycleExtensionInstallError::UnmanagedAuthoring {
+                        extension: MANAGED_EXTENSION
+                    }
+                ));
+                extension
+            }
+            _ => panic!("a maintainer registrar artifact must be returned before install"),
+        };
+        assert_eq!(returned.id(), MANAGED_EXTENSION);
+        drop(returned);
+
+        let lifecycle = attach_bootstrap(bootstrap);
+        assert_eq!(lifecycle.app().extension_graph_revision(), 0);
+        assert!(lifecycle.app().restart_reason().is_none());
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn bootstrap_duplicate_install_returns_the_exact_builder_artifact() {
+        let mut bootstrap = ApplicationLifecycleBootstrap::new(FakePort::default());
+        assert!(matches!(
+            bootstrap.install_extension(managed_extension(MANAGED_EXTENSION, None)),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+
+        let returned = match bootstrap.install_extension(managed_extension(MANAGED_EXTENSION, None))
+        {
+            LifecycleExtensionInstallOutcome::Rejected { extension, error } => {
+                assert!(matches!(
+                    error,
+                    LifecycleExtensionInstallError::Extension(ExtensionError::DuplicateExtension {
+                        extension: MANAGED_EXTENSION
+                    })
+                ));
+                extension
+            }
+            _ => panic!("a duplicate fresh install must return its exact staged Extension"),
+        };
+        assert_eq!(returned.id(), MANAGED_EXTENSION);
+        drop(returned);
+
+        let lifecycle = attach_bootstrap(bootstrap);
+        assert!(lifecycle.app().restart_reason().is_none());
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn healthy_bootstrap_cannot_skip_extension_shutdown_through_pre_ui_final_exit() {
+        let bootstrap = ApplicationLifecycleBootstrap::new(FakePort::default());
+
+        let bootstrap = match bootstrap.begin_final_exit() {
+            Ok(_) => panic!("a healthy bootstrap must attach instead of bypassing shutdown"),
+            Err(rejected) => rejected.into_bootstrap(),
+        };
+
+        let lifecycle = attach_bootstrap(bootstrap);
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn bootstrap_activation_error_enters_recovery_before_any_window_target_exists() {
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(RetainedSpawner::default()),
+        );
+
+        let outcome = bootstrap.install_extension(managed_subscription_extension(
+            MANAGED_EXTENSION,
+            FailingBootstrapSource,
+        ));
+
+        assert!(matches!(
+            outcome,
+            LifecycleExtensionInstallOutcome::RecoveryRequired {
+                extension: MANAGED_EXTENSION,
+                value: None,
+                error: LifecycleExtensionInstallError::Extension(ExtensionError::RestartRequired {
+                    reason: ExtensionRestartReason::ActivationFailed {
+                        extension: MANAGED_EXTENSION
+                    }
+                })
+            }
+        ));
+        assert_eq!(
+            bootstrap
+                .app
+                .as_ref()
+                .expect("bootstrap retains its Application")
+                .extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationFailed {
+                extension: MANAGED_EXTENSION,
+            })
+        );
+        assert_eq!(
+            bootstrap
+                .port
+                .as_ref()
+                .expect("bootstrap retains its port")
+                .prepared,
+            0
+        );
+        let mut exit = match bootstrap.begin_final_exit() {
+            Ok(exit) => exit,
+            Err(_) => panic!("a recovery bootstrap must enter pre-UI final exit"),
+        };
+        match exit.poll() {
+            LifecycleFinalExitOutcome::ExitedWithFailure { .. } => {}
+            LifecycleFinalExitOutcome::Pending { .. } => panic!("unexpected pending final exit"),
+            LifecycleFinalExitOutcome::Exited => panic!("unexpected clean final exit"),
+            LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                blocked_windows,
+                runtime_blocker,
+                ..
+            } => panic!(
+                "unexpected retained final exit: blocked_windows={blocked_windows}, runtime_blocker={runtime_blocker:?}"
+            ),
+        }
+    }
+
+    #[test]
+    fn restart_pending_bootstrap_returns_the_next_builder_artifact_with_recovery() {
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(RetainedSpawner::default()),
+        );
+        assert!(matches!(
+            bootstrap.install_extension(managed_subscription_extension(
+                MANAGED_EXTENSION,
+                FailingBootstrapSource,
+            )),
+            LifecycleExtensionInstallOutcome::RecoveryRequired { value: None, .. }
+        ));
+
+        let returned = match bootstrap
+            .install_extension(managed_extension(SECOND_MANAGED_EXTENSION, None))
+        {
+            LifecycleExtensionInstallOutcome::RecoveryRequired {
+                extension,
+                value: Some(extension_value),
+                error:
+                    LifecycleExtensionInstallError::Extension(ExtensionError::RuntimeUnavailable(
+                        RuntimeEntryError::RestartPending {
+                            reason:
+                                RuntimeRestartReason::Extension(
+                                    ExtensionRestartReason::ActivationFailed {
+                                        extension: MANAGED_EXTENSION,
+                                    },
+                                ),
+                        },
+                    )),
+            } => {
+                assert_eq!(extension, SECOND_MANAGED_EXTENSION);
+                extension_value
+            }
+            _ => panic!("restart-pending install must retain the exact incoming Extension"),
+        };
+        assert_eq!(returned.id(), SECOND_MANAGED_EXTENSION);
+        drop(returned);
+        assert_eq!(
+            bootstrap
+                .port
+                .as_ref()
+                .expect("bootstrap retains its port")
+                .prepared,
+            0
+        );
+
+        let mut exit = match bootstrap.begin_final_exit() {
+            Ok(exit) => exit,
+            Err(_) => panic!("a recovery bootstrap must enter pre-UI final exit"),
+        };
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure { .. }
+        ));
+    }
+
+    #[test]
+    fn bootstrap_activation_panic_resumes_without_preparing_a_window_target() {
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(RetainedSpawner::default()),
+        );
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = bootstrap.install_extension(managed_subscription_extension(
+                MANAGED_EXTENSION,
+                PanickingBootstrapSource,
+            ));
+        }))
+        .expect_err("the original activation panic must resume through the bootstrap");
+        assert_eq!(
+            panic.downcast_ref::<&'static str>(),
+            Some(&"bootstrap source activation panicked")
+        );
+        assert_eq!(
+            bootstrap
+                .app
+                .as_ref()
+                .expect("bootstrap retains its Application")
+                .extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationPanic {
+                extension: MANAGED_EXTENSION,
+            })
+        );
+        assert_eq!(
+            bootstrap
+                .port
+                .as_ref()
+                .expect("bootstrap retains its port")
+                .prepared,
+            0
+        );
+        let mut exit = match bootstrap.begin_final_exit() {
+            Ok(exit) => exit,
+            Err(_) => panic!("a panicked bootstrap must enter pre-UI final exit"),
+        };
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure { .. }
+        ));
+    }
+
+    #[test]
+    fn final_exit_waits_for_a_submitted_driver_after_activation_panics() {
+        let spawner = RetainedSpawner::default();
+        let unregister_ready = Arc::new(AtomicBool::new(false));
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = bootstrap.install_extension(managed_subscription_extension(
+                MANAGED_EXTENSION,
+                SubmittedThenPanickingBootstrapSource {
+                    unregister_ready: Arc::clone(&unregister_ready),
+                },
+            ));
+        }))
+        .expect_err("the original post-submission activation panic must resume");
+        assert_eq!(
+            panic.downcast_ref::<&'static str>(),
+            Some(&"bootstrap source panicked after submitting unregister")
+        );
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+
+        let mut exit = match bootstrap.begin_final_exit() {
+            Ok(exit) => exit,
+            Err(_) => panic!("a panicked bootstrap must enter pre-UI final exit"),
+        };
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::Pending { .. }
+        ));
+
+        unregister_ready.store(true, Ordering::Release);
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure { .. }
+        ));
+    }
+
+    #[test]
+    fn bootstrap_activation_deadline_wins_before_window_startup() {
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(RetainedSpawner::default()),
+        );
+        bootstrap
+            .app
+            .as_mut()
+            .expect("bootstrap retains its Application")
+            .set_extension_activation_timeout_for_test(std::time::Duration::from_millis(1));
+
+        let outcome = bootstrap.install_extension(managed_subscription_extension(
+            MANAGED_EXTENSION,
+            LateFailingBootstrapSource,
+        ));
+
+        assert!(matches!(
+            outcome,
+            LifecycleExtensionInstallOutcome::RecoveryRequired {
+                extension: MANAGED_EXTENSION,
+                value: None,
+                error: LifecycleExtensionInstallError::Extension(
+                    ExtensionError::RestartRequired {
+                        reason: ExtensionRestartReason::ActivationDeadlineExceeded { ref extensions }
+                    }
+                )
+            } if extensions == &vec![MANAGED_EXTENSION]
+        ));
+        assert_eq!(
+            bootstrap
+                .app
+                .as_ref()
+                .expect("bootstrap retains its Application")
+                .extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationDeadlineExceeded {
+                extensions: vec![MANAGED_EXTENSION],
+            })
+        );
+        assert_eq!(
+            bootstrap
+                .port
+                .as_ref()
+                .expect("bootstrap retains its port")
+                .prepared,
+            0
+        );
+        let mut exit = match bootstrap.begin_final_exit() {
+            Ok(exit) => exit,
+            Err(_) => panic!("a deadline-failed bootstrap must enter pre-UI final exit"),
+        };
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure { .. }
+        ));
     }
 
     #[test]
@@ -4787,6 +6231,7 @@ mod tests {
                 first_failure,
                 blocked_windows: 1,
                 leaked_unknown_targets: 0,
+                ..
             } => assert!(matches!(
                 first_failure.as_ref(),
                 LifecycleFinalExitError::Window { error, .. }

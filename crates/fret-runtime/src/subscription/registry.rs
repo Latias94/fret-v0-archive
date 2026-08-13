@@ -193,6 +193,10 @@ impl SubscriptionRegistry {
         }
     }
 
+    pub(crate) fn len(&self) -> usize {
+        self.subscriptions.len()
+    }
+
     #[cfg(test)]
     pub(crate) fn register(
         &mut self,

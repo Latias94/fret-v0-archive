@@ -161,11 +161,21 @@ impl Application {
                 Err(error.into())
             }
             Err(panic) => {
-                subscription.fail_source_for_runtime(
+                let subscription_id = subscription.id();
+                subscription.record_source_failure(
                     SourceFailurePhase::Activation,
                     "the source activator panicked",
                 );
                 self.inner.poison_owner(binding.origin.owner());
+                if let Err(cleanup_panic) = catch_unwind(AssertUnwindSafe(|| {
+                    drop(subscription);
+                    self.inner
+                        .reap_acknowledged_subscription_preserving_activation_failure(
+                            subscription_id,
+                        );
+                })) {
+                    let _ = dispose_panic_payload(cleanup_panic);
+                }
                 // The enclosing Extension activation records either ActivationPanic or the
                 // runtime-owned deadline before this panic reaches transaction cleanup.
                 resume_unwind(panic)

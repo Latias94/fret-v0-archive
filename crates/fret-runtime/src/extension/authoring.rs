@@ -594,6 +594,7 @@ impl ExtensionBuilder {
         if !program.steps.is_empty() {
             extension.set_managed_activation_program(program);
         }
+        extension.mark_managed_builder_artifact();
         Ok(extension)
     }
 }

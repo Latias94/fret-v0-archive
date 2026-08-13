@@ -28,6 +28,13 @@ pub struct Extension {
     pub(crate) manifest: ExtensionManifest,
     pub(crate) contributions: Vec<StagedContribution>,
     pub(crate) managed_activation: Option<StagedManagedActivationProgram>,
+    authoring: ExtensionAuthoring,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ExtensionAuthoring {
+    MaintainerRegistrar,
+    ManagedBuilder,
 }
 
 impl Extension {
@@ -41,6 +48,14 @@ impl Extension {
 
     pub const fn id(&self) -> super::ExtensionId {
         self.manifest.id()
+    }
+
+    pub(crate) const fn is_managed_builder_artifact(&self) -> bool {
+        matches!(self.authoring, ExtensionAuthoring::ManagedBuilder)
+    }
+
+    pub(crate) fn mark_managed_builder_artifact(&mut self) {
+        self.authoring = ExtensionAuthoring::ManagedBuilder;
     }
 
     pub(crate) fn set_managed_activation_program(&mut self, program: ManagedActivationProgram) {
@@ -478,6 +493,7 @@ impl ExtensionRegistrar {
             manifest: self.manifest,
             contributions: self.contributions,
             managed_activation: None,
+            authoring: ExtensionAuthoring::MaintainerRegistrar,
         }
     }
 

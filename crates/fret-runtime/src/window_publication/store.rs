@@ -304,11 +304,46 @@ impl WindowPublicationStore {
         Ok(())
     }
 
-    pub(super) const fn ui_authority_attached(&self) -> bool {
+    pub(crate) const fn ui_authority_attached(&self) -> bool {
         self.ui_authority_attached
     }
 
-    pub(super) fn release_ui_authority(&mut self) {
+    pub(crate) fn managed_window_count(&self) -> usize {
+        self.ui_managed_windows.len()
+    }
+
+    pub(crate) fn publication_count(&self) -> usize {
+        self.publications.len()
+    }
+
+    pub(crate) fn placement_count(&self) -> usize {
+        self.placements.len()
+    }
+
+    pub(crate) fn head_count(&self) -> usize {
+        self.heads.len()
+    }
+
+    pub(crate) fn binding_state(&self) -> (usize, usize, bool) {
+        let forward = self.scope_by_platform_window.len();
+        let reverse = self.platform_window_by_scope.len();
+        let bijective = forward == reverse
+            && self
+                .scope_by_platform_window
+                .iter()
+                .all(|(platform_window, scope)| {
+                    self.platform_window_by_scope.get(scope) == Some(platform_window)
+                })
+            && self
+                .platform_window_by_scope
+                .iter()
+                .all(|(scope, platform_window)| {
+                    self.scope_by_platform_window.get(platform_window) == Some(scope)
+                });
+        (forward, reverse, bijective)
+    }
+
+    pub(crate) fn release_ui_authority(&mut self) {
         self.ui_authority_attached = false;
     }
 

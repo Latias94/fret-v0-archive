@@ -961,6 +961,10 @@ impl TaskRegistry {
         }
     }
 
+    pub(crate) fn len(&self) -> usize {
+        self.tasks.len()
+    }
+
     pub(crate) fn register<T: Send + 'static>(
         &mut self,
         origin: CodeOrigin,

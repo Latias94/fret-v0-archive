@@ -24,7 +24,10 @@ use crate::execution::{
     ASYNC_WORK_CALLBACK_BUDGET, ASYNC_WORK_ITERATION_LIMIT, ApplicationExecutionPorts,
     AsyncWorkCounts, AsyncWorkPoll, AsyncWorkState, DispatcherHandle, FutureSpawnerHandle,
 };
-use crate::extension::{ExtensionLedger, ExtensionRestartReason, ExtensionTransactionLedger};
+use crate::extension::{
+    ExtensionLedger, ExtensionRestartReason, ExtensionTransactionLedger,
+    LifecycleExtensionShutdownReceipt,
+};
 use crate::handler::{
     HandlerCx, HandlerEntry, HandlerError, HandlerFn, HandlerId, HandlerInvocation,
     HandlerMetadata, HandlerProtocolId, HandlerRegistry, HandlerRoute, HandlerTarget,
@@ -55,7 +58,8 @@ use crate::task::{
 use crate::task_group::{QuiescencePoll, QuiescenceProof, TaskGroups};
 use crate::window_publication::{
     RenderAttemptId, WindowPublicationAdmission, WindowPublicationError, WindowPublicationId,
-    WindowPublicationStore, WindowSubscriptionRegistry, WindowUiProductIndex,
+    WindowPublicationStore, WindowSubscriptionLifecycleState, WindowSubscriptionRegistry,
+    WindowUiProductIndex,
 };
 use crate::{CommandId, CommandRegistry};
 
@@ -594,6 +598,95 @@ pub(crate) struct RuntimeInner {
     unwind_first_fault_reservations: RefCell<Vec<UnwindFirstFaultReservationEntry>>,
 }
 
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LifecycleRuntimeShutdownState {
+    pub(crate) window_ui_products: usize,
+    pub(crate) window_publications: usize,
+    pub(crate) window_placements: usize,
+    pub(crate) window_heads: usize,
+    pub(crate) window_binding_forward: usize,
+    pub(crate) window_binding_reverse: usize,
+    pub(crate) window_bindings_bijective: bool,
+    pub(crate) managed_windows: usize,
+    pub(crate) ui_authority_attached: bool,
+    pub(crate) window_subscriptions: WindowSubscriptionLifecycleState,
+    pub(crate) pending_ui_window_shutdown: bool,
+    pub(crate) extension_graph_entries: usize,
+    pub(crate) extension_topology_entries: usize,
+    pub(crate) extension_owner_mappings: usize,
+    pub(crate) extension_capability_sets: usize,
+    pub(crate) extension_sessions: usize,
+    pub(crate) extension_reverse_owner_mappings: usize,
+    pub(crate) extension_transactions: usize,
+    pub(crate) extension_owners: usize,
+    pub(crate) departing_extension_owners: usize,
+    pub(crate) extension_owner_carriers: usize,
+    pub(crate) tasks: usize,
+    pub(crate) subscriptions: usize,
+    pub(crate) pending_owner_reaps: usize,
+}
+
+impl LifecycleRuntimeShutdownState {
+    pub(crate) const fn is_terminal(self) -> bool {
+        self.window_ui_products == 0
+            && self.window_publications == 0
+            && self.window_placements == 0
+            && self.window_heads == 0
+            && self.window_binding_forward == 0
+            && self.window_binding_reverse == 0
+            && self.window_bindings_bijective
+            && self.managed_windows == 0
+            && !self.ui_authority_attached
+            && self.window_subscriptions.is_empty()
+            && !self.pending_ui_window_shutdown
+            && self.extension_graph_entries == 0
+            && self.extension_topology_entries == 0
+            && self.extension_owner_mappings == 0
+            && self.extension_capability_sets == 0
+            && self.extension_sessions == 0
+            && self.extension_reverse_owner_mappings == 0
+            && self.extension_transactions == 0
+            && self.extension_owners == 0
+            && self.departing_extension_owners == 0
+            && self.extension_owner_carriers == 0
+            && self.tasks == 0
+            && self.subscriptions == 0
+            && self.pending_owner_reaps == 0
+    }
+}
+
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LifecycleWindowUiShutdownState {
+    pub(crate) products: usize,
+    pub(crate) publications: usize,
+    pub(crate) placements: usize,
+    pub(crate) heads: usize,
+    pub(crate) binding_forward: usize,
+    pub(crate) binding_reverse: usize,
+    pub(crate) bindings_bijective: bool,
+    pub(crate) managed_windows: usize,
+    pub(crate) ui_authority_attached: bool,
+    pub(crate) window_subscriptions: WindowSubscriptionLifecycleState,
+    pub(crate) pending_ui_window_shutdown: bool,
+}
+
+impl LifecycleWindowUiShutdownState {
+    pub(crate) const fn has_empty_ui_state(self) -> bool {
+        self.products == 0
+            && self.publications == 0
+            && self.placements == 0
+            && self.heads == 0
+            && self.binding_forward == 0
+            && self.binding_reverse == 0
+            && self.bindings_bijective
+            && self.managed_windows == 0
+            && self.window_subscriptions.is_empty()
+            && !self.pending_ui_window_shutdown
+    }
+}
+
 pub(crate) struct ExtensionCloseGuard {
     runtime: Weak<RuntimeInner>,
     opening_owners: Vec<OwnerId>,
@@ -607,6 +700,19 @@ impl ExtensionCloseGuard {
         opening_owners: Vec<OwnerId>,
     ) -> Result<Self, RuntimeEntryError> {
         runtime.begin_extension_close()?;
+        Ok(Self {
+            runtime: Rc::downgrade(&runtime),
+            opening_owners,
+            abandonment_reason: ExtensionRestartReason::CommitPanic,
+            armed: true,
+        })
+    }
+
+    fn begin_final_exit(
+        runtime: Rc<RuntimeInner>,
+        opening_owners: Vec<OwnerId>,
+    ) -> Result<Self, RuntimeEntryError> {
+        runtime.require_lifecycle_final_exit()?;
         Ok(Self {
             runtime: Rc::downgrade(&runtime),
             opening_owners,
@@ -850,6 +956,13 @@ impl Application {
         ExtensionCloseGuard::begin(Rc::clone(self.inner.runtime()), opening_owners)
     }
 
+    pub(crate) fn begin_final_exit_extension_close_guard(
+        &self,
+        opening_owners: Vec<OwnerId>,
+    ) -> Result<ExtensionCloseGuard, RuntimeEntryError> {
+        ExtensionCloseGuard::begin_final_exit(Rc::clone(self.inner.runtime()), opening_owners)
+    }
+
     pub(crate) fn first_executing_owner_outside(
         &self,
         excluded_roots: &[OwnerId],
@@ -904,6 +1017,23 @@ impl Application {
         owner: OwnerId,
     ) -> Result<(), OwnerError> {
         self.inner.begin_owner_recovery_close(owner)
+    }
+
+    pub(crate) fn begin_final_exit_owner_close_internal(
+        &mut self,
+        owner: OwnerId,
+    ) -> Result<(), OwnerError> {
+        self.inner
+            .require_lifecycle_final_exit()
+            .expect("final-exit owner cleanup requires the permanent FinalExit gate");
+        let owners = self
+            .inner
+            .owners
+            .borrow_mut()
+            .begin_final_exit_close_subtree(owner)?;
+        self.inner.entities.borrow_mut().fence_owners(&owners);
+        self.inner.begin_async_owner_close(&owners);
+        Ok(())
     }
 
     pub(crate) fn poll_owner_quiescence_internal(
@@ -1406,6 +1536,92 @@ impl Application {
 
     pub(crate) fn begin_lifecycle_final_exit(&self) -> LifecycleFinalExitGateState {
         self.inner.begin_lifecycle_final_exit()
+    }
+
+    pub(crate) fn try_lifecycle_runtime_shutdown_state(
+        &self,
+        receipt: &LifecycleExtensionShutdownReceipt,
+    ) -> Option<LifecycleRuntimeShutdownState> {
+        let extensions = self.inner.extensions.try_borrow().ok()?;
+        let extension_ledger = extensions.lifecycle_shutdown_state();
+        let census = self.inner.census.try_borrow().ok()?;
+        let owners = self.inner.owners.try_borrow().ok()?;
+        let window_ui_products = self.inner.window_ui_products.try_borrow().ok()?;
+        let window_publications = self.inner.window_publications.try_borrow().ok()?;
+        let window_subscriptions = self.inner.window_subscriptions.try_borrow().ok()?;
+        let extension_transactions = self.inner.extension_transactions.try_borrow().ok()?;
+        let tasks = self.inner.tasks.try_borrow().ok()?;
+        let subscriptions = self.inner.subscriptions.try_borrow().ok()?;
+        let pending_owner_reaps = self.inner.pending_owner_reaps.try_borrow().ok()?;
+        let departing_extension_owners = receipt
+            .departing_owners()
+            .iter()
+            .filter(|owner| owners.state(**owner).is_ok())
+            .count();
+        let extension_owner_carriers = receipt
+            .departing_owners()
+            .iter()
+            .filter(|owner| census.has_owner(**owner))
+            .count();
+        let (window_binding_forward, window_binding_reverse, window_bindings_bijective) =
+            window_publications.binding_state();
+        Some(LifecycleRuntimeShutdownState {
+            window_ui_products: window_ui_products.len(),
+            window_publications: window_publications.publication_count(),
+            window_placements: window_publications.placement_count(),
+            window_heads: window_publications.head_count(),
+            window_binding_forward,
+            window_binding_reverse,
+            window_bindings_bijective,
+            managed_windows: window_publications.managed_window_count(),
+            ui_authority_attached: window_publications.ui_authority_attached(),
+            window_subscriptions: window_subscriptions.lifecycle_shutdown_state(),
+            pending_ui_window_shutdown: self.pending_ui_window_shutdown.is_some(),
+            extension_graph_entries: extension_ledger.graph_extensions,
+            extension_topology_entries: extension_ledger.topology_entries,
+            extension_owner_mappings: extension_ledger.owner_mappings,
+            extension_capability_sets: extension_ledger.activated_capability_sets,
+            extension_sessions: extension_ledger.sessions,
+            extension_reverse_owner_mappings: extension_ledger.reverse_owner_mappings,
+            extension_transactions: extension_transactions.len(),
+            extension_owners: owners.count_kind(OwnerKind::Extension),
+            departing_extension_owners,
+            extension_owner_carriers,
+            tasks: tasks.len(),
+            subscriptions: subscriptions.len(),
+            pending_owner_reaps: pending_owner_reaps.len(),
+        })
+    }
+
+    pub(crate) fn try_lifecycle_window_ui_state(&self) -> Option<LifecycleWindowUiShutdownState> {
+        let products = self.inner.window_ui_products.try_borrow().ok()?.len();
+        let publications = self.inner.window_publications.try_borrow().ok()?;
+        let subscriptions = self.inner.window_subscriptions.try_borrow().ok()?;
+        let (binding_forward, binding_reverse, bindings_bijective) = publications.binding_state();
+        Some(LifecycleWindowUiShutdownState {
+            products,
+            publications: publications.publication_count(),
+            placements: publications.placement_count(),
+            heads: publications.head_count(),
+            binding_forward,
+            binding_reverse,
+            bindings_bijective,
+            managed_windows: publications.managed_window_count(),
+            ui_authority_attached: publications.ui_authority_attached(),
+            window_subscriptions: subscriptions.lifecycle_shutdown_state(),
+            pending_ui_window_shutdown: self.pending_ui_window_shutdown.is_some(),
+        })
+    }
+
+    pub(crate) fn lifecycle_owner_subtrees_postorder(
+        &self,
+        roots: &[OwnerId],
+    ) -> Result<Vec<OwnerId>, OwnerError> {
+        self.inner.owners.borrow().subtrees_postorder(roots)
+    }
+
+    pub(crate) fn lifecycle_extension_owner_count(&self) -> usize {
+        self.inner.owners.borrow().count_kind(OwnerKind::Extension)
     }
 
     pub(crate) fn try_new_entity_from_update<T: 'static>(
@@ -2158,6 +2374,11 @@ impl Application {
         self.inner.quiescence_timeout.set(timeout);
     }
 
+    #[cfg(test)]
+    pub(crate) fn expire_owner_quiescence_now_for_test(&self, owner: OwnerId) {
+        self.inner.task_groups.borrow_mut().expire_owner_now(owner);
+    }
+
     /// Return the next finite runtime teardown deadline that a host must schedule.
     pub fn next_quiescence_deadline(&self) -> Option<Instant> {
         let async_deadline = self.inner.task_groups.borrow().next_deadline();
@@ -2711,6 +2932,18 @@ impl RuntimeInner {
     }
 
     #[cfg(test)]
+    pub(crate) fn release_ui_authority_for_test(&self) {
+        self.window_publications.borrow_mut().release_ui_authority();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn inject_window_subscription_ready_residue_for_test(&self, window: ScopeId) {
+        self.window_subscriptions
+            .borrow()
+            .inject_ready_residue_for_test(window);
+    }
+
+    #[cfg(test)]
     pub(crate) fn lifecycle_entity_allocation_counts_for_test(&self) -> (usize, usize, usize) {
         (
             self.owners.borrow().count_kind(OwnerKind::Entity),
@@ -2928,6 +3161,21 @@ impl RuntimeInner {
             RuntimeGate::RestartPending(reason) => Err(RuntimeEntryError::RestartPending {
                 reason: reason.clone(),
             }),
+        }
+    }
+
+    fn require_lifecycle_final_exit(&self) -> Result<(), RuntimeEntryError> {
+        if !self.lifecycle_final_exit_requested.get() {
+            panic!("lifecycle-owned Extension shutdown requires the permanent final-exit latch");
+        }
+        match &*self.runtime_gate.borrow() {
+            RuntimeGate::FinalExit => Ok(()),
+            RuntimeGate::Open | RuntimeGate::ExtensionClosing => {
+                panic!("lifecycle-owned Extension shutdown requires the FinalExit gate")
+            }
+            RuntimeGate::RestartPending(_) => {
+                panic!("the permanent final-exit latch must keep the runtime gate in FinalExit")
+            }
         }
     }
 

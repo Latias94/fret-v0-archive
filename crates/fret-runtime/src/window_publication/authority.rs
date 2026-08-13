@@ -1583,6 +1583,8 @@ pub struct WindowUiAuthority {
 pub(super) struct WindowUiAuthorityLease {
     pub(super) anchor: ApplicationLifetimeAnchor,
     pub(super) active: bool,
+    #[cfg(test)]
+    pub(super) skip_runtime_release_on_drop: bool,
 }
 
 pub(super) struct WindowUiRetentionRegistration {
@@ -1759,6 +1761,14 @@ pub enum WindowUiRetirementFinish {
 }
 
 impl WindowUiAuthority {
+    #[cfg(test)]
+    pub(crate) fn skip_runtime_release_on_drop_for_test(&mut self) {
+        self.lease
+            .as_mut()
+            .expect("an active test authority retains its lease")
+            .skip_runtime_release_on_drop = true;
+    }
+
     pub fn validate(&self, app: &Application) -> Result<(), WindowPublicationError> {
         let lease = self
             .lease
@@ -2535,6 +2545,10 @@ impl std::fmt::Debug for WindowUiAuthority {
 impl Drop for WindowUiAuthorityLease {
     fn drop(&mut self) {
         if std::mem::replace(&mut self.active, false) {
+            #[cfg(test)]
+            if self.skip_runtime_release_on_drop {
+                return;
+            }
             self.anchor
                 .runtime()
                 .release_or_abandon_window_ui_authority();
