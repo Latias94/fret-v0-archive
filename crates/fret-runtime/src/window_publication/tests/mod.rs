@@ -39,6 +39,12 @@ const WINDOW_DROP_PROBE: Resource<WindowDropProbe> = Resource::transient(
     ResourceScopes::WINDOW,
 );
 
+const INITIAL_BATCH_RESOURCE: Resource<u64> = Resource::transient(
+    ResourceId::from_u128(0x3444_0006),
+    "tests.initial-window-batch-resource",
+    ResourceScopes::WINDOW,
+);
+
 struct WindowDropProbe {
     observed_unregisters: Rc<Cell<Option<usize>>>,
     unregisters: Arc<AtomicUsize>,
@@ -519,6 +525,19 @@ fn window(app: &mut Application) -> ScopeId {
         .create_window_scope(ScopeKey::from_u128(0x3444_0001), "window", None)
         .unwrap();
     app.bind_platform_window(test_platform_window(), scope)
+        .unwrap();
+    scope
+}
+
+fn window_with_raw(app: &mut Application, raw: u64) -> ScopeId {
+    let scope = app
+        .create_window_scope(
+            ScopeKey::from_u128(u128::from(raw)),
+            format!("window-{raw}"),
+            None,
+        )
+        .unwrap();
+    app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(raw)), scope)
         .unwrap();
     scope
 }

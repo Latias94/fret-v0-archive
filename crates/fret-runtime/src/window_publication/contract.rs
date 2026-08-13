@@ -226,6 +226,14 @@ pub enum WindowPublicationError {
     PublicationCapacity { publication: WindowPublicationId },
     #[error("publication {publication:?} is no longer prepared")]
     PublicationNotPrepared { publication: WindowPublicationId },
+    #[error("fresh Window publication batch members do not form one exact unique set")]
+    #[doc(hidden)]
+    FreshWindowPublicationBatchMismatch,
+    #[error(
+        "initial Window publication {publication:?} has source activations without batch admission"
+    )]
+    #[doc(hidden)]
+    InitialWindowPublicationBatchSourcesUnadmitted { publication: WindowPublicationId },
     #[error("Window {window:?} already has an inactive prepared publication")]
     PreparedPublicationExists { window: ScopeId },
     #[error("placement {placement:?} belongs to a different Window")]

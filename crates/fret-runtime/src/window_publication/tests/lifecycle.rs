@@ -1,4 +1,9 @@
 use super::*;
+use crate::entity::EntityReclaim;
+use crate::window_publication::transaction::{
+    InitialWindowPublicationBatchCommitOutcome, PreparedInitialWindowPublication,
+    PreparedInitialWindowPublicationBatch,
+};
 use crate::window_publication::{
     WindowPublicationDraft, WindowPublicationFrameScope, WindowPublicationPostCommit,
     WindowUiAuthority, WindowUiRetirementFinish,
@@ -13,6 +18,813 @@ fn bound_publication_frame(
     app.bind_window_publication_frame_scope(authority, draft, &mut frame)
         .unwrap();
     frame
+}
+
+fn prepared_initial_window_candidate<R: 'static>(
+    app: &mut Application,
+    authority: &WindowUiAuthority,
+    window: ScopeId,
+    value: R,
+) -> PreparedInitialWindowPublication<R> {
+    let (root, _) = app.new_lifecycle_root_entity(value).unwrap();
+    let draft = app.begin_window_publication(authority, window).unwrap();
+    let (root_placement, attempt) = app.begin_initial_window_root_render(&draft, &root).unwrap();
+    let prepared = app
+        .prepare_window_publication(authority, draft, vec![attempt.seal()])
+        .unwrap();
+    // SAFETY: these runtime-only tests retain no sibling UI product or source activator.
+    unsafe {
+        prepared
+            .into_initial_window_batch_candidate(root, root_placement)
+            .unwrap_or_else(|_| panic!("the runtime-only candidate must enter its initial batch"))
+    }
+}
+
+fn prepared_initial_window_candidate_with_entity_dependency<T: 'static>(
+    app: &mut Application,
+    authority: &WindowUiAuthority,
+    window: ScopeId,
+    value: u64,
+    dependency: &crate::entity::Entity<T>,
+) -> PreparedInitialWindowPublication<u64> {
+    let (root, _) = app.new_lifecycle_root_entity(value).unwrap();
+    let draft = app.begin_window_publication(authority, window).unwrap();
+    let (root_placement, mut attempt) =
+        app.begin_initial_window_root_render(&draft, &root).unwrap();
+    attempt.read_entity(dependency, |_| ()).unwrap();
+    let prepared = app
+        .prepare_window_publication(authority, draft, vec![attempt.seal()])
+        .unwrap();
+    // SAFETY: these runtime-only tests retain no sibling UI product or source activator.
+    unsafe {
+        prepared
+            .into_initial_window_batch_candidate(root, root_placement)
+            .unwrap_or_else(|_| panic!("the runtime-only candidate must enter its initial batch"))
+    }
+}
+
+fn prepared_initial_window_candidate_with_resource_dependency(
+    app: &mut Application,
+    authority: &WindowUiAuthority,
+    window: ScopeId,
+    value: u64,
+) -> PreparedInitialWindowPublication<u64> {
+    let (root, _) = app.new_lifecycle_root_entity(value).unwrap();
+    let draft = app.begin_window_publication(authority, window).unwrap();
+    let (root_placement, mut attempt) =
+        app.begin_initial_window_root_render(&draft, &root).unwrap();
+    assert_eq!(
+        attempt
+            .read_resource(INITIAL_BATCH_RESOURCE, |value| *value)
+            .unwrap(),
+        1
+    );
+    let prepared = app
+        .prepare_window_publication(authority, draft, vec![attempt.seal()])
+        .unwrap();
+    // SAFETY: these runtime-only tests retain no sibling UI product or source activator.
+    unsafe {
+        prepared
+            .into_initial_window_batch_candidate(root, root_placement)
+            .unwrap_or_else(|_| panic!("the runtime-only candidate must enter its initial batch"))
+    }
+}
+
+struct InitialBatchDropProbe(Rc<Cell<usize>>);
+
+impl Drop for InitialBatchDropProbe {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() + 1);
+    }
+}
+
+struct InitialBatchHeadVisibilityProbe {
+    runtime: Weak<RuntimeInner>,
+    first_window: ScopeId,
+    first_publication: WindowPublicationId,
+    second_window: ScopeId,
+    second_publication: WindowPublicationId,
+    observed: Rc<Cell<Option<bool>>>,
+    request_recovery: bool,
+}
+
+impl Drop for InitialBatchHeadVisibilityProbe {
+    fn drop(&mut self) {
+        let runtime = self.runtime.upgrade();
+        let visible = runtime.as_ref().is_some_and(|runtime| {
+            let store = runtime.window_publications.borrow();
+            store.head(self.first_window) == Some(self.first_publication)
+                && store.head(self.second_window) == Some(self.second_publication)
+        });
+        self.observed.set(Some(visible));
+        if self.request_recovery
+            && let Some(runtime) = runtime
+        {
+            runtime.request_restart_no_unwind(
+                crate::restart::RuntimeRestartReason::UiPlacementWorkFailed,
+            );
+        }
+    }
+}
+
+fn reclaim_initial_roots(
+    app: &mut Application,
+    roots: Vec<crate::entity::Entity<u64>>,
+) -> Vec<u64> {
+    roots
+        .into_iter()
+        .map(|root| match app.reclaim_initial_entity(root) {
+            EntityReclaim::Returned(value) => value,
+            EntityReclaim::RecoveryRequired { .. } | EntityReclaim::StillOwned { .. } => {
+                panic!("a clean unpublished root must be reclaimable")
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn initial_window_batch_publishes_all_fresh_heads_at_one_boundary() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let first_window = window_with_raw(&mut app, 0x3444_0101);
+    let second_window = window_with_raw(&mut app, 0x3444_0102);
+    let first = prepared_initial_window_candidate(&mut app, &authority, first_window, 11);
+    let second = prepared_initial_window_candidate(&mut app, &authority, second_window, 22);
+    let first_publication = first.id();
+    let second_publication = second.id();
+    assert_eq!(first.window_scope(), first_window);
+    assert_eq!(second.window_scope(), second_window);
+
+    assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+    assert_eq!(app.window_publication_head(second_window).unwrap(), None);
+    let batch = match PreparedInitialWindowPublicationBatch::new(first, vec![second]) {
+        Ok(batch) => batch,
+        Err(rejected) => panic!("initial batch rejected: {}", rejected.reason()),
+    };
+    assert_eq!(batch.members().len(), 2);
+    let accepted = match batch.reserve_head_commit(&app, &authority) {
+        Ok(commit) => match commit.publish_and_accept() {
+            InitialWindowPublicationBatchCommitOutcome::Accepted(accepted) => accepted,
+            InitialWindowPublicationBatchCommitOutcome::Rejected(rejected) => {
+                panic!("initial batch commit rejected: {}", rejected.reason())
+            }
+            InitialWindowPublicationBatchCommitOutcome::RecoveryRequired(_) => {
+                panic!("initial batch commit unexpectedly required recovery")
+            }
+        },
+        Err(rejected) => panic!("initial batch reservation rejected: {}", rejected.reason()),
+    };
+    assert_eq!(
+        app.window_publication_head(first_window).unwrap(),
+        Some(first_publication)
+    );
+    assert_eq!(
+        app.window_publication_head(second_window).unwrap(),
+        Some(second_publication)
+    );
+
+    let roots = accepted
+        .into_members()
+        .into_iter()
+        .map(|member| member.into_parts().2)
+        .collect::<Vec<_>>();
+    app.shutdown_ui_managed_window_scopes(&authority, &[first_window, second_window])
+        .unwrap();
+    drop(roots);
+    assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn dropping_a_reserved_initial_window_batch_keeps_every_head_hidden() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let first_window = window_with_raw(&mut app, 0x3444_0103);
+    let second_window = window_with_raw(&mut app, 0x3444_0104);
+    let drops = Rc::new(Cell::new(0));
+    let first = prepared_initial_window_candidate(
+        &mut app,
+        &authority,
+        first_window,
+        InitialBatchDropProbe(drops.clone()),
+    );
+    let second = prepared_initial_window_candidate(
+        &mut app,
+        &authority,
+        second_window,
+        InitialBatchDropProbe(drops.clone()),
+    );
+    let first_publication = first.id();
+    let second_publication = second.id();
+    let batch = PreparedInitialWindowPublicationBatch::new(first, vec![second])
+        .unwrap_or_else(|rejected| panic!("initial batch rejected: {}", rejected.reason()));
+    let commit = batch
+        .reserve_head_commit(&app, &authority)
+        .unwrap_or_else(|rejected| {
+            panic!("initial batch reservation rejected: {}", rejected.reason())
+        });
+
+    drop(commit);
+
+    assert_eq!(drops.get(), 0);
+    assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+    assert_eq!(app.window_publication_head(second_window).unwrap(), None);
+    assert!(
+        !app.runtime()
+            .window_publications
+            .borrow()
+            .contains_publication(first_publication)
+    );
+    assert!(
+        !app.runtime()
+            .window_publications
+            .borrow()
+            .contains_publication(second_publication)
+    );
+    let managed = authority.managed_window_scopes(&app).unwrap();
+    assert_eq!(managed.len(), 2);
+    assert!(managed.contains(&first_window));
+    assert!(managed.contains(&second_window));
+    assert_eq!(
+        app.restart_reason(),
+        Some(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+}
+
+#[test]
+fn dropping_an_accepted_initial_window_batch_keeps_every_head_visible() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let first_window = window_with_raw(&mut app, 0x3444_0105);
+    let second_window = window_with_raw(&mut app, 0x3444_0106);
+    let drops = Rc::new(Cell::new(0));
+    let first = prepared_initial_window_candidate(
+        &mut app,
+        &authority,
+        first_window,
+        InitialBatchDropProbe(drops.clone()),
+    );
+    let second = prepared_initial_window_candidate(
+        &mut app,
+        &authority,
+        second_window,
+        InitialBatchDropProbe(drops.clone()),
+    );
+    let first_publication = first.id();
+    let second_publication = second.id();
+    let batch = PreparedInitialWindowPublicationBatch::new(first, vec![second])
+        .unwrap_or_else(|rejected| panic!("initial batch rejected: {}", rejected.reason()));
+    let accepted = match batch
+        .reserve_head_commit(&app, &authority)
+        .unwrap_or_else(|rejected| {
+            panic!("initial batch reservation rejected: {}", rejected.reason())
+        })
+        .publish_and_accept()
+    {
+        InitialWindowPublicationBatchCommitOutcome::Accepted(accepted) => accepted,
+        InitialWindowPublicationBatchCommitOutcome::Rejected(rejected) => {
+            panic!("initial batch commit rejected: {}", rejected.reason())
+        }
+        InitialWindowPublicationBatchCommitOutcome::RecoveryRequired(_) => {
+            panic!("initial batch commit unexpectedly required recovery")
+        }
+    };
+
+    drop(accepted);
+
+    assert_eq!(drops.get(), 0);
+    assert_eq!(
+        app.window_publication_head(first_window).unwrap(),
+        Some(first_publication)
+    );
+    assert_eq!(
+        app.window_publication_head(second_window).unwrap(),
+        Some(second_publication)
+    );
+    assert_eq!(
+        app.restart_reason(),
+        Some(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+}
+
+#[test]
+fn final_initial_window_batch_admission_rejects_without_publishing() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let first_window = window_with_raw(&mut app, 0x3444_0107);
+    let second_window = window_with_raw(&mut app, 0x3444_0108);
+    let drops = Rc::new(Cell::new(0));
+    let first = prepared_initial_window_candidate(
+        &mut app,
+        &authority,
+        first_window,
+        InitialBatchDropProbe(drops.clone()),
+    );
+    let second = prepared_initial_window_candidate(
+        &mut app,
+        &authority,
+        second_window,
+        InitialBatchDropProbe(drops.clone()),
+    );
+    let batch = PreparedInitialWindowPublicationBatch::new(first, vec![second])
+        .unwrap_or_else(|rejected| panic!("initial batch rejected: {}", rejected.reason()));
+    let commit = batch
+        .reserve_head_commit(&app, &authority)
+        .unwrap_or_else(|rejected| {
+            panic!("initial batch reservation rejected: {}", rejected.reason())
+        });
+    app.runtime()
+        .request_restart_no_unwind(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
+    let rejected = match commit.publish_and_accept() {
+        InitialWindowPublicationBatchCommitOutcome::Rejected(rejected) => rejected,
+        InitialWindowPublicationBatchCommitOutcome::Accepted(_) => {
+            panic!("closed runtime admission must not publish the initial Window batch")
+        }
+        InitialWindowPublicationBatchCommitOutcome::RecoveryRequired(_) => {
+            panic!("runtime admission closed before the head commit")
+        }
+    };
+
+    drop(rejected);
+
+    assert_eq!(drops.get(), 0);
+    assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+    assert_eq!(app.window_publication_head(second_window).unwrap(), None);
+    assert_eq!(
+        app.restart_reason(),
+        Some(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+}
+
+#[test]
+fn initial_window_batch_revalidates_root_revision_before_reserving_heads() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let first_window = window_with_raw(&mut app, 0x3444_0161);
+    let second_window = window_with_raw(&mut app, 0x3444_0162);
+    let first = prepared_initial_window_candidate(&mut app, &authority, first_window, 71_u64);
+    let changed_root = first.root().clone();
+    let changed_entity = changed_root.id();
+    changed_root
+        .update(&mut app, |value, _| *value = 72)
+        .unwrap();
+    drop(changed_root);
+    let second = prepared_initial_window_candidate(&mut app, &authority, second_window, 82_u64);
+    let batch = PreparedInitialWindowPublicationBatch::new(first, vec![second])
+        .unwrap_or_else(|rejected| panic!("initial batch rejected: {}", rejected.reason()));
+    let rejected = match batch.reserve_head_commit(&app, &authority) {
+        Ok(_) => panic!("a stale root render snapshot must reject the complete batch"),
+        Err(rejected) => rejected,
+    };
+
+    assert!(matches!(
+        rejected.reason(),
+        WindowPublicationError::EntityRevisionChanged { entity, .. }
+            if *entity == changed_entity
+    ));
+    assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+    assert_eq!(app.window_publication_head(second_window).unwrap(), None);
+    let (_, roots) = rejected.abort().unwrap();
+    assert_eq!(reclaim_initial_roots(&mut app, roots), vec![72, 82]);
+    assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn initial_window_batch_revalidates_entity_dependencies_before_reserving_heads() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let first_window = window_with_raw(&mut app, 0x3444_0171);
+    let second_window = window_with_raw(&mut app, 0x3444_0172);
+    let dependency = app.new_entity(1_u64).unwrap();
+    let dependency_id = dependency.id();
+    let first = prepared_initial_window_candidate_with_entity_dependency(
+        &mut app,
+        &authority,
+        first_window,
+        91,
+        &dependency,
+    );
+    dependency.update(&mut app, |value, _| *value = 2).unwrap();
+    let second = prepared_initial_window_candidate(&mut app, &authority, second_window, 92_u64);
+    let batch = PreparedInitialWindowPublicationBatch::new(first, vec![second])
+        .unwrap_or_else(|rejected| panic!("initial batch rejected: {}", rejected.reason()));
+    let rejected = match batch.reserve_head_commit(&app, &authority) {
+        Ok(_) => panic!("a stale Entity dependency must reject the complete batch"),
+        Err(rejected) => rejected,
+    };
+
+    assert!(matches!(
+        rejected.reason(),
+        WindowPublicationError::EntityRevisionChanged { entity, .. }
+            if *entity == dependency_id
+    ));
+    assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+    assert_eq!(app.window_publication_head(second_window).unwrap(), None);
+    let (_, roots) = rejected.abort().unwrap();
+    assert_eq!(reclaim_initial_roots(&mut app, roots), vec![91, 92]);
+    assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn initial_window_batch_rejects_a_released_entity_dependency_kept_only_by_its_render_pin() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let first_window = window_with_raw(&mut app, 0x3444_0173);
+    let second_window = window_with_raw(&mut app, 0x3444_0174);
+    let dependency = app.new_entity(1_u64).unwrap();
+    let dependency_id = dependency.id();
+    let first = prepared_initial_window_candidate_with_entity_dependency(
+        &mut app,
+        &authority,
+        first_window,
+        93,
+        &dependency,
+    );
+    drop(dependency);
+    let second = prepared_initial_window_candidate(&mut app, &authority, second_window, 94_u64);
+    let batch = PreparedInitialWindowPublicationBatch::new(first, vec![second])
+        .unwrap_or_else(|rejected| panic!("initial batch rejected: {}", rejected.reason()));
+    let rejected = match batch.reserve_head_commit(&app, &authority) {
+        Ok(_) => panic!("a render pin must not authenticate a released Entity dependency"),
+        Err(rejected) => rejected,
+    };
+
+    assert!(matches!(
+        rejected.reason(),
+        WindowPublicationError::Entity(crate::entity::EntityError::Stale { entity })
+            if *entity == dependency_id
+    ));
+    assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+    assert_eq!(app.window_publication_head(second_window).unwrap(), None);
+    let (_, roots) = rejected.abort().unwrap();
+    assert_eq!(reclaim_initial_roots(&mut app, roots), vec![93, 94]);
+    assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn initial_window_batch_revalidates_resource_dependencies_before_reserving_heads() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let first_window = window_with_raw(&mut app, 0x3444_0181);
+    let second_window = window_with_raw(&mut app, 0x3444_0182);
+    let _resource = app
+        .provide_resource(first_window, INITIAL_BATCH_RESOURCE, 1_u64)
+        .unwrap();
+    let first = prepared_initial_window_candidate_with_resource_dependency(
+        &mut app,
+        &authority,
+        first_window,
+        101,
+    );
+    app.update_resource(first_window, INITIAL_BATCH_RESOURCE, |value, _| {
+        *value = 2;
+    })
+    .unwrap();
+    let second = prepared_initial_window_candidate(&mut app, &authority, second_window, 102_u64);
+    let batch = PreparedInitialWindowPublicationBatch::new(first, vec![second])
+        .unwrap_or_else(|rejected| panic!("initial batch rejected: {}", rejected.reason()));
+    let rejected = match batch.reserve_head_commit(&app, &authority) {
+        Ok(_) => panic!("a stale Resource dependency must reject the complete batch"),
+        Err(rejected) => rejected,
+    };
+
+    assert!(matches!(
+        rejected.reason(),
+        WindowPublicationError::ResourceDependencyChanged { .. }
+    ));
+    assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+    assert_eq!(app.window_publication_head(second_window).unwrap(), None);
+    let (_, roots) = rejected.abort().unwrap();
+    assert_eq!(reclaim_initial_roots(&mut app, roots), vec![101, 102]);
+    assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn initial_window_batch_revalidates_window_scope_resolution_before_reserving_heads() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let first_window = window_with_raw(&mut app, 0x3444_0191);
+    let second_window = window_with_raw(&mut app, 0x3444_0192);
+    let workspace = app
+        .create_workspace_scope(ScopeKey::from_u128(0x3444_0193), "batch-workspace")
+        .unwrap();
+    let first = prepared_initial_window_candidate(&mut app, &authority, first_window, 111_u64);
+    app.reattach_window_scope(first_window, Some(workspace))
+        .unwrap();
+    let second = prepared_initial_window_candidate(&mut app, &authority, second_window, 112_u64);
+    let batch = PreparedInitialWindowPublicationBatch::new(first, vec![second])
+        .unwrap_or_else(|rejected| panic!("initial batch rejected: {}", rejected.reason()));
+    let rejected = match batch.reserve_head_commit(&app, &authority) {
+        Ok(_) => panic!("a stale Window scope resolution must reject the complete batch"),
+        Err(rejected) => rejected,
+    };
+
+    assert!(matches!(
+        rejected.reason(),
+        WindowPublicationError::ScopeResolutionChanged { .. }
+    ));
+    assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+    assert_eq!(app.window_publication_head(second_window).unwrap(), None);
+    let (_, roots) = rejected.abort().unwrap();
+    assert_eq!(reclaim_initial_roots(&mut app, roots), vec![111, 112]);
+    assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn initial_window_batch_runs_pending_owner_reaper_only_after_all_heads_are_visible() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let first_window = window_with_raw(&mut app, 0x3444_01a1);
+    let second_window = window_with_raw(&mut app, 0x3444_01a2);
+    let first = prepared_initial_window_candidate(&mut app, &authority, first_window, 121_u64);
+    let second = prepared_initial_window_candidate(&mut app, &authority, second_window, 122_u64);
+    let first_publication = first.id();
+    let second_publication = second.id();
+    let observed = Rc::new(Cell::new(None));
+    let pending_entity = app
+        .new_entity(InitialBatchHeadVisibilityProbe {
+            runtime: Rc::downgrade(app.runtime()),
+            first_window,
+            first_publication,
+            second_window,
+            second_publication,
+            observed: observed.clone(),
+            request_recovery: false,
+        })
+        .unwrap();
+    let pending_origin = app.entity_origin(pending_entity.id()).unwrap();
+    let blocker = app
+        .begin_frame(pending_origin, "initial batch pending owner reaper blocker")
+        .unwrap();
+    drop(pending_entity);
+    let (_, blocker_carrier) = blocker.into_registered_carrier_for_test();
+    assert_eq!(
+        app.owner_state(pending_origin.owner()),
+        Ok(OwnerState::Closing)
+    );
+    let batch = PreparedInitialWindowPublicationBatch::new(first, vec![second])
+        .unwrap_or_else(|rejected| panic!("initial batch rejected: {}", rejected.reason()));
+    let commit = batch
+        .reserve_head_commit(&app, &authority)
+        .unwrap_or_else(|rejected| {
+            panic!("initial batch reservation rejected: {}", rejected.reason())
+        });
+
+    app.runtime().unregister_carrier(blocker_carrier).unwrap();
+    assert_eq!(observed.get(), None);
+    let accepted = match commit.publish_and_accept() {
+        InitialWindowPublicationBatchCommitOutcome::Accepted(accepted) => accepted,
+        InitialWindowPublicationBatchCommitOutcome::Rejected(rejected) => {
+            panic!("initial batch commit rejected: {}", rejected.reason())
+        }
+        InitialWindowPublicationBatchCommitOutcome::RecoveryRequired(_) => {
+            panic!("clean owner reaping unexpectedly required recovery")
+        }
+    };
+
+    assert_eq!(observed.get(), Some(true));
+    let roots = accepted
+        .into_members()
+        .into_iter()
+        .map(|member| member.into_parts().2)
+        .collect::<Vec<_>>();
+    app.shutdown_ui_managed_window_scopes(&authority, &[first_window, second_window])
+        .unwrap();
+    drop(roots);
+    assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn postcommit_owner_reaper_fault_keeps_all_heads_visible_and_returns_recovery_custody() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let first_window = window_with_raw(&mut app, 0x3444_01b1);
+    let second_window = window_with_raw(&mut app, 0x3444_01b2);
+    let first = prepared_initial_window_candidate(&mut app, &authority, first_window, 131_u64);
+    let second = prepared_initial_window_candidate(&mut app, &authority, second_window, 132_u64);
+    let first_publication = first.id();
+    let second_publication = second.id();
+    let observed = Rc::new(Cell::new(None));
+    let pending_entity = app
+        .new_entity(InitialBatchHeadVisibilityProbe {
+            runtime: Rc::downgrade(app.runtime()),
+            first_window,
+            first_publication,
+            second_window,
+            second_publication,
+            observed: observed.clone(),
+            request_recovery: true,
+        })
+        .unwrap();
+    let pending_origin = app.entity_origin(pending_entity.id()).unwrap();
+    let blocker = app
+        .begin_frame(
+            pending_origin,
+            "initial batch faulting owner reaper blocker",
+        )
+        .unwrap();
+    drop(pending_entity);
+    let (_, blocker_carrier) = blocker.into_registered_carrier_for_test();
+    assert_eq!(
+        app.owner_state(pending_origin.owner()),
+        Ok(OwnerState::Closing)
+    );
+    let batch = PreparedInitialWindowPublicationBatch::new(first, vec![second])
+        .unwrap_or_else(|rejected| panic!("initial batch rejected: {}", rejected.reason()));
+    let commit = batch
+        .reserve_head_commit(&app, &authority)
+        .unwrap_or_else(|rejected| {
+            panic!("initial batch reservation rejected: {}", rejected.reason())
+        });
+
+    app.runtime().unregister_carrier(blocker_carrier).unwrap();
+    let recovery = match commit.publish_and_accept() {
+        InitialWindowPublicationBatchCommitOutcome::RecoveryRequired(recovery) => recovery,
+        InitialWindowPublicationBatchCommitOutcome::Rejected(rejected) => {
+            panic!(
+                "postcommit recovery was rejected before visibility: {}",
+                rejected.reason()
+            )
+        }
+        InitialWindowPublicationBatchCommitOutcome::Accepted(_) => {
+            panic!("a reaper restart must return committed recovery custody")
+        }
+    };
+
+    assert_eq!(observed.get(), Some(true));
+    assert_eq!(
+        app.window_publication_head(first_window).unwrap(),
+        Some(first_publication)
+    );
+    assert_eq!(
+        app.window_publication_head(second_window).unwrap(),
+        Some(second_publication)
+    );
+    let roots = recovery
+        .into_members()
+        .into_iter()
+        .map(|member| member.into_parts().2)
+        .collect::<Vec<_>>();
+    app.shutdown_ui_managed_window_scopes(&authority, &[first_window, second_window])
+        .unwrap();
+    drop(roots);
+    assert_eq!(
+        app.restart_reason(),
+        Some(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+}
+
+#[test]
+fn initial_window_batch_abort_returns_every_root_without_publishing() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let first_window = window_with_raw(&mut app, 0x3444_0111);
+    let second_window = window_with_raw(&mut app, 0x3444_0112);
+    let first = prepared_initial_window_candidate(&mut app, &authority, first_window, 31);
+    let second = prepared_initial_window_candidate(&mut app, &authority, second_window, 32);
+    let batch = match PreparedInitialWindowPublicationBatch::new(first, vec![second]) {
+        Ok(batch) => batch,
+        Err(rejected) => panic!("initial batch rejected: {}", rejected.reason()),
+    };
+    let roots = batch.abort().unwrap();
+
+    assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+    assert_eq!(app.window_publication_head(second_window).unwrap(), None);
+    assert_eq!(authority.managed_window_scopes(&app).unwrap(), Vec::new());
+    assert_eq!(reclaim_initial_roots(&mut app, roots), vec![31, 32]);
+    assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn initial_window_batch_rejects_an_escaped_root_before_any_head_is_visible() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let first_window = window_with_raw(&mut app, 0x3444_0121);
+    let second_window = window_with_raw(&mut app, 0x3444_0122);
+    let first = prepared_initial_window_candidate(&mut app, &authority, first_window, 41);
+    let second = prepared_initial_window_candidate(&mut app, &authority, second_window, 42);
+    let escaped = second.root().clone();
+    let batch = match PreparedInitialWindowPublicationBatch::new(first, vec![second]) {
+        Ok(batch) => batch,
+        Err(rejected) => panic!("initial batch rejected: {}", rejected.reason()),
+    };
+    let rejected = match batch.reserve_head_commit(&app, &authority) {
+        Ok(_) => panic!("an escaped initial root lease must reject the entire batch"),
+        Err(rejected) => rejected,
+    };
+
+    assert!(matches!(
+        rejected.reason(),
+        WindowPublicationError::InitialRootLeaseEscaped { entity } if *entity == escaped.id()
+    ));
+    assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+    assert_eq!(app.window_publication_head(second_window).unwrap(), None);
+    drop(escaped);
+    let (_, roots) = rejected.abort().unwrap();
+    assert_eq!(reclaim_initial_roots(&mut app, roots), vec![41, 42]);
+    assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn initial_window_batch_rejects_a_stale_member_without_publishing_a_prefix() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let first_window = window_with_raw(&mut app, 0x3444_0131);
+    let second_window = window_with_raw(&mut app, 0x3444_0132);
+    let first = prepared_initial_window_candidate(&mut app, &authority, first_window, 51);
+    let second = prepared_initial_window_candidate(&mut app, &authority, second_window, 52);
+    let stale = second.id();
+    app.runtime().abort_window_publication(stale);
+    let batch = match PreparedInitialWindowPublicationBatch::new(first, vec![second]) {
+        Ok(batch) => batch,
+        Err(rejected) => panic!("initial batch rejected too early: {}", rejected.reason()),
+    };
+    let rejected = match batch.reserve_head_commit(&app, &authority) {
+        Ok(_) => panic!("a stale member must reject the complete initial Window batch"),
+        Err(rejected) => rejected,
+    };
+
+    assert!(matches!(
+        rejected.reason(),
+        WindowPublicationError::StalePublication { publication } if *publication == stale
+    ));
+    assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+    assert_eq!(app.window_publication_head(second_window).unwrap(), None);
+    let (_, roots) = rejected.abort().unwrap();
+    assert_eq!(reclaim_initial_roots(&mut app, roots), vec![51, 52]);
+    assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn dropping_an_unpublished_initial_window_batch_forgets_roots_and_requests_recovery() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let first_window = window_with_raw(&mut app, 0x3444_0141);
+    let second_window = window_with_raw(&mut app, 0x3444_0142);
+    let drops = Rc::new(Cell::new(0));
+    let first = prepared_initial_window_candidate(
+        &mut app,
+        &authority,
+        first_window,
+        InitialBatchDropProbe(drops.clone()),
+    );
+    let second = prepared_initial_window_candidate(
+        &mut app,
+        &authority,
+        second_window,
+        InitialBatchDropProbe(drops.clone()),
+    );
+    let batch = match PreparedInitialWindowPublicationBatch::new(first, vec![second]) {
+        Ok(batch) => batch,
+        Err(rejected) => panic!("initial batch rejected: {}", rejected.reason()),
+    };
+
+    drop(batch);
+
+    assert_eq!(drops.get(), 0);
+    assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+    assert_eq!(app.window_publication_head(second_window).unwrap(), None);
+    assert_eq!(
+        app.restart_reason(),
+        Some(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+}
+
+#[test]
+fn initial_window_batch_rejects_source_activation_before_transferring_the_root() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window_with_raw(&mut app, 0x3444_0151);
+    let (root, _) = app.new_lifecycle_root_entity(61_u64).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let (root_placement, attempt) = app.begin_initial_window_root_render(&draft, &root).unwrap();
+    let probe = TestSubscriptionProbe::new();
+    let subscription = test_window_subscription(&attempt, "initial-batch", 1, 1, &probe);
+    let prepared = app
+        .prepare_window_publication_with_subscriptions(
+            &authority,
+            draft,
+            vec![attempt.seal()],
+            vec![subscription],
+        )
+        .unwrap();
+    // SAFETY: the conversion must reject before any source activator or external sibling escapes.
+    let rejected =
+        match unsafe { prepared.into_initial_window_batch_candidate(root, root_placement) } {
+            Ok(_) => panic!("source-bearing initial publications require a later batch admission"),
+            Err(rejected) => rejected,
+        };
+    assert!(matches!(
+        rejected.reason(),
+        WindowPublicationError::InitialWindowPublicationBatchSourcesUnadmitted { publication: _ }
+    ));
+    let (_, prepared, root, root_placement) = rejected.into_parts();
+    drop(root_placement);
+    drop(prepared);
+
+    assert_eq!(probe.activations.get(), 0);
+    assert!(probe.receivers.borrow().is_empty());
+    assert_eq!(reclaim_initial_roots(&mut app, vec![root]), vec![61]);
+    assert!(app.restart_reason().is_none());
 }
 
 #[test]

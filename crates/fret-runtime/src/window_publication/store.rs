@@ -61,6 +61,7 @@ pub(super) struct PreparedPlacementProduct {
     pub(super) owner: EntityId,
     pub(super) owner_revision: u64,
     pub(super) attempt: RenderAttemptId,
+    pub(super) scope_stamp: u64,
     pub(super) resource_dependencies: Vec<ResourceDependency>,
     pub(super) entity_dependencies: Vec<(EntityId, u64)>,
 }
@@ -70,7 +71,19 @@ pub(super) struct PublishedPlacementProduct {
     pub(super) owner: EntityId,
     owner_revision: u64,
     attempt: RenderAttemptId,
+    scope_stamp: u64,
+    resource_dependencies: Vec<ResourceDependency>,
     entity_dependencies: Vec<(EntityId, u64)>,
+}
+
+pub(super) struct PreparedPlacementFreshness {
+    pub(super) placement: ViewPlacementId,
+    pub(super) owner: EntityId,
+    pub(super) owner_revision: u64,
+    pub(super) lifetime_owner: OwnerId,
+    pub(super) scope_stamp: u64,
+    pub(super) resource_dependencies: Vec<ResourceDependency>,
+    pub(super) entity_dependencies: Vec<(EntityId, u64)>,
 }
 
 pub(super) struct ReconstructionPlacementEntityDependencies {
@@ -101,6 +114,15 @@ struct WindowManagementRecord {
 pub(super) struct PreparedPublicationProducts {
     pub(super) resource_dependencies: Vec<(ViewPlacementId, Vec<ResourceDependency>)>,
     pub(super) removed_placement_owners: Vec<OwnerId>,
+}
+
+pub(super) struct ReservedFreshHeadBatch {
+    members: Vec<ReservedFreshHeadBatchMember>,
+}
+
+struct ReservedFreshHeadBatchMember {
+    publication: WindowPublicationId,
+    window: ScopeId,
 }
 
 pub(super) struct RemovedPublicationProducts {
@@ -505,6 +527,100 @@ impl WindowPublicationStore {
         Ok(())
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn validate_prepared_initial_root_publication(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        entity: EntityId,
+        placement: ViewPlacementId,
+    ) -> Result<(), WindowPublicationError> {
+        let record = self.publication(publication)?;
+        let management = self.ui_managed_windows.get(&window);
+        if publication.runtime != self.runtime
+            || placement.runtime != self.runtime
+            || entity.runtime_id() != self.runtime
+            || record.state != PublicationState::Prepared
+            || record.expected_head.is_some()
+            || record.window != window
+            || record.initial_root_placement != Some(placement)
+            || self.heads.get(&window).copied().flatten().is_some()
+            || management.is_none_or(|record| record.first_publication_committed)
+        {
+            return Err(WindowPublicationError::StalePublication { publication });
+        }
+        let product = record.placements.get(&placement);
+        let placement_record = self.placement(placement).ok();
+        if !product.is_some_and(|product| {
+            product.placement == placement
+                && product.owner == entity
+                && product.attempt.placement == placement
+        }) || !placement_record.is_some_and(|record| {
+            record.entity == entity
+                && record.window == window
+                && record.created_in == publication
+                && !record.detached
+        }) {
+            return Err(WindowPublicationError::InitialRootNotPublished {
+                window,
+                publication,
+                entity,
+                placement,
+            });
+        }
+        if !record.subscription_activation_sources.is_empty() {
+            return Err(
+                WindowPublicationError::InitialWindowPublicationBatchSourcesUnadmitted {
+                    publication,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn prepared_initial_publication_freshness(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        entity: EntityId,
+        placement: ViewPlacementId,
+    ) -> Result<Vec<PreparedPlacementFreshness>, WindowPublicationError> {
+        self.validate_prepared_initial_root_publication(window, publication, entity, placement)?;
+        let record = self.publication(publication)?;
+        let mut products = Vec::new();
+        products
+            .try_reserve_exact(record.placements.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        for product in record.placements.values() {
+            let placement = self.placement(product.placement)?;
+            if placement.detached
+                || placement.entity != product.owner
+                || placement.window != window
+                || placement.created_in != publication
+                || product.attempt.placement != product.placement
+            {
+                return Err(WindowPublicationError::StalePlacement {
+                    placement: product.placement,
+                });
+            }
+            let rank = placement.rank;
+            products.push((
+                rank,
+                PreparedPlacementFreshness {
+                    placement: product.placement,
+                    owner: product.owner,
+                    owner_revision: product.owner_revision,
+                    lifetime_owner: placement.lifetime_owner,
+                    scope_stamp: product.scope_stamp,
+                    resource_dependencies: product.resource_dependencies.clone(),
+                    entity_dependencies: product.entity_dependencies.clone(),
+                },
+            ));
+        }
+        products.sort_unstable_by_key(|(rank, _)| *rank);
+        Ok(products.into_iter().map(|(_, product)| product).collect())
+    }
+
     pub(super) fn create_initial_root_placement(
         &mut self,
         publication: WindowPublicationId,
@@ -818,7 +934,8 @@ impl WindowPublicationStore {
         record.placements = products
             .into_iter()
             .map(|product| {
-                resource_dependencies.push((product.placement, product.resource_dependencies));
+                let dependencies = product.resource_dependencies;
+                resource_dependencies.push((product.placement, dependencies.clone()));
                 (
                     product.placement,
                     PublishedPlacementProduct {
@@ -826,6 +943,8 @@ impl WindowPublicationStore {
                         owner: product.owner,
                         owner_revision: product.owner_revision,
                         attempt: product.attempt,
+                        scope_stamp: product.scope_stamp,
+                        resource_dependencies: dependencies,
                         entity_dependencies: product.entity_dependencies,
                     },
                 )
@@ -916,27 +1035,43 @@ impl WindowPublicationStore {
         retired
     }
 
-    /// Reserves every allocation needed by one reconstruction head batch before any head is
-    /// changed. The caller must keep the returned store borrow until `publish_head_batch` runs;
-    /// this makes the final swap a single non-reentrant visibility boundary.
-    pub(super) fn reserve_reconstruction_head_batch(
+    /// Reserves every allocation needed by one fresh-head batch before any head changes.
+    ///
+    /// The returned value precomputes the exact publication-to-Window mapping used by the final
+    /// commit. Holding the store's exclusive borrow across reservation and publication makes the
+    /// swap a single non-reentrant visibility boundary.
+    pub(super) fn reserve_fresh_head_batch(
         &mut self,
         publications: &[WindowPublicationId],
-    ) -> Result<(), WindowPublicationError> {
+    ) -> Result<ReservedFreshHeadBatch, WindowPublicationError> {
         if publications.is_empty() {
-            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+            return Err(WindowPublicationError::FreshWindowPublicationBatchMismatch);
         }
 
+        let mut members = Vec::new();
+        members.try_reserve_exact(publications.len()).map_err(|_| {
+            WindowPublicationError::PublicationCapacity {
+                publication: publications[0],
+            }
+        })?;
         let mut migration_count = 0usize;
         for (index, publication) in publications.iter().copied().enumerate() {
             let record = self.publication(publication)?;
+            let current_head = self
+                .heads
+                .get(&record.window)
+                .copied()
+                .ok_or(WindowPublicationError::StalePublication { publication })?;
             if record.state != PublicationState::Prepared {
                 return Err(WindowPublicationError::PublicationNotPrepared { publication });
             }
-            if record.expected_head.is_some() || self.head(record.window).is_some() {
+            if !self.ui_managed_windows.contains_key(&record.window) {
                 return Err(WindowPublicationError::StalePublication { publication });
             }
-            if self.head(record.window) != record.expected_head {
+            if record.expected_head.is_some() || current_head.is_some() {
+                return Err(WindowPublicationError::StalePublication { publication });
+            }
+            if current_head != record.expected_head {
                 return Err(WindowPublicationError::StalePublication { publication });
             }
             if publications[..index].iter().any(|prior| {
@@ -945,11 +1080,15 @@ impl WindowPublicationStore {
                         .publication(*prior)
                         .is_ok_and(|prior_record| prior_record.window == record.window)
             }) {
-                return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+                return Err(WindowPublicationError::FreshWindowPublicationBatchMismatch);
             }
             migration_count = migration_count
                 .checked_add(record.required_resource_retry_migrations.len())
                 .ok_or(WindowPublicationError::PublicationCapacity { publication })?;
+            members.push(ReservedFreshHeadBatchMember {
+                publication,
+                window: record.window,
+            });
         }
 
         self.invalidated.try_reserve(migration_count).map_err(|_| {
@@ -962,17 +1101,71 @@ impl WindowPublicationStore {
             .map_err(|_| WindowPublicationError::PublicationCapacity {
                 publication: publications[0],
             })?;
-        Ok(())
+        Ok(ReservedFreshHeadBatch { members })
     }
 
-    /// Publishes a previously reserved reconstruction head batch. No fallible or re-entrant work
-    /// is allowed in this method; all validation and capacity reservation happens beforehand.
-    pub(super) fn publish_reconstruction_head_batch(
-        &mut self,
-        publications: &[WindowPublicationId],
-    ) {
-        for publication in publications {
-            let _retired = self.publish_head(*publication);
+    /// Publishes a previously reserved fresh head batch.
+    ///
+    /// This method performs no fallible queries, allocations, or callbacks. Every member was
+    /// validated and every migration queue allocation was reserved before the caller acquired the
+    /// commit capability.
+    pub(super) fn publish_fresh_head_batch(&mut self, reservation: ReservedFreshHeadBatch) {
+        for member in reservation.members {
+            self.publish_reserved_fresh_head(member);
+        }
+    }
+
+    fn publish_reserved_fresh_head(&mut self, member: ReservedFreshHeadBatchMember) {
+        let publication = member.publication;
+        let window = member.window;
+        let required_resource_retry_migrations = {
+            let record = self
+                .publications
+                .get_mut(publication.slot)
+                .expect("a reserved fresh publication must remain live until commit");
+            assert_eq!(record.state, PublicationState::Prepared);
+            assert_eq!(record.window, window);
+            assert_eq!(record.expected_head, None);
+            std::mem::take(&mut record.required_resource_retry_migrations)
+        };
+        let head = self
+            .heads
+            .get_mut(&window)
+            .expect("fresh batch reservation must retain a Window head slot");
+        assert_eq!(*head, None);
+        *head = Some(publication);
+        self.ui_managed_windows
+            .get_mut(&window)
+            .expect("a published Window must retain its UI management record")
+            .first_publication_committed = true;
+        {
+            let record = self
+                .publications
+                .get(publication.slot)
+                .expect("the published head must retain its prepared products");
+            self.unsatisfied_resource_interests
+                .retain(|(placement, _), interest| {
+                    record
+                        .placements
+                        .get(placement)
+                        .is_none_or(|product| interest.attempt.sequence > product.attempt.sequence)
+                });
+        }
+        for (placement, resource) in required_resource_retry_migrations {
+            let migrate = self
+                .unsatisfied_resource_interests
+                .get_mut(&(placement, resource))
+                .is_some_and(|interest| {
+                    if interest.scheduled_for.is_some() {
+                        interest.scheduled_for = Some(publication);
+                        true
+                    } else {
+                        false
+                    }
+                });
+            if migrate {
+                self.queue_invalidation(placement, publication);
+            }
         }
     }
 

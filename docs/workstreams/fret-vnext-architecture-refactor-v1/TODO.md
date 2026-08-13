@@ -267,6 +267,25 @@ startup staging, the focused public Extension controller, managed Task/Handler r
 sessions and observation, renderer release acknowledgement, host scheduler integration, and
 Test/native/web adapters remain open.
 
+The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
+without looping the already-committing single-Window lifecycle API or borrowing Extension
+reconstruction authority. An owned homogeneous-root candidate releases the single-Window
+`Application` borrow but has no independent publish operation. The complete batch validates exact
+runtime, unique Window/publication membership, designated initial-root placement, exclusive root
+lease, prepared state, empty heads, absence of unadmitted sources, and the complete code-free
+Entity/Resource/scope freshness inventory before reserving one allocation-free fresh-head commit.
+The commit pins the exact UI authority and holds the publication store plus an owner-reap deferral
+through one synchronous `publish_and_accept` transition. Runtime admission and full freshness are
+rechecked immediately before visibility; no owner reaper or user destructor can run between the
+first and last head; the final reaper runs only after every head is visible. Clean pre-commit abort
+returns every root Entity in input order and publishes no head. Stale, escaped, source-bearing, or
+closed-admission members reject the entire batch without a visible prefix. Dropping an unpublished
+or reserved batch forgets author values and requests recovery. After the visibility boundary, any
+cleanup, reaper, admission, or final-authentication failure preserves every head and returns
+`RecoveryRequired`; there is no intermediate receipt window. This slice intentionally stops before
+sibling UI product storage, source admission/activation, target/scope rollback, heterogeneous author
+specs, and the `ApplicationLifecycle` adapter, so complete atomic multi-Window startup remains open.
+
 The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
 transfer, renderer/surface presentation, and final epoch advancement are conditional U10b work and
