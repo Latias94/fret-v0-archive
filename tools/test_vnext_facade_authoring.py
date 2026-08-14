@@ -32,6 +32,11 @@ FORBIDDEN_IMPORTS = (
     "fret::ExtensionManifest",
     "fret::ExtensionRegistrar",
     "fret::ExtensionTransaction",
+    "fret::extension::DispatcherHandle",
+    "fret::async_work::DispatcherHandle",
+    "fret::async_work::FutureSpawnerHandle",
+    "fret::extension::SendDriverPermit",
+    "fret::extension::TaskTicket",
 )
 
 

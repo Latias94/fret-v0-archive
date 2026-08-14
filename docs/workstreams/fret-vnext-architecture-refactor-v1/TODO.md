@@ -165,18 +165,27 @@ migration batch remains a separate move-only authority.
 
 The fifth U8a author-contract slice establishes the first managed Extension definition and root
 session path without exposing raw runtime plumbing. `Extension::builder` stages one exact-provider
-App Resource and required root Subscription; a move-only `DeclaredSlot` stores an inert recipe in
-its originating builder, while only the runtime can construct and consume the exact-generation
-activation slot after graph commit. The complete activation program becomes counted only after the
-opening owner is reserved, runs while ordinary dispatch remains closed, and either activates every
-required recipe before reopening or enters runtime-owned recovery. Runtime-clock deadline
-classification wins over author errors/panics, cleanup preserves the first fault, and compound
-program/source/callback teardown isolates every sibling Drop. The root session retains the live
-Subscription until uninstall or shutdown, while `ExtensionSessionCx` exposes only exact-provider
-App Resource reads and updates. The defaults-disabled facade can define this Extension without
-manifest, registrar, commit, transaction, ticket, dispatcher, raw Source/codec, owner, or epoch
-access; compiler fixtures reject slot cloning and reuse. The hidden pre-UI lifecycle bootstrap owns
-fresh installation and exact builder-artifact rejection. The running lifecycle now owns one exact
+App Resource plus required root Subscription and Task declarations; move-only `DeclaredSlot`
+receipts store inert recipes in their originating builder, while only the runtime can construct and
+consume exact-generation activation slots after graph commit. The complete activation program
+becomes counted only after the opening owner is reserved, runs while ordinary dispatch remains
+closed, and either activates every required recipe before reopening or enters runtime-owned
+recovery. Runtime-clock deadline classification wins over author errors/panics, cleanup preserves
+the first fault, and compound program/source/callback/future teardown isolates every sibling Drop.
+The root session retains the live Subscription and Task until natural completion, uninstall, or
+shutdown. Task executor admission precedes carrier registration; natural completion releases the
+session retention without rewriting the result as cancellation, including when completion wins the
+driver-exit race before uninstall observes acknowledgement. Completion-won work still owes exact
+acknowledgement by the close deadline; a late acknowledgement preserves `Completed` while producing
+quiescence timeout. An executor-side driver exit without runtime cancellation and a future panic
+enter structured recovery. During activation, the runtime-clock deadline disposition is selected
+before a synchronous Task failure or panic can publish its own reason. `ExtensionSessionCx` exposes
+only exact-provider App Resource reads and updates; the Task factory receives only
+`TaskCancellation`. The defaults-disabled facade can define
+this Extension without manifest, registrar, commit, transaction, ticket, dispatcher, spawner, raw
+Source/codec, owner, or epoch access; compiler fixtures reject slot cloning and reuse. The hidden
+pre-UI lifecycle bootstrap owns fresh installation and exact builder-artifact rejection. The
+running lifecycle now owns one exact
 managed install/replace/uninstall operation, retains its opaque transaction across `Pending`,
 returns the exact replacement artifact only after reversible carrier and opening-owner cleanup is
 fully authenticated, surfaces retained-UI departure as `RecoveryRequired` before owner `Closing`,
@@ -186,7 +195,7 @@ remains low-level until exact codec and route declarations exist. Runtime-owned 
 also prevents an unexpected install/replace preflight panic or uncertain cleanup from exposing or
 dropping uncounted author values after transfer. Authenticated deadline/shutdown teardown removes
 every carrier before destroying the settled code-free Extension shells. This is not yet a complete
-third-party product path: the focused public lifecycle controller, managed Task/Handler recipes,
+third-party product path: the focused public lifecycle controller, managed Handler recipes,
 dependency authoring, exact child sessions and `EachWorkspace`/`EachWindow` factories,
 ExtensionPoint observation, and Test/native/web startup adapters remain open.
 
@@ -264,7 +273,7 @@ release order.
 
 This remains fake-port lifecycle evidence, not the public startup product. The homogeneous atomic
 multi-Window startup transaction now consumes this owner, while heterogeneous root/application
-specs, the focused public Extension controller, managed Task/Handler recipes, exact child sessions
+specs, the focused public Extension controller, managed Handler recipes, exact child sessions
 and observation, renderer release acknowledgement, host scheduler integration, and Test/native/web
 adapters remain open.
 
@@ -509,10 +518,10 @@ sealing, across reconstruction, candidate construction, admission, publication, 
 and the final kernel-ready reaper. Attachment ABA fails closed without reattachment. Active IME
 preedit is now an explicit restart-only blocker before an exact retirement target can be consumed;
 this does not claim host-mediated text-state transfer.
-U8a still owns the remainder of the third-party Extension product path: managed Task/Handler
-recipes, dependency authoring, exact child sessions/factories, observation, per-scope authoring, and
+U8a still owns the remainder of the third-party Extension product path: managed Handler recipes,
+dependency authoring, exact child sessions/factories, observation, per-scope authoring, and
 the focused facade controller. The focused builder, provider-local keys, explicit replacement
-policy, runtime-private activation slots, first managed root Subscription session, and hidden
+policy, runtime-private activation slots, managed root Task/Subscription sessions, and hidden
 lifecycle-owned install/replace/uninstall path are landed.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
@@ -621,12 +630,12 @@ into the U14a/U14b owners.
    outcomes, canonical fixed/keyed child identity, explicit conditional composition, exact
    Resource provider authority, provider-local contribution identity, View-nested stateless handler
    origin, dual-axis Entity Task/TaskLocal/Subscription execution-origin fencing, and the first
-   managed Extension builder/root-Subscription session, provisional first-publication enrollment
+   managed Extension builder/root Task/Subscription session, provisional first-publication enrollment
    rollback, explicit Window teardown recovery status, hidden pre-UI fresh Extension install, the
    lifecycle transaction, its deterministic consuming multi-Window final-exit driver, one exact
    lifecycle-owned managed Extension operation, and explicit focused `Reject | Reset` replacement
    policy and homogeneous atomic multi-Window UI/source startup are now landed. Typed migration
-   authoring remains open. Next add the focused public Extension controller, managed Task/Handler,
+   authoring remains open. Next add the focused public Extension controller, managed Handler,
    exact child-session/observation paths, and heterogeneous application/root specification before
    connecting the real scheduler, renderer, Test, native, or web adapters. Do not build a second
    lifecycle in those adapters.

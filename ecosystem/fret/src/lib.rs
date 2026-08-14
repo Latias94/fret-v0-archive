@@ -36,11 +36,15 @@ pub mod extension {
         DeclaredSlot, ExtensionBuildError, ExtensionBuilder,
         ExtensionBuilderReplacementPolicy as ReplacementPolicy, ExtensionFailure, ExtensionId,
         ExtensionSessionCx, ExtensionVersion as Version, LocalContributionKey, RejectedActivation,
-        RejectedExtensionResource, SubscriptionSlot,
+        RejectedExtensionResource, SubscriptionSlot, TaskSlot,
     };
 
     pub mod subscription {
         pub use fret_runtime::extension::subscription::{Recipe, listen};
+    }
+
+    pub mod task {
+        pub use fret_runtime::extension::task::{Recipe, TaskCancellation, run};
     }
 }
 
@@ -143,14 +147,13 @@ pub mod pointer {
 
 /// Explicit async/background-work helpers for app code.
 ///
-/// Keep concrete executor choices out of the default `fret` facade. This lane exposes the runner
-/// dispatcher, inbox drainer registration, and LocalState-safe drain callbacks while crates such
-/// as `fret-executor` remain optional app/ecosystem choices.
+/// Keep concrete executor choices and raw dispatcher/spawner authority out of the `fret` facade.
+/// This lane exposes inbox drainer registration and LocalState-safe drain callbacks while crates
+/// such as `fret-executor` remain optional app/ecosystem choices.
 pub mod async_work {
     pub use crate::view::{
         AppAsyncWorkExt, AppInboxCx, InboxLocal, inbox_drain_apply, inbox_local,
     };
-    pub use fret_runtime::{DispatchPriority, DispatcherHandle};
 }
 
 /// Explicit canvas authoring helpers for app code.

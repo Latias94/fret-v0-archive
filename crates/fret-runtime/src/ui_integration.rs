@@ -266,7 +266,10 @@ fn resource_error_requires_runtime_recovery(error: &ResourceError) -> bool {
 
 fn task_error_requires_runtime_recovery(error: &TaskError) -> bool {
     match error {
-        TaskError::Runtime(_) | TaskError::Owner(_) | TaskError::Panicked { .. } => true,
+        TaskError::Runtime(_)
+        | TaskError::Owner(_)
+        | TaskError::Panicked { .. }
+        | TaskError::DriverFailed { .. } => true,
         TaskError::Entity(error) => entity_error_requires_runtime_recovery(error),
         TaskError::WrongApplication
         | TaskError::Stale { .. }

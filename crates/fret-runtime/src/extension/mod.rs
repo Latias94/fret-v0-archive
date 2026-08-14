@@ -11,13 +11,13 @@ mod transaction;
 pub(crate) use activation::ExtensionSessionBinding;
 pub use activation::{ExtensionActivation, ExtensionActivationCx, ExtensionActivationError};
 pub(crate) use authoring::{
-    ActivationSlot, ManagedActivationProgram, ManagedSubscriptionRecipe,
+    ActivationSlot, ManagedActivationProgram, ManagedSubscriptionRecipe, ManagedTaskRecipe,
     StagedManagedActivationProgram,
 };
 pub use authoring::{
     DeclaredSlot, ExtensionBuildError, ExtensionBuilder, ExtensionBuilderReplacementPolicy,
     ExtensionFailure, ExtensionSessionCx, RejectedActivation, RejectedExtensionResource,
-    SubscriptionSlot, subscription,
+    SubscriptionSlot, TaskSlot, subscription, task,
 };
 pub(crate) use id::ExtensionContributionIdentity;
 pub use id::{ExtensionId, ExtensionPointId, LocalContributionKey};

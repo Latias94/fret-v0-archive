@@ -4,15 +4,107 @@ use std::rc::Rc;
 
 use crate::census::CodeCarrierKind;
 use crate::entity::{EntityError, EntityId, EntityUpdateAdmission};
+use crate::execution::{DispatcherHandle, SendDriverPermit};
+use crate::extension::ExtensionSessionBinding;
 use crate::owner::CodeOrigin;
 use crate::restart::RuntimeRestartReason;
 use crate::task::{
     EntityTaskCompletionRoute, EntityTaskRegistration, TASK_COMPLETION_CAPACITY, Task, TaskError,
+    TaskId, TaskStatus, TaskTicket,
 };
 
 use super::{Application, AsyncDispatchProgress, resume_first_panic};
 
+pub(crate) struct PreparedExtensionTask {
+    binding: ExtensionSessionBinding,
+    label: &'static str,
+    dispatcher: DispatcherHandle,
+    driver_permit: SendDriverPermit,
+}
+
+impl PreparedExtensionTask {
+    pub(crate) const fn local_key(&self) -> crate::extension::LocalContributionKey {
+        self.binding.local_key
+    }
+}
+
+pub(crate) struct RegisteredExtensionTask {
+    pub(crate) task: Task,
+    pub(crate) ticket: TaskTicket<()>,
+    pub(crate) dispatcher: DispatcherHandle,
+    pub(crate) driver_permit: SendDriverPermit,
+}
+
 impl Application {
+    pub(crate) fn prepare_extension_task(
+        &mut self,
+        binding: ExtensionSessionBinding,
+        label: &'static str,
+    ) -> Result<PreparedExtensionTask, TaskError> {
+        binding.entry.require(self)?;
+        let (dispatcher, spawner) = self
+            .execution_ports()
+            .ok_or(TaskError::ExecutionUnavailable)?;
+        let driver_permit = spawner
+            .reserve_send()
+            .map_err(|reason| TaskError::ExecutionRejected { reason })?;
+
+        // Reserve external execution before any owner/code-bearing registration, then revalidate
+        // the exact opening generation after that admission boundary.
+        binding.entry.require(self)?;
+        self.validate_origin_for_activation(binding.origin)?;
+        Ok(PreparedExtensionTask {
+            binding,
+            label,
+            dispatcher,
+            driver_permit,
+        })
+    }
+
+    pub(crate) fn register_prepared_extension_task(
+        &mut self,
+        prepared: PreparedExtensionTask,
+    ) -> RegisteredExtensionTask {
+        let PreparedExtensionTask {
+            binding,
+            label,
+            dispatcher,
+            driver_permit,
+        } = prepared;
+        let carrier =
+            self.inner
+                .register_carrier(binding.origin, CodeCarrierKind::AsyncWork, label);
+        let (task, ticket) = self.inner.tasks.borrow_mut().register_extension_session(
+            binding.origin,
+            carrier,
+            label,
+        );
+        RegisteredExtensionTask {
+            task,
+            ticket,
+            dispatcher,
+            driver_permit,
+        }
+    }
+
+    pub(crate) fn validate_extension_task_after_submission(
+        &self,
+        task: TaskId,
+    ) -> Result<(), TaskError> {
+        let (status, unexpected_session_exit) = {
+            let tasks = self.inner.tasks.borrow();
+            let record = tasks.get(task).ok_or(TaskError::Stale { task })?;
+            (record.status(), record.unexpected_extension_session_exit())
+        };
+        if unexpected_session_exit {
+            return Err(TaskError::DriverFailed { task });
+        }
+        if matches!(status, TaskStatus::Panicked | TaskStatus::Quarantined) {
+            return Err(TaskError::Panicked { task });
+        }
+        Ok(())
+    }
+
     pub(crate) fn start_entity_task<V, O, Fut, C>(
         &mut self,
         entity: EntityId,

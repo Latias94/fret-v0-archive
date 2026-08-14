@@ -68,6 +68,7 @@ mod entity_allocation_tests;
 mod entity_subscription;
 pub(crate) use entity_subscription::PreparedExtensionSubscription;
 mod entity_task;
+pub(crate) use entity_task::PreparedExtensionTask;
 mod legacy_element_state;
 mod legacy_global_id;
 mod ui_services;
@@ -3722,7 +3723,12 @@ impl RuntimeInner {
         self.extensions
             .borrow_mut()
             .release_task_capability(record.id);
-        if record.status() == TaskStatus::Panicked {
+        if record.unexpected_extension_session_exit() {
+            self.request_restart(RuntimeRestartReason::TaskDriverFailed {
+                owner: record.origin.owner(),
+                task: record.id,
+            });
+        } else if record.status() == TaskStatus::Panicked {
             self.request_restart(RuntimeRestartReason::TaskPanicked {
                 owner: record.origin.owner(),
                 task: record.id,

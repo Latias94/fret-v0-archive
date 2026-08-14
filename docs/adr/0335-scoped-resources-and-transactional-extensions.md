@@ -268,11 +268,17 @@ Explicit Task or Subscription cancellation always reaches the underlying operati
 ordinary handle also requests cancellation, while a handle returned during Extension activation is
 an observation of work retained by the exact root session. Dropping that observation does not detach
 or cancel session-owned work. Natural completion may release the session retention without rewriting
-the completed outcome as cancellation. Replacement, uninstall, and scope close request exact
-cancellation before destroying the owning session. Terminal runtime shutdown first detaches every
-session and its admission index, then drains and cancels the complete Task and Subscription
-registries while their accounting authority is still alive; no Extension admission can occur after
-that detach.
+the completed outcome as cancellation. Once completion wins the driver-exit race, later session
+close cannot rewrite it as cancellation. The driver still owes exact acknowledgement by the
+session-close deadline; a late acknowledgement preserves the completed outcome but produces a
+quiescence timeout instead of a clean proof. An executor-side driver exit without runtime-requested
+cancellation is a structured recovery failure rather than silent completion. During activation, the
+runtime captures the callback terminal instant and resolves its deadline disposition before
+publishing a synchronous Task driver failure or panic, so those Task outcomes cannot replace
+`ActivationDeadlineExceeded`. Replacement, uninstall, and scope close request exact cancellation
+before destroying the owning session. Terminal runtime shutdown first detaches every session and its
+admission index, then drains and cancels the complete Task and Subscription registries while their
+accounting authority is still alive; no Extension admission can occur after that detach.
 
 Views and stateless components observe ExtensionPoints through placement-scoped, framework-
 controlled decode operations. Closure scope alone is not a lifetime proof: the operation must either

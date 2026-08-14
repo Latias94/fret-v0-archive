@@ -1,4 +1,7 @@
-use crate::application::{Application, PreparedExtensionSubscription};
+use crate::application::{
+    Application, OwnedOwnerReapDeferralGuard, PreparedExtensionSubscription, PreparedExtensionTask,
+};
+use crate::census::CodeLease;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use crate::handler::{HandlerCx, HandlerError, HandlerId, HandlerRoute};
@@ -11,7 +14,8 @@ use crate::task::{Task, TaskError, TaskId, TaskTicket, dispose_panic_payload};
 
 use super::{
     ActivationSlot, ExtensionContributionKind, ExtensionError, ExtensionFailure, ExtensionId,
-    ExtensionSessionCx, LocalContributionKey, ManagedSubscriptionRecipe, SubscriptionSlot,
+    ExtensionSessionCx, LocalContributionKey, ManagedSubscriptionRecipe, ManagedTaskRecipe,
+    SubscriptionSlot, TaskSlot,
 };
 
 /// A capability for activating one exact committed Extension generation.
@@ -215,6 +219,82 @@ impl ExtensionActivationCx<'_> {
         Ok((task, ticket))
     }
 
+    fn prepare_session_task(
+        &mut self,
+        local_key: LocalContributionKey,
+        label: &'static str,
+    ) -> Result<PreparedExtensionTask, ExtensionActivationError> {
+        let binding = ExtensionSessionBinding {
+            extension: self.extension,
+            local_key,
+            origin: self.origin,
+            entry: self.entry,
+        };
+        let prepared = self.app.prepare_extension_task(binding, label)?;
+        self.app
+            .runtime()
+            .extensions
+            .borrow_mut()
+            .claim_capability(
+                self.extension,
+                self.origin,
+                local_key,
+                ExtensionContributionKind::Task,
+            )?;
+        Ok(prepared)
+    }
+
+    fn start_prepared_session_task<F, Fut>(
+        &mut self,
+        prepared: PreparedExtensionTask,
+        recipe: ManagedTaskRecipe<F>,
+    ) -> Result<Task, ExtensionActivationError>
+    where
+        F: FnOnce(crate::task::TaskCancellation) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let local_key = prepared.local_key();
+        let registered = self.app.register_prepared_extension_task(prepared);
+        let retention = registered.task.retain_for_runtime();
+        let binding = self
+            .app
+            .runtime()
+            .extensions
+            .borrow_mut()
+            .bind_task_capability(
+                self.extension,
+                self.origin,
+                local_key,
+                registered.task.id(),
+                retention,
+            );
+        if let Err(error) = binding {
+            self.app
+                .runtime()
+                .extensions
+                .borrow_mut()
+                .release_unbound_capability(self.extension, self.origin, local_key);
+            registered.task.cancel();
+            drop(registered.ticket);
+            drop(registered.task);
+            drop(registered.driver_permit);
+            recipe.discard_preserving_primary();
+            let _ = self.app.poll_async_work();
+            return Err(error.into());
+        }
+
+        self.registered
+            .push(ActivatedRuntimeCapability::Task(registered.task.id()));
+        let driver =
+            registered
+                .ticket
+                .into_send_driver(recipe.into_factory(), registered.dispatcher, None);
+        registered.driver_permit.submit(driver);
+        self.app
+            .validate_extension_task_after_submission(registered.task.id())?;
+        Ok(registered.task)
+    }
+
     pub fn register_subscription<S, C>(
         &mut self,
         local_key: LocalContributionKey,
@@ -366,6 +446,41 @@ impl ExtensionActivationCx<'_> {
         self.prepare_session_subscription(slot.local_key(), label, source)
     }
 
+    pub(crate) fn prepare_task_slot(
+        &mut self,
+        slot: ActivationSlot<TaskSlot>,
+        label: &'static str,
+    ) -> Result<PreparedExtensionTask, ExtensionActivationError> {
+        assert_eq!(
+            slot.extension(),
+            self.extension,
+            "an activation slot belongs to its exact Extension session"
+        );
+        assert_eq!(
+            slot.revision(),
+            self.revision,
+            "an activation slot belongs to its exact committed graph revision"
+        );
+        assert_eq!(
+            slot.origin(),
+            self.origin,
+            "an activation slot belongs to its exact opening owner generation"
+        );
+        self.prepare_session_task(slot.local_key(), label)
+    }
+
+    pub(crate) fn start_prepared_task_slot<F, Fut>(
+        &mut self,
+        prepared: PreparedExtensionTask,
+        recipe: ManagedTaskRecipe<F>,
+    ) -> Result<Task, ExtensionActivationError>
+    where
+        F: FnOnce(crate::task::TaskCancellation) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        self.start_prepared_session_task(prepared, recipe)
+    }
+
     pub(crate) fn start_prepared_subscription_slot<S, C>(
         &mut self,
         prepared: PreparedExtensionSubscription<S>,
@@ -482,6 +597,10 @@ impl Application {
         }
         self.validate_origin_for_activation(activation.origin)?;
 
+        // User code, executor submission, and failed-capability cleanup may release the final
+        // handle for an unrelated or departing owner. Keep every resulting owner reaper deferred
+        // until the activation boundary has fixed its primary disposition.
+        let reaper = self.runtime().defer_owner_reaping_owned(true);
         let active = self.runtime().register_static_code(
             activation.origin,
             crate::census::CodeCarrierKind::ActiveExecution,
@@ -500,7 +619,6 @@ impl Application {
         let finished_at = fret_core::time::Instant::now();
         let registered = std::mem::take(&mut cx.registered);
         drop(cx);
-        drop(active);
         match result {
             Ok(Ok(value)) => {
                 let completed = self.runtime().extensions.borrow_mut().complete_activation(
@@ -509,7 +627,10 @@ impl Application {
                     finished_at,
                 );
                 match completed {
-                    Ok(()) => Ok(value),
+                    Ok(()) => {
+                        self.finish_extension_activation_execution(active, reaper);
+                        Ok(value)
+                    }
                     Err(error) => {
                         let deadline_exceeded = self.finish_failed_extension_activation(
                             activation.extension,
@@ -521,6 +642,7 @@ impl Application {
                             deadline_exceeded,
                         );
                         self.cleanup_failed_extension_activation_preserving_primary(registered);
+                        self.finish_extension_activation_execution(active, reaper);
                         Err(error.into())
                     }
                 }
@@ -531,8 +653,14 @@ impl Application {
                     activation.origin,
                     finished_at,
                 );
-                self.request_extension_activation_restart(activation.extension, deadline_exceeded);
+                self.request_extension_activation_error_restart(
+                    activation.extension,
+                    activation.origin,
+                    deadline_exceeded,
+                    &error,
+                );
                 self.cleanup_failed_extension_activation_preserving_primary(registered);
+                self.finish_extension_activation_execution(active, reaper);
                 Err(error)
             }
             Err(panic) => {
@@ -551,8 +679,45 @@ impl Application {
                     );
                 }
                 self.cleanup_failed_extension_activation_preserving_primary(registered);
+                self.finish_extension_activation_execution(active, reaper);
                 resume_unwind(panic)
             }
+        }
+    }
+
+    fn finish_extension_activation_execution(
+        &self,
+        active: CodeLease,
+        reaper: OwnedOwnerReapDeferralGuard,
+    ) {
+        let origin = active.origin();
+        let active_released =
+            match catch_unwind(AssertUnwindSafe(|| active.unregister_without_reap())) {
+                Ok(Ok(())) => true,
+                Ok(Err(_)) => {
+                    self.runtime()
+                        .record_carrier_accounting_fault(origin.owner());
+                    false
+                }
+                Err(panic) => {
+                    self.runtime()
+                        .record_carrier_accounting_fault(origin.owner());
+                    let _ = dispose_panic_payload(panic);
+                    false
+                }
+            };
+
+        // Release the compound deferral before the sole explicit checkpoint. If active
+        // unregistration failed, retain the census blocker and skip reaping rather than forging
+        // an executable-owner zero.
+        reaper.release_without_flush();
+        if !active_released {
+            return;
+        }
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
+            self.runtime().reap_pending_owner_closures()
+        })) {
+            let _ = dispose_panic_payload(panic);
         }
     }
 
@@ -580,6 +745,39 @@ impl Application {
             }
         } else {
             super::ExtensionRestartReason::ActivationFailed { extension }
+        };
+        self.runtime().request_restart(reason);
+    }
+
+    fn request_extension_activation_error_restart(
+        &self,
+        extension: ExtensionId,
+        origin: CodeOrigin,
+        deadline_exceeded: bool,
+        error: &ExtensionActivationError,
+    ) {
+        if deadline_exceeded {
+            self.request_extension_activation_restart(extension, true);
+            return;
+        }
+
+        let reason = match error {
+            ExtensionActivationError::Task(TaskError::DriverFailed { task }) => {
+                crate::restart::RuntimeRestartReason::TaskDriverFailed {
+                    owner: origin.owner(),
+                    task: *task,
+                }
+            }
+            ExtensionActivationError::Task(TaskError::Panicked { task }) => {
+                crate::restart::RuntimeRestartReason::TaskPanicked {
+                    owner: origin.owner(),
+                    task: *task,
+                }
+            }
+            _ => {
+                self.request_extension_activation_restart(extension, false);
+                return;
+            }
         };
         self.runtime().request_restart(reason);
     }

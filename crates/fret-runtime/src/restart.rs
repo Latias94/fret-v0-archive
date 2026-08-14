@@ -36,6 +36,10 @@ pub enum RuntimeRestartReason {
         owner: OwnerId,
         task: TaskId,
     },
+    TaskDriverFailed {
+        owner: OwnerId,
+        task: TaskId,
+    },
     TaskDispatchPanicked {
         owner: OwnerId,
         task: TaskId,
@@ -101,6 +105,7 @@ impl RuntimeRestartReason {
         match self {
             Self::Quiescence(reason) => Some(reason.owner()),
             Self::TaskPanicked { owner, .. }
+            | Self::TaskDriverFailed { owner, .. }
             | Self::TaskDispatchPanicked { owner, .. }
             | Self::SubscriptionCallbackPanicked { owner, .. }
             | Self::SubscriptionDriverFailed { owner, .. }

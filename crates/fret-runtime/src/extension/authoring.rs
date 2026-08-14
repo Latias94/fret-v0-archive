@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
+use std::future::Future;
 use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::{Rc, Weak};
@@ -10,6 +11,7 @@ use crate::census::TransferableCodeCarrier;
 use crate::owner::CodeOrigin;
 use crate::resource::{Resource, ResourceError, ResourceProviderAuthority};
 use crate::subscription::source::Source;
+use crate::task::TaskCancellation;
 
 use super::{
     Extension, ExtensionActivationCx, ExtensionActivationError, ExtensionContributionKind,
@@ -20,6 +22,9 @@ use super::{
 
 /// Capability marker for one root-session Subscription declaration.
 pub enum SubscriptionSlot {}
+
+/// Capability marker for one root-session Task declaration.
+pub enum TaskSlot {}
 
 /// A move-only declaration receipt bound to one exact Extension builder.
 ///
@@ -138,9 +143,9 @@ impl ExtensionFailure {
 
 /// Capabilities available during one exact runtime-managed root Extension session callback.
 ///
-/// This first authoring slice permits only provider-bound App Resource access. Task, Handler,
-/// child-scope, ExtensionPoint, host, and publication capabilities remain unavailable until their
-/// own typed session contracts land.
+/// This callback context permits only provider-bound App Resource access. A managed Task receives
+/// its separate cancellation-only factory input; Handler, child-scope, ExtensionPoint, host, and
+/// publication capabilities remain unavailable until their own typed session contracts land.
 pub struct ExtensionSessionCx<'a> {
     app: &'a mut Application,
     extension: ExtensionId,
@@ -418,6 +423,104 @@ pub mod subscription {
     }
 }
 
+/// Focused constructors for root-session Task activation recipes.
+pub mod task {
+    use std::future::Future;
+
+    pub use crate::task::TaskCancellation;
+
+    /// An inert sendable Task recipe captured by an [`Extension`](super::Extension) builder.
+    ///
+    /// The factory is not invoked until the runtime has committed the exact Extension generation,
+    /// reserved executor admission, registered the Task carrier, and bound root-session retention.
+    /// Dropping the public Task observation after activation therefore cannot detach or cancel the
+    /// session-owned operation.
+    pub struct Recipe<F> {
+        pub(super) label: &'static str,
+        pub(super) factory: F,
+    }
+
+    impl<F> std::fmt::Debug for Recipe<F> {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter
+                .debug_struct("TaskRecipe")
+                .field("label", &self.label)
+                .field("factory_type", &std::any::type_name::<F>())
+                .finish_non_exhaustive()
+        }
+    }
+
+    pub fn run<F, Fut>(label: &'static str, factory: F) -> Recipe<F>
+    where
+        F: FnOnce(TaskCancellation) -> Fut + Send + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        Recipe { label, factory }
+    }
+}
+
+impl DeclaredSlot<TaskSlot> {
+    /// Bind this declaration to one runtime-managed root-session Task recipe.
+    ///
+    /// Executor admission, Task registration, session retention, and driver submission occur only
+    /// after graph commit for the exact Extension owner generation. The builder never exposes the
+    /// raw Task ticket, dispatcher, or spawner.
+    pub fn bind<F, Fut>(
+        self,
+        recipe: task::Recipe<F>,
+    ) -> Result<(), Box<RejectedActivation<task::Recipe<F>>>>
+    where
+        F: FnOnce(TaskCancellation) -> Fut + Send + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        let Some(builder) = self.builder.upgrade() else {
+            return Err(Box::new(RejectedActivation::new(
+                ExtensionBuildError::BuilderDropped {
+                    extension: self.extension,
+                },
+                recipe,
+            )));
+        };
+        let mut builder = builder.borrow_mut();
+        if builder.finished {
+            return Err(Box::new(RejectedActivation::new(
+                ExtensionBuildError::BuilderFinished {
+                    extension: self.extension,
+                },
+                recipe,
+            )));
+        }
+        match builder.pending.remove(&self.local_key) {
+            Some(ExtensionContributionKind::Task) => {}
+            Some(kind) => {
+                builder.pending.insert(self.local_key, kind);
+                return Err(Box::new(RejectedActivation::new(
+                    ExtensionBuildError::StaleDeclaredSlot {
+                        extension: self.extension,
+                        local_key: self.local_key,
+                    },
+                    recipe,
+                )));
+            }
+            None => {
+                return Err(Box::new(RejectedActivation::new(
+                    ExtensionBuildError::StaleDeclaredSlot {
+                        extension: self.extension,
+                        local_key: self.local_key,
+                    },
+                    recipe,
+                )));
+            }
+        }
+        builder.steps.push_back(Box::new(ManagedTaskStep {
+            local_key: self.local_key,
+            label: recipe.label,
+            recipe: Some(ManagedTaskRecipe::new(recipe.factory)),
+        }));
+        Ok(())
+    }
+}
+
 impl DeclaredSlot<SubscriptionSlot> {
     /// Bind this declaration to one root-session Subscription recipe.
     ///
@@ -606,6 +709,31 @@ impl ExtensionBuilder {
         })
     }
 
+    pub fn task(
+        &mut self,
+        local_key: LocalContributionKey,
+    ) -> Result<DeclaredSlot<TaskSlot>, ExtensionBuildError> {
+        let registrar = self
+            .registrar
+            .as_mut()
+            .ok_or(ExtensionBuildError::BuilderFinished {
+                extension: self.extension,
+            })?;
+        registrar
+            .declare_owned_capability(local_key, ExtensionContributionKind::Task)
+            .map_err(|error| ExtensionBuildError::stage(self.extension, local_key, error))?;
+        self.activation
+            .borrow_mut()
+            .pending
+            .insert(local_key, ExtensionContributionKind::Task);
+        Ok(DeclaredSlot {
+            extension: self.extension,
+            local_key,
+            builder: Rc::downgrade(&self.activation),
+            _kind: PhantomData,
+        })
+    }
+
     pub fn finish(&mut self) -> Result<Extension, ExtensionBuildError> {
         let mut activation = self.activation.borrow_mut();
         if activation.finished || self.registrar.is_none() {
@@ -741,6 +869,47 @@ struct ManagedSubscriptionStep<S, C> {
     recipe: Option<ManagedSubscriptionRecipe<S, C>>,
 }
 
+struct ManagedTaskStep<F> {
+    local_key: LocalContributionKey,
+    label: &'static str,
+    recipe: Option<ManagedTaskRecipe<F>>,
+}
+
+pub(crate) struct ManagedTaskRecipe<F> {
+    factory: Option<F>,
+}
+
+impl<F> ManagedTaskRecipe<F> {
+    fn new(factory: F) -> Self {
+        Self {
+            factory: Some(factory),
+        }
+    }
+
+    pub(crate) fn into_factory(mut self) -> F {
+        self.factory
+            .take()
+            .expect("a prepared managed Task recipe transfers its factory once")
+    }
+
+    pub(crate) fn discard_preserving_primary(self) {
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(self))) {
+            let _ = crate::task::dispose_panic_payload(panic);
+        }
+    }
+}
+
+impl<F> Drop for ManagedTaskRecipe<F> {
+    fn drop(&mut self) {
+        let Some(factory) = self.factory.take() else {
+            return;
+        };
+        let mut first_panic = None;
+        drop_managed_value(factory, &mut first_panic);
+        resume_managed_drop_panic(first_panic);
+    }
+}
+
 pub(crate) struct ManagedSubscriptionRecipe<S, C> {
     source: Option<S>,
     callback: Option<C>,
@@ -847,6 +1016,30 @@ where
     }
 }
 
+impl<F, Fut> ManagedActivationStep for ManagedTaskStep<F>
+where
+    F: FnOnce(TaskCancellation) -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    fn activate(
+        &mut self,
+        extension: ExtensionId,
+        revision: u64,
+        origin: CodeOrigin,
+        cx: &mut ExtensionActivationCx<'_>,
+    ) -> Result<(), ExtensionActivationError> {
+        let slot = ActivationSlot::<TaskSlot>::new(extension, self.local_key, revision, origin);
+        let prepared = cx.prepare_task_slot(slot, self.label)?;
+        let recipe = self
+            .recipe
+            .take()
+            .expect("a prepared managed Task recipe transfers once");
+        let task = cx.start_prepared_task_slot(prepared, recipe)?;
+        drop(task);
+        Ok(())
+    }
+}
+
 pub(crate) enum StagedManagedActivationProgram {
     Unadmitted(ManagedActivationProgram),
     Admitted(TransferableCodeCarrier<ManagedActivationProgram>),
@@ -863,9 +1056,13 @@ impl StagedManagedActivationProgram {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
+    use std::future::{Future as _, poll_fn};
     use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::pin::Pin;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
+    use std::task::{Context, Poll, Waker};
 
     use fret_core::AppWindowId;
 
@@ -927,6 +1124,245 @@ mod tests {
         }
     }
 
+    impl RetainedSpawner {
+        fn driver_count(&self) -> usize {
+            self.drivers
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .len()
+        }
+
+        fn poll_drivers(&self) -> Vec<Poll<()>> {
+            let mut drivers = self
+                .drivers
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut pending = Vec::new();
+            let mut outcomes = Vec::with_capacity(drivers.len());
+            let mut context = Context::from_waker(Waker::noop());
+            for mut driver in std::mem::take(&mut *drivers) {
+                let outcome = Pin::new(&mut driver).poll(&mut context);
+                if outcome.is_pending() {
+                    pending.push(driver);
+                }
+                outcomes.push(outcome);
+            }
+            *drivers = pending;
+            outcomes
+        }
+
+        fn drop_drivers(&self) {
+            let drivers = std::mem::take(
+                &mut *self
+                    .drivers
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()),
+            );
+            drop(drivers);
+        }
+    }
+
+    #[derive(Default)]
+    struct DroppingSpawner;
+
+    unsafe impl FutureSpawner for DroppingSpawner {
+        fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+            drop(driver);
+            Ok(())
+        }
+
+        fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+            Ok(unsafe { SendDriverPermit::new(drop, || {}) })
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            Ok(Box::pin(std::future::ready(Ok(()))))
+        }
+    }
+
+    #[derive(Default)]
+    struct InlinePollingSpawner;
+
+    unsafe impl FutureSpawner for InlinePollingSpawner {
+        fn spawn_send(
+            &self,
+            mut driver: SendDriver,
+        ) -> Result<(), FutureSpawnRejected<SendDriver>> {
+            let mut context = Context::from_waker(Waker::noop());
+            let _ = Pin::new(&mut driver).poll(&mut context);
+            Ok(())
+        }
+
+        fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+            Ok(unsafe {
+                SendDriverPermit::new(
+                    |mut driver| {
+                        let mut context = Context::from_waker(Waker::noop());
+                        let _ = Pin::new(&mut driver).poll(&mut context);
+                    },
+                    || {},
+                )
+            })
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            Ok(Box::pin(std::future::ready(Ok(()))))
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum DelayedInlineDriverAction {
+        Drop,
+        Poll,
+    }
+
+    thread_local! {
+        static MANAGED_TASK_SUBMISSION_HOOK: RefCell<Option<Box<dyn FnOnce()>>> =
+            RefCell::new(None);
+    }
+
+    fn install_managed_task_submission_hook(hook: impl FnOnce() + 'static) {
+        MANAGED_TASK_SUBMISSION_HOOK.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            assert!(
+                slot.is_none(),
+                "a managed Task test installs one submission hook"
+            );
+            *slot = Some(Box::new(hook));
+        });
+    }
+
+    fn run_managed_task_submission_hook() {
+        let hook = MANAGED_TASK_SUBMISSION_HOOK.with(|slot| slot.borrow_mut().take());
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+
+    struct ReaperFaultInlineSpawner {
+        action: DelayedInlineDriverAction,
+        delay: bool,
+    }
+
+    impl ReaperFaultInlineSpawner {
+        fn run(&self, mut driver: SendDriver) {
+            if self.delay {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            run_managed_task_submission_hook();
+            if matches!(self.action, DelayedInlineDriverAction::Poll) {
+                let mut context = Context::from_waker(Waker::noop());
+                let _ = Pin::new(&mut driver).poll(&mut context);
+            }
+        }
+    }
+
+    unsafe impl FutureSpawner for ReaperFaultInlineSpawner {
+        fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+            self.run(driver);
+            Ok(())
+        }
+
+        fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+            let action = self.action;
+            let delay = self.delay;
+            Ok(unsafe {
+                SendDriverPermit::new(
+                    move |mut driver| {
+                        if delay {
+                            std::thread::sleep(std::time::Duration::from_millis(10));
+                        }
+                        run_managed_task_submission_hook();
+                        if matches!(action, DelayedInlineDriverAction::Poll) {
+                            let mut context = Context::from_waker(Waker::noop());
+                            let _ = Pin::new(&mut driver).poll(&mut context);
+                        }
+                    },
+                    || {},
+                )
+            })
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            Ok(Box::pin(std::future::ready(Ok(()))))
+        }
+    }
+
+    struct DelayedInlineSpawner {
+        action: DelayedInlineDriverAction,
+    }
+
+    unsafe impl FutureSpawner for DelayedInlineSpawner {
+        fn spawn_send(
+            &self,
+            mut driver: SendDriver,
+        ) -> Result<(), FutureSpawnRejected<SendDriver>> {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            if matches!(self.action, DelayedInlineDriverAction::Poll) {
+                let mut context = Context::from_waker(Waker::noop());
+                let _ = Pin::new(&mut driver).poll(&mut context);
+            }
+            Ok(())
+        }
+
+        fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+            let action = self.action;
+            Ok(unsafe {
+                SendDriverPermit::new(
+                    move |mut driver| {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                        if matches!(action, DelayedInlineDriverAction::Poll) {
+                            let mut context = Context::from_waker(Waker::noop());
+                            let _ = Pin::new(&mut driver).poll(&mut context);
+                        }
+                    },
+                    || {},
+                )
+            })
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            Ok(Box::pin(std::future::ready(Ok(()))))
+        }
+    }
+
+    #[derive(Default)]
+    struct RejectingSpawner;
+
+    unsafe impl FutureSpawner for RejectingSpawner {
+        fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+            Err(FutureSpawnRejected::new(
+                FutureSpawnRejectReason::Unavailable,
+                driver,
+            ))
+        }
+
+        fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+            Err(FutureSpawnRejectReason::Unavailable)
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            Ok(Box::pin(std::future::ready(Ok(()))))
+        }
+    }
+
+    struct SendDropProbe(Arc<AtomicUsize>);
+
+    impl Drop for SendDropProbe {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn managed_task_counts(app: &Application) -> (usize, usize) {
+        let state = app
+            .try_lifecycle_runtime_shutdown_state(
+                &super::super::LifecycleExtensionShutdownReceipt::empty(),
+            )
+            .expect("managed Task tests observe an uncontended runtime state");
+        (state.tasks, state.extension_capability_sets)
+    }
+
     struct LateFailingSource;
 
     struct LatePanickingSource;
@@ -937,6 +1373,13 @@ mod tests {
         fn drop(&mut self) {
             panic!("managed activation callback drop panic");
         }
+    }
+
+    fn queue_panicking_owner_reap_during_managed_task_submission(app: &mut Application) {
+        let entity = app
+            .new_entity(PanicOnDrop)
+            .expect("a managed Task test creates one independent owner");
+        install_managed_task_submission_hook(move || drop(entity));
     }
 
     impl SourceCodec for LateFailingSource {
@@ -1082,6 +1525,599 @@ mod tests {
                 .replacement_policy_value(),
             crate::extension::ExtensionReplacementPolicy::Reset
         );
+    }
+
+    #[test]
+    fn managed_task_runs_after_commit_and_natural_completion_releases_session_retention() {
+        let extension = ExtensionId::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0001);
+        let local_key = LocalContributionKey::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0002);
+        let ran = Arc::new(AtomicUsize::new(0));
+        let observed_cancellation = Arc::new(AtomicBool::new(false));
+        let mut builder = Extension::builder(
+            extension,
+            "managed-task-natural-completion",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        let ran_by_task = Arc::clone(&ran);
+        let cancellation_by_task = Arc::clone(&observed_cancellation);
+        builder
+            .task(local_key)
+            .unwrap()
+            .bind(task::run(
+                "managed Task natural completion",
+                move |cancellation| async move {
+                    ran_by_task.fetch_add(1, Ordering::SeqCst);
+                    cancellation_by_task.store(cancellation.is_cancelled(), Ordering::SeqCst);
+                },
+            ))
+            .unwrap();
+        let spawner = RetainedSpawner::default();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+
+        let mut commit = app.install_extension(builder.finish().unwrap()).unwrap();
+
+        assert!(commit.take_activation(extension).is_none());
+        assert_eq!(spawner.driver_count(), 1);
+        assert_eq!(managed_task_counts(&app), (1, 1));
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert_eq!(ran.load(Ordering::SeqCst), 1);
+        assert!(!observed_cancellation.load(Ordering::SeqCst));
+        assert!(app.poll_async_work().made_progress());
+        assert_eq!(managed_task_counts(&app), (0, 0));
+        assert!(app.restart_reason().is_none());
+    }
+
+    #[test]
+    fn managed_task_completion_is_not_rewritten_as_cancellation_by_uninstall() {
+        let extension = ExtensionId::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0009);
+        let local_key = LocalContributionKey::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_000a);
+        let cancellation = Arc::new(Mutex::new(None));
+        let mut builder = Extension::builder(
+            extension,
+            "managed-task-completed-before-uninstall",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        let cancellation_by_task = Arc::clone(&cancellation);
+        builder
+            .task(local_key)
+            .unwrap()
+            .bind(task::run(
+                "managed Task completed before uninstall",
+                move |task_cancellation| {
+                    *cancellation_by_task.lock().unwrap() = Some(task_cancellation);
+                    async {}
+                },
+            ))
+            .unwrap();
+        let spawner = RetainedSpawner::default();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let mut commit = app.install_extension(builder.finish().unwrap()).unwrap();
+        assert!(commit.take_activation(extension).is_none());
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert_eq!(managed_task_counts(&app), (1, 1));
+
+        let mut uninstall = app.begin_uninstall_extension(extension).unwrap();
+        let removed = match app.poll_extension_transaction(&mut uninstall) {
+            Poll::Ready(Ok(commit)) => commit,
+            _ => panic!("a completed managed Task should not delay uninstall"),
+        };
+
+        assert_eq!(removed.removed(), [extension]);
+        assert!(
+            !cancellation
+                .lock()
+                .unwrap()
+                .as_ref()
+                .expect("the completed Task exposes its cancellation view")
+                .is_cancelled()
+        );
+        assert_eq!(managed_task_counts(&app), (0, 0));
+        assert!(app.restart_reason().is_none());
+    }
+
+    #[test]
+    fn managed_task_uninstall_waits_for_driver_acknowledgement() {
+        let extension = ExtensionId::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0003);
+        let local_key = LocalContributionKey::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0004);
+        let future_drops = Arc::new(AtomicUsize::new(0));
+        let mut builder = Extension::builder(
+            extension,
+            "managed-task-uninstall",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        let future_probe = SendDropProbe(Arc::clone(&future_drops));
+        builder
+            .task(local_key)
+            .unwrap()
+            .bind(task::run(
+                "managed Task uninstall wait",
+                move |cancellation| async move {
+                    let _future_probe = future_probe;
+                    poll_fn(move |cx| {
+                        if cancellation.is_cancelled() {
+                            Poll::Ready(())
+                        } else {
+                            cx.waker().wake_by_ref();
+                            Poll::Pending
+                        }
+                    })
+                    .await;
+                },
+            ))
+            .unwrap();
+        let spawner = RetainedSpawner::default();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let mut commit = app.install_extension(builder.finish().unwrap()).unwrap();
+        assert!(commit.take_activation(extension).is_none());
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+
+        let mut uninstall = app.begin_uninstall_extension(extension).unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut uninstall),
+            Poll::Pending
+        ));
+        assert_eq!(managed_task_counts(&app), (1, 1));
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert_eq!(future_drops.load(Ordering::SeqCst), 1);
+        assert!(app.poll_async_work().made_progress());
+        let removed = match app.poll_extension_transaction(&mut uninstall) {
+            Poll::Ready(Ok(commit)) => commit,
+            _ => panic!("managed Task uninstall did not complete after acknowledgement"),
+        };
+
+        assert_eq!(removed.removed(), [extension]);
+        assert_eq!(managed_task_counts(&app), (0, 0));
+        assert!(app.restart_reason().is_none());
+    }
+
+    #[test]
+    fn managed_task_executor_rejection_drops_the_recipe_without_runtime_residue() {
+        let extension = ExtensionId::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0005);
+        let local_key = LocalContributionKey::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0006);
+        let drops = Arc::new(AtomicUsize::new(0));
+        let mut builder = Extension::builder(
+            extension,
+            "managed-task-executor-rejection",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        let probe = SendDropProbe(Arc::clone(&drops));
+        builder
+            .task(local_key)
+            .unwrap()
+            .bind(task::run(
+                "managed Task rejected executor",
+                move |_cancellation| {
+                    let _ = &probe;
+                    async {}
+                },
+            ))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(RejectingSpawner),
+        );
+
+        let rejected = match app.install_extension(builder.finish().unwrap()) {
+            Ok(_) => panic!("executor rejection must reject managed activation"),
+            Err(rejected) => rejected,
+        };
+
+        assert!(matches!(
+            rejected.reason(),
+            super::super::ExtensionError::RestartRequired {
+                reason: ExtensionRestartReason::ActivationFailed { extension: failed },
+            } if *failed == extension
+        ));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationFailed { extension })
+        );
+        assert_eq!(managed_task_counts(&app), (0, 0));
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn managed_task_executor_drop_during_activation_requires_runtime_recovery() {
+        let extension = ExtensionId::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_000b);
+        let local_key = LocalContributionKey::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_000c);
+        let drops = Arc::new(AtomicUsize::new(0));
+        let mut builder = Extension::builder(
+            extension,
+            "managed-task-inline-driver-drop",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        let probe = SendDropProbe(Arc::clone(&drops));
+        builder
+            .task(local_key)
+            .unwrap()
+            .bind(task::run(
+                "managed Task inline driver drop",
+                move |_cancellation| {
+                    let _ = &probe;
+                    async {}
+                },
+            ))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(DroppingSpawner),
+        );
+
+        assert!(app.install_extension(builder.finish().unwrap()).is_err());
+        assert!(matches!(
+            app.restart_reason(),
+            Some(crate::RuntimeRestartReason::TaskDriverFailed { .. })
+        ));
+        assert_eq!(managed_task_counts(&app), (0, 0));
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn managed_task_driver_failure_precedes_a_pending_owner_reaper_panic() {
+        let extension = ExtensionId::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0015);
+        let local_key = LocalContributionKey::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0016);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-task-driver-failure-reaper-panic",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .task(local_key)
+            .unwrap()
+            .bind(task::run(
+                "managed Task driver failure before reaper panic",
+                |_cancellation| async {},
+            ))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(ReaperFaultInlineSpawner {
+                action: DelayedInlineDriverAction::Drop,
+                delay: false,
+            }),
+        );
+        queue_panicking_owner_reap_during_managed_task_submission(&mut app);
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            app.install_extension(builder.finish().unwrap())
+        }));
+
+        assert!(
+            result
+                .expect("the secondary owner reaper panic remains isolated")
+                .is_err()
+        );
+        assert!(matches!(
+            app.restart_reason(),
+            Some(crate::RuntimeRestartReason::TaskDriverFailed { .. })
+        ));
+        assert_eq!(managed_task_counts(&app), (0, 0));
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn managed_task_inline_driver_drop_crossing_deadline_preserves_runtime_disposition() {
+        let extension = ExtensionId::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0011);
+        let local_key = LocalContributionKey::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0012);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-task-deadline-driver-drop",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .task(local_key)
+            .unwrap()
+            .bind(task::run(
+                "managed Task late inline driver drop",
+                |_cancellation| async {},
+            ))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(DelayedInlineSpawner {
+                action: DelayedInlineDriverAction::Drop,
+            }),
+        );
+        app.set_extension_activation_timeout_for_test(std::time::Duration::from_millis(1));
+
+        let rejected = app
+            .install_extension(builder.finish().unwrap())
+            .unwrap_err();
+
+        assert!(matches!(
+            rejected.reason(),
+            super::super::ExtensionError::RestartRequired {
+                reason: ExtensionRestartReason::ActivationDeadlineExceeded { extensions },
+            } if extensions == &vec![extension]
+        ));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationDeadlineExceeded {
+                extensions: vec![extension],
+            })
+        );
+        assert_eq!(managed_task_counts(&app), (0, 0));
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn managed_task_deadline_precedes_a_pending_owner_reaper_panic() {
+        let extension = ExtensionId::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0017);
+        let local_key = LocalContributionKey::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0018);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-task-deadline-reaper-panic",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .task(local_key)
+            .unwrap()
+            .bind(task::run(
+                "managed Task deadline before reaper panic",
+                |_cancellation| async {},
+            ))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(ReaperFaultInlineSpawner {
+                action: DelayedInlineDriverAction::Drop,
+                delay: true,
+            }),
+        );
+        app.set_extension_activation_timeout_for_test(std::time::Duration::from_millis(1));
+        queue_panicking_owner_reap_during_managed_task_submission(&mut app);
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            app.install_extension(builder.finish().unwrap())
+        }));
+
+        let rejected = result
+            .expect("the secondary owner reaper panic remains isolated")
+            .unwrap_err();
+        assert!(matches!(
+            rejected.reason(),
+            super::super::ExtensionError::RestartRequired {
+                reason: ExtensionRestartReason::ActivationDeadlineExceeded { extensions },
+            } if extensions == &vec![extension]
+        ));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationDeadlineExceeded {
+                extensions: vec![extension],
+            })
+        );
+        assert_eq!(managed_task_counts(&app), (0, 0));
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn managed_task_executor_drop_after_activation_requires_runtime_recovery() {
+        let extension = ExtensionId::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_000d);
+        let local_key = LocalContributionKey::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_000e);
+        let future_drops = Arc::new(AtomicUsize::new(0));
+        let mut builder = Extension::builder(
+            extension,
+            "managed-task-late-driver-drop",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        let future_probe = SendDropProbe(Arc::clone(&future_drops));
+        builder
+            .task(local_key)
+            .unwrap()
+            .bind(task::run(
+                "managed Task late driver drop",
+                move |_cancellation| async move {
+                    let _future_probe = future_probe;
+                    poll_fn(|_cx| Poll::<()>::Pending).await;
+                },
+            ))
+            .unwrap();
+        let spawner = RetainedSpawner::default();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let mut commit = app.install_extension(builder.finish().unwrap()).unwrap();
+        assert!(commit.take_activation(extension).is_none());
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+
+        spawner.drop_drivers();
+        assert_eq!(future_drops.load(Ordering::SeqCst), 1);
+        assert!(app.poll_async_work().made_progress());
+
+        assert!(matches!(
+            app.restart_reason(),
+            Some(crate::RuntimeRestartReason::TaskDriverFailed { .. })
+        ));
+        assert_eq!(managed_task_counts(&app), (0, 0));
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn managed_task_inline_panic_blocks_activation_before_dispatch_reopens() {
+        let extension = ExtensionId::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_000f);
+        let local_key = LocalContributionKey::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0010);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-task-inline-panic",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .task(local_key)
+            .unwrap()
+            .bind(task::run(
+                "managed Task inline panic",
+                |_cancellation| async move {
+                    panic!("managed Task inline panic");
+                },
+            ))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(InlinePollingSpawner),
+        );
+
+        assert!(app.install_extension(builder.finish().unwrap()).is_err());
+        assert!(matches!(
+            app.restart_reason(),
+            Some(crate::RuntimeRestartReason::TaskPanicked { .. })
+        ));
+        assert_eq!(managed_task_counts(&app), (0, 0));
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn managed_task_panic_precedes_a_pending_owner_reaper_panic() {
+        let extension = ExtensionId::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0019);
+        let local_key = LocalContributionKey::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_001a);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-task-panic-reaper-panic",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .task(local_key)
+            .unwrap()
+            .bind(task::run(
+                "managed Task panic before reaper panic",
+                |_cancellation| async move {
+                    panic!("managed Task primary panic");
+                },
+            ))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(ReaperFaultInlineSpawner {
+                action: DelayedInlineDriverAction::Poll,
+                delay: false,
+            }),
+        );
+        queue_panicking_owner_reap_during_managed_task_submission(&mut app);
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            app.install_extension(builder.finish().unwrap())
+        }));
+
+        assert!(
+            result
+                .expect("the secondary owner reaper panic remains isolated")
+                .is_err()
+        );
+        assert!(matches!(
+            app.restart_reason(),
+            Some(crate::RuntimeRestartReason::TaskPanicked { .. })
+        ));
+        assert_eq!(managed_task_counts(&app), (0, 0));
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn managed_task_inline_panic_crossing_deadline_preserves_runtime_disposition() {
+        let extension = ExtensionId::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0013);
+        let local_key = LocalContributionKey::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0014);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-task-deadline-panic",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .task(local_key)
+            .unwrap()
+            .bind(task::run(
+                "managed Task late inline panic",
+                |_cancellation| async move {
+                    panic!("managed Task late inline panic");
+                },
+            ))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(DelayedInlineSpawner {
+                action: DelayedInlineDriverAction::Poll,
+            }),
+        );
+        app.set_extension_activation_timeout_for_test(std::time::Duration::from_millis(1));
+
+        let rejected = app
+            .install_extension(builder.finish().unwrap())
+            .unwrap_err();
+
+        assert!(matches!(
+            rejected.reason(),
+            super::super::ExtensionError::RestartRequired {
+                reason: ExtensionRestartReason::ActivationDeadlineExceeded { extensions },
+            } if extensions == &vec![extension]
+        ));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationDeadlineExceeded {
+                extensions: vec![extension],
+            })
+        );
+        assert_eq!(managed_task_counts(&app), (0, 0));
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn managed_task_panic_reaps_the_session_and_requests_runtime_recovery() {
+        let extension = ExtensionId::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0007);
+        let local_key = LocalContributionKey::from_u128(0x0a71_20a0_0000_0000_0000_0000_0000_0008);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-task-panic",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .task(local_key)
+            .unwrap()
+            .bind(task::run(
+                "managed Task panic",
+                |_cancellation| async move {
+                    panic!("managed Task future panic");
+                },
+            ))
+            .unwrap();
+        let spawner = RetainedSpawner::default();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let mut commit = app.install_extension(builder.finish().unwrap()).unwrap();
+        assert!(commit.take_activation(extension).is_none());
+
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert!(app.poll_async_work().made_progress());
+
+        assert_eq!(managed_task_counts(&app), (0, 0));
+        assert!(matches!(
+            app.restart_reason(),
+            Some(crate::RuntimeRestartReason::TaskPanicked { .. })
+        ));
+        assert!(!app.user_dispatch_open());
     }
 
     #[test]

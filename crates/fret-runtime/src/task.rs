@@ -154,6 +154,10 @@ impl TaskControl {
                 }
             }
         }
+        self.wake_after_cancel_request();
+    }
+
+    fn wake_after_cancel_request(&self) {
         let waker = self
             .waker
             .lock()
@@ -164,6 +168,62 @@ impl TaskControl {
         {
             let _ = dispose_panic_payload(panic);
             self.quarantine();
+        }
+    }
+
+    fn record_close_deadline(&self, deadline: QuiescenceDeadline) {
+        let mut timing = self
+            .timing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        timing.close_deadline = Some(
+            timing
+                .close_deadline
+                .map_or(deadline, |current| current.earliest(deadline)),
+        );
+    }
+
+    fn begin_extension_session_close(&self, deadline: QuiescenceDeadline) {
+        let mut observed = self.phase.load(Ordering::Acquire);
+        loop {
+            match observed {
+                QUEUED | RUNNING => match self.phase.compare_exchange_weak(
+                    observed,
+                    CANCELLATION_REQUESTED,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                ) {
+                    Ok(_) => {
+                        self.abandoned.store(true, Ordering::Release);
+                        self.record_close_deadline(deadline);
+                        self.wake_after_cancel_request();
+                        return;
+                    }
+                    Err(current) => observed = current,
+                },
+                CANCELLATION_REQUESTED | EXITING_CANCELLED | CANCELLED => {
+                    self.abandoned.store(true, Ordering::Release);
+                    self.record_close_deadline(deadline);
+                    return;
+                }
+                EXITING_COMPLETED => {
+                    // Natural completion already won the terminal-state race, so session close
+                    // must not rewrite the outcome as cancellation. The driver still owes an
+                    // exact acknowledgement before the close deadline, though.
+                    self.record_close_deadline(deadline);
+                    return;
+                }
+                COMPLETION_PENDING | COMPLETED => return,
+                EXITING_PANICKED | EXITING_ABORTED => {
+                    self.record_close_deadline(deadline);
+                    return;
+                }
+                PANICKED | ABORTED | QUARANTINED => return,
+                _ => {
+                    self.quarantine();
+                    return;
+                }
+            }
         }
     }
 
@@ -413,16 +473,7 @@ impl TaskControl {
     }
 
     fn begin_close(&self, deadline: QuiescenceDeadline) {
-        let mut timing = self
-            .timing
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        timing.close_deadline = Some(
-            timing
-                .close_deadline
-                .map_or(deadline, |current| current.earliest(deadline)),
-        );
-        drop(timing);
+        self.record_close_deadline(deadline);
         self.abandon();
     }
 
@@ -891,6 +942,7 @@ pub(crate) struct TaskRecord {
     control: Arc<TaskControl>,
     payload: Arc<dyn ErasedTaskPayload>,
     completion: Option<EntityTaskCompletionRoute>,
+    extension_session_managed: bool,
 }
 
 impl TaskRecord {
@@ -908,6 +960,15 @@ impl TaskRecord {
 
     pub(crate) fn terminal_after_close_deadline(&self) -> bool {
         self.control.terminal_after_close_deadline()
+    }
+
+    pub(crate) fn unexpected_extension_session_exit(&self) -> bool {
+        self.extension_session_managed
+            && match self.status() {
+                TaskStatus::Aborted => true,
+                TaskStatus::Cancelled => !self.control.is_abandoned(),
+                _ => false,
+            }
     }
 
     pub(crate) fn mark_completion_delivered(&self) {
@@ -934,6 +995,7 @@ pub(crate) struct TaskRegistry {
 
 enum TaskCompletionRegistration {
     Manual,
+    ExtensionSession,
     Entity {
         target: EntityWorkTarget,
         route: EntityTaskCompletionRoute,
@@ -974,6 +1036,20 @@ impl TaskRegistry {
         self.register_inner(origin, carrier, label, TaskCompletionRegistration::Manual)
     }
 
+    pub(crate) fn register_extension_session<T: Send + 'static>(
+        &mut self,
+        origin: CodeOrigin,
+        carrier: CarrierId,
+        label: &'static str,
+    ) -> (Task, TaskTicket<T>) {
+        self.register_inner(
+            origin,
+            carrier,
+            label,
+            TaskCompletionRegistration::ExtensionSession,
+        )
+    }
+
     pub(crate) fn register_entity<T: 'static>(
         &mut self,
         registration: EntityTaskRegistration,
@@ -1007,14 +1083,15 @@ impl TaskRegistry {
         label: &'static str,
         completion: TaskCompletionRegistration,
     ) -> (Task, TaskTicket<T>) {
-        let (completion, completion_signal) = match completion {
-            TaskCompletionRegistration::Manual => (None, None),
+        let (completion, completion_signal, extension_session_managed) = match completion {
+            TaskCompletionRegistration::Manual => (None, None, false),
+            TaskCompletionRegistration::ExtensionSession => (None, None, true),
             TaskCompletionRegistration::Entity {
                 target,
                 route,
                 sender,
                 permit,
-            } => (Some((target, route)), Some((sender, permit))),
+            } => (Some((target, route)), Some((sender, permit)), false),
         };
         let (completion, target) = match completion {
             Some((target, route)) => (Some(route), Some(target)),
@@ -1033,6 +1110,7 @@ impl TaskRegistry {
             control: control.clone(),
             payload: erased_payload,
             completion,
+            extension_session_managed,
         });
         self.by_execution_owner
             .entry(origin.owner())
@@ -1093,6 +1171,9 @@ impl TaskRegistry {
             .get(task.id.slot)
             .expect("a validated Task record must remain live");
         if record.completion.is_some() {
+            return Err(TaskError::ManagedCompletion { task: task.id });
+        }
+        if record.extension_session_managed {
             return Err(TaskError::ManagedCompletion { task: task.id });
         }
         if record.control.is_abandoned() {
@@ -1205,7 +1286,11 @@ impl TaskRegistry {
     pub(crate) fn begin_close_owners(&self, owners: &[OwnerId], deadline: QuiescenceDeadline) {
         for slot in self.slots_for_owners(owners) {
             if let Some(task) = self.tasks.get(slot) {
-                task.control.begin_close(deadline);
+                if task.extension_session_managed {
+                    task.control.begin_extension_session_close(deadline);
+                } else {
+                    task.control.begin_close(deadline);
+                }
             }
         }
     }
@@ -1222,7 +1307,9 @@ impl TaskRegistry {
             .values()
             .filter(|record| {
                 record.control.is_acknowledged()
-                    && (closing.contains(&record.origin.owner())
+                    && ((record.extension_session_managed
+                        && record.status() == TaskStatus::Completed)
+                        || closing.contains(&record.origin.owner())
                         || record
                             .target
                             .is_some_and(|target| closing.contains(&target.origin().owner()))
@@ -1328,6 +1415,8 @@ pub enum TaskError {
     Cancelled { task: TaskId },
     #[error("task {task:?} panicked and requires restart")]
     Panicked { task: TaskId },
+    #[error("managed task driver {task:?} exited without runtime cancellation")]
+    DriverFailed { task: TaskId },
     #[error("task {task:?} acknowledged completion without an output")]
     MissingOutput { task: TaskId },
     #[error("task {task:?} is owned by an automatic Entity completion route")]
@@ -1350,7 +1439,7 @@ pub enum TaskError {
 mod tests {
     use fret_core::time::{Duration, Instant};
 
-    use super::TaskControl;
+    use super::{TaskControl, TaskOutcome, TaskStatus};
     use crate::task_group::QuiescenceDeadline;
 
     #[test]
@@ -1364,6 +1453,47 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .terminal_at = Some(deadline);
 
+        assert!(control.terminal_after_close_deadline());
+    }
+
+    #[test]
+    fn extension_session_close_preserves_a_completion_that_already_won_exit() {
+        let control = TaskControl::new();
+        assert!(control.try_start());
+        assert_eq!(
+            control.begin_exit(TaskOutcome::Completed),
+            Some(TaskOutcome::Completed)
+        );
+
+        control.begin_extension_session_close(QuiescenceDeadline::starting_at(
+            Instant::now(),
+            Duration::from_secs(1),
+        ));
+        control.acknowledge_exit(TaskOutcome::Completed);
+
+        assert_eq!(control.status(), TaskStatus::Completed);
+        assert!(!control.is_abandoned());
+        assert!(!control.is_cancel_requested());
+    }
+
+    #[test]
+    fn extension_session_close_rejects_a_late_completion_acknowledgement() {
+        let control = TaskControl::new();
+        assert!(control.try_start());
+        assert_eq!(
+            control.begin_exit(TaskOutcome::Completed),
+            Some(TaskOutcome::Completed)
+        );
+
+        control.begin_extension_session_close(QuiescenceDeadline::starting_at(
+            Instant::now(),
+            Duration::ZERO,
+        ));
+        control.acknowledge_exit(TaskOutcome::Completed);
+
+        assert_eq!(control.status(), TaskStatus::Completed);
+        assert!(!control.is_abandoned());
+        assert!(!control.is_cancel_requested());
         assert!(control.terminal_after_close_deadline());
     }
 }

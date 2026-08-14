@@ -13,7 +13,7 @@ use fret::{icons::IconId, style::Space};
 use fret_executor::{
     BackgroundTask, CancellationToken, Executors, Inbox, InboxConfig, InboxDrainer,
 };
-use fret_runtime::Application;
+use fret_runtime::{Application, DispatchPriority, DispatcherHandle};
 
 mod act {
     fret::actions!([
@@ -56,7 +56,7 @@ fn append_log(log: &mut String, line: &str) {
 
 struct AsyncInboxBasicsState {
     window: WindowId,
-    dispatcher: Option<async_work::DispatcherHandle>,
+    dispatcher: Option<DispatcherHandle>,
     current_job: Arc<AtomicU64>,
 
     // UI state.
@@ -332,7 +332,7 @@ impl View for AsyncInboxBasicsView {
                     let executors = Executors::new(dispatcher.clone());
                     let inbox = inbox_sender.clone();
                     let bg_task = executors.spawn_background(
-                        async_work::DispatchPriority::Normal,
+                        DispatchPriority::Normal,
                         move |token: CancellationToken| {
                             let steps = 48u32;
                             for step in 0..=steps {

@@ -4,7 +4,7 @@ use fret::authoring::{
 };
 use fret::sources::{ByteChannelSender, byte_channel};
 use fret::extension::{
-    ExtensionId, LocalContributionKey, ReplacementPolicy, Version, subscription,
+    ExtensionId, LocalContributionKey, ReplacementPolicy, Version, subscription, task,
 };
 use fret::resource::{ResourceId, ResourceScopes};
 use fret::{
@@ -114,6 +114,8 @@ const FIXTURE_SUBSCRIPTION: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0002);
 const FIXTURE_RESOURCE_KEY: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0003);
+const FIXTURE_TASK: LocalContributionKey =
+    LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0005);
 const FIXTURE_RESOURCE: Resource<String> = Resource::transient(
     ResourceId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0004),
     "facade-managed-resource",
@@ -151,6 +153,14 @@ pub fn managed_extension_definition(
             },
         ))
         .expect("the declared slot belongs to this open builder");
+    builder
+        .task(FIXTURE_TASK)
+        .expect("the facade fixture declares one unique Task slot")
+        .bind(task::run(
+            "facade managed startup Task",
+            |_cancellation| async move {},
+        ))
+        .expect("the Task slot belongs to this open builder");
     let extension = builder
         .finish()
         .expect("every executable declaration has one activation recipe");
