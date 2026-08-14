@@ -188,6 +188,13 @@ mod tests {
     use super::*;
     use crate::{DocumentGeneration, DocumentVisibilityHub, DocumentVisibilitySource};
 
+    fn attach_window_ui(
+        app: &mut fret_runtime::Application,
+    ) -> Result<WindowUiRuntime, fret_ui::authoring::AuthoringError> {
+        // SAFETY: this browser mechanism test owns the complete Application/Window UI lifecycle.
+        unsafe { WindowUiRuntime::attach_unchecked(app) }
+    }
+
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[derive(Default)]
@@ -374,8 +381,7 @@ mod tests {
                 events: Vec::new(),
             })
             .expect("View Entity should construct");
-        let mut windows =
-            WindowUiRuntime::attach(&mut app).expect("Window UI runtime should attach");
+        let mut windows = attach_window_ui(&mut app).expect("Window UI runtime should attach");
 
         windows
             .publish_window(&mut app, window, bounds(), "visibility-root", view.clone())

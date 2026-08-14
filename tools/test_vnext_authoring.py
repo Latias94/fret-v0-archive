@@ -31,7 +31,7 @@ NEGATIVE_CASES = (
     (
         "initial_window_batch_authorization_unpack",
         "E0133",
-        "into_application_and_authority",
+        "into_application_authority_and_receipt",
     ),
     (
         "initial_window_batch_context_application",
@@ -44,9 +44,14 @@ NEGATIVE_CASES = (
         "authority",
     ),
     (
+        "initial_window_batch_outcome_decompose",
+        "E0616",
+        "disposition",
+    ),
+    (
         "initial_window_batch_without_lifecycle",
-        "E0061",
-        "publish_initial_window_batch",
+        "E0599",
+        "attach",
     ),
     ("stateless_action_context_app_mut", "E0599", "app_mut"),
     (
@@ -134,6 +139,21 @@ NEGATIVE_CASES = (
         "Send",
     ),
     ("view_new_entity", "E0599", "try_new_entity"),
+    (
+        "window_ui_authority_is_private",
+        "E0624",
+        "acquire_window_ui_authority",
+    ),
+    (
+        "window_ui_authority_requires_unsafe",
+        "E0133",
+        "acquire_window_ui_authority_unchecked",
+    ),
+    (
+        "window_ui_runtime_attach_requires_unsafe",
+        "E0133",
+        "attach_unchecked",
+    ),
 )
 
 POSITIVE_CASES = (

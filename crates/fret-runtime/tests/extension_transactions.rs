@@ -20,6 +20,11 @@ use fret_runtime::{
 use serde::{Deserialize, Serialize};
 use support::PublishCodeFreeForTest;
 
+fn acquire_window_ui_authority(app: &mut Application) -> WindowUiAuthority {
+    // SAFETY: this mechanism test owns the complete Application/Window publication lifecycle.
+    unsafe { app.acquire_window_ui_authority_unchecked() }.unwrap()
+}
+
 const EXTENSION_A: ExtensionId = ExtensionId::from_u128(0xa);
 const EXTENSION_B: ExtensionId = ExtensionId::from_u128(0xb);
 const COMMAND_CONTRIBUTION: LocalContributionKey = LocalContributionKey::from_u128(0x101);
@@ -491,7 +496,7 @@ fn unrelated_extension_cannot_shadow_an_active_resource_declaration() {
 #[test]
 fn required_missing_retry_waits_for_extension_resource_commit() {
     let mut app = Application::new();
-    let authority: WindowUiAuthority = app.acquire_window_ui_authority().unwrap();
+    let authority: WindowUiAuthority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(
             ScopeKey::from_u128(0x230),
@@ -586,7 +591,7 @@ fn extension_resource_replace_and_remove_retry_only_the_exact_current_placement(
         |_| {},
     );
     let _ = app.install_extension(base).unwrap();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(
             ScopeKey::from_u128(0x232),

@@ -7,6 +7,13 @@ use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeId, Scop
 use fret_runtime::window_publication::WindowPublicationError;
 use fret_ui::element::TextProps;
 use fret_ui::publication::WindowUiRuntime;
+
+fn attach_window_ui(
+    app: &mut Application,
+) -> Result<WindowUiRuntime, fret_ui::authoring::AuthoringError> {
+    // SAFETY: this mechanism test owns the complete Application/Window UI lifecycle.
+    unsafe { WindowUiRuntime::attach_unchecked(app) }
+}
 use fret_ui::{AuthoringError, ComponentCx, IntoElement, RenderOnce, View, ViewCx};
 use slotmap::KeyData;
 
@@ -187,7 +194,7 @@ fn nested_components_aggregate_required_and_optional_reads_into_the_view_attempt
             optional_seen: optional_seen.clone(),
         })
         .unwrap();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
 
     windows
         .publish_window(&mut app, window, bounds(), "resource-root", view.clone())
@@ -247,7 +254,7 @@ fn direct_and_nested_components_observe_app_workspace_and_window_resources() {
             nested_seen: nested_seen.clone(),
         })
         .unwrap();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
     let publication = windows
         .publish_window(
             &mut app,
@@ -302,7 +309,7 @@ fn released_placement_and_entity_cannot_revive_resource_dependencies() {
         })
         .unwrap();
     let weak = view.downgrade();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
 
     windows
         .publish_window(
@@ -355,7 +362,7 @@ fn optional_absence_is_isolated_by_window_scope() {
             optional_seen: Rc::new(Cell::new(None)),
         })
         .unwrap();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
 
     windows
         .publish_window(
@@ -396,7 +403,7 @@ fn fallible_resource_render_uses_question_mark_and_preserves_previous_publicatio
     let view = app
         .new_entity(FallibleResourceView { seen: seen.clone() })
         .unwrap();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
 
     let published = windows
         .publish_window(&mut app, window, bounds(), "fallible-root", view.clone())
@@ -439,7 +446,7 @@ fn nested_component_resource_failure_preserves_previous_publication() {
             optional_seen: Rc::new(Cell::new(None)),
         })
         .unwrap();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
 
     let published = windows
         .publish_window(
@@ -481,7 +488,7 @@ fn failed_first_resource_publication_can_be_retried_explicitly() {
         .new_entity(FallibleResourceView { seen: seen.clone() })
         .unwrap();
     let weak = view.downgrade();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
 
     let error = windows
         .publish_window(

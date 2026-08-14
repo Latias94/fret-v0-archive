@@ -740,7 +740,7 @@ mod tests {
                 None,
             )
             .unwrap();
-        let authority = app.acquire_window_ui_authority().unwrap();
+        let authority = crate::publication::acquire_window_ui_authority_for_test(&mut app);
         let source = app
             .begin_window_publication(&authority, scope)
             .unwrap()

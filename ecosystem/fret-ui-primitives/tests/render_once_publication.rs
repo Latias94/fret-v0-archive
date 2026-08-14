@@ -6,6 +6,13 @@ use fret_ui::publication::WindowUiRuntime;
 use fret_ui::{Fragment, ParentElement};
 use fret_ui_primitives::{AspectRatio, VisuallyHidden};
 
+fn attach_window_ui(
+    app: &mut Application,
+) -> Result<WindowUiRuntime, fret_ui::authoring::AuthoringError> {
+    // SAFETY: this mechanism test owns the complete Application/Window UI lifecycle.
+    unsafe { WindowUiRuntime::attach_unchecked(app) }
+}
+
 #[test]
 fn production_primitives_publish_through_the_render_once_pipeline() {
     let mut app = Application::new();
@@ -15,7 +22,7 @@ fn production_primitives_publish_through_the_render_once_pipeline() {
         .unwrap();
     app.bind_platform_window(window, scope).unwrap();
 
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
     let root = Fragment::new()
         .child(VisuallyHidden::new("screen reader text"))
         .child(AspectRatio::new(16.0 / 9.0, "visible content"));

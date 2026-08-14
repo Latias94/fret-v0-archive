@@ -1628,7 +1628,7 @@ mod tests {
         fret_runtime::resource::ScopeId,
     ) {
         let mut app = Application::new();
-        let authority = app.acquire_window_ui_authority().unwrap();
+        let authority = crate::publication::acquire_window_ui_authority_for_test(&mut app);
         let window = app
             .create_window_scope(ScopeKey::from_u128(key), "initial root lowering", None)
             .unwrap();
@@ -1678,7 +1678,8 @@ mod tests {
             .prepare_window_publication(&authority, draft, lowered.attempts)
             .unwrap();
         let activation = unsafe { prepared.publish_code_free() };
-        let (_receipt, outcome) = activation.complete_initial_root(&root, proof).unwrap();
+        drop(proof);
+        let outcome = activation.complete();
         assert_eq!(
             outcome,
             fret_runtime::window_publication::WindowSubscriptionActivationOutcome::Activated

@@ -10,6 +10,13 @@ use fret_runtime::window_publication::{
 };
 use fret_ui::element::TextProps;
 use fret_ui::publication::WindowUiRuntime;
+
+fn attach_window_ui(
+    app: &mut Application,
+) -> Result<WindowUiRuntime, fret_ui::authoring::AuthoringError> {
+    // SAFETY: this mechanism test owns the complete Application/Window UI lifecycle.
+    unsafe { WindowUiRuntime::attach_unchecked(app) }
+}
 use fret_ui::{Fragment, IntoElement, ParentElement, View, ViewCx};
 use slotmap::KeyData;
 
@@ -118,7 +125,7 @@ fn parent_two_child_tearout_preserves_identity_scope_and_last_owner_release() {
         .unwrap();
     let parent_weak = parent.downgrade();
     let tearout_id = tearout_survivor.id();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
 
     let source_publication = windows
         .publish_window(

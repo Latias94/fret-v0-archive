@@ -9,7 +9,7 @@ const COUNTER: Resource<u64> = Resource::transient(
 );
 
 pub fn forbidden(app: &mut Application, window: ScopeId, entity: &Entity<u64>) {
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = unsafe { app.acquire_window_ui_authority_unchecked() }.unwrap();
     let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let attempt = app.begin_view_render(&draft, placement).unwrap();

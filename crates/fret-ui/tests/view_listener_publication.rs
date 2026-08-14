@@ -29,6 +29,13 @@ use fret_ui::action::ActivateReason;
 use fret_ui::authoring::pressable;
 use fret_ui::element::{LayoutStyle, Length, PressableProps, SizeStyle, TextProps};
 use fret_ui::publication::WindowUiRuntime;
+
+fn attach_window_ui(
+    app: &mut Application,
+) -> Result<WindowUiRuntime, fret_ui::authoring::AuthoringError> {
+    // SAFETY: this mechanism test owns the complete Application/Window UI lifecycle.
+    unsafe { WindowUiRuntime::attach_unchecked(app) }
+}
 use fret_ui::{
     ActionFailure, ActivateOutcome, AuthoringError, IntoElement, ParentElement, View, ViewCx,
 };
@@ -425,7 +432,7 @@ impl StatefulRuntimeFailureHarness {
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(180.0)),
         );
-        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let mut windows = attach_window_ui(&mut app).unwrap();
         let mut services = FakeUiServices;
         let publication = windows
             .publish_window(
@@ -550,7 +557,7 @@ fn stateful_listener_merges_pointer_focus_with_returned_outcome_and_updates_scop
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(320.0), Px(180.0)),
     );
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
     let mut services = FakeUiServices;
 
     let publication = windows
@@ -596,7 +603,7 @@ fn author_failure_keeps_state_and_revision_but_discards_semantic_requests() {
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(320.0), Px(180.0)),
     );
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
     let mut services = FakeUiServices;
     windows
         .publish_window(
@@ -800,7 +807,7 @@ fn stateful_subscription_recovery_survives_author_swallow_and_discards_requests(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(320.0), Px(180.0)),
     );
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
     let mut services = FakeUiServices;
     let publication = windows
         .publish_window(
@@ -891,7 +898,7 @@ fn view_listener_creates_and_releases_an_entity_at_event_time() {
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(320.0), Px(180.0)),
     );
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
     let mut services = FakeUiServices;
 
     windows

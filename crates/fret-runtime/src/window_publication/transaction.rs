@@ -4294,6 +4294,7 @@ pub struct WindowPublicationSwap<'app> {
 #[must_use = "the committed Window publication must activate or fail closed"]
 pub struct WindowPublicationActivation<'app> {
     app: Option<&'app mut Application>,
+    #[cfg(test)]
     window: ScopeId,
     publication: WindowPublicationId,
     attempt_pins: Option<PreparedPinBatch>,
@@ -4356,6 +4357,7 @@ impl InitialWindowRootPlacement {
 /// Linear proof that one exact initial root placement committed as the first Window publication.
 #[doc(hidden)]
 #[must_use = "the committed initial Window publication must be accepted by its lifecycle"]
+#[cfg(test)]
 pub struct InitialWindowPublicationCommitReceipt {
     runtime: Weak<RuntimeInner>,
     window: ScopeId,
@@ -4365,6 +4367,7 @@ pub struct InitialWindowPublicationCommitReceipt {
     armed: bool,
 }
 
+#[cfg(test)]
 impl InitialWindowPublicationCommitReceipt {
     pub(crate) fn matches(
         &self,
@@ -4397,6 +4400,7 @@ impl InitialWindowPublicationCommitReceipt {
     }
 }
 
+#[cfg(test)]
 impl Drop for InitialWindowPublicationCommitReceipt {
     fn drop(&mut self) {
         if !self.armed {
@@ -4525,6 +4529,7 @@ impl<'app> WindowPublicationSwap<'app> {
         self.external_retirement_required = false;
         WindowPublicationActivation {
             app: self.app.take(),
+            #[cfg(test)]
             window: self.window,
             publication: self.publication,
             attempt_pins: self.attempt_pins.take(),
@@ -4580,7 +4585,7 @@ impl WindowPublicationActivation<'_> {
 
     /// Finish one initial root activation and issue the only commit receipt accepted by the
     /// runtime-owned application lifecycle.
-    #[doc(hidden)]
+    #[cfg(test)]
     pub fn complete_initial_root<R>(
         mut self,
         root: &Entity<R>,

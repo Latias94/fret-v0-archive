@@ -16,6 +16,13 @@ use fret_ui::publication::WindowUiRuntime;
 use fret_ui::{IntoElement, View, ViewCx};
 use winit::event::WindowEvent;
 
+fn attach_window_ui(
+    app: &mut Application,
+) -> Result<WindowUiRuntime, fret_ui::authoring::AuthoringError> {
+    // SAFETY: this host mechanism test owns the complete Application/Window UI lifecycle.
+    unsafe { WindowUiRuntime::attach_unchecked(app) }
+}
+
 #[derive(Default)]
 struct NoopDispatcher {
     wakes: Mutex<Vec<Option<AppWindowId>>>,
@@ -205,7 +212,7 @@ fn real_focus_event_registers_dispatches_unregisters_and_fences_late_ingress() {
         Arc::new(spawner.clone()),
     );
     let (mut app, window, _scope, view) = setup(app, hub.source(generation));
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
 
     publish(&mut windows, &mut app, window, view.clone()).unwrap();
     assert!(dispatcher.take_wakes().is_empty());
@@ -265,7 +272,7 @@ fn driver_drop_during_activation_cannot_publish_or_resurrect_registration() {
         Arc::new(DroppingSpawner),
     );
     let (mut app, window, _scope, view) = setup(app, hub.source(generation));
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
 
     assert!(publish(&mut windows, &mut app, window, view).is_err());
 

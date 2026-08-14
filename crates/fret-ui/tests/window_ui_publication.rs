@@ -19,6 +19,13 @@ use fret_ui::element::{
     AnyElement, ElementKind, StackProps, SvgIconProps, TextInputProps, TextProps,
 };
 use fret_ui::publication::WindowUiRuntime;
+
+fn attach_window_ui(
+    app: &mut Application,
+) -> Result<WindowUiRuntime, fret_ui::authoring::AuthoringError> {
+    // SAFETY: this mechanism test owns the complete Application/Window UI lifecycle.
+    unsafe { WindowUiRuntime::attach_unchecked(app) }
+}
 use fret_ui::{
     AuthoringError, ComponentCx, Fragment, GlobalElementId, IntoElement, ParentElement, RenderOnce,
     SvgSource, View, ViewCx,
@@ -105,7 +112,7 @@ fn setup() -> (Application, AppWindowId, WindowUiRuntime, Rect) {
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(320.0), Px(180.0)),
     );
-    let windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let windows = attach_window_ui(&mut app).unwrap();
     (app, window, windows, bounds)
 }
 
@@ -846,10 +853,10 @@ fn owned_snapshot_survives_subsequent_publish_and_retirement() {
 #[test]
 fn one_application_accepts_only_one_window_ui_authority() {
     let mut app = Application::new();
-    let first = WindowUiRuntime::attach(&mut app).unwrap();
+    let first = attach_window_ui(&mut app).unwrap();
 
     assert!(matches!(
-        WindowUiRuntime::attach(&mut app),
+        attach_window_ui(&mut app),
         Err(AuthoringError::WindowPublication(
             WindowPublicationError::UiAuthorityAlreadyAttached
         ))
@@ -857,7 +864,7 @@ fn one_application_accepts_only_one_window_ui_authority() {
 
     drop(first);
     assert!(app.user_dispatch_open());
-    let mut replacement = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut replacement = attach_window_ui(&mut app).unwrap();
     let status = replacement.shutdown(&mut app).unwrap();
     assert_eq!(status.closed_windows(), 0);
     assert_eq!(status.retired_publications(), 0);
@@ -904,7 +911,7 @@ fn workspace_close_windows_cannot_bypass_the_window_ui_runtime() {
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(320.0), Px(180.0)),
     );
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
     windows
         .publish_window(&mut app, window, bounds, "root", TextProps::new("managed"))
         .unwrap();
@@ -941,7 +948,7 @@ fn failed_shutdown_preserves_state_without_partial_close() {
     ));
     assert!(windows.current_snapshot(&app, window).unwrap().is_some());
     assert!(matches!(
-        WindowUiRuntime::attach(&mut app),
+        attach_window_ui(&mut app),
         Err(AuthoringError::WindowPublication(
             WindowPublicationError::UiAuthorityAlreadyAttached
         ))
@@ -1220,7 +1227,7 @@ fn shutdown_closes_every_managed_window_and_releases_authority() {
     ));
     assert!(app.user_dispatch_open());
 
-    let mut replacement = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut replacement = attach_window_ui(&mut app).unwrap();
     replacement.shutdown(&mut app).unwrap();
 }
 

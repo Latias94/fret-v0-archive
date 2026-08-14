@@ -7,6 +7,13 @@ use fret_runtime::resource::ScopeKey;
 use fret_ui::authoring::{self, Element, ElementLoweringCx, ElementOutput};
 use fret_ui::element::{ElementKind, StackProps, TextProps};
 use fret_ui::publication::WindowUiRuntime;
+
+fn attach_window_ui(
+    app: &mut Application,
+) -> Result<WindowUiRuntime, fret_ui::authoring::AuthoringError> {
+    // SAFETY: this mechanism test owns the complete Application/Window UI lifecycle.
+    unsafe { WindowUiRuntime::attach_unchecked(app) }
+}
 use fret_ui::{ComponentCx, Fragment, IntoElement, ParentElement, RenderOnce};
 
 struct StyledParent<C = authoring::children::Empty> {
@@ -123,7 +130,7 @@ fn render_once_children_lower_and_drop_exactly_once_during_detached_mount() {
         .create_window_scope(ScopeKey::from_u128(0x8401), "render-once window", None)
         .unwrap();
     app.bind_platform_window(window, window_scope).unwrap();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(320.0), Px(180.0)),
@@ -155,7 +162,7 @@ fn child_preserves_the_concrete_parent_builder_surface() {
         .create_window_scope(ScopeKey::from_u128(0x8403), "typed parent window", None)
         .unwrap();
     app.bind_platform_window(window, window_scope).unwrap();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(320.0), Px(180.0)),

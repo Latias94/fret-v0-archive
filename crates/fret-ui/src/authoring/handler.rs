@@ -463,7 +463,7 @@ mod tests {
     #[test]
     fn populated_runtime_handler_binding_is_code_free() {
         let mut app = Application::new();
-        let authority = app.acquire_window_ui_authority().unwrap();
+        let authority = crate::publication::acquire_window_ui_authority_for_test(&mut app);
         let window = app
             .create_window_scope(ScopeKey::from_u128(0xf4e7_1001), "handler inventory", None)
             .unwrap();

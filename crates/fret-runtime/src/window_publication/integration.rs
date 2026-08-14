@@ -17,6 +17,8 @@ use crate::resource::{
 use crate::restart::{RuntimeEntryError, RuntimeRestartReason};
 use crate::task::dispose_panic_payload;
 
+#[cfg(test)]
+use super::InitialWindowPublicationCommitReceipt;
 use super::attempt::{
     PreparedPinBatch, RenderPinBatch, SealedViewRenderAttempt, ViewRenderAttempt,
 };
@@ -37,9 +39,8 @@ use super::transaction::{
     WindowPublicationSiblingPreCleanup, WindowPublicationSiblingPreparation,
 };
 use super::{
-    InitialWindowPublicationCommitReceipt, InvalidatedViewPlacement, PreparedWindowHandlerBinding,
-    ViewPlacementId, WindowHandlerBinding, WindowHandlerKindId, WindowPublicationError,
-    WindowPublicationId,
+    InvalidatedViewPlacement, PreparedWindowHandlerBinding, ViewPlacementId, WindowHandlerBinding,
+    WindowHandlerKindId, WindowPublicationError, WindowPublicationId,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -213,8 +214,7 @@ impl Drop for WindowPublicationFrameScope {
 }
 
 impl Application {
-    #[doc(hidden)]
-    pub fn acquire_window_ui_authority(
+    pub(crate) fn acquire_window_ui_authority(
         &mut self,
     ) -> Result<WindowUiAuthority, WindowPublicationError> {
         self.require_user_dispatch_open()?;
@@ -230,6 +230,21 @@ impl Application {
                 skip_runtime_release_on_drop: false,
             }),
         })
+    }
+
+    /// Acquires the sole Window UI authority outside the runtime-owned lifecycle coordinator.
+    ///
+    /// # Safety
+    ///
+    /// The caller must be an owner-crate integration that exclusively owns every Window target,
+    /// scope, publication, and shutdown transition for this `Application`. It must not expose the
+    /// authority through a safe downstream API or create a second lifecycle beside
+    /// `ApplicationLifecycle`.
+    #[doc(hidden)]
+    pub unsafe fn acquire_window_ui_authority_unchecked(
+        &mut self,
+    ) -> Result<WindowUiAuthority, WindowPublicationError> {
+        self.acquire_window_ui_authority()
     }
 
     #[doc(hidden)]
@@ -369,6 +384,7 @@ impl Application {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn accept_initial_window_publication_commit<R>(
         &self,
         authority: &WindowUiAuthority,

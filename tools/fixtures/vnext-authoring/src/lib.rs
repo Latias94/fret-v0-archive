@@ -75,9 +75,21 @@ mod initial_window_batch_context_application;
 #[cfg(feature = "case-initial-window-batch-context-authority")]
 #[path = "../cases/initial_window_batch_context_authority/src/lib.rs"]
 mod initial_window_batch_context_authority;
+#[cfg(feature = "case-initial-window-batch-outcome-decompose")]
+#[path = "../cases/initial_window_batch_outcome_decompose/src/lib.rs"]
+mod initial_window_batch_outcome_decompose;
 #[cfg(feature = "case-initial-window-batch-without-lifecycle")]
 #[path = "../cases/initial_window_batch_without_lifecycle/src/lib.rs"]
 mod initial_window_batch_without_lifecycle;
+#[cfg(feature = "case-window-ui-authority-is-private")]
+#[path = "../cases/window_ui_authority_is_private/src/lib.rs"]
+mod window_ui_authority_is_private;
+#[cfg(feature = "case-window-ui-authority-requires-unsafe")]
+#[path = "../cases/window_ui_authority_requires_unsafe/src/lib.rs"]
+mod window_ui_authority_requires_unsafe;
+#[cfg(feature = "case-window-ui-runtime-attach-requires-unsafe")]
+#[path = "../cases/window_ui_runtime_attach_requires_unsafe/src/lib.rs"]
+mod window_ui_runtime_attach_requires_unsafe;
 #[cfg(feature = "case-keyed-children-contract")]
 #[path = "../cases/keyed_children_contract/src/lib.rs"]
 mod keyed_children_contract;

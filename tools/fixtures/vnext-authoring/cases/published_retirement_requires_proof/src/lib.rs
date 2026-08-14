@@ -3,7 +3,7 @@ use fret_runtime::resource::ScopeId;
 use fret_runtime::window_publication::WindowPublicationPostCommit;
 
 pub fn forbidden(app: &mut Application, window: ScopeId) {
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = unsafe { app.acquire_window_ui_authority_unchecked() }.unwrap();
     let initial = app.begin_window_publication(&authority, window).unwrap();
     let initial = app
         .prepare_window_publication(&authority, initial, Vec::new())

@@ -45,9 +45,9 @@ pub use transaction::{
     AcceptedInitialWindowPublicationBatch, ActivatedExtensionWindowPublicationBatch,
     CommittedExtensionWindowPublicationBatch, CommittedInitialWindowPublicationBatch,
     ExtensionWindowPublicationHeadBatchCommit, InitialWindowPublicationBatchCommitOutcome,
-    InitialWindowPublicationCommitReceipt, InitialWindowPublicationHeadBatchCommit,
-    InitialWindowRootPlacement, KernelReadyNoProofExtensionWindowPublicationBatch,
-    PreparedExtensionWindowPublication, PreparedExtensionWindowPublicationBatchAdmission,
+    InitialWindowPublicationHeadBatchCommit, InitialWindowRootPlacement,
+    KernelReadyNoProofExtensionWindowPublicationBatch, PreparedExtensionWindowPublication,
+    PreparedExtensionWindowPublicationBatchAdmission,
     PreparedExtensionWindowPublicationWithUiRetention, PreparedInitialWindowPublication,
     PreparedInitialWindowPublicationBatch, PreparedWindowPublication,
     PreparedWindowPublicationWithUiRetention, RejectedInitialWindowPublicationBatch,
@@ -56,6 +56,9 @@ pub use transaction::{
     WindowPublicationRetirementRequest, WindowPublicationSiblingCleanupGuard,
     WindowPublicationSiblingCleanupReporter, WindowPublicationSwap,
 };
+
+#[cfg(test)]
+pub use transaction::InitialWindowPublicationCommitReceipt;
 
 pub(crate) use transaction::AcceptedInitialWindowPublication;
 

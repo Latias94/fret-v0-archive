@@ -17,6 +17,13 @@ use fret_runtime::window_publication::WindowPublicationError;
 use fret_runtime::{Application, Dispatcher, ExecCapabilities};
 use fret_ui::element::TextProps;
 use fret_ui::publication::WindowUiRuntime;
+
+fn attach_window_ui(
+    app: &mut Application,
+) -> Result<WindowUiRuntime, fret_ui::authoring::AuthoringError> {
+    // SAFETY: this mechanism test owns the complete Application/Window UI lifecycle.
+    unsafe { WindowUiRuntime::attach_unchecked(app) }
+}
 use fret_ui::window_subscription::{
     SourceActivationError, SourceCodec, SourceDriverKind, SourceKindId, SourceReceiver,
     WindowSubscriptionActivation, WindowSubscriptionSource,
@@ -219,7 +226,7 @@ fn subscription_publication_without_construction_time_execution_ports_fails_befo
             scale: 1,
         })
         .unwrap();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
 
     let error = windows
         .publish_window(
@@ -267,7 +274,7 @@ fn view_subscription_activates_only_after_commit_and_drains_through_current_memb
             scale: 1,
         })
         .unwrap();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
     assert!(probe.receivers.borrow().is_empty());
 
     windows
@@ -345,7 +352,7 @@ fn cross_window_tear_out_retires_only_the_source_subscription_binding() {
         })
         .unwrap();
     let weak = view.downgrade();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(320.0), Px(180.0)),
@@ -454,7 +461,7 @@ fn post_commit_activation_failure_returns_the_committed_publication_id() {
             scale: 1,
         })
         .unwrap();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
 
     let error = windows
         .publish_window(

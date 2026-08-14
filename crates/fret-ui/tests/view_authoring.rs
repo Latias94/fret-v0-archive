@@ -6,6 +6,13 @@ use fret_runtime::resource::{ScopeId, ScopeKey};
 use fret_runtime::{Application, Entity};
 use fret_ui::element::TextProps;
 use fret_ui::publication::WindowUiRuntime;
+
+fn attach_window_ui(
+    app: &mut Application,
+) -> Result<WindowUiRuntime, fret_ui::authoring::AuthoringError> {
+    // SAFETY: this mechanism test owns the complete Application/Window UI lifecycle.
+    unsafe { WindowUiRuntime::attach_unchecked(app) }
+}
 use fret_ui::{Fragment, IntoElement, ParentElement, View, ViewCx};
 use slotmap::KeyData;
 
@@ -52,7 +59,7 @@ fn one_entity_has_independent_same_window_placements() {
             renders: renders.clone(),
         })
         .unwrap();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
 
     assert!(windows.current_snapshot(&app, window).unwrap().is_none());
     let publication = windows
@@ -94,7 +101,7 @@ fn one_entity_can_publish_in_two_windows_without_sharing_placement_identity() {
             renders: Rc::new(Cell::new(0)),
         })
         .unwrap();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
 
     windows
         .publish_window(
@@ -155,7 +162,7 @@ fn entity_is_direct_child_input_without_an_author_adapter() {
         })
         .unwrap();
     let parent = app.new_entity(ParentView { child }).unwrap();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
 
     windows
         .publish_window(&mut app, window, bounds(), "parent", parent.clone())

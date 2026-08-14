@@ -15,6 +15,13 @@ use fret_ui::action::ActivateReason;
 use fret_ui::authoring::{ElementNode, pressable};
 use fret_ui::element::{ElementKind, LayoutStyle, Length, PressableProps, ScrollProps, SizeStyle};
 use fret_ui::publication::WindowUiRuntime;
+
+fn attach_window_ui(
+    app: &mut Application,
+) -> Result<WindowUiRuntime, fret_ui::authoring::AuthoringError> {
+    // SAFETY: this mechanism test owns the complete Application/Window UI lifecycle.
+    unsafe { WindowUiRuntime::attach_unchecked(app) }
+}
 use fret_ui::{
     ActionFailure, ActivateOutcome, AuthoringError, ComponentCx, ElementRuntime, IntoElement,
     ParentElement, RenderOnce, View, ViewCx,
@@ -282,7 +289,7 @@ fn setup_scoped(
         )
         .unwrap();
     app.bind_platform_window(window, window_scope).unwrap();
-    let windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let windows = attach_window_ui(&mut app).unwrap();
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(320.0), Px(180.0)),

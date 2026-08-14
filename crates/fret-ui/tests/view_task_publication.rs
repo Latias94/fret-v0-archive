@@ -12,6 +12,13 @@ use fret_runtime::task::{Task, TaskStatus};
 use fret_runtime::{Application, Dispatcher, ExecCapabilities};
 use fret_ui::element::TextProps;
 use fret_ui::publication::WindowUiRuntime;
+
+fn attach_window_ui(
+    app: &mut Application,
+) -> Result<WindowUiRuntime, fret_ui::authoring::AuthoringError> {
+    // SAFETY: this mechanism test owns the complete Application/Window UI lifecycle.
+    unsafe { WindowUiRuntime::attach_unchecked(app) }
+}
 use fret_ui::{IntoElement, View, ViewCx};
 use slotmap::KeyData;
 
@@ -112,7 +119,7 @@ fn entity_task_is_window_independent_and_invalidates_only_current_placements() {
             task: None,
         })
         .unwrap();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
     let first_publication = windows
         .publish_window(
             &mut app,

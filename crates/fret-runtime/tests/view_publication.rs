@@ -53,6 +53,11 @@ fn platform_window(index: u64) -> AppWindowId {
     AppWindowId::from(KeyData::from_ffi(0x3443_0000 + index))
 }
 
+fn acquire_window_ui_authority(app: &mut Application) -> WindowUiAuthority {
+    // SAFETY: this mechanism test owns the complete Application/Window publication lifecycle.
+    unsafe { app.acquire_window_ui_authority_unchecked() }.unwrap()
+}
+
 fn invalidation_coordinate(
     invalidation: InvalidatedViewPlacement,
 ) -> (ScopeId, ViewPlacementId, WindowPublicationId) {
@@ -233,12 +238,12 @@ fn publish_new_placements(
 #[test]
 fn an_authority_from_another_application_is_rejected_before_prepare() {
     let mut owner = Application::new();
-    let authority = owner.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut owner);
     let mut foreign = Application::new();
     let window = foreign
         .create_window_scope(window_key(25), "foreign window", None)
         .unwrap();
-    let foreign_authority = foreign.acquire_window_ui_authority().unwrap();
+    let foreign_authority = acquire_window_ui_authority(&mut foreign);
     let entity = foreign.new_entity(0_u64).unwrap();
     let draft = foreign
         .begin_window_publication(&foreign_authority, window)
@@ -256,7 +261,7 @@ fn an_authority_from_another_application_is_rejected_before_prepare() {
 #[test]
 fn prepare_rejects_duplicate_attempts_for_one_placement_without_publishing() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(26), "duplicate placement window", None)
         .unwrap();
@@ -280,7 +285,7 @@ fn prepare_rejects_duplicate_attempts_for_one_placement_without_publishing() {
 #[test]
 fn render_attempt_rejects_self_dependency_without_publishing() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(27), "self dependency window", None)
         .unwrap();
@@ -355,7 +360,7 @@ fn publish_reading_counter(
 #[test]
 fn render_attempts_advance_monotonically_and_only_publish_changes_the_window_head() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(1), "window", None)
         .unwrap();
@@ -409,7 +414,7 @@ fn render_attempts_advance_monotonically_and_only_publish_changes_the_window_hea
 #[test]
 fn a_third_publication_can_prepare_after_second_retirement_finishes() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(23), "window", None)
         .unwrap();
@@ -448,7 +453,7 @@ fn a_third_publication_can_prepare_after_second_retirement_finishes() {
 #[test]
 fn aborted_draft_reclaims_new_placements_without_reusing_their_rank() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(2), "window", None)
         .unwrap();
@@ -479,7 +484,7 @@ fn aborted_draft_reclaims_new_placements_without_reusing_their_rank() {
 #[test]
 fn prepare_reclaims_unretained_candidate_without_closing_the_published_placement() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(36), "window", None)
         .unwrap();
@@ -510,7 +515,7 @@ fn prepare_reclaims_unretained_candidate_without_closing_the_published_placement
 #[test]
 fn one_entity_has_independent_same_window_and_cross_window_placements() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let first_window = app
         .create_window_scope(window_key(3), "first", None)
         .unwrap();
@@ -580,7 +585,7 @@ fn two_child_parent_tear_out_preserves_entity_identity_and_rebinds_window_resour
     }
 
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let source_window = app
         .create_window_scope(window_key(32), "source", None)
         .unwrap();
@@ -801,7 +806,7 @@ fn two_child_parent_tear_out_preserves_entity_identity_and_rebinds_window_resour
 #[test]
 fn candidate_and_retired_dependencies_never_invalidate_outside_the_current_head() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(5), "window", None)
         .unwrap();
@@ -850,7 +855,7 @@ fn candidate_and_retired_dependencies_never_invalidate_outside_the_current_head(
 #[test]
 fn invalidation_drain_discards_a_coordinate_superseded_before_drain() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(34), "window", None)
         .unwrap();
@@ -882,7 +887,7 @@ fn invalidation_drain_discards_a_coordinate_superseded_before_drain() {
 #[test]
 fn invalidation_drain_discards_a_coordinate_from_a_closed_window() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(35), "window", None)
         .unwrap();
@@ -899,7 +904,7 @@ fn invalidation_drain_discards_a_coordinate_from_a_closed_window() {
 #[test]
 fn a_published_placement_keeps_only_a_weak_owner_reference() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(7), "window", None)
         .unwrap();
@@ -921,7 +926,7 @@ fn a_published_placement_keeps_only_a_weak_owner_reference() {
 fn a_render_attempt_pins_its_owner_only_until_the_attempt_is_discarded() {
     let drops = Rc::new(Cell::new(0));
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(8), "window", None)
         .unwrap();
@@ -952,7 +957,7 @@ fn a_render_attempt_pins_its_owner_only_until_the_attempt_is_discarded() {
 fn discarding_a_raw_render_attempt_isolates_a_last_owner_destructor_panic() {
     let drops = Rc::new(Cell::new(0));
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(36), "window", None)
         .unwrap();
@@ -977,7 +982,7 @@ fn discarding_a_raw_render_attempt_isolates_a_last_owner_destructor_panic() {
 fn sealed_attempt_pin_cleanup_preserves_an_outer_render_panic() {
     let drops = Rc::new(Cell::new(0));
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(37), "window", None)
         .unwrap();
@@ -1005,7 +1010,7 @@ fn sealed_attempt_pin_cleanup_preserves_an_outer_render_panic() {
 fn a_prepared_publication_pins_its_owner_until_candidate_abort() {
     let drops = Rc::new(Cell::new(0));
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(24), "window", None)
         .unwrap();
@@ -1035,7 +1040,7 @@ fn a_prepared_publication_pins_its_owner_until_candidate_abort() {
 fn prepared_abort_isolates_a_last_owner_destructor_panic() {
     let drops = Rc::new(Cell::new(0));
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(29), "window", None)
         .unwrap();
@@ -1065,7 +1070,7 @@ fn prepared_abort_releases_every_pin_when_multiple_destructors_panic() {
     let source_drops = Rc::new(Cell::new(0));
     let survivor_drops = Rc::new(Cell::new(0));
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(31), "window", None)
         .unwrap();
@@ -1105,7 +1110,7 @@ fn prepared_abort_releases_every_pin_when_multiple_destructors_panic() {
 fn a_published_swap_pins_a_source_until_retirement_finishes() {
     let drops = Rc::new(Cell::new(0));
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(25), "window", None)
         .unwrap();
@@ -1144,7 +1149,7 @@ fn a_published_swap_pins_a_source_until_retirement_finishes() {
 fn published_swap_retirement_isolates_a_last_owner_destructor_panic() {
     let drops = Rc::new(Cell::new(0));
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(30), "window", None)
         .unwrap();
@@ -1176,7 +1181,7 @@ fn published_swap_retirement_isolates_a_last_owner_destructor_panic() {
 #[test]
 fn source_entity_dependencies_invalidate_every_current_reader_placement() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(9), "window", None)
         .unwrap();
@@ -1201,7 +1206,7 @@ fn source_entity_dependencies_invalidate_every_current_reader_placement() {
 fn render_attempt_rejects_an_entity_from_another_application() {
     let mut app = Application::new();
     let mut other = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(17), "window", None)
         .unwrap();
@@ -1222,7 +1227,7 @@ fn render_attempt_rejects_an_entity_from_another_application() {
 #[test]
 fn a_newer_attempt_makes_an_older_attempt_unpreparable() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(10), "window", None)
         .unwrap();
@@ -1257,7 +1262,7 @@ fn a_newer_attempt_makes_an_older_attempt_unpreparable() {
 #[test]
 fn owner_entity_change_after_seal_rejects_and_reclaims_the_candidate() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(35), "owner freshness window", None)
         .unwrap();
@@ -1297,7 +1302,7 @@ fn owner_entity_change_after_seal_rejects_and_reclaims_the_candidate() {
 #[test]
 fn source_entity_change_after_seal_rejects_and_reclaims_the_candidate() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(36), "source freshness window", None)
         .unwrap();
@@ -1338,7 +1343,7 @@ fn source_entity_change_after_seal_rejects_and_reclaims_the_candidate() {
 #[test]
 fn scope_rebinding_rejects_an_attempt_even_when_the_resource_slot_is_unchanged() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let workspace = app
         .create_workspace_scope(workspace_key(3), "workspace")
         .unwrap();
@@ -1372,7 +1377,7 @@ fn scope_rebinding_rejects_an_attempt_even_when_the_resource_slot_is_unchanged()
 #[test]
 fn panicking_entity_update_keeps_the_current_head_and_invalidates_the_mutated_owner() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(12), "window", None)
         .unwrap();
@@ -1403,7 +1408,7 @@ fn panicking_entity_update_keeps_the_current_head_and_invalidates_the_mutated_ow
 #[test]
 fn detaching_windows_during_workspace_close_does_not_invalidate_unobserving_placements() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let workspace = app
         .create_workspace_scope(workspace_key(4), "workspace")
         .unwrap();
@@ -1445,7 +1450,7 @@ fn reattaching_a_window_invalidates_only_readers_whose_resolved_slot_changes() {
         .id();
     let reader = app.new_entity(0_u64).unwrap();
     let non_reader = app.new_entity(0_u64).unwrap();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let draft = app.begin_window_publication(&authority, window).unwrap();
     let publication = draft.id();
     let reader_placement = app.create_view_placement(&draft, reader.id()).unwrap();
@@ -1488,7 +1493,7 @@ fn reattaching_a_window_invalidates_only_readers_whose_resolved_slot_changes() {
 #[test]
 fn reattaching_a_window_does_not_invalidate_a_reader_when_resolution_is_unchanged() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let workspace = app
         .create_workspace_scope(workspace_key(7), "workspace")
         .unwrap();
@@ -1529,7 +1534,7 @@ fn reattaching_a_window_does_not_invalidate_a_reader_when_resolution_is_unchange
 #[test]
 fn closing_a_window_removes_its_publication_and_placement_state() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(14), "window", None)
         .unwrap();
@@ -1549,7 +1554,7 @@ fn closing_a_window_removes_its_publication_and_placement_state() {
 #[test]
 fn optional_resource_absence_participates_in_prepare_freshness() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(15), "window", None)
         .unwrap();
@@ -1578,7 +1583,7 @@ fn optional_resource_absence_participates_in_prepare_freshness() {
 #[test]
 fn required_missing_interest_schedules_only_an_eligible_current_placement_once() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let unrelated_workspace = app
         .create_workspace_scope(workspace_key(8), "unrelated workspace")
         .unwrap();
@@ -1608,7 +1613,7 @@ fn required_missing_interest_schedules_only_an_eligible_current_placement_once()
 #[test]
 fn newer_required_missing_attempt_rearms_and_success_clears_interest() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(39), "required Resource retry window", None)
         .unwrap();
@@ -1648,7 +1653,7 @@ fn newer_required_missing_attempt_rearms_and_success_clears_interest() {
 #[test]
 fn only_a_committed_render_that_omits_the_resource_clears_missing_interest() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(43), "required Resource omission window", None)
         .unwrap();
@@ -1693,7 +1698,7 @@ fn only_a_committed_render_that_omits_the_resource_clears_missing_interest() {
 #[test]
 fn scheduled_missing_interest_moves_to_the_new_current_head() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(
             window_key(44),
@@ -1722,7 +1727,7 @@ fn scheduled_missing_interest_moves_to_the_new_current_head() {
 #[test]
 fn aborted_attempts_cannot_record_or_clear_missing_interest() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(45), "aborted required Resource window", None)
         .unwrap();
@@ -1773,7 +1778,7 @@ fn aborted_attempts_cannot_record_or_clear_missing_interest() {
 #[test]
 fn stale_attempt_cannot_rearm_interest_after_a_newer_head_commits() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(46), "stale required Resource window", None)
         .unwrap();
@@ -1806,7 +1811,7 @@ fn stale_attempt_cannot_rearm_interest_after_a_newer_head_commits() {
 #[test]
 fn scope_rebind_clears_required_missing_interest() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let workspace = app
         .create_workspace_scope(workspace_key(9), "replacement workspace")
         .unwrap();
@@ -1827,7 +1832,7 @@ fn scope_rebind_clears_required_missing_interest() {
 #[test]
 fn detach_and_retirement_clear_required_missing_interests() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let detached_window = app
         .create_window_scope(window_key(41), "detached required Resource window", None)
         .unwrap();
@@ -1873,7 +1878,7 @@ fn detach_and_retirement_clear_required_missing_interests() {
 #[test]
 fn optional_resource_presence_is_read_and_published_as_a_dependency() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(23), "window", None)
         .unwrap();
@@ -1903,7 +1908,7 @@ fn optional_resource_presence_is_read_and_published_as_a_dependency() {
 #[test]
 fn omitted_current_placement_is_reclaimed_only_after_swap_retirement() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = app
         .create_window_scope(window_key(16), "window", None)
         .unwrap();

@@ -3,6 +3,13 @@ use fret_runtime::Application;
 use fret_runtime::resource::ScopeKey;
 use fret_ui::element::TextProps;
 use fret_ui::publication::WindowUiRuntime;
+
+fn attach_window_ui(
+    app: &mut Application,
+) -> Result<WindowUiRuntime, fret_ui::authoring::AuthoringError> {
+    // SAFETY: this mechanism test owns the complete Application/Window UI lifecycle.
+    unsafe { WindowUiRuntime::attach_unchecked(app) }
+}
 use fret_ui::{Fragment, ParentElement};
 
 fn fragment(keys: [&'static str; 2]) -> impl fret_ui::IntoElement {
@@ -17,7 +24,7 @@ fn keyed_fragment_mounts_every_root_and_preserves_identity_across_frames() {
         .create_window_scope(ScopeKey::from_u128(0x8402), "fragment window", None)
         .unwrap();
     app.bind_platform_window(window, window_scope).unwrap();
-    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut windows = attach_window_ui(&mut app).unwrap();
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(320.0), Px(180.0)),

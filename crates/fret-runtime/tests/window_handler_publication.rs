@@ -6,7 +6,9 @@ use fret_runtime::handler::{
     HandlerCategory, HandlerError, HandlerProtocolId, HandlerRoute, HandlerTarget,
 };
 use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeId, ScopeKey};
-use fret_runtime::window_publication::{WindowHandlerKindId, WindowPublicationError};
+use fret_runtime::window_publication::{
+    WindowHandlerKindId, WindowPublicationError, WindowUiAuthority,
+};
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
@@ -43,6 +45,11 @@ impl Drop for DropCapture {
     }
 }
 
+fn acquire_window_ui_authority(app: &mut Application) -> WindowUiAuthority {
+    // SAFETY: this mechanism test owns the complete Application/Window publication lifecycle.
+    unsafe { app.acquire_window_ui_authority_unchecked() }.unwrap()
+}
+
 struct PanickingEntityState(Rc<Cell<u32>>);
 
 impl Drop for PanickingEntityState {
@@ -72,7 +79,7 @@ fn route(entity: fret_runtime::entity::EntityId) -> HandlerRoute {
 #[test]
 fn window_root_handler_publishes_without_forging_a_view_placement() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = window(&mut app, 13);
     app.provide_resource(window, COUNTER, 10).unwrap();
     let draft = app.begin_window_publication(&authority, window).unwrap();
@@ -100,7 +107,7 @@ fn window_root_handler_publishes_without_forging_a_view_placement() {
 #[test]
 fn window_root_handler_from_another_publication_is_rejected() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let source_window = window(&mut app, 17);
     let target_window = window(&mut app, 18);
     let source_draft = app
@@ -132,7 +139,7 @@ fn window_root_handler_from_another_publication_is_rejected() {
 #[test]
 fn failed_candidate_preserves_the_current_window_root_binding() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = window(&mut app, 14);
     app.provide_resource(window, COUNTER, 10).unwrap();
     let calls = Rc::new(Cell::new(0));
@@ -198,7 +205,7 @@ fn failed_candidate_preserves_the_current_window_root_binding() {
 #[test]
 fn replacing_a_window_root_handler_makes_the_old_binding_stale() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = window(&mut app, 15);
 
     let first_draft = app.begin_window_publication(&authority, window).unwrap();
@@ -241,7 +248,7 @@ fn replacing_a_window_root_handler_makes_the_old_binding_stale() {
 #[test]
 fn window_root_and_entity_handlers_join_exact_sites_after_reverse_install_order() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = window(&mut app, 16);
     let entity = app.new_entity(ViewState::default()).unwrap();
     let draft = app.begin_window_publication(&authority, window).unwrap();
@@ -298,7 +305,7 @@ fn window_root_and_entity_handlers_join_exact_sites_after_reverse_install_order(
 #[test]
 fn published_handler_uses_window_scope_and_merges_entity_and_resource_invalidation() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = window(&mut app, 1);
     app.provide_resource(window, COUNTER, 10).unwrap();
     let entity = app.new_entity(ViewState::default()).unwrap();
@@ -357,7 +364,7 @@ fn published_handler_uses_window_scope_and_merges_entity_and_resource_invalidati
 #[test]
 fn same_kind_handlers_keep_exact_publication_local_sites_when_install_order_changes() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = window(&mut app, 12);
     let entity = app.new_entity(ViewState::default()).unwrap();
     let draft = app.begin_window_publication(&authority, window).unwrap();
@@ -416,7 +423,7 @@ fn same_kind_handlers_keep_exact_publication_local_sites_when_install_order_chan
 #[test]
 fn generic_handler_apis_cannot_bypass_window_publication_membership() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = window(&mut app, 2);
     let entity = app.new_entity(ViewState::default()).unwrap();
     let draft = app.begin_window_publication(&authority, window).unwrap();
@@ -472,7 +479,7 @@ fn generic_handler_apis_cannot_bypass_window_publication_membership() {
 #[test]
 fn aborted_candidate_binding_is_stale_and_releases_its_handler() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = window(&mut app, 3);
     let entity = app.new_entity(ViewState::default()).unwrap();
     let origin = app.entity_origin(entity.id()).unwrap();
@@ -507,7 +514,7 @@ fn aborted_candidate_binding_is_stale_and_releases_its_handler() {
 #[test]
 fn head_replacement_invalidates_old_binding_before_retired_handler_cleanup() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = window(&mut app, 4);
     let entity = app.new_entity(ViewState::default()).unwrap();
     let origin = app.entity_origin(entity.id()).unwrap();
@@ -569,7 +576,7 @@ fn head_replacement_invalidates_old_binding_before_retired_handler_cleanup() {
 #[test]
 fn one_entity_handler_resolves_resources_from_each_current_window() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let first_window = window(&mut app, 5);
     let second_window = window(&mut app, 6);
     app.provide_resource(first_window, COUNTER, 10).unwrap();
@@ -619,7 +626,7 @@ fn one_entity_handler_resolves_resources_from_each_current_window() {
 #[test]
 fn listener_panic_restores_entity_and_window_handler_registry() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = window(&mut app, 7);
     let entity = app.new_entity(ViewState::default()).unwrap();
     let calls = Rc::new(Cell::new(0));
@@ -668,7 +675,7 @@ fn listener_panic_restores_entity_and_window_handler_registry() {
 #[test]
 fn entity_teardown_makes_binding_stale_and_publication_cleanup_tolerates_missing_slot() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = window(&mut app, 8);
     let entity = app.new_entity(ViewState::default()).unwrap();
     let origin = app.entity_origin(entity.id()).unwrap();
@@ -706,7 +713,7 @@ fn entity_teardown_makes_binding_stale_and_publication_cleanup_tolerates_missing
 #[test]
 fn handler_drop_panic_keeps_failed_carrier_and_continues_sibling_cleanup() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = window(&mut app, 9);
     let entity = app.new_entity(ViewState::default()).unwrap();
     let origin = app.entity_origin(entity.id()).unwrap();
@@ -762,7 +769,7 @@ fn handler_drop_panic_keeps_failed_carrier_and_continues_sibling_cleanup() {
 #[test]
 fn dropping_an_uninstalled_listener_reaps_an_owner_blocked_after_render_pin_release() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = window(&mut app, 10);
     app.provide_resource(window, COUNTER, 10).unwrap();
     let entity = app.new_entity(ViewState::default()).unwrap();
@@ -804,7 +811,7 @@ fn dropping_an_uninstalled_listener_reaps_an_owner_blocked_after_render_pin_rele
 #[test]
 fn uninstalled_listener_cleanup_isolates_a_newly_unblocked_entity_drop_panic() {
     let mut app = Application::new();
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let authority = acquire_window_ui_authority(&mut app);
     let window = window(&mut app, 11);
     let entity_drops = Rc::new(Cell::new(0));
     let entity = app
