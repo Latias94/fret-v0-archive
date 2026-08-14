@@ -13,8 +13,8 @@ pub(in crate::window_publication) use declaration::{
 
 pub(in crate::window_publication) use registry::{
     ActivatedWindowSubscriptionSourceBatch, InstalledWindowSubscriptionBatch,
-    PreparedWindowSubscriptionActivationBatch, PublishedWindowSubscription,
-    WindowSubscriptionIdentity,
+    PreparedInitialWindowSubscriptionActivationBatch, PreparedWindowSubscriptionActivationBatch,
+    PublishedWindowSubscription, WindowSubscriptionIdentity,
 };
 pub(crate) use registry::{
     ExactReconstructionWindowSubscriptionRegistration,

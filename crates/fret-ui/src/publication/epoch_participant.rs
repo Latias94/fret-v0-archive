@@ -8,14 +8,14 @@ use fret_runtime::resource::{ScopeId, ScopeKey, WindowAttachmentCoordinate};
 use fret_runtime::window_publication::{
     ActivatedExtensionWindowPublicationBatch, CommittedExtensionWindowPublicationBatch,
     ExtensionWindowUiParticipantPreparation, ExtensionWindowUiReconstructionBatch,
-    ExtensionWindowUiReconstructionCandidateCleanupFinish,
     ExtensionWindowUiReconstructionCoordinate, ExtensionWindowUiReconstructionFinalizationRequest,
     ExtensionWindowUiReconstructionFinalizationWindow, ExtensionWindowUiReconstructionRequest,
     ExtensionWindowUiRetirementCoordinate, ExtensionWindowUiRetirementFinish,
     ExtensionWindowUiRetirementProof, ExtensionWindowUiRetirementRequest,
     KernelReadyNoProofExtensionWindowPublicationBatch,
     PreparedExtensionWindowPublicationBatchAdmission,
-    PreparedExtensionWindowPublicationWithUiRetention, WindowPublicationError, WindowPublicationId,
+    PreparedExtensionWindowPublicationWithUiRetention, UnpublishedWindowUiCleanupFinish,
+    WindowPublicationError, WindowPublicationId,
 };
 
 use crate::authoring::{AuthoringError, IntoElement};
@@ -340,13 +340,13 @@ impl InactiveWindowUiEpochCandidate {
         };
         // SAFETY: `destroy_ui_publication` returned the receipt only after consuming every
         // code-bearing field in this exact sibling product.
-        let finish = unsafe { retention.release_after_unpublished_reconstruction_cleanup(request) };
+        let finish = unsafe { retention.release_after_unpublished_cleanup(request) };
         match finish {
-            ExtensionWindowUiReconstructionCandidateCleanupFinish::Cleaned(proof) => runtime
+            UnpublishedWindowUiCleanupFinish::Cleaned(proof) => runtime
                 .abort_after_unpublished_ui_cleanup(proof)
                 .map_err(AuthoringError::from)
                 .map_err(Into::into),
-            ExtensionWindowUiReconstructionCandidateCleanupFinish::RestartRequired => {
+            UnpublishedWindowUiCleanupFinish::RestartRequired => {
                 drop(runtime);
                 Err(WindowUiEpochError::CandidateCleanupRestartRequired { publication })
             }

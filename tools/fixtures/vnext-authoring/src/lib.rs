@@ -63,6 +63,21 @@ mod entity_source_adapter;
 #[cfg(feature = "case-handler-invocation-context-app-mut")]
 #[path = "../cases/handler_invocation_context_app_mut/src/lib.rs"]
 mod handler_invocation_context_app_mut;
+#[cfg(feature = "case-initial-window-accepted-batch-decompose")]
+#[path = "../cases/initial_window_accepted_batch_decompose/src/lib.rs"]
+mod initial_window_accepted_batch_decompose;
+#[cfg(feature = "case-initial-window-batch-authorization-unpack")]
+#[path = "../cases/initial_window_batch_authorization_unpack/src/lib.rs"]
+mod initial_window_batch_authorization_unpack;
+#[cfg(feature = "case-initial-window-batch-context-application")]
+#[path = "../cases/initial_window_batch_context_application/src/lib.rs"]
+mod initial_window_batch_context_application;
+#[cfg(feature = "case-initial-window-batch-context-authority")]
+#[path = "../cases/initial_window_batch_context_authority/src/lib.rs"]
+mod initial_window_batch_context_authority;
+#[cfg(feature = "case-initial-window-batch-without-lifecycle")]
+#[path = "../cases/initial_window_batch_without_lifecycle/src/lib.rs"]
+mod initial_window_batch_without_lifecycle;
 #[cfg(feature = "case-keyed-children-contract")]
 #[path = "../cases/keyed_children_contract/src/lib.rs"]
 mod keyed_children_contract;

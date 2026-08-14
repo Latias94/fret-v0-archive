@@ -1711,36 +1711,35 @@ enum WindowUiRetentionState {
 ///
 /// The receipt is intentionally opaque and non-cloneable. It must live inside the external UI
 /// product. A published product may release it only after every field was destroyed. A registered
-/// reconstruction sibling that never became visible may release it only with the exact cleanup
-/// request issued by its inactive runtime candidate. Dropping it at any other point fails closed.
+/// sibling that never became visible may release it only with the exact unpublished-cleanup
+/// request issued by its runtime registration. Dropping it at any other point fails closed.
 #[doc(hidden)]
 #[must_use = "an external Window UI product must retain this receipt until complete destruction"]
 pub struct WindowUiRetention {
     registration: Option<Rc<WindowUiRetentionRegistration>>,
 }
 
-/// Single-use request authorizing cleanup of one registered but unpublished reconstruction
-/// candidate UI product.
+/// Single-use request authorizing cleanup of one registered but unpublished Window UI product.
 #[doc(hidden)]
-#[must_use = "the inactive sibling UI product must consume this cleanup request"]
-pub struct ExtensionWindowUiReconstructionCandidateCleanupRequest {
+#[must_use = "the unpublished sibling UI product must consume this cleanup request"]
+pub struct UnpublishedWindowUiCleanupRequest {
     registration: Option<Rc<WindowUiRetentionRegistration>>,
 }
 
-/// Proof that one registered but unpublished reconstruction candidate UI product was fully
-/// destroyed and removed from runtime retention accounting.
+/// Proof that one registered but unpublished Window UI product was fully destroyed and removed
+/// from runtime retention accounting.
 #[doc(hidden)]
-#[must_use = "return this proof to the exact inactive runtime candidate"]
-pub struct ExtensionWindowUiReconstructionCandidateCleanupProof {
+#[must_use = "return this proof to the exact unpublished runtime registration"]
+pub struct UnpublishedWindowUiCleanupProof {
     registration: Rc<WindowUiRetentionRegistration>,
 }
 
-/// Outcome of consuming one inactive reconstruction candidate's sibling UI retention receipt.
+/// Outcome of consuming one unpublished sibling UI retention receipt.
 #[doc(hidden)]
-#[must_use = "inspect whether inactive sibling cleanup produced an exact proof"]
+#[must_use = "inspect whether unpublished sibling cleanup produced an exact proof"]
 #[derive(Debug)]
-pub enum ExtensionWindowUiReconstructionCandidateCleanupFinish {
-    Cleaned(ExtensionWindowUiReconstructionCandidateCleanupProof),
+pub enum UnpublishedWindowUiCleanupFinish {
+    Cleaned(UnpublishedWindowUiCleanupProof),
     RestartRequired,
 }
 
@@ -2158,10 +2157,9 @@ impl WindowUiRetentionRegistration {
         self.state.set(WindowUiRetentionState::Published);
     }
 
-    pub(super) fn unpublished_reconstruction_cleanup_request(
+    pub(super) fn issue_unpublished_cleanup_request(
         registration: &Rc<Self>,
-    ) -> Result<ExtensionWindowUiReconstructionCandidateCleanupRequest, WindowPublicationError>
-    {
+    ) -> Result<UnpublishedWindowUiCleanupRequest, WindowPublicationError> {
         if registration.state.get() != WindowUiRetentionState::Registered
             || registration
                 .unpublished_cleanup_request_issued
@@ -2172,7 +2170,7 @@ impl WindowUiRetentionRegistration {
                 publication: registration.publication,
             });
         }
-        Ok(ExtensionWindowUiReconstructionCandidateCleanupRequest {
+        Ok(UnpublishedWindowUiCleanupRequest {
             registration: Some(Rc::clone(registration)),
         })
     }
@@ -2276,32 +2274,30 @@ impl WindowUiRetentionRegistration {
         )
     }
 
-    fn release_unpublished_reconstruction_candidate(
+    fn release_unpublished(
         &self,
-        mut request: ExtensionWindowUiReconstructionCandidateCleanupRequest,
-    ) -> ExtensionWindowUiReconstructionCandidateCleanupFinish {
+        mut request: UnpublishedWindowUiCleanupRequest,
+    ) -> UnpublishedWindowUiCleanupFinish {
         let request_registration = request
             .registration
             .take()
-            .expect("an unused reconstruction candidate cleanup request retains its registration");
+            .expect("an unused unpublished cleanup request retains its registration");
         if !std::ptr::eq(self, Rc::as_ptr(&request_registration)) {
             request_registration.fail_isolated();
             self.fail_isolated();
-            return ExtensionWindowUiReconstructionCandidateCleanupFinish::RestartRequired;
+            return UnpublishedWindowUiCleanupFinish::RestartRequired;
         }
         match self.release_from_state(
             WindowUiRetentionState::Registered,
             WindowUiRetentionState::Aborted,
         ) {
             WindowUiRetentionFinish::Released => {
-                ExtensionWindowUiReconstructionCandidateCleanupFinish::Cleaned(
-                    ExtensionWindowUiReconstructionCandidateCleanupProof {
-                        registration: request_registration,
-                    },
-                )
+                UnpublishedWindowUiCleanupFinish::Cleaned(UnpublishedWindowUiCleanupProof {
+                    registration: request_registration,
+                })
             }
             WindowUiRetentionFinish::RestartRequired => {
-                ExtensionWindowUiReconstructionCandidateCleanupFinish::RestartRequired
+                UnpublishedWindowUiCleanupFinish::RestartRequired
             }
         }
     }
@@ -2410,16 +2406,16 @@ impl WindowUiRetention {
     /// # Safety
     ///
     /// The caller must have destroyed every code-bearing field associated with this receipt. The
-    /// request must come from the exact inactive reconstruction candidate paired with that product.
+    /// request must come from the exact runtime registration paired with that product.
     #[doc(hidden)]
-    pub unsafe fn release_after_unpublished_reconstruction_cleanup(
+    pub unsafe fn release_after_unpublished_cleanup(
         mut self,
-        request: ExtensionWindowUiReconstructionCandidateCleanupRequest,
-    ) -> ExtensionWindowUiReconstructionCandidateCleanupFinish {
+        request: UnpublishedWindowUiCleanupRequest,
+    ) -> UnpublishedWindowUiCleanupFinish {
         self.registration
             .take()
             .expect("a live Window UI retention receipt owns one registration")
-            .release_unpublished_reconstruction_candidate(request)
+            .release_unpublished(request)
     }
 
     #[cfg(test)]
@@ -2454,13 +2450,13 @@ impl RuntimeInner {
         window: ScopeId,
         publication: WindowPublicationId,
     ) {
-        self.poison_owner(self.root_origin().owner());
         self.request_restart(
             crate::restart::RuntimeRestartReason::UiPublicationRetirementFailed {
                 window,
                 publication,
             },
         );
+        self.poison_owner(self.root_origin().owner());
     }
 
     pub(super) fn fail_missing_window_ui_retention(
@@ -2488,7 +2484,7 @@ impl Drop for WindowUiRetention {
     }
 }
 
-impl ExtensionWindowUiReconstructionCandidateCleanupProof {
+impl UnpublishedWindowUiCleanupProof {
     pub(super) fn matches_registration(
         &self,
         registration: &Rc<WindowUiRetentionRegistration>,
@@ -2498,10 +2494,10 @@ impl ExtensionWindowUiReconstructionCandidateCleanupProof {
     }
 }
 
-impl std::fmt::Debug for ExtensionWindowUiReconstructionCandidateCleanupRequest {
+impl std::fmt::Debug for UnpublishedWindowUiCleanupRequest {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
-            .debug_struct("ExtensionWindowUiReconstructionCandidateCleanupRequest")
+            .debug_struct("UnpublishedWindowUiCleanupRequest")
             .field(
                 "publication",
                 &self
@@ -2513,16 +2509,16 @@ impl std::fmt::Debug for ExtensionWindowUiReconstructionCandidateCleanupRequest 
     }
 }
 
-impl std::fmt::Debug for ExtensionWindowUiReconstructionCandidateCleanupProof {
+impl std::fmt::Debug for UnpublishedWindowUiCleanupProof {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
-            .debug_struct("ExtensionWindowUiReconstructionCandidateCleanupProof")
+            .debug_struct("UnpublishedWindowUiCleanupProof")
             .field("publication", &self.registration.publication)
             .finish_non_exhaustive()
     }
 }
 
-impl Drop for ExtensionWindowUiReconstructionCandidateCleanupRequest {
+impl Drop for UnpublishedWindowUiCleanupRequest {
     fn drop(&mut self) {
         if let Some(registration) = self.registration.take() {
             registration.fail_isolated();
@@ -2857,19 +2853,19 @@ mod tests {
     }
 
     #[test]
-    fn unpublished_candidate_retention_rejects_a_foreign_cleanup_request() {
+    fn unpublished_window_ui_cleanup_rejects_a_foreign_request() {
         let mut app = Application::new();
         let first_window = app
             .create_window_scope(
                 ScopeKey::from_u128(0x3444_60a3),
-                "first unpublished candidate retention",
+                "first unpublished Window UI retention",
                 None,
             )
             .unwrap();
         let second_window = app
             .create_window_scope(
                 ScopeKey::from_u128(0x3444_60a4),
-                "second unpublished candidate retention",
+                "second unpublished Window UI retention",
                 None,
             )
             .unwrap();
@@ -2902,16 +2898,15 @@ mod tests {
             )
         }
         .unwrap();
-        let request = WindowUiRetentionRegistration::unpublished_reconstruction_cleanup_request(
-            &first_registration,
-        )
-        .unwrap();
+        let request =
+            WindowUiRetentionRegistration::issue_unpublished_cleanup_request(&first_registration)
+                .unwrap();
 
         assert!(matches!(
             // SAFETY: the synthetic second product has no retained fields, but the request is
             // intentionally foreign and must fail both registrations closed.
-            unsafe { second_retention.release_after_unpublished_reconstruction_cleanup(request) },
-            ExtensionWindowUiReconstructionCandidateCleanupFinish::RestartRequired
+            unsafe { second_retention.release_after_unpublished_cleanup(request) },
+            UnpublishedWindowUiCleanupFinish::RestartRequired
         ));
 
         assert_eq!(app.runtime().outstanding_window_ui_product_count(), 2);
@@ -2926,12 +2921,12 @@ mod tests {
     }
 
     #[test]
-    fn unpublished_candidate_retention_issues_only_one_cleanup_request() {
+    fn unpublished_window_ui_cleanup_issues_exactly_one_request() {
         let mut app = Application::new();
         let window = app
             .create_window_scope(
                 ScopeKey::from_u128(0x3444_60a5),
-                "single unpublished candidate cleanup request",
+                "single unpublished Window UI cleanup request",
                 None,
             )
             .unwrap();
@@ -2950,15 +2945,12 @@ mod tests {
             )
         }
         .unwrap();
-        let request = WindowUiRetentionRegistration::unpublished_reconstruction_cleanup_request(
-            &registration,
-        )
-        .unwrap();
+        let request =
+            WindowUiRetentionRegistration::issue_unpublished_cleanup_request(&registration)
+                .unwrap();
 
         assert!(matches!(
-            WindowUiRetentionRegistration::unpublished_reconstruction_cleanup_request(
-                &registration,
-            ),
+            WindowUiRetentionRegistration::issue_unpublished_cleanup_request(&registration),
             Err(WindowPublicationError::PublicationRetentionFailed {
                 publication: failed
             }) if failed == publication
@@ -2976,12 +2968,12 @@ mod tests {
     }
 
     #[test]
-    fn unpublished_candidate_cleanup_failure_after_carrier_loss_keeps_the_blocker() {
+    fn unpublished_window_ui_cleanup_failure_after_carrier_loss_keeps_the_blocker() {
         let mut app = Application::new();
         let window = app
             .create_window_scope(
                 ScopeKey::from_u128(0x3444_60a6),
-                "unpublished candidate accounting fault",
+                "unpublished Window UI accounting fault",
                 None,
             )
             .unwrap();
@@ -3001,10 +2993,9 @@ mod tests {
             )
         }
         .unwrap();
-        let request = WindowUiRetentionRegistration::unpublished_reconstruction_cleanup_request(
-            &registration,
-        )
-        .unwrap();
+        let request =
+            WindowUiRetentionRegistration::issue_unpublished_cleanup_request(&registration)
+                .unwrap();
         app.runtime()
             .unregister_carrier(retention.carrier_for_test())
             .unwrap();
@@ -3012,8 +3003,8 @@ mod tests {
         assert!(matches!(
             // SAFETY: this synthetic product has no retained fields; the missing carrier forces
             // the accounting boundary down its fail-closed path.
-            unsafe { retention.release_after_unpublished_reconstruction_cleanup(request) },
-            ExtensionWindowUiReconstructionCandidateCleanupFinish::RestartRequired
+            unsafe { retention.release_after_unpublished_cleanup(request) },
+            UnpublishedWindowUiCleanupFinish::RestartRequired
         ));
 
         assert_eq!(app.runtime().outstanding_window_ui_product_count(), 1);
@@ -3032,12 +3023,12 @@ mod tests {
     }
 
     #[test]
-    fn unpublished_cleanup_request_drop_persists_restart_across_a_borrowed_gate() {
+    fn unused_unpublished_window_ui_cleanup_request_fails_closed_in_a_borrowed_gate() {
         let mut app = Application::new();
         let window = app
             .create_window_scope(
                 ScopeKey::from_u128(0x3444_60a7),
-                "unpublished cleanup request drop isolation",
+                "unpublished Window UI cleanup request drop isolation",
                 None,
             )
             .unwrap();
@@ -3056,10 +3047,9 @@ mod tests {
             )
         }
         .unwrap();
-        let request = WindowUiRetentionRegistration::unpublished_reconstruction_cleanup_request(
-            &registration,
-        )
-        .unwrap();
+        let request =
+            WindowUiRetentionRegistration::issue_unpublished_cleanup_request(&registration)
+                .unwrap();
 
         let dropped = app.runtime().with_runtime_gate_borrowed_for_test(|| {
             catch_unwind(AssertUnwindSafe(|| drop(request)))
@@ -3078,19 +3068,19 @@ mod tests {
     }
 
     #[test]
-    fn unpublished_candidate_cleanup_proof_is_bound_to_its_exact_registration() {
+    fn unpublished_window_ui_cleanup_returns_proof_for_exact_registration() {
         let mut app = Application::new();
         let first_window = app
             .create_window_scope(
                 ScopeKey::from_u128(0x3444_60a8),
-                "first unpublished cleanup proof",
+                "first unpublished Window UI cleanup proof",
                 None,
             )
             .unwrap();
         let second_window = app
             .create_window_scope(
                 ScopeKey::from_u128(0x3444_60a9),
-                "second unpublished cleanup proof",
+                "second unpublished Window UI cleanup proof",
                 None,
             )
             .unwrap();
@@ -3124,32 +3114,26 @@ mod tests {
         }
         .unwrap();
         let first_request =
-            WindowUiRetentionRegistration::unpublished_reconstruction_cleanup_request(
-                &first_registration,
-            )
-            .unwrap();
+            WindowUiRetentionRegistration::issue_unpublished_cleanup_request(&first_registration)
+                .unwrap();
         let second_request =
-            WindowUiRetentionRegistration::unpublished_reconstruction_cleanup_request(
-                &second_registration,
-            )
-            .unwrap();
+            WindowUiRetentionRegistration::issue_unpublished_cleanup_request(&second_registration)
+                .unwrap();
 
-        let first_proof = match unsafe {
-            first_retention.release_after_unpublished_reconstruction_cleanup(first_request)
-        } {
-            ExtensionWindowUiReconstructionCandidateCleanupFinish::Cleaned(proof) => proof,
-            ExtensionWindowUiReconstructionCandidateCleanupFinish::RestartRequired => {
-                panic!("the first synthetic sibling must cleanly release")
-            }
-        };
-        let second_proof = match unsafe {
-            second_retention.release_after_unpublished_reconstruction_cleanup(second_request)
-        } {
-            ExtensionWindowUiReconstructionCandidateCleanupFinish::Cleaned(proof) => proof,
-            ExtensionWindowUiReconstructionCandidateCleanupFinish::RestartRequired => {
-                panic!("the second synthetic sibling must cleanly release")
-            }
-        };
+        let first_proof =
+            match unsafe { first_retention.release_after_unpublished_cleanup(first_request) } {
+                UnpublishedWindowUiCleanupFinish::Cleaned(proof) => proof,
+                UnpublishedWindowUiCleanupFinish::RestartRequired => {
+                    panic!("the first synthetic sibling must cleanly release")
+                }
+            };
+        let second_proof =
+            match unsafe { second_retention.release_after_unpublished_cleanup(second_request) } {
+                UnpublishedWindowUiCleanupFinish::Cleaned(proof) => proof,
+                UnpublishedWindowUiCleanupFinish::RestartRequired => {
+                    panic!("the second synthetic sibling must cleanly release")
+                }
+            };
 
         assert!(first_proof.matches_registration(&first_registration));
         assert!(!first_proof.matches_registration(&second_registration));
@@ -3160,12 +3144,12 @@ mod tests {
     }
 
     #[test]
-    fn unpublished_candidate_cleanup_proof_loss_does_not_recreate_a_retention_blocker() {
+    fn unpublished_window_ui_cleanup_proof_loss_does_not_recreate_a_retention_blocker() {
         let mut app = Application::new();
         let window = app
             .create_window_scope(
                 ScopeKey::from_u128(0x3444_60aa),
-                "lost unpublished cleanup proof",
+                "lost unpublished Window UI cleanup proof",
                 None,
             )
             .unwrap();
@@ -3185,17 +3169,15 @@ mod tests {
             )
         }
         .unwrap();
-        let request = WindowUiRetentionRegistration::unpublished_reconstruction_cleanup_request(
-            &registration,
-        )
-        .unwrap();
-        let proof =
-            match unsafe { retention.release_after_unpublished_reconstruction_cleanup(request) } {
-                ExtensionWindowUiReconstructionCandidateCleanupFinish::Cleaned(proof) => proof,
-                ExtensionWindowUiReconstructionCandidateCleanupFinish::RestartRequired => {
-                    panic!("the synthetic sibling must cleanly release")
-                }
-            };
+        let request =
+            WindowUiRetentionRegistration::issue_unpublished_cleanup_request(&registration)
+                .unwrap();
+        let proof = match unsafe { retention.release_after_unpublished_cleanup(request) } {
+            UnpublishedWindowUiCleanupFinish::Cleaned(proof) => proof,
+            UnpublishedWindowUiCleanupFinish::RestartRequired => {
+                panic!("the synthetic sibling must cleanly release")
+            }
+        };
 
         drop(proof);
         registration.fail_isolated();
@@ -3206,12 +3188,12 @@ mod tests {
     }
 
     #[test]
-    fn unpublished_candidate_index_borrow_failure_cannot_produce_cleanup_proof() {
+    fn unpublished_window_ui_index_borrow_failure_cannot_produce_cleanup_proof() {
         let mut app = Application::new();
         let window = app
             .create_window_scope(
                 ScopeKey::from_u128(0x3444_60ab),
-                "unpublished candidate index fault",
+                "unpublished Window UI index fault",
                 None,
             )
             .unwrap();
@@ -3231,17 +3213,16 @@ mod tests {
             )
         }
         .unwrap();
-        let request = WindowUiRetentionRegistration::unpublished_reconstruction_cleanup_request(
-            &registration,
-        )
-        .unwrap();
+        let request =
+            WindowUiRetentionRegistration::issue_unpublished_cleanup_request(&registration)
+                .unwrap();
         let products = app.runtime().window_ui_products.borrow_mut();
 
         assert!(matches!(
             // SAFETY: this synthetic product has no retained fields; the held index borrow forces
             // the final accounting boundary down its panic-isolated fail-closed path.
-            unsafe { retention.release_after_unpublished_reconstruction_cleanup(request) },
-            ExtensionWindowUiReconstructionCandidateCleanupFinish::RestartRequired
+            unsafe { retention.release_after_unpublished_cleanup(request) },
+            UnpublishedWindowUiCleanupFinish::RestartRequired
         ));
         drop(products);
 

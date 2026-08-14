@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-13
+Last updated: 2026-08-14
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -262,10 +262,11 @@ pending owner-reap, and transaction state empty. Dropping an unresolved ordinary
 final-exit typestate still requests recovery and forgets the connected state rather than violating
 release order.
 
-This remains fake-port lifecycle evidence, not the public startup product. Atomic multi-Window
-startup staging, the focused public Extension controller, managed Task/Handler recipes, exact child
-sessions and observation, renderer release acknowledgement, host scheduler integration, and
-Test/native/web adapters remain open.
+This remains fake-port lifecycle evidence, not the public startup product. The homogeneous atomic
+multi-Window startup transaction now consumes this owner, while heterogeneous root/application
+specs, the focused public Extension controller, managed Task/Handler recipes, exact child sessions
+and observation, renderer release acknowledgement, host scheduler integration, and Test/native/web
+adapters remain open.
 
 The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
 without looping the already-committing single-Window lifecycle API or borrowing Extension
@@ -282,9 +283,23 @@ returns every root Entity in input order and publishes no head. Stale, escaped, 
 closed-admission members reject the entire batch without a visible prefix. Dropping an unpublished
 or reserved batch forgets author values and requests recovery. After the visibility boundary, any
 cleanup, reaper, admission, or final-authentication failure preserves every head and returns
-`RecoveryRequired`; there is no intermediate receipt window. This slice intentionally stops before
-sibling UI product storage, source admission/activation, target/scope rollback, heterogeneous author
-specs, and the `ApplicationLifecycle` adapter, so complete atomic multi-Window startup remains open.
+`RecoveryRequired`; there is no intermediate receipt window. This lower-level foundation
+intentionally stops before sibling UI product storage, source admission/activation,
+target/scope rollback, heterogeneous author specs, and the `ApplicationLifecycle` adapter.
+
+The fifth U8a lifecycle slice consumes that foundation without acquiring a second UI authority.
+`ApplicationLifecycle` stages every target, scope, platform binding, and homogeneous root before a
+borrowed-authority `LifecycleWindowUiStore` builds every detached sibling. Runtime source admission
+then validates the complete ordered source set, obtains every execution port, and reserves every
+permit before the allocation-free zero-or-all head commit. The lifecycle installs every Window
+record before minting exact source membership and activating in stable Window/source order. Clean
+pre-commit rejection destroys each unpublished UI sibling through its exact cleanup proof, returns
+all roots in input order, and reverses bindings, scopes, and targets. Post-commit activation or
+cleanup failure preserves every head, product, target, and lifecycle record under
+`RecoveryRequired`. Pending close retains the exact product set and target until a managed source
+driver acknowledges unregister; only then are UI products retired before root and target release.
+The remaining startup gap is heterogeneous author/application specification plus the public
+Test/native/web adapters, not another runtime or lifecycle state machine.
 
 The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
@@ -610,10 +625,11 @@ into the U14a/U14b owners.
    rollback, explicit Window teardown recovery status, hidden pre-UI fresh Extension install, the
    lifecycle transaction, its deterministic consuming multi-Window final-exit driver, one exact
    lifecycle-owned managed Extension operation, and explicit focused `Reject | Reset` replacement
-   policy are now landed. Typed migration authoring remains open. Next extend that same owner to
-   atomic multi-Window startup staging and the focused public Extension controller, then add managed
-   Task/Handler and exact child-session/observation paths before connecting real scheduler,
-   renderer, Test, native, or web adapters. Do not build a second lifecycle in those adapters.
+   policy and homogeneous atomic multi-Window UI/source startup are now landed. Typed migration
+   authoring remains open. Next add the focused public Extension controller, managed Task/Handler,
+   exact child-session/observation paths, and heterogeneous application/root specification before
+   connecting the real scheduler, renderer, Test, native, or web adapters. Do not build a second
+   lifecycle in those adapters.
    U8a must teach the
    two-mode Extension
    outcome honestly: UI-free and complete disjoint transactions may finish in-process, while

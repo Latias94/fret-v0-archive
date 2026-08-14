@@ -2,7 +2,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::application::{OwnerReapPolicy, RuntimeInner};
+use crate::application::{OwnerReapPolicy, RuntimeInner, UnwindFirstFaultReservation};
 use crate::census::{CodeCarrierKind, TransferableCodeCarrier};
 use crate::handler::HandlerCategory;
 use crate::owner::CodeOrigin;
@@ -45,6 +45,14 @@ pub(in crate::window_publication) struct PendingWindowSourceActivator {
 }
 
 impl PendingWindowSourceActivator {
+    #[cfg(test)]
+    pub(super) fn carrier_id_for_test(&self) -> crate::census::CarrierId {
+        self.carrier
+            .as_ref()
+            .expect("a pending source activation retains its carrier")
+            .carrier_id()
+    }
+
     pub(super) fn prepare(&self, runtime: &RuntimeInner) -> Result<(), WindowPublicationError> {
         let carrier = self
             .carrier
@@ -71,6 +79,7 @@ impl PendingWindowSourceActivator {
     pub(super) fn run(
         mut self,
         activation_capability: WindowSubscriptionActivation,
+        first_fault: UnwindFirstFaultReservation,
     ) -> Result<SourceActivationReceipt, SourceActivationError> {
         let runtime = self
             .carrier
@@ -82,7 +91,7 @@ impl PendingWindowSourceActivator {
             .carrier
             .as_ref()
             .expect("a prepared source activation retains its carrier");
-        runtime
+        if runtime
             .reclassify_static_carrier(
                 carrier.carrier_id(),
                 self.origin,
@@ -90,7 +99,16 @@ impl PendingWindowSourceActivator {
                 CodeCarrierKind::ActiveExecution,
                 "Window Subscription source activation",
             )
-            .map_err(|_| SourceActivationError::new("activation accounting was stale"))?;
+            .is_err()
+        {
+            runtime.request_restart_no_unwind(
+                crate::restart::RuntimeRestartReason::UiPlacementWorkFailed,
+            );
+            let _ = self.finish_with_policy(OwnerReapPolicy::Deferred);
+            return Err(SourceActivationError::new(
+                "activation accounting was stale",
+            ));
+        }
         let carrier = self
             .carrier
             .take()
@@ -99,10 +117,39 @@ impl PendingWindowSourceActivator {
             carrier.into_registered_parts(runtime.as_ref());
         debug_assert_eq!(carrier_origin, self.origin);
         let result = catch_unwind(AssertUnwindSafe(|| activation(activation_capability)));
-        let accounting_failed = runtime.unregister_carrier(carrier_id).is_err();
+        match &result {
+            Err(_) if !first_fault.commit_captured_primary() => {
+                runtime.request_restart_no_unwind(
+                    crate::restart::RuntimeRestartReason::UiPlacementWorkFailed,
+                );
+            }
+            Ok(Err(_)) => {
+                runtime.request_restart_no_unwind(
+                    crate::restart::RuntimeRestartReason::UiPlacementWorkFailed,
+                );
+            }
+            Ok(Ok(_)) | Err(_) => {}
+        }
+        let (accounting_failed, accounting_panic) =
+            match catch_unwind(AssertUnwindSafe(|| runtime.unregister_carrier(carrier_id))) {
+                Ok(Ok(())) => (false, None),
+                Ok(Err(_)) => (true, None),
+                Err(panic) => (true, Some(panic)),
+            };
         if accounting_failed {
-            runtime.poison_owner(self.origin.owner());
-            runtime.request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
+            runtime.request_restart_no_unwind(
+                crate::restart::RuntimeRestartReason::UiPlacementWorkFailed,
+            );
+            let poison_panic = catch_unwind(AssertUnwindSafe(|| {
+                runtime.poison_owner(self.origin.owner())
+            }))
+            .err();
+            if let Some(panic) = accounting_panic {
+                let _ = dispose_panic_payload(panic);
+            }
+            if let Some(panic) = poison_panic {
+                let _ = dispose_panic_payload(panic);
+            }
         }
         match result {
             Ok(Ok(receipt)) if !accounting_failed => Ok(receipt),
@@ -112,7 +159,11 @@ impl PendingWindowSourceActivator {
             Ok(Err(error)) => Err(error),
             Err(panic) => {
                 let _ = dispose_panic_payload(panic);
-                runtime.poison_owner(self.origin.owner());
+                if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
+                    runtime.poison_owner(self.origin.owner())
+                })) {
+                    let _ = dispose_panic_payload(panic);
+                }
                 Err(SourceActivationError::new("the source activator panicked"))
             }
         }
@@ -142,7 +193,7 @@ impl PendingWindowSourceActivator {
             }
         };
         if !released && let Some(runtime) = runtime {
-            runtime.request_restart(
+            runtime.request_restart_no_unwind(
                 crate::restart::RuntimeRestartReason::UiPublicationSubscriptionCleanupPanicked {
                     window: self.window,
                     publication: self.publication,
@@ -629,7 +680,11 @@ mod tests {
             .expect("a pending source retains its carrier")
             .ledger_for_test();
 
-        let cleanup = catch_unwind(AssertUnwindSafe(|| drop(pending)));
+        let cleanup = app
+            .runtime()
+            .with_pending_restart_reason_borrowed_for_test(|| {
+                catch_unwind(AssertUnwindSafe(|| drop(pending)))
+            });
 
         assert!(cleanup.is_ok());
         assert_eq!(drops.get(), 1);

@@ -12,19 +12,19 @@ pub use attempt::{SealedViewRenderAttempt, ViewRenderAttempt, ViewRenderOwnerRea
 #[doc(hidden)]
 pub use authority::{
     ExtensionWindowUiParticipantPreparation, ExtensionWindowUiParticipantWindow,
-    ExtensionWindowUiReconstructionBatch, ExtensionWindowUiReconstructionCandidateCleanupFinish,
-    ExtensionWindowUiReconstructionCandidateCleanupProof,
-    ExtensionWindowUiReconstructionCandidateCleanupRequest,
-    ExtensionWindowUiReconstructionCoordinate, ExtensionWindowUiReconstructionFinalizationProof,
+    ExtensionWindowUiReconstructionBatch, ExtensionWindowUiReconstructionCoordinate,
+    ExtensionWindowUiReconstructionFinalizationProof,
     ExtensionWindowUiReconstructionFinalizationRequest,
     ExtensionWindowUiReconstructionFinalizationWindow, ExtensionWindowUiReconstructionItemProof,
     ExtensionWindowUiReconstructionProof, ExtensionWindowUiReconstructionRequest,
     ExtensionWindowUiReconstructionTarget, ExtensionWindowUiRetiredProduct,
     ExtensionWindowUiRetirementCoordinate, ExtensionWindowUiRetirementFinish,
     ExtensionWindowUiRetirementItemProof, ExtensionWindowUiRetirementProof,
-    ExtensionWindowUiRetirementRequest, ExtensionWindowUiRetirementTarget, WindowUiAuthority,
-    WindowUiExtensionOrigin, WindowUiProductAttribution, WindowUiRetention,
-    WindowUiRetentionFinish, WindowUiRetirementFinish,
+    ExtensionWindowUiRetirementRequest, ExtensionWindowUiRetirementTarget,
+    UnpublishedWindowUiCleanupFinish, UnpublishedWindowUiCleanupProof,
+    UnpublishedWindowUiCleanupRequest, WindowUiAuthority, WindowUiExtensionOrigin,
+    WindowUiProductAttribution, WindowUiRetention, WindowUiRetentionFinish,
+    WindowUiRetirementFinish,
 };
 pub use contract::{
     InvalidatedViewPlacement, PreparedWindowHandlerBinding, PreparedWindowHandlerInvocation,
@@ -42,16 +42,22 @@ pub use subscription_binding::{
 };
 #[doc(hidden)]
 pub use transaction::{
-    ActivatedExtensionWindowPublicationBatch, CommittedExtensionWindowPublicationBatch,
-    ExtensionWindowPublicationHeadBatchCommit, InitialWindowPublicationCommitReceipt,
+    AcceptedInitialWindowPublicationBatch, ActivatedExtensionWindowPublicationBatch,
+    CommittedExtensionWindowPublicationBatch, CommittedInitialWindowPublicationBatch,
+    ExtensionWindowPublicationHeadBatchCommit, InitialWindowPublicationBatchCommitOutcome,
+    InitialWindowPublicationCommitReceipt, InitialWindowPublicationHeadBatchCommit,
     InitialWindowRootPlacement, KernelReadyNoProofExtensionWindowPublicationBatch,
     PreparedExtensionWindowPublication, PreparedExtensionWindowPublicationBatchAdmission,
-    PreparedExtensionWindowPublicationWithUiRetention, PreparedWindowPublication,
-    PreparedWindowPublicationWithUiRetention, WindowPublicationActivation, WindowPublicationDraft,
-    WindowPublicationPostCommit, WindowPublicationRetirementProof,
+    PreparedExtensionWindowPublicationWithUiRetention, PreparedInitialWindowPublication,
+    PreparedInitialWindowPublicationBatch, PreparedWindowPublication,
+    PreparedWindowPublicationWithUiRetention, RejectedInitialWindowPublicationBatch,
+    RejectedPreparedInitialWindowPublicationWithUiRetention, WindowPublicationActivation,
+    WindowPublicationDraft, WindowPublicationPostCommit, WindowPublicationRetirementProof,
     WindowPublicationRetirementRequest, WindowPublicationSiblingCleanupGuard,
     WindowPublicationSiblingCleanupReporter, WindowPublicationSwap,
 };
+
+pub(crate) use transaction::AcceptedInitialWindowPublication;
 
 pub(crate) use authority::{
     ExtensionWindowUiReconstructionAdmission, ExtensionWindowUiReconstructionExpectation,
@@ -66,7 +72,8 @@ pub(crate) use subscription_binding::{
     WindowSubscriptionRegistry,
 };
 pub(crate) use transaction::{
-    ExtensionWindowUiReconstructionFinalizationGuard, WindowPublicationAdmission,
+    ExtensionWindowUiReconstructionFinalizationGuard, InitialWindowSourceActivationFailure,
+    InitialWindowSourceActivationHandoff, WindowPublicationAdmission,
 };
 
 #[cfg(test)]

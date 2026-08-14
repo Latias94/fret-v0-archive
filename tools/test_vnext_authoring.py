@@ -23,6 +23,31 @@ NEGATIVE_CASES = (
     ("custom_element_key_input", "E0277", "Sealed"),
     ("custom_static_children", "E0277", "Sealed"),
     ("handler_invocation_context_app_mut", "E0599", "app_mut"),
+    (
+        "initial_window_accepted_batch_decompose",
+        "E0624",
+        "into_members",
+    ),
+    (
+        "initial_window_batch_authorization_unpack",
+        "E0133",
+        "into_application_and_authority",
+    ),
+    (
+        "initial_window_batch_context_application",
+        "E0599",
+        "application",
+    ),
+    (
+        "initial_window_batch_context_authority",
+        "E0599",
+        "authority",
+    ),
+    (
+        "initial_window_batch_without_lifecycle",
+        "E0061",
+        "publish_initial_window_batch",
+    ),
     ("stateless_action_context_app_mut", "E0599", "app_mut"),
     (
         "stateless_action_context_clipboard",

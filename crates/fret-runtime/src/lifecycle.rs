@@ -18,7 +18,7 @@ use crate::application::{
     Application, LifecycleFinalExitGateState, LifecycleRuntimeShutdownState,
     LifecycleWindowUiShutdownState,
 };
-use crate::entity::{Entity, EntityError, EntityReclaim, EntityReclaimError};
+use crate::entity::{Entity, EntityError, EntityId, EntityReclaim, EntityReclaimError};
 use crate::execution::{DispatcherHandle, FutureSpawnerHandle};
 use crate::extension::{
     Extension, ExtensionCommit, ExtensionError, ExtensionId, ExtensionRestartReason,
@@ -29,8 +29,10 @@ use crate::owner::{OwnerError, OwnerId};
 use crate::resource::{ScopeError, ScopeId, ScopeKey};
 use crate::restart::{RuntimeEntryError, RuntimeRestartReason};
 use crate::window_publication::{
-    InitialWindowPublicationCommitReceipt, WindowPublicationError, WindowPublicationId,
-    WindowUiAuthority,
+    AcceptedInitialWindowPublication, AcceptedInitialWindowPublicationBatch,
+    CommittedInitialWindowPublicationBatch, InitialWindowPublicationCommitReceipt,
+    InitialWindowSourceActivationFailure, InitialWindowSourceActivationHandoff,
+    WindowPublicationError, WindowPublicationId, WindowUiAuthority,
 };
 
 /// Code-free identity for one host-owned Window retirement operation.
@@ -134,6 +136,26 @@ pub struct LifecycleWindowRequest {
     scope_key: ScopeKey,
     name: String,
     workspace: Option<ScopeId>,
+}
+
+/// One homogeneous initial-Window request consumed by the lifecycle batch transaction.
+#[doc(hidden)]
+pub struct LifecycleInitialWindowRequest<R> {
+    request: LifecycleWindowRequest,
+    root: Option<R>,
+}
+
+impl<R> LifecycleInitialWindowRequest<R> {
+    pub fn new(request: LifecycleWindowRequest, root: R) -> Self {
+        Self {
+            request,
+            root: Some(root),
+        }
+    }
+
+    pub fn request(&self) -> &LifecycleWindowRequest {
+        &self.request
+    }
 }
 
 impl LifecycleWindowRequest {
@@ -304,6 +326,9 @@ pub enum LifecycleWindowCloseError<E> {
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LifecycleProtocolError {
+    InitialWindowBatchEmpty,
+    InitialWindowBatchCapacity,
+    InitialWindowBatchMemberMismatch,
     PlatformWindowAlreadyOpen {
         platform_window: AppWindowId,
     },
@@ -367,6 +392,223 @@ pub enum LifecycleWindowOpenOutcome<R, E> {
         value: Option<R>,
         error: LifecycleWindowOpenError<E>,
     },
+}
+
+/// Complete author-value disposition for one homogeneous initial-Window batch.
+#[doc(hidden)]
+#[must_use = "an initial Window batch retains every value or lifecycle-owned Window"]
+pub enum LifecycleInitialWindowBatchOpenOutcome<R, E> {
+    Rejected {
+        values: Vec<R>,
+        error: LifecycleInitialWindowBatchOpenError<E>,
+    },
+    Committed {
+        windows: Vec<LifecycleWindowId>,
+    },
+    RecoveryRequired {
+        windows: Vec<LifecycleWindowId>,
+        values: Vec<Option<R>>,
+        error: LifecycleInitialWindowBatchOpenError<E>,
+    },
+}
+
+/// Failure category and optional input member for one initial-Window batch.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct LifecycleInitialWindowBatchOpenError<E> {
+    member: Option<usize>,
+    cause: LifecycleWindowOpenError<E>,
+}
+
+/// UI/host-side disposition handed back to the lifecycle at the atomic startup boundary.
+///
+/// A clean rejection returns the exact runtime Entity handles so the lifecycle can reclaim their
+/// author values while rolling back targets, scopes, and bindings. Accepted and recovery batches
+/// remain opaque and retain their admitted source handoff until lifecycle records exist.
+#[doc(hidden)]
+#[must_use = "initial Window publication must return roots or transfer committed custody"]
+pub enum LifecycleInitialWindowBatchPublishOutcome<R> {
+    PrecommitRejected {
+        roots: Vec<Entity<R>>,
+        error: LifecyclePortError,
+    },
+    PrecommitRecoveryRequired {
+        member: Option<usize>,
+        error: LifecyclePortError,
+    },
+    Accepted(AcceptedInitialWindowPublicationBatch<R>),
+    RecoveryRequired(CommittedInitialWindowPublicationBatch<R>),
+}
+
+impl<E> LifecycleInitialWindowBatchOpenError<E> {
+    const fn new(member: Option<usize>, cause: LifecycleWindowOpenError<E>) -> Self {
+        Self { member, cause }
+    }
+
+    pub const fn member(&self) -> Option<usize> {
+        self.member
+    }
+
+    pub const fn cause(&self) -> &LifecycleWindowOpenError<E> {
+        &self.cause
+    }
+}
+
+struct StagedInitialWindow<P: ApplicationLifecyclePort, R> {
+    index: usize,
+    id: LifecycleWindowId,
+    target: Option<P::WindowTarget>,
+    root: Option<Entity<R>>,
+    root_owner: OwnerId,
+    publication: Option<WindowPublicationId>,
+    expected_root: Option<EntityId>,
+    bound: bool,
+}
+
+/// Stack-borrowed owner-crate port used to prepare and commit one initial-Window batch.
+///
+/// This context is never retained. Ordinary facade authors must not receive or name it.
+#[doc(hidden)]
+pub struct LifecycleInitialWindowBatchPublishCx<'a, P: ApplicationLifecyclePort, R> {
+    port: &'a mut P,
+    app: &'a mut Application,
+    authority: &'a WindowUiAuthority,
+    members: &'a mut [StagedInitialWindow<P, R>],
+    authorized_members: &'a [LifecycleInitialWindowBatchAuthorizedMember],
+}
+
+struct LifecycleInitialWindowBatchAuthorizedMember {
+    window: LifecycleWindowId,
+    root: EntityId,
+}
+
+/// Move-only authorization for one lifecycle-owned initial Window UI batch.
+///
+/// Only [`LifecycleInitialWindowBatchPublishCx`] can issue this value. UI owner crates must consume
+/// it while publishing the exact staged platform Windows and root Entities; a raw `Application`
+/// and UI authority are not sufficient.
+#[doc(hidden)]
+#[must_use = "initial Window UI authorization must be consumed by the lifecycle-owned publisher"]
+pub struct LifecycleInitialWindowBatchPublishAuthorization<'a> {
+    app: &'a mut Application,
+    authority: &'a WindowUiAuthority,
+    members: &'a [LifecycleInitialWindowBatchAuthorizedMember],
+}
+
+impl<'a> LifecycleInitialWindowBatchPublishAuthorization<'a> {
+    pub fn len(&self) -> usize {
+        self.members.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.members.is_empty()
+    }
+
+    pub fn matches_member(
+        &self,
+        index: usize,
+        platform_window: AppWindowId,
+        root: EntityId,
+    ) -> bool {
+        let Some(expected) = self.members.get(index) else {
+            return false;
+        };
+        expected.window.platform_window == platform_window
+            && expected.root == root
+            && self
+                .app
+                .window_scope_for_platform_window(platform_window)
+                .is_ok_and(|scope| scope == expected.window.scope)
+    }
+
+    /// Returns the owner-crate runtime parts behind this exact authorization.
+    ///
+    /// # Safety
+    ///
+    /// The caller must use the returned references only to publish the exact ordered members
+    /// validated by this authorization. It must not publish another Window, retain either
+    /// reference beyond the publication call, or expose them through a safe downstream API.
+    pub unsafe fn into_application_and_authority(
+        self,
+    ) -> (&'a mut Application, &'a WindowUiAuthority) {
+        (self.app, self.authority)
+    }
+}
+
+impl<P: ApplicationLifecyclePort, R> LifecycleInitialWindowBatchPublishCx<'_, P, R> {
+    pub fn len(&self) -> usize {
+        self.members.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.members.is_empty()
+    }
+
+    pub fn port(&mut self) -> &mut P {
+        &mut *self.port
+    }
+
+    #[cfg(test)]
+    fn application(&mut self) -> &mut Application {
+        &mut *self.app
+    }
+
+    #[cfg(test)]
+    fn application_and_authority(&mut self) -> (&mut Application, &WindowUiAuthority) {
+        (&mut *self.app, self.authority)
+    }
+
+    pub fn port_and_ui_authorization(
+        &mut self,
+    ) -> (&mut P, LifecycleInitialWindowBatchPublishAuthorization<'_>) {
+        (
+            &mut *self.port,
+            LifecycleInitialWindowBatchPublishAuthorization {
+                app: &mut *self.app,
+                authority: self.authority,
+                members: self.authorized_members,
+            },
+        )
+    }
+
+    pub fn window(&self, index: usize) -> Option<LifecycleWindowId> {
+        self.members.get(index).map(|member| member.id)
+    }
+
+    pub fn target_mut(&mut self, index: usize) -> Option<&mut P::WindowTarget> {
+        self.members.get_mut(index)?.target.as_mut()
+    }
+
+    pub fn take_root(&mut self, index: usize) -> Option<Entity<R>> {
+        self.members.get_mut(index)?.root.take()
+    }
+}
+
+struct InitialWindowLifecycleMembership {
+    members: Vec<InitialWindowLifecycleMembershipMember>,
+    exact: Vec<(WindowPublicationId, ScopeId, AppWindowId)>,
+}
+
+struct InitialWindowLifecycleMembershipMember {
+    window: LifecycleWindowId,
+    publication: WindowPublicationId,
+    root: EntityId,
+}
+
+struct InitialWindowBatchInstallation<R> {
+    values: Vec<Option<R>>,
+    accepted: Vec<AcceptedInitialWindowPublication<R>>,
+    source_activation: InitialWindowSourceActivationHandoff,
+    committed_recovery: bool,
+    committed_windows: Vec<LifecycleWindowId>,
+    membership: InitialWindowLifecycleMembership,
+}
+
+fn take_complete_initial_window_values<R>(values: Vec<Option<R>>) -> Vec<R> {
+    values
+        .into_iter()
+        .map(|value| value.expect("a clean initial Window batch rejection returns every value"))
+        .collect()
 }
 
 /// Code-free graph change produced by one lifecycle-owned Extension installation.
@@ -1494,6 +1736,1170 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             .expect("an active lifecycle retains its Application")
             .runtime()
             .request_restart_no_unwind(ExtensionRestartReason::CommitPanic.into())
+    }
+
+    /// Atomically stages a homogeneous set of host targets, logical Windows, roots, and first
+    /// publications.
+    ///
+    /// The callback is an owner-crate integration seam. It must return the runtime-owned atomic
+    /// batch outcome directly; no publication receipt or source activator is exposed separately.
+    #[doc(hidden)]
+    pub fn open_initial_window_batch<R, F>(
+        &mut self,
+        mut requests: Vec<LifecycleInitialWindowRequest<R>>,
+        publish: F,
+    ) -> LifecycleInitialWindowBatchOpenOutcome<R, LifecyclePortError>
+    where
+        R: 'static,
+        F: FnOnce(
+            &mut LifecycleInitialWindowBatchPublishCx<'_, P, R>,
+        ) -> LifecycleInitialWindowBatchPublishOutcome<R>,
+    {
+        let count = requests.len();
+        if count == 0 {
+            return LifecycleInitialWindowBatchOpenOutcome::Rejected {
+                values: Vec::new(),
+                error: LifecycleInitialWindowBatchOpenError::new(
+                    None,
+                    LifecycleWindowOpenError::Protocol(
+                        LifecycleProtocolError::InitialWindowBatchEmpty,
+                    ),
+                ),
+            };
+        }
+        let mut values = Vec::new();
+        let mut staged = Vec::new();
+        let mut committed_windows = Vec::new();
+        let mut membership_members = Vec::new();
+        let mut membership_exact = Vec::new();
+        let mut authorized_members = Vec::new();
+        let capacity_ready = values.try_reserve_exact(count).is_ok()
+            && staged.try_reserve_exact(count).is_ok()
+            && committed_windows.try_reserve_exact(count).is_ok()
+            && membership_members.try_reserve_exact(count).is_ok()
+            && membership_exact.try_reserve_exact(count).is_ok()
+            && authorized_members.try_reserve_exact(count).is_ok()
+            && self.windows.try_reserve(count).is_ok();
+        if !capacity_ready {
+            return LifecycleInitialWindowBatchOpenOutcome::Rejected {
+                values: requests
+                    .into_iter()
+                    .map(|mut request| {
+                        request
+                            .root
+                            .take()
+                            .expect("an unstaged initial Window request retains its root")
+                    })
+                    .collect(),
+                error: LifecycleInitialWindowBatchOpenError::new(
+                    None,
+                    LifecycleWindowOpenError::Protocol(
+                        LifecycleProtocolError::InitialWindowBatchCapacity,
+                    ),
+                ),
+            };
+        }
+        values.extend((0..count).map(|_| None));
+
+        let admission = catch_unwind(AssertUnwindSafe(|| {
+            self.app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .require_user_dispatch_open()
+        }));
+        match admission {
+            Ok(Ok(())) => {}
+            Ok(Err(RuntimeEntryError::RestartPending { reason })) => {
+                for (index, request) in requests.iter_mut().enumerate() {
+                    values[index] = request.root.take();
+                }
+                return LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
+                    windows: committed_windows,
+                    values,
+                    error: LifecycleInitialWindowBatchOpenError::new(
+                        None,
+                        LifecycleWindowOpenError::RuntimeRecovery(reason),
+                    ),
+                };
+            }
+            Ok(Err(error)) => {
+                for (index, request) in requests.iter_mut().enumerate() {
+                    values[index] = request.root.take();
+                }
+                return LifecycleInitialWindowBatchOpenOutcome::Rejected {
+                    values: take_complete_initial_window_values(values),
+                    error: LifecycleInitialWindowBatchOpenError::new(
+                        None,
+                        LifecycleWindowOpenError::Runtime(error),
+                    ),
+                };
+            }
+            Err(panic) => {
+                for (index, request) in requests.iter_mut().enumerate() {
+                    values[index] = request.root.take();
+                }
+                let reason = self
+                    .app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .request_ui_placement_work_restart_no_unwind();
+                let _ = crate::task::dispose_panic_payload(panic);
+                return LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
+                    windows: committed_windows,
+                    values,
+                    error: LifecycleInitialWindowBatchOpenError::new(
+                        None,
+                        LifecycleWindowOpenError::RuntimeRecovery(reason),
+                    ),
+                };
+            }
+        }
+
+        if let Some(operation) = self.extension_operation.as_ref() {
+            for (index, request) in requests.iter_mut().enumerate() {
+                values[index] = request.root.take();
+            }
+            return LifecycleInitialWindowBatchOpenOutcome::Rejected {
+                values: take_complete_initial_window_values(values),
+                error: LifecycleInitialWindowBatchOpenError::new(
+                    None,
+                    LifecycleWindowOpenError::Protocol(
+                        LifecycleProtocolError::ExtensionOperationPending {
+                            extension: operation.extension(),
+                        },
+                    ),
+                ),
+            };
+        }
+        if let Some(reason) = self
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .runtime()
+            .current_first_restart_reason()
+        {
+            for (index, request) in requests.iter_mut().enumerate() {
+                values[index] = request.root.take();
+            }
+            return LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
+                windows: committed_windows,
+                values,
+                error: LifecycleInitialWindowBatchOpenError::new(
+                    None,
+                    LifecycleWindowOpenError::RuntimeRecovery(reason),
+                ),
+            };
+        }
+
+        for index in 0..count {
+            let platform_window = requests[index].request.platform_window();
+            let duplicate = requests[..index]
+                .iter()
+                .any(|prior| prior.request.platform_window() == platform_window);
+            if duplicate
+                || self.windows.contains_key(&platform_window)
+                || self.quarantined_targets.contains_key(&platform_window)
+            {
+                for (remaining, request) in requests.iter_mut().enumerate().skip(index) {
+                    values[remaining] = request.root.take();
+                }
+                return self.rollback_initial_window_batch(
+                    staged,
+                    values,
+                    LifecycleInitialWindowBatchOpenError::new(
+                        Some(index),
+                        LifecycleWindowOpenError::Protocol(
+                            LifecycleProtocolError::PlatformWindowAlreadyOpen { platform_window },
+                        ),
+                    ),
+                );
+            }
+        }
+
+        for index in 0..count {
+            let request = &mut requests[index];
+            let platform_window = request.request.platform_window();
+            let root = request
+                .root
+                .take()
+                .expect("an unstaged initial Window request retains its root");
+            let prepared = catch_unwind(AssertUnwindSafe(|| {
+                self.port
+                    .as_mut()
+                    .expect("an active lifecycle retains its platform port")
+                    .prepare_window_target(platform_window)
+            }));
+            let target = match prepared {
+                Ok(Ok(target)) => target,
+                Ok(Err(error)) => {
+                    values[index] = Some(root);
+                    for (remaining, request) in requests.iter_mut().enumerate().skip(index + 1) {
+                        values[remaining] = request.root.take();
+                    }
+                    return self.rollback_initial_window_batch(
+                        staged,
+                        values,
+                        LifecycleInitialWindowBatchOpenError::new(
+                            Some(index),
+                            LifecycleWindowOpenError::TargetPreparation(error),
+                        ),
+                    );
+                }
+                Err(panic) => {
+                    values[index] = Some(root);
+                    for (remaining, request) in requests.iter_mut().enumerate().skip(index + 1) {
+                        values[remaining] = request.root.take();
+                    }
+                    self.quarantined_targets.insert(
+                        platform_window,
+                        QuarantinedWindowTarget::PreparationOutcomeUnknown,
+                    );
+                    self.app
+                        .as_ref()
+                        .expect("an active lifecycle retains its Application")
+                        .request_ui_placement_work_restart_no_unwind();
+                    let _ = crate::task::dispose_panic_payload(panic);
+                    return self.rollback_initial_window_batch_recovery(
+                        staged,
+                        values,
+                        LifecycleInitialWindowBatchOpenError::new(
+                            Some(index),
+                            LifecycleWindowOpenError::TargetPreparationPanicked { platform_window },
+                        ),
+                    );
+                }
+            };
+
+            let window = catch_unwind(AssertUnwindSafe(|| {
+                self.app
+                    .as_mut()
+                    .expect("an active lifecycle retains its Application")
+                    .create_window_scope(
+                        request.request.scope_key(),
+                        request.request.name(),
+                        request.request.workspace(),
+                    )
+            }));
+            let window = match window {
+                Ok(Ok(window)) => window,
+                Ok(Err(error)) => {
+                    values[index] = Some(root);
+                    let mut current: StagedInitialWindow<P, R> = StagedInitialWindow {
+                        index,
+                        id: LifecycleWindowId {
+                            platform_window,
+                            scope: self
+                                .app
+                                .as_ref()
+                                .expect("an active lifecycle retains its Application")
+                                .app_scope(),
+                        },
+                        target: Some(target),
+                        root: None,
+                        root_owner: self
+                            .app
+                            .as_ref()
+                            .expect("an active lifecycle retains its Application")
+                            .owner(),
+                        publication: None,
+                        expected_root: None,
+                        bound: false,
+                    };
+                    let release_clean = self.release_unenrolled_initial_target(&mut current);
+                    for (remaining, request) in requests.iter_mut().enumerate().skip(index + 1) {
+                        values[remaining] = request.root.take();
+                    }
+                    let error = LifecycleInitialWindowBatchOpenError::new(
+                        Some(index),
+                        LifecycleWindowOpenError::Scope(error),
+                    );
+                    return if release_clean {
+                        self.rollback_initial_window_batch(staged, values, error)
+                    } else {
+                        self.rollback_initial_window_batch_recovery(staged, values, error)
+                    };
+                }
+                Err(panic) => {
+                    values[index] = Some(root);
+                    for (remaining, request) in requests.iter_mut().enumerate().skip(index + 1) {
+                        values[remaining] = request.root.take();
+                    }
+                    self.quarantined_targets.insert(
+                        platform_window,
+                        QuarantinedWindowTarget::OpeningOutcomeUnknown(target),
+                    );
+                    self.app
+                        .as_ref()
+                        .expect("an active lifecycle retains its Application")
+                        .request_ui_placement_work_restart_no_unwind();
+                    let _ = crate::task::dispose_panic_payload(panic);
+                    return self.rollback_initial_window_batch_recovery(
+                        staged,
+                        values,
+                        LifecycleInitialWindowBatchOpenError::new(
+                            Some(index),
+                            LifecycleWindowOpenError::ScopeCreationPanicked { platform_window },
+                        ),
+                    );
+                }
+            };
+            let id = LifecycleWindowId {
+                platform_window,
+                scope: window,
+            };
+            let binding = catch_unwind(AssertUnwindSafe(|| {
+                self.app
+                    .as_mut()
+                    .expect("an active lifecycle retains its Application")
+                    .bind_platform_window(platform_window, window)
+            }));
+            match binding {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => {
+                    values[index] = Some(root);
+                    staged.push(StagedInitialWindow {
+                        index,
+                        id,
+                        target: Some(target),
+                        root: None,
+                        root_owner: self
+                            .app
+                            .as_ref()
+                            .expect("an active lifecycle retains its Application")
+                            .owner(),
+                        publication: None,
+                        expected_root: None,
+                        bound: false,
+                    });
+                    for (remaining, request) in requests.iter_mut().enumerate().skip(index + 1) {
+                        values[remaining] = request.root.take();
+                    }
+                    return self.rollback_initial_window_batch(
+                        staged,
+                        values,
+                        LifecycleInitialWindowBatchOpenError::new(
+                            Some(index),
+                            LifecycleWindowOpenError::Window(error),
+                        ),
+                    );
+                }
+                Err(panic) => {
+                    values[index] = Some(root);
+                    for (remaining, request) in requests.iter_mut().enumerate().skip(index + 1) {
+                        values[remaining] = request.root.take();
+                    }
+                    self.store_recovery_window_unknown(id, target, None, None);
+                    self.app
+                        .as_ref()
+                        .expect("an active lifecycle retains its Application")
+                        .request_ui_placement_work_restart_no_unwind();
+                    let _ = crate::task::dispose_panic_payload(panic);
+                    return self.rollback_initial_window_batch_with_existing_recovery(
+                        staged,
+                        values,
+                        id,
+                        LifecycleInitialWindowBatchOpenError::new(
+                            Some(index),
+                            LifecycleWindowOpenError::WindowBindingPanicked { window },
+                        ),
+                    );
+                }
+            }
+
+            let allocated = catch_unwind(AssertUnwindSafe(|| {
+                self.app
+                    .as_mut()
+                    .expect("an active lifecycle retains its Application")
+                    .new_lifecycle_root_entity(root)
+            }));
+            let (root, root_owner) = match allocated {
+                Ok(Ok(allocated)) => allocated,
+                Ok(Err(rejected)) => {
+                    let (error, root) = rejected.into_parts();
+                    values[index] = Some(root);
+                    staged.push(StagedInitialWindow {
+                        index,
+                        id,
+                        target: Some(target),
+                        root: None,
+                        root_owner: self
+                            .app
+                            .as_ref()
+                            .expect("an active lifecycle retains its Application")
+                            .owner(),
+                        publication: None,
+                        expected_root: None,
+                        bound: true,
+                    });
+                    for (remaining, request) in requests.iter_mut().enumerate().skip(index + 1) {
+                        values[remaining] = request.root.take();
+                    }
+                    return self.rollback_initial_window_batch(
+                        staged,
+                        values,
+                        LifecycleInitialWindowBatchOpenError::new(
+                            Some(index),
+                            LifecycleWindowOpenError::RootAllocation(error),
+                        ),
+                    );
+                }
+                Err(panic) => {
+                    for (remaining, request) in requests.iter_mut().enumerate().skip(index + 1) {
+                        values[remaining] = request.root.take();
+                    }
+                    self.store_recovery_window(id, None, target, None, None);
+                    let reason = self
+                        .app
+                        .as_ref()
+                        .expect("an active lifecycle retains its Application")
+                        .request_ui_placement_work_restart_no_unwind();
+                    let _ = crate::task::dispose_panic_payload(panic);
+                    return self.rollback_initial_window_batch_with_existing_recovery(
+                        staged,
+                        values,
+                        id,
+                        LifecycleInitialWindowBatchOpenError::new(
+                            Some(index),
+                            LifecycleWindowOpenError::RootAllocation(EntityError::Runtime(
+                                RuntimeEntryError::RestartPending { reason },
+                            )),
+                        ),
+                    );
+                }
+            };
+            let expected_root = root.id();
+            authorized_members.push(LifecycleInitialWindowBatchAuthorizedMember {
+                window: id,
+                root: expected_root,
+            });
+            staged.push(StagedInitialWindow {
+                index,
+                id,
+                target: Some(target),
+                root: Some(root),
+                root_owner,
+                publication: None,
+                expected_root: Some(expected_root),
+                bound: true,
+            });
+        }
+
+        let publication = catch_unwind(AssertUnwindSafe(|| {
+            let mut context = LifecycleInitialWindowBatchPublishCx {
+                port: self
+                    .port
+                    .as_mut()
+                    .expect("an active lifecycle retains its platform port"),
+                app: self
+                    .app
+                    .as_mut()
+                    .expect("an active lifecycle retains its Application"),
+                authority: self
+                    .authority
+                    .as_ref()
+                    .expect("an active lifecycle retains its UI authority"),
+                members: &mut staged,
+                authorized_members: &authorized_members,
+            };
+            publish(&mut context)
+        }));
+        let publication = match publication {
+            Ok(publication) => publication,
+            Err(panic) => {
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .request_ui_placement_work_restart_no_unwind();
+                let _ = crate::task::dispose_panic_payload(panic);
+                return self.retain_panicked_initial_window_batch(staged, values);
+            }
+        };
+
+        match publication {
+            LifecycleInitialWindowBatchPublishOutcome::PrecommitRejected { roots, error } => {
+                if roots.len() != staged.len() {
+                    for root in roots {
+                        std::mem::forget(root);
+                    }
+                    self.app
+                        .as_ref()
+                        .expect("an active lifecycle retains its Application")
+                        .request_ui_placement_work_restart_no_unwind();
+                    return self.retain_panicked_initial_window_batch_with_error(
+                        staged,
+                        values,
+                        LifecycleInitialWindowBatchOpenError::new(
+                            None,
+                            LifecycleWindowOpenError::Protocol(
+                                LifecycleProtocolError::InitialWindowBatchMemberMismatch,
+                            ),
+                        ),
+                    );
+                }
+                for (member, root) in staged.iter_mut().zip(roots) {
+                    if member.root.is_some() || member.expected_root != Some(root.id()) {
+                        let member_index = member.index;
+                        std::mem::forget(root);
+                        self.app
+                            .as_ref()
+                            .expect("an active lifecycle retains its Application")
+                            .request_ui_placement_work_restart_no_unwind();
+                        return self.retain_panicked_initial_window_batch_with_error(
+                            staged,
+                            values,
+                            LifecycleInitialWindowBatchOpenError::new(
+                                Some(member_index),
+                                LifecycleWindowOpenError::Protocol(
+                                    LifecycleProtocolError::InitialWindowBatchMemberMismatch,
+                                ),
+                            ),
+                        );
+                    }
+                    member.root = Some(root);
+                }
+                self.rollback_initial_window_batch(
+                    staged,
+                    values,
+                    LifecycleInitialWindowBatchOpenError::new(
+                        None,
+                        LifecycleWindowOpenError::Publication(error),
+                    ),
+                )
+            }
+            LifecycleInitialWindowBatchPublishOutcome::PrecommitRecoveryRequired {
+                member,
+                error,
+            } => {
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .request_ui_placement_work_restart_no_unwind();
+                self.retain_panicked_initial_window_batch_with_error(
+                    staged,
+                    values,
+                    LifecycleInitialWindowBatchOpenError::new(
+                        member,
+                        LifecycleWindowOpenError::Publication(error),
+                    ),
+                )
+            }
+            LifecycleInitialWindowBatchPublishOutcome::Accepted(accepted) => {
+                let (accepted, source_activation) = accepted.into_lifecycle_parts();
+                self.install_committed_initial_window_batch(
+                    staged,
+                    InitialWindowBatchInstallation {
+                        values,
+                        accepted,
+                        source_activation,
+                        committed_recovery: false,
+                        committed_windows,
+                        membership: InitialWindowLifecycleMembership {
+                            members: membership_members,
+                            exact: membership_exact,
+                        },
+                    },
+                )
+            }
+            LifecycleInitialWindowBatchPublishOutcome::RecoveryRequired(committed) => {
+                let (accepted, source_activation) = committed.into_lifecycle_parts();
+                self.install_committed_initial_window_batch(
+                    staged,
+                    InitialWindowBatchInstallation {
+                        values,
+                        accepted,
+                        source_activation,
+                        committed_recovery: true,
+                        committed_windows,
+                        membership: InitialWindowLifecycleMembership {
+                            members: membership_members,
+                            exact: membership_exact,
+                        },
+                    },
+                )
+            }
+        }
+    }
+
+    fn rollback_initial_window_batch<R>(
+        &mut self,
+        mut staged: Vec<StagedInitialWindow<P, R>>,
+        mut values: Vec<Option<R>>,
+        error: LifecycleInitialWindowBatchOpenError<LifecyclePortError>,
+    ) -> LifecycleInitialWindowBatchOpenOutcome<R, LifecyclePortError>
+    where
+        R: 'static,
+    {
+        let mut original_error = Some(error);
+        let mut recovery_windows = Vec::new();
+        let _ = recovery_windows.try_reserve_exact(staged.len());
+        let mut recovery_error = None;
+
+        while let Some(mut member) = staged.pop() {
+            if let Some(root) = member.root.take() {
+                match self
+                    .app
+                    .as_mut()
+                    .expect("an active lifecycle retains its Application")
+                    .reclaim_initial_entity(root)
+                {
+                    EntityReclaim::Returned(value) => values[member.index] = Some(value),
+                    EntityReclaim::RecoveryRequired {
+                        value,
+                        owner,
+                        reason,
+                    } => {
+                        values[member.index] = Some(value);
+                        self.store_recovery_window(
+                            member.id,
+                            member.publication,
+                            member
+                                .target
+                                .take()
+                                .expect("a staged Window retains its target"),
+                            None,
+                            Some(owner),
+                        );
+                        recovery_windows.push(member.id);
+                        recovery_error.get_or_insert_with(|| {
+                            LifecycleInitialWindowBatchOpenError::new(
+                                Some(member.index),
+                                LifecycleWindowOpenError::RuntimeRecovery(reason),
+                            )
+                        });
+                        continue;
+                    }
+                    EntityReclaim::StillOwned {
+                        entity,
+                        error: reclaim_error,
+                    } => {
+                        self.store_recovery_window(
+                            member.id,
+                            member.publication,
+                            member
+                                .target
+                                .take()
+                                .expect("a staged Window retains its target"),
+                            Some(entity.erase()),
+                            Some(member.root_owner),
+                        );
+                        recovery_windows.push(member.id);
+                        let reason = self
+                            .app
+                            .as_ref()
+                            .expect("an active lifecycle retains its Application")
+                            .request_ui_placement_work_restart_no_unwind();
+                        if recovery_error.is_none() {
+                            let cause = if matches!(
+                                original_error.as_ref().map(|error| &error.cause),
+                                Some(LifecycleWindowOpenError::Publication(_))
+                            ) {
+                                let LifecycleInitialWindowBatchOpenError { cause, .. } =
+                                    original_error
+                                        .take()
+                                        .expect("the original batch error remains available");
+                                let LifecycleWindowOpenError::Publication(publication) = cause
+                                else {
+                                    unreachable!(
+                                        "the batch cause was matched as a publication error"
+                                    )
+                                };
+                                LifecycleWindowOpenError::RootReclaim {
+                                    error: reclaim_error.into(),
+                                    publication,
+                                }
+                            } else {
+                                LifecycleWindowOpenError::RuntimeRecovery(reason)
+                            };
+                            recovery_error = Some(LifecycleInitialWindowBatchOpenError::new(
+                                Some(member.index),
+                                cause,
+                            ));
+                        }
+                        continue;
+                    }
+                }
+            }
+
+            let rolled_back = if member.bound {
+                self.app
+                    .as_mut()
+                    .expect("an active lifecycle retains its Application")
+                    .rollback_uncommitted_window_lifecycle_enrollment(
+                        self.authority
+                            .as_ref()
+                            .expect("an active lifecycle retains its UI authority"),
+                        member.id.platform_window,
+                        member.id.scope,
+                    )
+            } else {
+                self.app
+                    .as_mut()
+                    .expect("an active lifecycle retains its Application")
+                    .close_window_scope(member.id.scope)
+                    .map_err(WindowPublicationError::Resource)
+            };
+            if let Err(rollback_error) = rolled_back {
+                self.store_recovery_window(
+                    member.id,
+                    member.publication,
+                    member
+                        .target
+                        .take()
+                        .expect("a staged Window retains its target"),
+                    None,
+                    None,
+                );
+                recovery_windows.push(member.id);
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .request_ui_placement_work_restart_no_unwind();
+                recovery_error.get_or_insert_with(|| {
+                    LifecycleInitialWindowBatchOpenError::new(
+                        Some(member.index),
+                        LifecycleWindowOpenError::Window(rollback_error),
+                    )
+                });
+                continue;
+            }
+
+            if let Some(mut target) = member.target.take() {
+                let released = catch_unwind(AssertUnwindSafe(|| {
+                    self.port
+                        .as_mut()
+                        .expect("an active lifecycle retains its platform port")
+                        .release_window_target(&mut target)
+                }));
+                match released {
+                    Ok(Ok(())) => {
+                        if !self.dispose_released_target(
+                            target,
+                            RuntimeRestartReason::UiPlacementWorkFailed,
+                        ) {
+                            recovery_error.get_or_insert_with(|| {
+                                LifecycleInitialWindowBatchOpenError::new(
+                                    Some(member.index),
+                                    LifecycleWindowOpenError::TargetReleasePanicked {
+                                        platform_window: member.id.platform_window,
+                                    },
+                                )
+                            });
+                        }
+                    }
+                    Ok(Err(release_error)) => {
+                        self.quarantined_targets.insert(
+                            member.id.platform_window,
+                            QuarantinedWindowTarget::Retryable(target),
+                        );
+                        self.app
+                            .as_ref()
+                            .expect("an active lifecycle retains its Application")
+                            .request_ui_placement_work_restart_no_unwind();
+                        recovery_error.get_or_insert_with(|| {
+                            LifecycleInitialWindowBatchOpenError::new(
+                                Some(member.index),
+                                LifecycleWindowOpenError::TargetRelease(release_error),
+                            )
+                        });
+                    }
+                    Err(panic) => {
+                        self.quarantined_targets.insert(
+                            member.id.platform_window,
+                            QuarantinedWindowTarget::ReleaseOutcomeUnknown(target),
+                        );
+                        self.app
+                            .as_ref()
+                            .expect("an active lifecycle retains its Application")
+                            .request_ui_placement_work_restart_no_unwind();
+                        let _ = crate::task::dispose_panic_payload(panic);
+                        recovery_error.get_or_insert_with(|| {
+                            LifecycleInitialWindowBatchOpenError::new(
+                                Some(member.index),
+                                LifecycleWindowOpenError::TargetReleasePanicked {
+                                    platform_window: member.id.platform_window,
+                                },
+                            )
+                        });
+                    }
+                }
+            }
+        }
+
+        if let Some(recovery_error) = recovery_error {
+            recovery_windows.reverse();
+            LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
+                windows: recovery_windows,
+                values,
+                error: recovery_error,
+            }
+        } else {
+            LifecycleInitialWindowBatchOpenOutcome::Rejected {
+                values: take_complete_initial_window_values(values),
+                error: original_error
+                    .expect("a clean batch rollback retains the original rejection"),
+            }
+        }
+    }
+
+    fn rollback_initial_window_batch_recovery<R>(
+        &mut self,
+        staged: Vec<StagedInitialWindow<P, R>>,
+        values: Vec<Option<R>>,
+        error: LifecycleInitialWindowBatchOpenError<LifecyclePortError>,
+    ) -> LifecycleInitialWindowBatchOpenOutcome<R, LifecyclePortError>
+    where
+        R: 'static,
+    {
+        match self.rollback_initial_window_batch(staged, values, error) {
+            LifecycleInitialWindowBatchOpenOutcome::Rejected { values, error } => {
+                LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
+                    windows: Vec::new(),
+                    values: values.into_iter().map(Some).collect(),
+                    error,
+                }
+            }
+            recovery => recovery,
+        }
+    }
+
+    fn release_unenrolled_initial_target<R>(
+        &mut self,
+        member: &mut StagedInitialWindow<P, R>,
+    ) -> bool {
+        let Some(mut target) = member.target.take() else {
+            return true;
+        };
+        match catch_unwind(AssertUnwindSafe(|| {
+            self.port
+                .as_mut()
+                .expect("an active lifecycle retains its platform port")
+                .release_window_target(&mut target)
+        })) {
+            Ok(Ok(())) => {
+                self.dispose_released_target(target, RuntimeRestartReason::UiPlacementWorkFailed)
+            }
+            Ok(Err(_)) => {
+                self.quarantined_targets.insert(
+                    member.id.platform_window,
+                    QuarantinedWindowTarget::Retryable(target),
+                );
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .request_ui_placement_work_restart_no_unwind();
+                false
+            }
+            Err(panic) => {
+                self.quarantined_targets.insert(
+                    member.id.platform_window,
+                    QuarantinedWindowTarget::ReleaseOutcomeUnknown(target),
+                );
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .request_ui_placement_work_restart_no_unwind();
+                let _ = crate::task::dispose_panic_payload(panic);
+                false
+            }
+        }
+    }
+
+    fn rollback_initial_window_batch_with_existing_recovery<R>(
+        &mut self,
+        staged: Vec<StagedInitialWindow<P, R>>,
+        values: Vec<Option<R>>,
+        existing: LifecycleWindowId,
+        error: LifecycleInitialWindowBatchOpenError<LifecyclePortError>,
+    ) -> LifecycleInitialWindowBatchOpenOutcome<R, LifecyclePortError>
+    where
+        R: 'static,
+    {
+        match self.rollback_initial_window_batch(staged, values, error) {
+            LifecycleInitialWindowBatchOpenOutcome::Rejected { values, error } => {
+                LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
+                    windows: vec![existing],
+                    values: values.into_iter().map(Some).collect(),
+                    error,
+                }
+            }
+            LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
+                mut windows,
+                values,
+                error,
+            } => {
+                windows.push(existing);
+                LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
+                    windows,
+                    values,
+                    error,
+                }
+            }
+            LifecycleInitialWindowBatchOpenOutcome::Committed { .. } => {
+                unreachable!("rollback cannot commit an initial Window batch")
+            }
+        }
+    }
+
+    fn retain_panicked_initial_window_batch<R>(
+        &mut self,
+        staged: Vec<StagedInitialWindow<P, R>>,
+        values: Vec<Option<R>>,
+    ) -> LifecycleInitialWindowBatchOpenOutcome<R, LifecyclePortError> {
+        let first_member = staged
+            .first()
+            .map(|member| (member.index, member.id.scope))
+            .expect("an initial Window batch panic retains at least one member");
+        self.retain_panicked_initial_window_batch_with_error(
+            staged,
+            values,
+            LifecycleInitialWindowBatchOpenError::new(
+                Some(first_member.0),
+                LifecycleWindowOpenError::PublicationPanicked {
+                    window: first_member.1,
+                },
+            ),
+        )
+    }
+
+    fn retain_panicked_initial_window_batch_with_error<R>(
+        &mut self,
+        staged: Vec<StagedInitialWindow<P, R>>,
+        values: Vec<Option<R>>,
+        error: LifecycleInitialWindowBatchOpenError<LifecyclePortError>,
+    ) -> LifecycleInitialWindowBatchOpenOutcome<R, LifecyclePortError> {
+        let mut windows = Vec::new();
+        let _ = windows.try_reserve_exact(staged.len());
+        for mut member in staged {
+            windows.push(member.id);
+            self.store_recovery_window_with_publication(
+                member.id,
+                member.publication.map_or(
+                    LifecycleWindowPublication::Unknown,
+                    LifecycleWindowPublication::Known,
+                ),
+                member
+                    .target
+                    .take()
+                    .expect("a staged Window retains its target"),
+                member.root.take().map(Entity::erase),
+                Some(member.root_owner),
+            );
+        }
+        LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
+            windows,
+            values,
+            error,
+        }
+    }
+
+    fn install_committed_initial_window_batch<R>(
+        &mut self,
+        mut staged: Vec<StagedInitialWindow<P, R>>,
+        installation: InitialWindowBatchInstallation<R>,
+    ) -> LifecycleInitialWindowBatchOpenOutcome<R, LifecyclePortError>
+    where
+        R: 'static,
+    {
+        let InitialWindowBatchInstallation {
+            values,
+            accepted,
+            source_activation,
+            committed_recovery,
+            mut committed_windows,
+            membership:
+                InitialWindowLifecycleMembership {
+                    members: mut membership_members,
+                    exact: mut membership_exact,
+                },
+        } = installation;
+        if accepted.len() != staged.len() {
+            for accepted in accepted {
+                let (_, _, root) = accepted.into_parts();
+                std::mem::forget(root);
+            }
+            self.app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .request_ui_placement_work_restart_no_unwind();
+            return self.retain_panicked_initial_window_batch_with_error(
+                staged,
+                values,
+                LifecycleInitialWindowBatchOpenError::new(
+                    None,
+                    LifecycleWindowOpenError::Protocol(
+                        LifecycleProtocolError::InitialWindowBatchMemberMismatch,
+                    ),
+                ),
+            );
+        }
+
+        for (index, accepted) in accepted.into_iter().enumerate() {
+            let (window, publication, root) = accepted.into_parts();
+            let member = &mut staged[index];
+            if member.id.scope != window
+                || member.root.is_some()
+                || member.expected_root != Some(root.id())
+            {
+                std::mem::forget(root);
+                let member_index = member.index;
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .request_ui_placement_work_restart_no_unwind();
+                return self.retain_panicked_initial_window_batch_with_error(
+                    staged,
+                    values,
+                    LifecycleInitialWindowBatchOpenError::new(
+                        Some(member_index),
+                        LifecycleWindowOpenError::Protocol(
+                            LifecycleProtocolError::InitialWindowBatchMemberMismatch,
+                        ),
+                    ),
+                );
+            }
+            member.publication = Some(publication);
+            member.root = Some(root);
+        }
+
+        for member in &mut staged {
+            let publication = member
+                .publication
+                .expect("a validated committed member retains its publication");
+            let root = member
+                .root
+                .take()
+                .expect("a validated committed member retains its root");
+            membership_members.push(InitialWindowLifecycleMembershipMember {
+                window: member.id,
+                publication,
+                root: root.id(),
+            });
+            membership_exact.push((publication, member.id.scope, member.id.platform_window));
+            committed_windows.push(member.id);
+            let replaced = self.windows.insert(
+                member.id.platform_window,
+                LifecycleWindow {
+                    id: member.id,
+                    publication: LifecycleWindowPublication::Known(publication),
+                    target: member
+                        .target
+                        .take()
+                        .expect("a committed staged Window retains its target"),
+                    root: Some(root.erase()),
+                    root_owner: Some(member.root_owner),
+                    runtime_retired: false,
+                    retirement: None,
+                    retirement_recovery: false,
+                    close_progress_blocked: false,
+                    target_release_unknown: false,
+                    first_close_fault: None,
+                },
+            );
+            debug_assert!(replaced.is_none(), "a lifecycle Window identity is unique");
+        }
+
+        let membership = InitialWindowLifecycleMembership {
+            members: membership_members,
+            exact: membership_exact,
+        };
+        if let Err((member, error)) =
+            self.finish_initial_window_source_activation(membership, source_activation)
+        {
+            let runtime = self
+                .app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .runtime();
+            if runtime.current_first_restart_reason().is_none() {
+                runtime.request_restart_no_unwind(RuntimeRestartReason::UiPlacementWorkFailed);
+            }
+            return LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
+                windows: committed_windows,
+                values,
+                error: LifecycleInitialWindowBatchOpenError::new(
+                    member,
+                    LifecycleWindowOpenError::Window(error),
+                ),
+            };
+        }
+
+        if committed_recovery
+            || self
+                .app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .runtime()
+                .current_first_restart_reason()
+                .is_some()
+        {
+            let reason = self
+                .app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .runtime()
+                .current_first_restart_reason()
+                .unwrap_or_else(|| {
+                    self.app
+                        .as_ref()
+                        .expect("an active lifecycle retains its Application")
+                        .request_ui_placement_work_restart_no_unwind()
+                });
+            LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
+                windows: committed_windows,
+                values,
+                error: LifecycleInitialWindowBatchOpenError::new(
+                    None,
+                    LifecycleWindowOpenError::RuntimeRecovery(reason),
+                ),
+            }
+        } else {
+            LifecycleInitialWindowBatchOpenOutcome::Committed {
+                windows: committed_windows,
+            }
+        }
+    }
+
+    fn finish_initial_window_source_activation(
+        &mut self,
+        membership: InitialWindowLifecycleMembership,
+        source_activation: InitialWindowSourceActivationHandoff,
+    ) -> Result<(), (Option<usize>, WindowPublicationError)> {
+        if let Some(index) = membership.members.iter().position(|member| {
+            !self
+                .windows
+                .get(&member.window.platform_window)
+                .is_some_and(|window| {
+                    window.id == member.window
+                        && window.publication
+                            == LifecycleWindowPublication::Known(member.publication)
+                        && window
+                            .root
+                            .as_ref()
+                            .is_some_and(|root| root.id() == member.root)
+                })
+        }) {
+            return Err((
+                Some(index),
+                WindowPublicationError::FreshWindowPublicationBatchMismatch,
+            ));
+        }
+        source_activation
+            .activate_after_lifecycle_install(
+                self.app
+                    .as_mut()
+                    .expect("an active lifecycle retains its Application"),
+                &membership.exact,
+            )
+            .map_err(|failure: InitialWindowSourceActivationFailure| {
+                let (publication, error) = failure.into_parts();
+                let member = publication.and_then(|publication| {
+                    membership
+                        .exact
+                        .iter()
+                        .position(|(candidate, _, _)| *candidate == publication)
+                });
+                (member, error)
+            })
     }
 
     fn operation_panic_error(&self) -> LifecycleExtensionOperationError {
@@ -4001,9 +5407,10 @@ mod tests {
         SourceDecodeError, SourceDriverKind, SourceKindId, byte_channel,
     };
     use crate::task::Task;
+    use crate::window_publication::InitialWindowPublicationBatchCommitOutcome;
     use crate::window_publication::{
-        WindowPublicationPostCommit, WindowSubscriptionActivationOutcome, WindowUiRetention,
-        WindowUiRetentionFinish,
+        PreparedInitialWindowPublicationBatch, WindowPublicationPostCommit,
+        WindowSubscriptionActivationOutcome, WindowUiRetention, WindowUiRetentionFinish,
     };
 
     #[derive(Default)]
@@ -4118,6 +5525,7 @@ mod tests {
         retirement_polls: usize,
         retirement_pending_polls: usize,
         fail_prepare: bool,
+        fail_prepare_at: Option<usize>,
         fail_release: bool,
         panic_prepare: bool,
         panic_release: bool,
@@ -4348,7 +5756,11 @@ mod tests {
             platform_window: AppWindowId,
         ) -> Result<Self::WindowTarget, LifecyclePortError> {
             assert!(!self.panic_prepare, "target preparation panicked");
-            if self.fail_prepare {
+            if self.fail_prepare
+                || self
+                    .fail_prepare_at
+                    .is_some_and(|attempt| attempt == self.prepared + 1)
+            {
                 return Err(PREPARE_ERROR);
             }
             self.prepared += 1;
@@ -4485,6 +5897,69 @@ mod tests {
         InitialWindowPublication::Committed { receipt }
     }
 
+    fn commit_initial_root_batch<T: 'static>(
+        cx: &mut LifecycleInitialWindowBatchPublishCx<'_, FakePort, T>,
+    ) -> LifecycleInitialWindowBatchPublishOutcome<T> {
+        let mut candidates = Vec::with_capacity(cx.len());
+        for index in 0..cx.len() {
+            let id = cx
+                .window(index)
+                .expect("the staged Window coordinate exists");
+            let root = cx
+                .take_root(index)
+                .expect("the staged root transfers exactly once");
+            let candidate = {
+                let (app, authority) = cx.application_and_authority();
+                let draft = app.begin_window_publication(authority, id.scope()).unwrap();
+                let (root_placement, attempt) =
+                    app.begin_initial_window_root_render(&draft, &root).unwrap();
+                let prepared = app
+                    .prepare_window_publication(authority, draft, vec![attempt.seal()])
+                    .unwrap();
+                // SAFETY: the fake product is runtime-only and retains no external sibling or
+                // source.
+                unsafe {
+                    prepared
+                        .into_initial_window_batch_candidate(root, root_placement)
+                        .unwrap_or_else(|_| {
+                            panic!("the fake initial candidate must enter its batch")
+                        })
+                }
+            };
+            candidates.push(candidate);
+        }
+        let first = candidates.remove(0);
+        let batch = PreparedInitialWindowPublicationBatch::new(first, candidates)
+            .unwrap_or_else(|rejected| panic!("initial batch rejected: {}", rejected.reason()));
+        {
+            let (app, authority) = cx.application_and_authority();
+            match batch
+                .reserve_head_commit(app, authority)
+                .unwrap_or_else(|rejected| {
+                    panic!("initial batch reservation rejected: {}", rejected.reason())
+                })
+                .publish_and_accept()
+            {
+                InitialWindowPublicationBatchCommitOutcome::Accepted(accepted) => {
+                    LifecycleInitialWindowBatchPublishOutcome::Accepted(accepted)
+                }
+                InitialWindowPublicationBatchCommitOutcome::RecoveryRequired(committed) => {
+                    LifecycleInitialWindowBatchPublishOutcome::RecoveryRequired(committed)
+                }
+                InitialWindowPublicationBatchCommitOutcome::Rejected(rejected) => {
+                    let (error, roots) = rejected
+                        .abort()
+                        .unwrap_or_else(|error| panic!("initial batch abort failed: {error}"));
+                    let _ = error;
+                    LifecycleInitialWindowBatchPublishOutcome::PrecommitRejected {
+                        roots,
+                        error: PREPARE_ERROR,
+                    }
+                }
+            }
+        }
+    }
+
     fn commit_initial_root_observing_managed_resource<T: 'static>(
         port: &mut FakePort,
         app: &mut Application,
@@ -4542,6 +6017,154 @@ mod tests {
             LifecycleWindowOpenOutcome::Committed { window } => window,
             _ => panic!("the fake Window must commit"),
         }
+    }
+
+    #[test]
+    fn initial_window_batch_commits_two_records_in_input_order() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+
+        let outcome = lifecycle.open_initial_window_batch(
+            vec![
+                LifecycleInitialWindowRequest::new(request(801), 11_u64),
+                LifecycleInitialWindowRequest::new(request(802), 22_u64),
+            ],
+            commit_initial_root_batch,
+        );
+        let windows = match outcome {
+            LifecycleInitialWindowBatchOpenOutcome::Committed { windows } => windows,
+            _ => panic!("the two-Window initial batch must commit"),
+        };
+
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows[0].platform_window(), platform_window(801));
+        assert_eq!(windows[1].platform_window(), platform_window(802));
+        assert_eq!(lifecycle.windows.len(), 2);
+        assert!(lifecycle.windows.contains_key(&platform_window(801)));
+        assert!(lifecycle.windows.contains_key(&platform_window(802)));
+        assert_eq!(lifecycle.port_mut().prepared, 2);
+        assert_eq!(lifecycle.port_mut().released, 0);
+    }
+
+    #[test]
+    fn initial_window_batch_second_prepare_failure_rolls_back_first_in_reverse() {
+        let mut lifecycle = attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort {
+            fail_prepare_at: Some(2),
+            ..FakePort::default()
+        }));
+
+        let outcome = lifecycle.open_initial_window_batch(
+            vec![
+                LifecycleInitialWindowRequest::new(request(811), 31_u64),
+                LifecycleInitialWindowRequest::new(request(812), 32_u64),
+            ],
+            |_| panic!("publication must not run after the second target rejects"),
+        );
+        let (values, member) = match outcome {
+            LifecycleInitialWindowBatchOpenOutcome::Rejected { values, error } => {
+                (values, error.member())
+            }
+            _ => panic!("a clean second-member rejection must return every input value"),
+        };
+
+        assert_eq!(values, vec![31, 32]);
+        assert_eq!(member, Some(1));
+        assert!(lifecycle.windows.is_empty());
+        assert_eq!(lifecycle.port_mut().prepared, 1);
+        assert_eq!(lifecycle.port_mut().released, 1);
+        assert!(
+            lifecycle
+                .app()
+                .window_scope_for_platform_window(platform_window(811))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn escaped_batch_root_preserves_the_publication_rejection_during_recovery() {
+        let retained = Rc::new(RefCell::new(None));
+        let retained_from_publish = Rc::clone(&retained);
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+
+        let outcome = lifecycle.open_initial_window_batch(
+            vec![
+                LifecycleInitialWindowRequest::new(request(816), 36_u64),
+                LifecycleInitialWindowRequest::new(request(817), 37_u64),
+            ],
+            move |cx| {
+                let first = cx.take_root(0).expect("the first staged root exists");
+                *retained_from_publish.borrow_mut() = Some(first.clone());
+                let second = cx.take_root(1).expect("the second staged root exists");
+                LifecycleInitialWindowBatchPublishOutcome::PrecommitRejected {
+                    roots: vec![first, second],
+                    error: PREPARE_ERROR,
+                }
+            },
+        );
+
+        assert!(matches!(
+            outcome,
+            LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
+                windows,
+                values,
+                error,
+            } if windows.len() == 1
+                && windows[0].platform_window() == platform_window(816)
+                && values == vec![None, Some(37)]
+                && error.member() == Some(0)
+                && matches!(
+                    error.cause(),
+                    LifecycleWindowOpenError::RootReclaim {
+                        error: LifecycleRootReclaimError::LeaseNotUnique,
+                        publication: PREPARE_ERROR,
+                    }
+                )
+        ));
+        assert_eq!(
+            lifecycle.app().restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
+        drop(retained.borrow_mut().take());
+    }
+
+    #[test]
+    fn committed_initial_window_batch_recovery_retains_every_record() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+
+        let outcome = lifecycle.open_initial_window_batch(
+            vec![
+                LifecycleInitialWindowRequest::new(request(821), 41_u64),
+                LifecycleInitialWindowRequest::new(request(822), 42_u64),
+            ],
+            |cx| {
+                let outcome = commit_initial_root_batch(cx);
+                if matches!(
+                    &outcome,
+                    LifecycleInitialWindowBatchPublishOutcome::Accepted(_)
+                ) {
+                    cx.application()
+                        .request_ui_placement_work_restart_no_unwind();
+                }
+                outcome
+            },
+        );
+        let windows = match outcome {
+            LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
+                windows, values, ..
+            } => {
+                assert_eq!(values, vec![None, None]);
+                windows
+            }
+            _ => panic!("a committed runtime recovery must retain the complete lifecycle batch"),
+        };
+
+        assert_eq!(windows.len(), 2);
+        assert_eq!(lifecycle.windows.len(), 2);
+        assert!(lifecycle.windows.contains_key(&platform_window(821)));
+        assert!(lifecycle.windows.contains_key(&platform_window(822)));
+        assert_eq!(lifecycle.port_mut().released, 0);
     }
 
     fn managed_extension(id: ExtensionId, value: Option<u32>) -> Extension {

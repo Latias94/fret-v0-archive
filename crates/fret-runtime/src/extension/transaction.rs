@@ -6780,13 +6780,9 @@ mod tests {
         let request = candidate.take_unpublished_ui_cleanup_request().unwrap();
         // SAFETY: this runtime-only test has destroyed its synthetic Extension-origin sibling
         // field; consuming the receipt models completed sibling destruction before runtime abort.
-        let proof = match unsafe {
-            retention.release_after_unpublished_reconstruction_cleanup(request)
-        } {
-            crate::window_publication::ExtensionWindowUiReconstructionCandidateCleanupFinish::Cleaned(
-                proof,
-            ) => proof,
-            crate::window_publication::ExtensionWindowUiReconstructionCandidateCleanupFinish::RestartRequired => {
+        let proof = match unsafe { retention.release_after_unpublished_cleanup(request) } {
+            crate::window_publication::UnpublishedWindowUiCleanupFinish::Cleaned(proof) => proof,
+            crate::window_publication::UnpublishedWindowUiCleanupFinish::RestartRequired => {
                 panic!("clean inactive UI retention must release")
             }
         };
@@ -6867,13 +6863,9 @@ mod tests {
         .unwrap();
         let request = candidate.take_unpublished_ui_cleanup_request().unwrap();
         // SAFETY: this synthetic sibling has no remaining code-bearing fields.
-        let proof = match unsafe {
-            retention.release_after_unpublished_reconstruction_cleanup(request)
-        } {
-            crate::window_publication::ExtensionWindowUiReconstructionCandidateCleanupFinish::Cleaned(
-                proof,
-            ) => proof,
-            crate::window_publication::ExtensionWindowUiReconstructionCandidateCleanupFinish::RestartRequired => {
+        let proof = match unsafe { retention.release_after_unpublished_cleanup(request) } {
+            crate::window_publication::UnpublishedWindowUiCleanupFinish::Cleaned(proof) => proof,
+            crate::window_publication::UnpublishedWindowUiCleanupFinish::RestartRequired => {
                 panic!("clean inactive UI retention must release")
             }
         };
@@ -7122,13 +7114,10 @@ mod tests {
         assert_eq!(app.restart_reason(), None);
 
         let first_proof = match unsafe {
-            first_candidate_retention
-                .release_after_unpublished_reconstruction_cleanup(first_cleanup)
+            first_candidate_retention.release_after_unpublished_cleanup(first_cleanup)
         } {
-            crate::window_publication::ExtensionWindowUiReconstructionCandidateCleanupFinish::Cleaned(
-                proof,
-            ) => proof,
-            crate::window_publication::ExtensionWindowUiReconstructionCandidateCleanupFinish::RestartRequired => {
+            crate::window_publication::UnpublishedWindowUiCleanupFinish::Cleaned(proof) => proof,
+            crate::window_publication::UnpublishedWindowUiCleanupFinish::RestartRequired => {
                 panic!("the first inactive sibling must cleanly abort")
             }
         };

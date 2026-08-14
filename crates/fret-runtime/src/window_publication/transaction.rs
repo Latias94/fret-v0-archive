@@ -17,11 +17,10 @@ use crate::task::dispose_panic_payload;
 use super::attempt::{PreparedPinBatch, SealedViewRenderAttempt};
 use super::authority::{
     ExtensionWindowUiReconstructionAdmission, ExtensionWindowUiReconstructionBatch,
-    ExtensionWindowUiReconstructionCandidateCleanupProof,
-    ExtensionWindowUiReconstructionCandidateCleanupRequest,
     ExtensionWindowUiReconstructionFinalizationExpectation,
     ExtensionWindowUiReconstructionFinalizationRequest, ExtensionWindowUiReconstructionProof,
-    ExtensionWindowUiReconstructionTarget, WindowUiRetentionRegistration,
+    ExtensionWindowUiReconstructionTarget, UnpublishedWindowUiCleanupProof,
+    UnpublishedWindowUiCleanupRequest, WindowUiRetentionRegistration,
 };
 use super::handler_binding::InstalledWindowHandlerBatch;
 use super::integration::{InitialWindowPublicationAttemptLease, WindowPublicationFrameScope};
@@ -31,7 +30,8 @@ use super::store::{
 };
 use super::subscription_binding::{
     ActivatedWindowSubscriptionSourceBatch, InstalledWindowSubscriptionBatch,
-    PendingWindowSubscriptionParts, PreparedWindowSubscriptionActivationBatch,
+    PendingWindowSubscriptionParts, PreparedInitialWindowSubscriptionActivationBatch,
+    PreparedWindowSubscriptionActivationBatch,
 };
 use super::{
     PendingWindowHandler, PendingWindowSubscription, PreparedWindowHandlerBinding, ViewPlacementId,
@@ -241,6 +241,22 @@ impl WindowPublicationSiblingCleanupReporter {
             frame_scope_fault.mark_failed();
         }
         self.request_cleanup_restart_inner();
+    }
+
+    /// Records the exact sibling cleanup failure without allowing Drop-time contention to unwind.
+    #[doc(hidden)]
+    pub fn request_sibling_cleanup_restart_no_unwind(&self) {
+        if let Some(frame_scope_fault) = self.frame_scope_fault.as_ref() {
+            frame_scope_fault.mark_failed();
+        }
+        if let Some(runtime) = self.runtime.upgrade() {
+            runtime.request_restart_no_unwind(
+                RuntimeRestartReason::UiPublicationRetirementFailed {
+                    window: self.window,
+                    publication: self.publication,
+                },
+            );
+        }
     }
 
     fn request_cleanup_restart_inner(&self) {
@@ -989,7 +1005,8 @@ pub struct PreparedWindowPublication<'app, 'authority> {
 /// protocol.
 #[must_use = "the initial Window candidate must join one batch or be explicitly aborted"]
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) struct PreparedInitialWindowPublication<R> {
+#[doc(hidden)]
+pub struct PreparedInitialWindowPublication<R> {
     runtime: Rc<RuntimeInner>,
     id: WindowPublicationId,
     window: ScopeId,
@@ -998,6 +1015,8 @@ pub(crate) struct PreparedInitialWindowPublication<R> {
     freshness: Vec<PreparedPlacementFreshness>,
     attempt_pins: Option<PreparedPinBatch>,
     cleanup_barrier: Option<WindowPublicationCleanupBarrier>,
+    external_ui_retention: Option<Rc<WindowUiRetentionRegistration>>,
+    external_ui_retention_required: bool,
     active: bool,
 }
 
@@ -1010,10 +1029,24 @@ pub(crate) struct RejectedPreparedInitialWindowPublication<'app, 'authority, R> 
     root_placement: Option<InitialWindowRootPlacement>,
 }
 
+/// Rejected conversion of one census-visible initial Window UI sibling.
+///
+/// The registered sibling and exact author root remain paired until the caller either fixes the
+/// rejection or performs UI-first unpublished cleanup.
+#[doc(hidden)]
+#[must_use = "a rejected retained initial Window candidate still owns its sibling registration and root"]
+pub struct RejectedPreparedInitialWindowPublicationWithUiRetention<'app, 'authority, R> {
+    reason: Option<WindowPublicationError>,
+    prepared: Option<PreparedWindowPublicationWithUiRetention<'app, 'authority>>,
+    root: Option<Entity<R>>,
+    root_placement: Option<InitialWindowRootPlacement>,
+}
+
 /// Complete ordered candidate set for one atomic initial-Window head transition.
 #[must_use = "reserve, commit, or explicitly abort the complete initial Window batch"]
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) struct PreparedInitialWindowPublicationBatch<R> {
+#[doc(hidden)]
+pub struct PreparedInitialWindowPublicationBatch<R> {
     runtime: Rc<RuntimeInner>,
     members: Vec<PreparedInitialWindowPublication<R>>,
     active: bool,
@@ -1021,7 +1054,8 @@ pub(crate) struct PreparedInitialWindowPublicationBatch<R> {
 
 #[must_use = "a rejected initial Window batch still owns every unpublished root"]
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) struct RejectedInitialWindowPublicationBatch<R> {
+#[doc(hidden)]
+pub struct RejectedInitialWindowPublicationBatch<R> {
     reason: Option<WindowPublicationError>,
     runtime: Option<Rc<RuntimeInner>>,
     members: Vec<PreparedInitialWindowPublication<R>>,
@@ -1030,11 +1064,13 @@ pub(crate) struct RejectedInitialWindowPublicationBatch<R> {
 /// Exclusive allocation-free head commit for one validated startup batch.
 #[must_use = "publish the reserved initial Window batch or let every candidate abort"]
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) struct InitialWindowPublicationHeadBatchCommit<'runtime, 'authority, R> {
+#[doc(hidden)]
+pub struct InitialWindowPublicationHeadBatchCommit<'runtime, 'authority, R> {
     runtime: Weak<RuntimeInner>,
     _authority: &'authority WindowUiAuthority,
     store: Option<RefMut<'runtime, WindowPublicationStore>>,
     reservation: Option<ReservedFreshHeadBatch>,
+    source_admission: Option<PreparedInitialWindowSubscriptionActivationBatch>,
     batch: Option<PreparedInitialWindowPublicationBatch<R>>,
     committed_members: Vec<CommittedInitialWindowPublicationMember<R>>,
     accepted_members: Vec<AcceptedInitialWindowPublication<R>>,
@@ -1049,7 +1085,8 @@ pub(crate) struct InitialWindowPublicationHeadBatchCommit<'runtime, 'authority, 
 /// authentication failed; the roots remain fail-closed inside the returned batch.
 #[must_use = "the committed initial Window batch outcome must enter lifecycle custody or recovery"]
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) enum InitialWindowPublicationBatchCommitOutcome<R> {
+#[doc(hidden)]
+pub enum InitialWindowPublicationBatchCommitOutcome<R> {
     Rejected(RejectedInitialWindowPublicationBatch<R>),
     Accepted(AcceptedInitialWindowPublicationBatch<R>),
     RecoveryRequired(CommittedInitialWindowPublicationBatch<R>),
@@ -1096,14 +1133,17 @@ impl<R> Drop for CommittedInitialWindowPublicationMember<R> {
 /// Already-visible initial heads retained only after the synchronous custody transition failed.
 #[must_use = "move the committed initial Window roots into lifecycle recovery custody"]
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) struct CommittedInitialWindowPublicationBatch<R> {
+#[doc(hidden)]
+pub struct CommittedInitialWindowPublicationBatch<R> {
     runtime: Rc<RuntimeInner>,
     members: Vec<AcceptedInitialWindowPublication<R>>,
+    source_admission: Option<PreparedInitialWindowSubscriptionActivationBatch>,
     armed: bool,
 }
 
 #[must_use = "the accepted initial Window root must move into lifecycle custody"]
 #[cfg_attr(not(test), allow(dead_code))]
+#[doc(hidden)]
 pub(crate) struct AcceptedInitialWindowPublication<R> {
     runtime: Weak<RuntimeInner>,
     window: ScopeId,
@@ -1114,10 +1154,84 @@ pub(crate) struct AcceptedInitialWindowPublication<R> {
 
 #[must_use = "every accepted initial Window root must move into lifecycle custody"]
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) struct AcceptedInitialWindowPublicationBatch<R> {
+#[doc(hidden)]
+pub struct AcceptedInitialWindowPublicationBatch<R> {
     runtime: Rc<RuntimeInner>,
     members: Vec<AcceptedInitialWindowPublication<R>>,
+    source_admission: Option<PreparedInitialWindowSubscriptionActivationBatch>,
     armed: bool,
+}
+
+/// Opaque source admission that may run only after lifecycle installed every committed Window.
+#[must_use = "activate the admitted initial Window sources after lifecycle custody is complete"]
+pub(crate) struct InitialWindowSourceActivationHandoff {
+    prepared: Option<PreparedInitialWindowSubscriptionActivationBatch>,
+}
+
+#[derive(Debug)]
+pub(crate) struct InitialWindowSourceActivationFailure {
+    publication: Option<WindowPublicationId>,
+    error: WindowPublicationError,
+}
+
+impl InitialWindowSourceActivationFailure {
+    fn new(error: WindowPublicationError) -> Self {
+        let publication = match &error {
+            WindowPublicationError::ForeignPublication { publication }
+            | WindowPublicationError::StalePublication { publication }
+            | WindowPublicationError::SubscriptionSourceAccounting { publication } => {
+                Some(*publication)
+            }
+            _ => None,
+        };
+        Self { publication, error }
+    }
+
+    fn accounting(publication: WindowPublicationId) -> Self {
+        Self {
+            publication: Some(publication),
+            error: WindowPublicationError::SubscriptionSourceAccounting { publication },
+        }
+    }
+
+    pub(crate) fn into_parts(self) -> (Option<WindowPublicationId>, WindowPublicationError) {
+        (self.publication, self.error)
+    }
+}
+
+impl InitialWindowSourceActivationHandoff {
+    // Keep the exact error inline: this path runs after every initial head is visible, so boxing the
+    // recovery value would add a fallible allocation before lifecycle custody can report it.
+    #[allow(clippy::result_large_err)]
+    pub(crate) fn activate_after_lifecycle_install(
+        mut self,
+        app: &mut Application,
+        exact: &[(WindowPublicationId, ScopeId, fret_core::AppWindowId)],
+    ) -> Result<(), InitialWindowSourceActivationFailure> {
+        let prepared = self
+            .prepared
+            .take()
+            .expect("an initial Window source handoff is consumed once");
+        let membership = prepared
+            .mint_lifecycle_membership(app, exact)
+            .map_err(InitialWindowSourceActivationFailure::new)?;
+        let mut active = prepared
+            .activate_after_commit(app, membership)
+            .map_err(InitialWindowSourceActivationFailure::accounting)?;
+        active
+            .validate_exact_active_set()
+            .map_err(InitialWindowSourceActivationFailure::accounting)?;
+        active.complete_success();
+        Ok(())
+    }
+}
+
+impl Drop for InitialWindowSourceActivationHandoff {
+    fn drop(&mut self) {
+        if let Some(prepared) = self.prepared.take() {
+            prepared.abort();
+        }
+    }
 }
 
 /// A transaction-bound inactive replacement publication that owns no `Application` borrow.
@@ -2038,9 +2152,8 @@ impl PreparedExtensionWindowPublicationWithUiRetention {
     #[doc(hidden)]
     pub fn take_unpublished_ui_cleanup_request(
         &mut self,
-    ) -> Result<ExtensionWindowUiReconstructionCandidateCleanupRequest, WindowPublicationError>
-    {
-        WindowUiRetentionRegistration::unpublished_reconstruction_cleanup_request(&self.retention)
+    ) -> Result<UnpublishedWindowUiCleanupRequest, WindowPublicationError> {
+        WindowUiRetentionRegistration::issue_unpublished_cleanup_request(&self.retention)
     }
 
     /// Accepts proof that the sibling product was destroyed, then aborts the inactive runtime
@@ -2048,7 +2161,7 @@ impl PreparedExtensionWindowPublicationWithUiRetention {
     #[doc(hidden)]
     pub fn abort_after_unpublished_ui_cleanup(
         mut self,
-        proof: ExtensionWindowUiReconstructionCandidateCleanupProof,
+        proof: UnpublishedWindowUiCleanupProof,
     ) -> Result<(), WindowPublicationError> {
         let publication = self.id();
         if !proof.matches_registration(&self.retention) {
@@ -2758,36 +2871,8 @@ impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
         PreparedInitialWindowPublication<R>,
         RejectedPreparedInitialWindowPublication<'app, 'authority, R>,
     > {
-        let app = self
-            .app
-            .as_deref()
-            .expect("a prepared publication retains its exclusive Application borrow");
-        if !root_placement.matches(app.runtime(), self.window, self.id, root.id()) {
-            return Err(RejectedPreparedInitialWindowPublication {
-                reason: Some(WindowPublicationError::InitialRootCommitReceiptMismatch {
-                    window: self.window,
-                    publication: self.id,
-                    entity: root.id(),
-                }),
-                prepared: Some(self),
-                root: Some(root),
-                root_placement: Some(root_placement),
-            });
-        }
-        let eligibility = if self.external_ui_attribution.is_none() {
-            Err(WindowPublicationError::PublicationRetentionFailed {
-                publication: self.id,
-            })
-        } else {
-            let store = app.runtime().window_publications.borrow();
-            store.prepared_initial_publication_freshness(
-                self.window,
-                self.id,
-                root.id(),
-                root_placement.placement_id(),
-            )
-        };
-        let freshness = match eligibility {
+        let freshness = match self.initial_window_candidate_freshness(&root, &root_placement, false)
+        {
             Ok(freshness) => freshness,
             Err(reason) => {
                 return Err(RejectedPreparedInitialWindowPublication {
@@ -2799,7 +2884,12 @@ impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
             }
         };
         self.active = false;
-        let runtime = Rc::clone(app.runtime());
+        let runtime = Rc::clone(
+            self.app
+                .as_deref()
+                .expect("a prepared publication retains its exclusive Application borrow")
+                .runtime(),
+        );
         self.app.take();
         drop(std::mem::take(&mut self.handler_bindings));
         drop(self.external_ui_attribution.take());
@@ -2812,8 +2902,50 @@ impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
             freshness,
             attempt_pins: self.attempt_pins.take(),
             cleanup_barrier: self.cleanup_barrier.take(),
+            external_ui_retention: None,
+            external_ui_retention_required: false,
             active: true,
         })
+    }
+
+    fn initial_window_candidate_freshness<R>(
+        &self,
+        root: &Entity<R>,
+        root_placement: &InitialWindowRootPlacement,
+        retained_ui: bool,
+    ) -> Result<Vec<PreparedPlacementFreshness>, WindowPublicationError> {
+        let app = self
+            .app
+            .as_deref()
+            .expect("a prepared publication retains its exclusive Application borrow");
+        if !root_placement.matches(app.runtime(), self.window, self.id, root.id()) {
+            return Err(WindowPublicationError::InitialRootCommitReceiptMismatch {
+                window: self.window,
+                publication: self.id,
+                entity: root.id(),
+            });
+        }
+        if !retained_ui && self.external_ui_attribution.is_none() {
+            return Err(WindowPublicationError::PublicationRetentionFailed {
+                publication: self.id,
+            });
+        }
+        let store = app.runtime().window_publications.borrow();
+        if retained_ui {
+            store.prepared_retained_initial_publication_freshness(
+                self.window,
+                self.id,
+                root.id(),
+                root_placement.placement_id(),
+            )
+        } else {
+            store.prepared_initial_publication_freshness(
+                self.window,
+                self.id,
+                root.id(),
+                root_placement.placement_id(),
+            )
+        }
     }
 
     fn publish_inner(mut self, external_ui: bool) -> WindowPublicationSwap<'app> {
@@ -2870,15 +3002,15 @@ impl Drop for PreparedWindowPublication<'_, '_> {
 
 #[cfg_attr(not(test), allow(dead_code))]
 impl<R> PreparedInitialWindowPublication<R> {
-    pub(crate) const fn id(&self) -> WindowPublicationId {
+    pub const fn id(&self) -> WindowPublicationId {
         self.id
     }
 
-    pub(crate) const fn window_scope(&self) -> ScopeId {
+    pub const fn window_scope(&self) -> ScopeId {
         self.window
     }
 
-    pub(crate) fn root(&self) -> &Entity<R> {
+    pub fn root(&self) -> &Entity<R> {
         self.root
             .as_ref()
             .expect("an active initial Window candidate retains its root Entity")
@@ -2895,15 +3027,28 @@ impl<R> PreparedInitialWindowPublication<R> {
         if !root.lease_authority_is_exclusive() {
             return Err(WindowPublicationError::InitialRootLeaseEscaped { entity: root.id() });
         }
-        runtime
-            .window_publications
-            .borrow()
-            .validate_prepared_initial_root_publication(
+        if !self.can_publish_after_batch_admission() {
+            return Err(WindowPublicationError::PublicationRetentionFailed {
+                publication: self.id,
+            });
+        }
+        let store = runtime.window_publications.borrow();
+        if self.external_ui_retention_required {
+            store.validate_prepared_retained_initial_root_publication(
                 self.window,
                 self.id,
                 root.id(),
                 self.root_placement,
             )?;
+        } else {
+            store.validate_prepared_initial_root_publication(
+                self.window,
+                self.id,
+                root.id(),
+                self.root_placement,
+            )?;
+        }
+        drop(store);
         self.validate_freshness(runtime)
     }
 
@@ -2912,6 +3057,9 @@ impl<R> PreparedInitialWindowPublication<R> {
     }
 
     fn into_committed_member(mut self) -> CommittedInitialWindowPublicationMember<R> {
+        if let Some(retention) = self.external_ui_retention.take() {
+            retention.mark_published_after_batch_admission();
+        }
         self.active = false;
         CommittedInitialWindowPublicationMember {
             runtime: Rc::downgrade(&self.runtime),
@@ -2926,6 +3074,29 @@ impl<R> PreparedInitialWindowPublication<R> {
     }
 
     fn abort_runtime_and_cleanup_without_reap(&mut self) -> Result<bool, ()> {
+        if let Some(retention) = self.external_ui_retention.take() {
+            retention.fail_isolated();
+            drop(retention);
+            if let Some(root) = self.root.take() {
+                std::mem::forget(root);
+            }
+            if self.active {
+                let aborted = catch_unwind(AssertUnwindSafe(|| {
+                    self.runtime.abort_window_publication(self.id)
+                }));
+                self.active = false;
+                if let Err(panic) = aborted {
+                    let _ = dispose_panic_payload(panic);
+                }
+            }
+            if let Some(pins) = self.attempt_pins.take() {
+                std::mem::forget(pins);
+            }
+            if let Some(barrier) = self.cleanup_barrier.take() {
+                std::mem::forget(barrier);
+            }
+            return Err(());
+        }
         if self.active {
             let aborted = catch_unwind(AssertUnwindSafe(|| {
                 self.runtime.abort_window_publication(self.id)
@@ -2984,6 +3155,51 @@ impl<R> PreparedInitialWindowPublication<R> {
             .root
             .take()
             .expect("an active initial Window candidate retains its root Entity"))
+    }
+
+    /// Returns whether the registered sibling can cross the allocation-free batch boundary.
+    #[doc(hidden)]
+    pub fn can_publish_after_batch_admission(&self) -> bool {
+        match (
+            self.external_ui_retention_required,
+            self.external_ui_retention.as_ref(),
+        ) {
+            (false, None) => true,
+            (true, Some(retention)) => retention.can_mark_published(),
+            (false, Some(_)) | (true, None) => false,
+        }
+    }
+
+    /// Issues the exact request required to destroy a registered but unpublished sibling.
+    #[doc(hidden)]
+    pub(crate) fn take_unpublished_ui_cleanup_request(
+        &mut self,
+    ) -> Result<UnpublishedWindowUiCleanupRequest, WindowPublicationError> {
+        let retention = self.external_ui_retention.as_ref().ok_or(
+            WindowPublicationError::PublicationRetentionFailed {
+                publication: self.id,
+            },
+        )?;
+        WindowUiRetentionRegistration::issue_unpublished_cleanup_request(retention)
+    }
+
+    /// Accepts UI-first cleanup proof before the inactive runtime publication may abort cleanly.
+    #[doc(hidden)]
+    pub(crate) fn accept_unpublished_ui_cleanup(
+        &mut self,
+        proof: UnpublishedWindowUiCleanupProof,
+    ) -> Result<(), WindowPublicationError> {
+        let publication = self.id;
+        let retention = self
+            .external_ui_retention
+            .as_ref()
+            .ok_or(WindowPublicationError::PublicationRetentionFailed { publication })?;
+        if !proof.matches_registration(retention) {
+            retention.fail_isolated();
+            return Err(WindowPublicationError::PublicationRetentionFailed { publication });
+        }
+        drop(self.external_ui_retention.take());
+        Ok(())
     }
 }
 
@@ -3138,7 +3354,8 @@ impl<R> PreparedInitialWindowPublicationBatch<R> {
     // Rejection deliberately owns every linear candidate so the caller can recover the exact
     // author roots without allocating another error container on the rejection path.
     #[allow(clippy::result_large_err)]
-    pub(crate) fn new(
+    #[doc(hidden)]
+    pub fn new(
         first: PreparedInitialWindowPublication<R>,
         mut remaining: Vec<PreparedInitialWindowPublication<R>>,
     ) -> Result<Self, RejectedInitialWindowPublicationBatch<R>> {
@@ -3173,19 +3390,46 @@ impl<R> PreparedInitialWindowPublicationBatch<R> {
         Ok(batch)
     }
 
-    pub(crate) fn members(&self) -> &[PreparedInitialWindowPublication<R>] {
+    #[doc(hidden)]
+    pub fn members(&self) -> &[PreparedInitialWindowPublication<R>] {
         &self.members
     }
 
-    pub(crate) fn abort(mut self) -> Result<Vec<Entity<R>>, WindowPublicationError> {
+    #[doc(hidden)]
+    pub fn abort(mut self) -> Result<Vec<Entity<R>>, WindowPublicationError> {
         self.active = false;
         abort_initial_window_members(&self.runtime, std::mem::take(&mut self.members))
+    }
+
+    /// Destroys every registered but unpublished sibling before returning all author roots.
+    #[doc(hidden)]
+    pub fn abort_after_unpublished_ui_cleanup<F>(
+        mut self,
+        mut cleanup: F,
+    ) -> Result<Vec<Entity<R>>, WindowPublicationError>
+    where
+        F: FnMut(
+            WindowPublicationId,
+            UnpublishedWindowUiCleanupRequest,
+        ) -> Result<UnpublishedWindowUiCleanupProof, WindowPublicationError>,
+    {
+        for member in &mut self.members {
+            if member.external_ui_retention.is_none() {
+                continue;
+            }
+            let publication = member.id;
+            let request = member.take_unpublished_ui_cleanup_request()?;
+            let proof = cleanup(publication, request)?;
+            member.accept_unpublished_ui_cleanup(proof)?;
+        }
+        self.abort()
     }
 
     // Rejection deliberately owns every linear candidate so the caller can recover the exact
     // author roots without allocating another error container on the rejection path.
     #[allow(clippy::result_large_err)]
-    pub(crate) fn reserve_head_commit<'runtime, 'authority>(
+    #[doc(hidden)]
+    pub fn reserve_head_commit<'runtime, 'authority>(
         mut self,
         app: &'runtime Application,
         authority: &'authority WindowUiAuthority,
@@ -3194,6 +3438,7 @@ impl<R> PreparedInitialWindowPublicationBatch<R> {
         RejectedInitialWindowPublicationBatch<R>,
     > {
         let mut owner_reap_deferral = None;
+        let mut source_admission = None;
         let validation = (|| {
             authority.validate(app)?;
             app.require_user_dispatch_open()?;
@@ -3218,6 +3463,14 @@ impl<R> PreparedInitialWindowPublicationBatch<R> {
             for member in &self.members {
                 member.validate(&self.runtime)?;
             }
+            let mut source_coordinates = Vec::new();
+            source_coordinates
+                .try_reserve_exact(self.members.len())
+                .map_err(|_| WindowPublicationError::PublicationCapacity {
+                    publication: self.members[0].id,
+                })?;
+            source_coordinates.extend(self.members.iter().map(|member| (member.id, member.window)));
+            source_admission = Some(app.admit_initial_window_subscriptions(&source_coordinates)?);
             let mut publications = Vec::new();
             publications
                 .try_reserve_exact(self.members.len())
@@ -3249,6 +3502,7 @@ impl<R> PreparedInitialWindowPublicationBatch<R> {
                     _authority: authority,
                     store: Some(store),
                     reservation: Some(reservation),
+                    source_admission,
                     batch: Some(self),
                     committed_members,
                     accepted_members,
@@ -3257,6 +3511,9 @@ impl<R> PreparedInitialWindowPublicationBatch<R> {
                 })
             }
             Err(reason) => {
+                if let Some(sources) = source_admission.take() {
+                    sources.abort();
+                }
                 if let Some(deferral) = owner_reap_deferral.take() {
                     deferral.release_without_flush();
                 }
@@ -3300,13 +3557,15 @@ impl<R> Drop for PreparedInitialWindowPublicationBatch<R> {
 
 #[cfg_attr(not(test), allow(dead_code))]
 impl<R> RejectedInitialWindowPublicationBatch<R> {
-    pub(crate) fn reason(&self) -> &WindowPublicationError {
+    #[doc(hidden)]
+    pub fn reason(&self) -> &WindowPublicationError {
         self.reason
             .as_ref()
             .expect("an armed rejected initial Window batch retains its reason")
     }
 
-    pub(crate) fn abort(
+    #[doc(hidden)]
+    pub fn abort(
         mut self,
     ) -> Result<(WindowPublicationError, Vec<Entity<R>>), WindowPublicationError> {
         let reason = self
@@ -3319,6 +3578,35 @@ impl<R> RejectedInitialWindowPublicationBatch<R> {
             None => abort_foreign_initial_window_members(members)?,
         };
         Ok((reason, roots))
+    }
+
+    /// Destroys every registered but unpublished UI sibling before aborting the runtime batch.
+    ///
+    /// The callback must consume the exact cleanup request by destroying the matching sibling and
+    /// return the resulting proof. Runtime-only members are skipped. Any callback error leaves the
+    /// remaining batch armed so its `Drop` path fails closed instead of returning roots whose UI
+    /// products may still be retained.
+    #[doc(hidden)]
+    pub fn abort_after_unpublished_ui_cleanup<F>(
+        mut self,
+        mut cleanup: F,
+    ) -> Result<(WindowPublicationError, Vec<Entity<R>>), WindowPublicationError>
+    where
+        F: FnMut(
+            WindowPublicationId,
+            UnpublishedWindowUiCleanupRequest,
+        ) -> Result<UnpublishedWindowUiCleanupProof, WindowPublicationError>,
+    {
+        for member in &mut self.members {
+            if member.external_ui_retention.is_none() {
+                continue;
+            }
+            let publication = member.id;
+            let request = member.take_unpublished_ui_cleanup_request()?;
+            let proof = cleanup(publication, request)?;
+            member.accept_unpublished_ui_cleanup(proof)?;
+        }
+        self.abort()
     }
 }
 
@@ -3353,7 +3641,8 @@ impl<R> Drop for RejectedInitialWindowPublicationBatch<R> {
 
 #[cfg_attr(not(test), allow(dead_code))]
 impl<R> InitialWindowPublicationHeadBatchCommit<'_, '_, R> {
-    pub(crate) fn publish_and_accept(mut self) -> InitialWindowPublicationBatchCommitOutcome<R> {
+    #[doc(hidden)]
+    pub fn publish_and_accept(mut self) -> InitialWindowPublicationBatchCommitOutcome<R> {
         let batch = self
             .batch
             .as_ref()
@@ -3367,6 +3656,11 @@ impl<R> InitialWindowPublicationHeadBatchCommit<'_, '_, R> {
                         entity: root.id(),
                     });
                 }
+                if !member.can_publish_after_batch_admission() {
+                    return Err(WindowPublicationError::PublicationRetentionFailed {
+                        publication: member.id,
+                    });
+                }
                 member.validate_freshness(&batch.runtime)?;
             }
             Ok(())
@@ -3374,6 +3668,9 @@ impl<R> InitialWindowPublicationHeadBatchCommit<'_, '_, R> {
         if let Err(reason) = precommit_validation {
             drop(self.store.take());
             self.reservation.take();
+            if let Some(sources) = self.source_admission.take() {
+                sources.abort();
+            }
             self.owner_reap_deferral
                 .take()
                 .expect("a reserved initial Window batch retains one owner-reap deferral")
@@ -3473,6 +3770,7 @@ impl<R> InitialWindowPublicationHeadBatchCommit<'_, '_, R> {
                 AcceptedInitialWindowPublicationBatch {
                     runtime: Rc::clone(&runtime),
                     members: std::mem::take(&mut self.accepted_members),
+                    source_admission: self.source_admission.take(),
                     armed: true,
                 },
             )
@@ -3481,6 +3779,7 @@ impl<R> InitialWindowPublicationHeadBatchCommit<'_, '_, R> {
                 CommittedInitialWindowPublicationBatch {
                     runtime: Rc::clone(&runtime),
                     members: std::mem::take(&mut self.accepted_members),
+                    source_admission: self.source_admission.take(),
                     armed: true,
                 },
             )
@@ -3494,6 +3793,9 @@ impl<R> Drop for InitialWindowPublicationHeadBatchCommit<'_, '_, R> {
             return;
         }
         drop(self.store.take());
+        if let Some(sources) = self.source_admission.take() {
+            sources.abort();
+        }
         if let Some(runtime) = self.runtime.upgrade() {
             runtime.request_restart_no_unwind(RuntimeRestartReason::UiPlacementWorkFailed);
             if let Some(mut batch) = self.batch.take() {
@@ -3517,7 +3819,29 @@ impl<R> Drop for InitialWindowPublicationHeadBatchCommit<'_, '_, R> {
 impl<R> CommittedInitialWindowPublicationBatch<R> {
     pub(crate) fn into_members(mut self) -> Vec<AcceptedInitialWindowPublication<R>> {
         self.armed = false;
+        if let Some(sources) = self.source_admission.take() {
+            sources.abort();
+        }
         std::mem::take(&mut self.members)
+    }
+
+    pub(crate) fn into_lifecycle_parts(
+        mut self,
+    ) -> (
+        Vec<AcceptedInitialWindowPublication<R>>,
+        InitialWindowSourceActivationHandoff,
+    ) {
+        self.armed = false;
+        (
+            std::mem::take(&mut self.members),
+            InitialWindowSourceActivationHandoff {
+                prepared: Some(
+                    self.source_admission
+                        .take()
+                        .expect("a committed initial Window batch retains its admitted sources"),
+                ),
+            },
+        )
     }
 }
 
@@ -3534,7 +3858,29 @@ impl<R> Drop for CommittedInitialWindowPublicationBatch<R> {
 impl<R> AcceptedInitialWindowPublicationBatch<R> {
     pub(crate) fn into_members(mut self) -> Vec<AcceptedInitialWindowPublication<R>> {
         self.armed = false;
+        if let Some(sources) = self.source_admission.take() {
+            sources.abort();
+        }
         std::mem::take(&mut self.members)
+    }
+
+    pub(crate) fn into_lifecycle_parts(
+        mut self,
+    ) -> (
+        Vec<AcceptedInitialWindowPublication<R>>,
+        InitialWindowSourceActivationHandoff,
+    ) {
+        self.armed = false;
+        (
+            std::mem::take(&mut self.members),
+            InitialWindowSourceActivationHandoff {
+                prepared: Some(
+                    self.source_admission
+                        .take()
+                        .expect("an accepted initial Window batch retains its admitted sources"),
+                ),
+            },
+        )
     }
 }
 
@@ -3708,7 +4054,142 @@ fn fail_closed_committed_initial_window_members_without_reap<R>(
     members.clear();
 }
 
-impl<'app> PreparedWindowPublicationWithUiRetention<'app, '_> {
+impl<'app, 'authority> PreparedWindowPublicationWithUiRetention<'app, 'authority> {
+    /// Returns the exact inactive publication owned by this retained sibling.
+    #[doc(hidden)]
+    pub fn id(&self) -> WindowPublicationId {
+        self.prepared
+            .as_ref()
+            .expect("a registered prepared publication retains its runtime candidate")
+            .id()
+    }
+
+    /// Returns the exact Window scope owned by this inactive retained sibling.
+    #[doc(hidden)]
+    pub fn window_scope(&self) -> ScopeId {
+        self.prepared
+            .as_ref()
+            .expect("a registered prepared publication retains its runtime candidate")
+            .window
+    }
+
+    /// Returns a cloneable fail-closed reporter for this exact sibling coordinate.
+    #[doc(hidden)]
+    pub fn cleanup_reporter(&self) -> WindowPublicationSiblingCleanupReporter {
+        WindowPublicationSiblingCleanupReporter {
+            runtime: self
+                .prepared
+                .as_ref()
+                .expect("a registered prepared publication retains its runtime candidate")
+                .app
+                .as_deref()
+                .map_or_else(Weak::new, |app| Rc::downgrade(app.runtime())),
+            window: self.window_scope(),
+            publication: self.id(),
+            frame_scope_fault: None,
+        }
+    }
+
+    /// Takes the exact request required to release the sibling product while it is unpublished.
+    #[doc(hidden)]
+    pub fn take_unpublished_ui_cleanup_request(
+        &mut self,
+    ) -> Result<UnpublishedWindowUiCleanupRequest, WindowPublicationError> {
+        WindowUiRetentionRegistration::issue_unpublished_cleanup_request(&self.retention)
+    }
+
+    /// Accepts proof that the sibling product was destroyed, then aborts the runtime candidate.
+    #[doc(hidden)]
+    pub fn abort_after_unpublished_ui_cleanup(
+        mut self,
+        proof: UnpublishedWindowUiCleanupProof,
+    ) -> Result<(), WindowPublicationError> {
+        let publication = self.id();
+        if !proof.matches_registration(&self.retention) {
+            self.retention.fail_isolated();
+            return Err(WindowPublicationError::PublicationRetentionFailed { publication });
+        }
+        let prepared = self
+            .prepared
+            .take()
+            .expect("a registered prepared publication retains its runtime candidate");
+        drop(prepared);
+        Ok(())
+    }
+
+    /// Transfers one census-visible initial Window sibling into the startup batch protocol.
+    ///
+    /// # Safety
+    ///
+    /// The exact sibling UI product must already own the matching [`WindowUiRetention`] receipt
+    /// and remain unreachable except through the startup transaction. The returned candidate may
+    /// cross a head commit only after the complete startup source batch has been admitted.
+    #[doc(hidden)]
+    #[allow(clippy::result_large_err)]
+    pub unsafe fn into_retained_initial_window_batch_candidate<R>(
+        mut self,
+        root: Entity<R>,
+        root_placement: InitialWindowRootPlacement,
+    ) -> Result<
+        PreparedInitialWindowPublication<R>,
+        RejectedPreparedInitialWindowPublicationWithUiRetention<'app, 'authority, R>,
+    > {
+        if !self.retention.can_mark_published() {
+            return Err(RejectedPreparedInitialWindowPublicationWithUiRetention {
+                reason: Some(WindowPublicationError::PublicationRetentionFailed {
+                    publication: self.id(),
+                }),
+                prepared: Some(self),
+                root: Some(root),
+                root_placement: Some(root_placement),
+            });
+        }
+        let prepared = self
+            .prepared
+            .as_ref()
+            .expect("a registered prepared publication retains its runtime candidate");
+        let freshness =
+            match prepared.initial_window_candidate_freshness(&root, &root_placement, true) {
+                Ok(freshness) => freshness,
+                Err(reason) => {
+                    return Err(RejectedPreparedInitialWindowPublicationWithUiRetention {
+                        reason: Some(reason),
+                        prepared: Some(self),
+                        root: Some(root),
+                        root_placement: Some(root_placement),
+                    });
+                }
+            };
+        let mut prepared = self
+            .prepared
+            .take()
+            .expect("a registered prepared publication retains its runtime candidate");
+        prepared.active = false;
+        let runtime = Rc::clone(
+            prepared
+                .app
+                .as_deref()
+                .expect("a prepared publication retains its exclusive Application borrow")
+                .runtime(),
+        );
+        prepared.app.take();
+        drop(std::mem::take(&mut prepared.handler_bindings));
+        drop(prepared.external_ui_attribution.take());
+        Ok(PreparedInitialWindowPublication {
+            runtime,
+            id: prepared.id,
+            window: prepared.window,
+            root: Some(root),
+            root_placement: root_placement.placement_id(),
+            freshness,
+            attempt_pins: prepared.attempt_pins.take(),
+            cleanup_barrier: prepared.cleanup_barrier.take(),
+            external_ui_retention: Some(Rc::clone(&self.retention)),
+            external_ui_retention_required: true,
+            active: true,
+        })
+    }
+
     /// Performs the sole visibility operation after validating the linear retention receipt.
     pub fn publish(mut self) -> Result<WindowPublicationPostCommit<'app>, WindowPublicationError> {
         self.retention.mark_published()?;
@@ -3718,6 +4199,49 @@ impl<'app> PreparedWindowPublicationWithUiRetention<'app, '_> {
             .expect("a registered prepared publication owns its inactive publication")
             .publish_inner(true)
             .into_external_post_commit())
+    }
+}
+
+impl<'app, 'authority, R>
+    RejectedPreparedInitialWindowPublicationWithUiRetention<'app, 'authority, R>
+{
+    pub fn reason(&self) -> &WindowPublicationError {
+        self.reason
+            .as_ref()
+            .expect("an armed rejected retained initial Window candidate retains its reason")
+    }
+
+    pub fn into_parts(
+        mut self,
+    ) -> (
+        WindowPublicationError,
+        PreparedWindowPublicationWithUiRetention<'app, 'authority>,
+        Entity<R>,
+        InitialWindowRootPlacement,
+    ) {
+        (
+            self.reason
+                .take()
+                .expect("a rejected retained initial Window reason is consumed once"),
+            self.prepared
+                .take()
+                .expect("a rejected retained initial Window retains its runtime candidate"),
+            self.root
+                .take()
+                .expect("a rejected retained initial Window retains its root Entity"),
+            self.root_placement
+                .take()
+                .expect("a rejected retained initial Window retains its root placement"),
+        )
+    }
+}
+
+impl<R> Drop for RejectedPreparedInitialWindowPublicationWithUiRetention<'_, '_, R> {
+    fn drop(&mut self) {
+        if let Some(root) = self.root.take() {
+            std::mem::forget(root);
+        }
+        drop(self.prepared.take());
     }
 }
 

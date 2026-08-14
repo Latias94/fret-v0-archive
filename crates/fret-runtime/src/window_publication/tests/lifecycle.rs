@@ -5,8 +5,8 @@ use crate::window_publication::transaction::{
     PreparedInitialWindowPublicationBatch,
 };
 use crate::window_publication::{
-    WindowPublicationDraft, WindowPublicationFrameScope, WindowPublicationPostCommit,
-    WindowUiAuthority, WindowUiRetirementFinish,
+    UnpublishedWindowUiCleanupFinish, WindowPublicationDraft, WindowPublicationFrameScope,
+    WindowPublicationPostCommit, WindowUiAuthority, WindowUiRetention, WindowUiRetirementFinish,
 };
 
 fn bound_publication_frame(
@@ -38,6 +38,33 @@ fn prepared_initial_window_candidate<R: 'static>(
             .into_initial_window_batch_candidate(root, root_placement)
             .unwrap_or_else(|_| panic!("the runtime-only candidate must enter its initial batch"))
     }
+}
+
+fn prepared_retained_initial_window_candidate<R: 'static>(
+    app: &mut Application,
+    authority: &WindowUiAuthority,
+    window: ScopeId,
+    value: R,
+) -> (PreparedInitialWindowPublication<R>, WindowUiRetention) {
+    let (root, _) = app.new_lifecycle_root_entity(value).unwrap();
+    let draft = app.begin_window_publication(authority, window).unwrap();
+    let (root_placement, attempt) = app.begin_initial_window_root_render(&draft, &root).unwrap();
+    let prepared = app
+        .prepare_window_publication(authority, draft, vec![attempt.seal()])
+        .unwrap();
+    let (prepared, retention) = prepared.register_external_ui_retention().unwrap();
+    // SAFETY: the synthetic sibling retains only the exact receipt returned alongside it.
+    let candidate = unsafe {
+        prepared
+            .into_retained_initial_window_batch_candidate(root, root_placement)
+            .unwrap_or_else(|rejected| {
+                panic!(
+                    "the retained initial candidate must enter its batch: {}",
+                    rejected.reason()
+                )
+            })
+    };
+    (candidate, retention)
 }
 
 fn prepared_initial_window_candidate_with_entity_dependency<T: 'static>(
@@ -721,6 +748,71 @@ fn initial_window_batch_rejects_an_escaped_root_before_any_head_is_visible() {
     drop(escaped);
     let (_, roots) = rejected.abort().unwrap();
     assert_eq!(reclaim_initial_roots(&mut app, roots), vec![41, 42]);
+    assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn initial_window_batch_revalidates_retention_after_unpublished_cleanup() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let first_window = window_with_raw(&mut app, 0x3444_0123);
+    let second_window = window_with_raw(&mut app, 0x3444_0124);
+    let (first, first_retention) =
+        prepared_retained_initial_window_candidate(&mut app, &authority, first_window, 43_u64);
+    let (mut second, second_retention) =
+        prepared_retained_initial_window_candidate(&mut app, &authority, second_window, 44_u64);
+    let first_publication = first.id();
+    let second_publication = second.id();
+
+    let request = second.take_unpublished_ui_cleanup_request().unwrap();
+    let proof = match
+        // SAFETY: the synthetic sibling retains no field beyond this exact receipt.
+        unsafe { second_retention.release_after_unpublished_cleanup(request) }
+    {
+        UnpublishedWindowUiCleanupFinish::Cleaned(proof) => proof,
+        UnpublishedWindowUiCleanupFinish::RestartRequired => {
+            panic!("the synthetic second sibling must cleanly release")
+        }
+    };
+    second.accept_unpublished_ui_cleanup(proof).unwrap();
+
+    let batch = PreparedInitialWindowPublicationBatch::new(first, vec![second]).unwrap_or_else(
+        |rejected| panic!("initial batch rejected too early: {}", rejected.reason()),
+    );
+    let rejected = match batch.reserve_head_commit(&app, &authority) {
+        Ok(_) => panic!("a cleaned retained sibling must reject before any head commit"),
+        Err(rejected) => rejected,
+    };
+
+    assert!(matches!(
+        rejected.reason(),
+        WindowPublicationError::PublicationRetentionFailed { publication }
+            if *publication == second_publication
+    ));
+    assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+    assert_eq!(app.window_publication_head(second_window).unwrap(), None);
+
+    let mut first_retention = Some(first_retention);
+    let (_, roots) = rejected
+        .abort_after_unpublished_ui_cleanup(|publication, request| {
+            assert_eq!(publication, first_publication);
+            match
+                // SAFETY: the synthetic first sibling retains no field beyond this exact receipt.
+                unsafe {
+                    first_retention
+                        .take()
+                        .expect("the first retention is consumed once")
+                        .release_after_unpublished_cleanup(request)
+                }
+            {
+                UnpublishedWindowUiCleanupFinish::Cleaned(proof) => Ok(proof),
+                UnpublishedWindowUiCleanupFinish::RestartRequired => Err(
+                    WindowPublicationError::PublicationRetentionFailed { publication },
+                ),
+            }
+        })
+        .unwrap();
+    assert_eq!(reclaim_initial_roots(&mut app, roots), vec![43, 44]);
     assert!(app.restart_reason().is_none());
 }
 

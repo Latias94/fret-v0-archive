@@ -3,20 +3,26 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 
 use fret_core::{AppWindowId, Event, FrameId, NodeId, Rect, UiServices};
-use fret_runtime::Application;
+use fret_runtime::lifecycle::LifecycleInitialWindowBatchPublishAuthorization;
 use fret_runtime::restart::UiWindowExecutionPhase;
 use fret_runtime::window_publication::{
-    ExtensionWindowUiRetiredProduct, ExtensionWindowUiRetirementFinish, PendingWindowHandler,
-    PendingWindowSubscription, SealedViewRenderAttempt, WindowPublicationDraft,
-    WindowPublicationError, WindowPublicationId, WindowPublicationPostCommit,
+    AcceptedInitialWindowPublicationBatch, CommittedInitialWindowPublicationBatch,
+    ExtensionWindowUiRetiredProduct, ExtensionWindowUiRetirementFinish,
+    InitialWindowPublicationBatchCommitOutcome, InitialWindowRootPlacement, PendingWindowHandler,
+    PendingWindowSubscription, PreparedInitialWindowPublication,
+    PreparedInitialWindowPublicationBatch, RejectedInitialWindowPublicationBatch,
+    SealedViewRenderAttempt, UnpublishedWindowUiCleanupFinish, UnpublishedWindowUiCleanupProof,
+    UnpublishedWindowUiCleanupRequest, WindowPublicationDraft, WindowPublicationError,
+    WindowPublicationFrameScope, WindowPublicationId, WindowPublicationPostCommit,
     WindowPublicationRetirementRequest, WindowPublicationSiblingCleanupGuard,
     WindowPublicationSiblingCleanupReporter, WindowSubscriptionActivationOutcome,
     WindowUiAuthority, WindowUiRetention, WindowUiRetentionFinish, WindowUiRetirementFinish,
 };
+use fret_runtime::{Application, Entity};
 
 use crate::authoring::{
     AuthoringError, IntoElement, UiHandlerAdvertisement, ViewPlacementBinding,
-    WindowLoweringProduct, lower_window_root_at,
+    WindowLoweringProduct, lower_initial_window_root_at, lower_window_root_at,
 };
 #[cfg(feature = "diagnostics")]
 use crate::declarative::frame::{ElementInstance, layout_style_for_instance};
@@ -25,7 +31,7 @@ use crate::elements::{ElementContext, WindowElementState, global_root};
 use crate::interaction_snapshot::{
     ImePreeditDisposition, InteractionSnapshot, InteractionTargetCatalog, StableInteractionTarget,
 };
-use crate::{Theme, UiTree};
+use crate::{Theme, UiTree, View};
 
 #[cfg(test)]
 mod authoring_composition_tests;
@@ -935,6 +941,348 @@ pub struct WindowUiRuntime {
     publications: HashMap<WindowPublicationId, WindowUiPublication>,
 }
 
+/// Lifecycle-owned Window UI products that borrow the application's sole UI authority.
+///
+/// The host lifecycle owns this store alongside its platform targets. It never acquires or drops
+/// a second authority lease; every operation receives the exact lifecycle-owned authority.
+#[doc(hidden)]
+pub struct LifecycleWindowUiStore {
+    publications: HashMap<WindowPublicationId, WindowUiPublication>,
+    recovery_reporters: Vec<(WindowPublicationId, WindowPublicationSiblingCleanupReporter)>,
+}
+
+/// Exact UI-product set prepared before one lifecycle-owned Window crosses runtime retirement.
+///
+/// The plan is move-only and retains no callbacks. A host port keeps it beside the lifecycle's
+/// retirement token while runtime cleanup is pending, then consumes the same coordinates when
+/// retirement completes.
+#[doc(hidden)]
+#[must_use = "a prepared lifecycle Window UI retirement must be polled or retained for recovery"]
+pub struct PreparedLifecycleWindowUiRetirement {
+    platform_window: AppWindowId,
+    window_scope: fret_runtime::resource::ScopeId,
+    expected_head: WindowPublicationId,
+    publications: Vec<WindowPublicationId>,
+    runtime_started: bool,
+    completed: bool,
+}
+
+/// One lifecycle-owned root and its code-free initial Window mounting inputs.
+#[doc(hidden)]
+#[must_use = "an initial Window UI member must enter one atomic batch or be returned"]
+pub struct InitialWindowUiBatchMember<V: View> {
+    window: AppWindowId,
+    bounds: Rect,
+    root_name: Arc<str>,
+    root: Entity<V>,
+}
+
+impl<V: View> InitialWindowUiBatchMember<V> {
+    pub fn new(
+        window: AppWindowId,
+        bounds: Rect,
+        root_name: impl Into<Arc<str>>,
+        root: Entity<V>,
+    ) -> Self {
+        Self {
+            window,
+            bounds,
+            root_name: root_name.into(),
+            root,
+        }
+    }
+}
+
+/// UI-owned result of preparing and atomically publishing one initial Window batch.
+///
+/// Clean precommit rejection returns every exact root. Accepted and recovery states stay opaque
+/// so only the lifecycle owner may take custody of their runtime-issued roots and source handoff.
+#[doc(hidden)]
+#[must_use = "the initial Window UI batch must enter lifecycle custody or return every root"]
+pub enum InitialWindowUiBatchOutcome<V: View> {
+    Rejected {
+        roots: Vec<Entity<V>>,
+        error: AuthoringError,
+    },
+    PrecommitRecoveryRequired {
+        member: Option<usize>,
+        error: AuthoringError,
+    },
+    Accepted(AcceptedInitialWindowPublicationBatch<V>),
+    RecoveryRequired(CommittedInitialWindowPublicationBatch<V>),
+}
+
+struct PreparedInitialWindowUiMember<V: View> {
+    runtime: Option<PreparedInitialWindowPublication<V>>,
+    product: Option<WindowUiPublication>,
+    cleanup_reporter: Option<WindowPublicationSiblingCleanupReporter>,
+    frame_scope: Option<WindowPublicationFrameScope>,
+}
+
+impl<V: View> PreparedInitialWindowUiMember<V> {
+    fn publication(&self) -> WindowPublicationId {
+        self.runtime
+            .as_ref()
+            .expect("a prepared initial Window sibling retains its runtime candidate")
+            .id()
+    }
+
+    fn finish_frame(&mut self) -> Result<(), WindowPublicationError> {
+        match self.frame_scope.take() {
+            Some(frame_scope) => frame_scope.finish().map_err(Into::into),
+            None => Ok(()),
+        }
+    }
+
+    fn into_parts(
+        mut self,
+    ) -> (
+        PreparedInitialWindowPublication<V>,
+        WindowUiPublication,
+        WindowPublicationSiblingCleanupReporter,
+    ) {
+        debug_assert!(self.frame_scope.is_none());
+        (
+            self.runtime
+                .take()
+                .expect("a prepared initial Window sibling retains its runtime candidate"),
+            self.product
+                .take()
+                .expect("a prepared initial Window sibling retains its unpublished UI product"),
+            self.cleanup_reporter
+                .take()
+                .expect("a prepared initial Window sibling retains its cleanup reporter"),
+        )
+    }
+}
+
+impl<V: View> Drop for PreparedInitialWindowUiMember<V> {
+    fn drop(&mut self) {
+        if let Some(frame_scope) = self.frame_scope.take() {
+            frame_scope.fail_closed();
+        }
+        let Some(product) = self.product.take() else {
+            return;
+        };
+        let reporter = self.cleanup_reporter.take();
+        if let Ok(retention) = destroy_ui_publication_with_reporter(product, reporter.as_ref()) {
+            drop(retention);
+        }
+        if let Some(reporter) = reporter {
+            reporter.request_sibling_cleanup_restart_no_unwind();
+        }
+    }
+}
+
+struct InitialWindowUiProductLedger {
+    products: HashMap<WindowPublicationId, WindowUiPublication>,
+    reporters: Vec<(WindowPublicationId, WindowPublicationSiblingCleanupReporter)>,
+}
+
+impl InitialWindowUiProductLedger {
+    fn with_capacity(capacity: usize) -> Result<Self, AuthoringError> {
+        let mut products = HashMap::new();
+        products
+            .try_reserve(capacity)
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        let mut reporters = Vec::new();
+        reporters
+            .try_reserve_exact(capacity)
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        Ok(Self {
+            products,
+            reporters,
+        })
+    }
+
+    fn insert(
+        &mut self,
+        publication: WindowPublicationId,
+        product: WindowUiPublication,
+        reporter: WindowPublicationSiblingCleanupReporter,
+    ) {
+        let replaced = self.products.insert(publication, product);
+        debug_assert!(
+            replaced.is_none(),
+            "one initial runtime publication must address exactly one sibling UI product"
+        );
+        debug_assert!(
+            !self
+                .reporters
+                .iter()
+                .any(|(candidate, _)| *candidate == publication),
+            "one initial runtime publication must retain exactly one cleanup reporter"
+        );
+        self.reporters.push((publication, reporter));
+    }
+
+    fn cleanup_unpublished(
+        &mut self,
+        installed: Option<&mut HashMap<WindowPublicationId, WindowUiPublication>>,
+        publication: WindowPublicationId,
+        request: UnpublishedWindowUiCleanupRequest,
+    ) -> Result<UnpublishedWindowUiCleanupProof, WindowPublicationError> {
+        let product = self
+            .products
+            .remove(&publication)
+            .or_else(|| installed.and_then(|publications| publications.remove(&publication)));
+        let Some(product) = product else {
+            if let Some(reporter) =
+                take_initial_window_ui_reporter(&mut self.reporters, publication)
+            {
+                reporter.request_sibling_cleanup_restart();
+            }
+            return Err(WindowPublicationError::PublicationRetentionFailed { publication });
+        };
+        cleanup_unpublished_ui_product(
+            product,
+            take_initial_window_ui_reporter(&mut self.reporters, publication),
+            publication,
+            request,
+        )
+    }
+
+    fn install_into(
+        &mut self,
+        publications: &mut HashMap<WindowPublicationId, WindowUiPublication>,
+    ) {
+        for (publication, product) in self.products.drain() {
+            let replaced = publications.insert(publication, product);
+            debug_assert!(
+                replaced.is_none(),
+                "an initial runtime publication ID must not replace another UI product"
+            );
+        }
+    }
+
+    fn install_reporters_into(
+        &mut self,
+        reporters: &mut Vec<(WindowPublicationId, WindowPublicationSiblingCleanupReporter)>,
+    ) {
+        for (publication, _) in &self.reporters {
+            debug_assert!(
+                !reporters
+                    .iter()
+                    .any(|(candidate, _)| candidate == publication),
+                "an initial runtime publication ID must not replace another recovery reporter"
+            );
+        }
+        reporters.append(&mut self.reporters);
+    }
+
+    fn disarm(mut self) {
+        debug_assert!(self.products.is_empty());
+        self.reporters.clear();
+    }
+}
+
+impl Drop for InitialWindowUiProductLedger {
+    fn drop(&mut self) {
+        for (publication, reporter) in std::mem::take(&mut self.reporters) {
+            if let Some(product) = self.products.remove(&publication) {
+                let _ = destroy_ui_publication_with_reporter(product, Some(&reporter));
+            }
+            reporter.request_sibling_cleanup_restart_no_unwind();
+        }
+        debug_assert!(
+            self.products.is_empty(),
+            "every initial UI product must retain an exact cleanup reporter"
+        );
+        for (_, product) in self.products.drain() {
+            let _ = destroy_ui_publication(product);
+        }
+    }
+}
+
+fn take_initial_window_ui_reporter(
+    reporters: &mut Vec<(WindowPublicationId, WindowPublicationSiblingCleanupReporter)>,
+    publication: WindowPublicationId,
+) -> Option<WindowPublicationSiblingCleanupReporter> {
+    let index = reporters
+        .iter()
+        .position(|(candidate, _)| *candidate == publication)?;
+    Some(reporters.remove(index).1)
+}
+
+fn finish_initial_window_ui_frames<V>(
+    members: &mut [PreparedInitialWindowUiMember<V>],
+) -> Result<(), WindowPublicationError>
+where
+    V: View,
+{
+    let mut first_error = None;
+    for member in members {
+        if let Err(error) = member.finish_frame()
+            && first_error.is_none()
+        {
+            first_error = Some(error);
+        }
+    }
+    match first_error {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
+fn split_initial_window_ui_members<V>(
+    members: Vec<PreparedInitialWindowUiMember<V>>,
+    runtime_members: &mut Vec<PreparedInitialWindowPublication<V>>,
+    products: &mut InitialWindowUiProductLedger,
+) where
+    V: View,
+{
+    for member in members {
+        let publication = member.publication();
+        let (runtime, product, reporter) = member.into_parts();
+        runtime_members.push(runtime);
+        products.insert(publication, product, reporter);
+    }
+}
+
+fn abort_rejected_initial_window_ui_batch<V>(
+    rejected: RejectedInitialWindowPublicationBatch<V>,
+    products: &mut InitialWindowUiProductLedger,
+    installed: Option<&mut HashMap<WindowPublicationId, WindowUiPublication>>,
+) -> Result<(WindowPublicationError, Vec<Entity<V>>), WindowPublicationError>
+where
+    V: View,
+{
+    match installed {
+        Some(publications) => {
+            rejected.abort_after_unpublished_ui_cleanup(|publication, request| {
+                products.cleanup_unpublished(Some(&mut *publications), publication, request)
+            })
+        }
+        None => rejected.abort_after_unpublished_ui_cleanup(|publication, request| {
+            products.cleanup_unpublished(None, publication, request)
+        }),
+    }
+}
+
+fn abort_prepared_initial_window_ui_members<V>(
+    mut members: Vec<PreparedInitialWindowUiMember<V>>,
+    products: &mut InitialWindowUiProductLedger,
+) -> Result<Vec<Entity<V>>, WindowPublicationError>
+where
+    V: View,
+{
+    if members.is_empty() {
+        return Ok(Vec::new());
+    }
+    finish_initial_window_ui_frames(&mut members)?;
+    let mut runtime_members = Vec::with_capacity(members.len());
+    split_initial_window_ui_members(members, &mut runtime_members, products);
+    let first = runtime_members.remove(0);
+    match PreparedInitialWindowPublicationBatch::new(first, runtime_members) {
+        Ok(batch) => batch.abort_after_unpublished_ui_cleanup(|publication, request| {
+            products.cleanup_unpublished(None, publication, request)
+        }),
+        Err(rejected) => {
+            abort_rejected_initial_window_ui_batch(rejected, products, None).map(|(_, roots)| roots)
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowCloseStatus {
     retired_publications: usize,
@@ -1068,6 +1416,270 @@ where
     Ok(build)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn build_detached_initial_window_ui<V>(
+    app: &mut Application,
+    draft: &WindowPublicationDraft,
+    window: AppWindowId,
+    window_scope: fret_runtime::resource::ScopeId,
+    bounds: Rect,
+    root_name: &str,
+    cleanup_guard: WindowPublicationSiblingCleanupGuard,
+    root: &Entity<V>,
+) -> Result<(DetachedWindowUiBuild, InitialWindowRootPlacement), AuthoringError>
+where
+    V: View,
+{
+    let publication = draft.id();
+    let frame_id = app.frame_id();
+    let theme = Theme::global(app).snapshot();
+    let root_id = global_root(window, root_name);
+    let mut build = DetachedWindowUiBuild::new(cleanup_guard, frame_id);
+    let (lowered, root_placement) = {
+        let mut elements = ElementContext::new_for_window_publication(
+            app,
+            window,
+            bounds,
+            root_id,
+            root_name,
+            build.element_state_mut(),
+        );
+        lower_initial_window_root_at(root, &mut elements, draft, &HashMap::new(), &HashMap::new())?
+    };
+
+    let WindowLoweringProduct {
+        elements: lowered_elements,
+        placements,
+        interaction_targets,
+        attempts,
+        pending_handlers,
+        pending_subscriptions,
+        handler_advertisements,
+    } = lowered;
+    build.install_runtime_parts(
+        attempts,
+        pending_handlers,
+        pending_subscriptions,
+        handler_advertisements,
+    );
+    let accessibility_hook_kinds = crate::declarative::AccessibilityHookKinds::from_app(app);
+    let (mounted_root, scroll_bindings) = {
+        let (candidate, element_state) = build.mount_parts();
+        crate::declarative::mount_detached_root(
+            &mut candidate.tree,
+            window,
+            bounds,
+            root_name,
+            frame_id,
+            element_state,
+            accessibility_hook_kinds,
+            &mut candidate.frame,
+            lowered_elements,
+            &theme,
+        )
+        .map_err(|error| AuthoringError::DuplicateElementId {
+            element: error.element,
+        })?
+    };
+    build.finish_product(
+        publication,
+        window,
+        window_scope,
+        bounds,
+        Arc::from(root_name),
+        mounted_root,
+        placements,
+        interaction_targets,
+        scroll_bindings,
+    );
+    Ok((build, root_placement))
+}
+
+fn cleanup_unpublished_ui_product(
+    product: WindowUiPublication,
+    reporter: Option<WindowPublicationSiblingCleanupReporter>,
+    publication: WindowPublicationId,
+    request: UnpublishedWindowUiCleanupRequest,
+) -> Result<UnpublishedWindowUiCleanupProof, WindowPublicationError> {
+    let retention = match destroy_ui_publication_with_reporter(product, reporter.as_ref()) {
+        Ok(retention) => retention,
+        Err(_) => {
+            return Err(WindowPublicationError::PublicationRetentionFailed { publication });
+        }
+    };
+    // SAFETY: `destroy_ui_publication` consumed every code-bearing field of this exact
+    // unpublished sibling before the request is converted into a runtime proof.
+    match unsafe { retention.release_after_unpublished_cleanup(request) } {
+        UnpublishedWindowUiCleanupFinish::Cleaned(proof) => Ok(proof),
+        UnpublishedWindowUiCleanupFinish::RestartRequired => {
+            if let Some(reporter) = reporter {
+                reporter.request_sibling_cleanup_restart_no_unwind();
+            }
+            Err(WindowPublicationError::PublicationRetentionFailed { publication })
+        }
+    }
+}
+
+fn prepare_initial_window_ui_member<V>(
+    app: &mut Application,
+    authority: &WindowUiAuthority,
+    window: AppWindowId,
+    bounds: Rect,
+    root_name: Arc<str>,
+    root: &mut Option<Entity<V>>,
+) -> Result<PreparedInitialWindowUiMember<V>, AuthoringError>
+where
+    V: View,
+{
+    let mut frame_scope = Some(app.begin_window_publication_frame_scope());
+    let preparation = catch_unwind(AssertUnwindSafe(|| {
+        (|| {
+            authority.validate(app)?;
+            let window_scope = app.window_scope_for_platform_window(window)?;
+            let draft = app.begin_window_publication(authority, window_scope)?;
+            app.bind_window_publication_frame_scope(
+                authority,
+                &draft,
+                frame_scope
+                    .as_mut()
+                    .expect("an initial Window sibling retains its outer frame"),
+            )?;
+            let cleanup_guard = draft.sibling_cleanup_guard_from_publication_frame(
+                frame_scope
+                    .as_mut()
+                    .expect("an initial Window sibling retains its outer frame"),
+            )?;
+            let (mut build, root_placement) = build_detached_initial_window_ui(
+                app,
+                &draft,
+                window,
+                window_scope,
+                bounds,
+                root_name.as_ref(),
+                cleanup_guard,
+                root.as_ref()
+                    .expect("an initial Window sibling retains its author root until transfer"),
+            )?;
+            let (attempts, pending_handlers, pending_subscriptions, handler_advertisements) =
+                build.take_runtime_parts();
+            let cleanup_guard = build.take_cleanup_guard();
+            let (runtime, build, cleanup_guard) = app
+                .prepare_window_publication_with_sibling_cleanup(
+                    authority,
+                    draft,
+                    attempts,
+                    pending_handlers,
+                    pending_subscriptions,
+                    build,
+                    cleanup_guard,
+                )?;
+            let mut prepared =
+                PreparedDetachedWindowUiBuild::from_parts(build, runtime, cleanup_guard);
+            prepared.flush_owner_reaping()?;
+            {
+                let (build, runtime) = prepared.split_mut();
+                build
+                    .product_mut()
+                    .candidate
+                    .tree
+                    .seal_handler_bindings(handler_advertisements, runtime.handler_bindings())?;
+            }
+            let mut attribution = prepared
+                .split_mut()
+                .1
+                .take_external_ui_product_attribution()?;
+            if prepared
+                .build_mut()
+                .product_mut()
+                .retained_field_inventory()
+                == WindowUiProductInventory::Complete
+            {
+                // SAFETY: the inventory covers every field retained by this exact detached UI
+                // sibling. Runtime-owned origins were already recorded by the preparation.
+                unsafe { attribution.mark_complete() };
+            }
+            let cleanup_reporter = prepared.build_mut().cleanup_reporter.clone();
+            // SAFETY: the attribution and cleanup guard belong to this exact sibling, and the
+            // returned receipt is installed before the sibling leaves this transaction.
+            let (build, runtime, cleanup_guard) = prepared.into_parts();
+            let (runtime, retention, build, cleanup_guard) = unsafe {
+                runtime.register_external_ui_retention_with_sibling_cleanup(
+                    attribution,
+                    build,
+                    cleanup_guard,
+                )
+            }?;
+            let mut prepared =
+                PreparedDetachedWindowUiBuild::from_parts(build, runtime, cleanup_guard);
+            prepared.flush_owner_reaping()?;
+            let recovery_reporter = prepared.split_mut().1.cleanup_reporter();
+            let product = prepared
+                .build_mut()
+                .take_product()
+                .with_retention(retention);
+            let runtime = prepared.take_runtime();
+            drop(prepared);
+            let publication = runtime.id();
+            // SAFETY: `product` owns the exact retention receipt and remains reachable only from
+            // this stack-owned startup transaction until every sibling is installed together.
+            let runtime = match unsafe {
+                runtime.into_retained_initial_window_batch_candidate(
+                    root.take()
+                        .expect("an initial Window sibling root is transferred exactly once"),
+                    root_placement,
+                )
+            } {
+                Ok(runtime) => runtime,
+                Err(rejected) => {
+                    let (reason, mut runtime, rejected_root, _) = rejected.into_parts();
+                    let request = runtime.take_unpublished_ui_cleanup_request()?;
+                    let proof = cleanup_unpublished_ui_product(
+                        product,
+                        Some(cleanup_reporter),
+                        publication,
+                        request,
+                    )?;
+                    runtime.abort_after_unpublished_ui_cleanup(proof)?;
+                    *root = Some(rejected_root);
+                    return Err(reason.into());
+                }
+            };
+            Ok::<_, AuthoringError>((runtime, product, recovery_reporter))
+        })()
+    }));
+
+    match preparation {
+        Ok(Ok((runtime, product, cleanup_reporter))) => Ok(PreparedInitialWindowUiMember {
+            runtime: Some(runtime),
+            product: Some(product),
+            cleanup_reporter: Some(cleanup_reporter),
+            frame_scope,
+        }),
+        Ok(Err(error)) => {
+            let error = match frame_scope
+                .take()
+                .expect("a rejected initial Window sibling retains its outer frame")
+                .finish()
+            {
+                Ok(()) => error,
+                Err(frame_error) => WindowPublicationError::Runtime(frame_error).into(),
+            };
+            debug_assert!(
+                root.is_some(),
+                "a clean initial Window rejection restores the exact author root"
+            );
+            Err(error)
+        }
+        Err(panic) => {
+            frame_scope
+                .take()
+                .expect("a panicking initial Window sibling retains its outer frame")
+                .fail_closed();
+            resume_unwind(panic)
+        }
+    }
+}
+
 impl WindowUiRuntime {
     pub fn attach(app: &mut Application) -> Result<Self, AuthoringError> {
         Ok(Self {
@@ -1076,6 +1688,492 @@ impl WindowUiRuntime {
         })
     }
 
+    /// Publishes one homogeneous set of first-Window roots at a single runtime head boundary.
+    ///
+    /// This owner-crate seam deliberately returns opaque runtime custody. Lifecycle integration
+    /// must consume accepted or recovery batches before any source activation is attempted.
+    #[doc(hidden)]
+    #[cfg(test)]
+    pub(crate) fn publish_initial_window_batch<V>(
+        &mut self,
+        app: &mut Application,
+        members: Vec<InitialWindowUiBatchMember<V>>,
+    ) -> InitialWindowUiBatchOutcome<V>
+    where
+        V: View,
+    {
+        if self.authority.is_none() {
+            return InitialWindowUiBatchOutcome::Rejected {
+                roots: members.into_iter().map(|member| member.root).collect(),
+                error: AuthoringError::UiRuntimeShutdown,
+            };
+        }
+        publish_initial_window_batch_into(
+            &mut self.publications,
+            None,
+            app,
+            self.authority
+                .as_ref()
+                .expect("an attached Window UI runtime retains its authority"),
+            members,
+            |_, _| {},
+        )
+    }
+}
+
+impl LifecycleWindowUiStore {
+    pub fn new() -> Self {
+        Self {
+            publications: HashMap::new(),
+            recovery_reporters: Vec::new(),
+        }
+    }
+
+    /// Publishes an initial homogeneous Window batch through the lifecycle-owned authority.
+    #[doc(hidden)]
+    pub fn publish_initial_window_batch<V>(
+        &mut self,
+        authorization: LifecycleInitialWindowBatchPublishAuthorization<'_>,
+        members: Vec<InitialWindowUiBatchMember<V>>,
+    ) -> InitialWindowUiBatchOutcome<V>
+    where
+        V: View,
+    {
+        if authorization.len() != members.len()
+            || members.iter().enumerate().any(|(index, member)| {
+                !authorization.matches_member(index, member.window, member.root.id())
+            })
+        {
+            return InitialWindowUiBatchOutcome::Rejected {
+                roots: members.into_iter().map(|member| member.root).collect(),
+                error: WindowPublicationError::FreshWindowPublicationBatchMismatch.into(),
+            };
+        }
+        // SAFETY: the exact ordered members were validated above, and the raw runtime parts are
+        // consumed immediately by this owner-crate publication kernel without escaping.
+        let (app, authority) = unsafe { authorization.into_application_and_authority() };
+        publish_initial_window_batch_into(
+            &mut self.publications,
+            Some(&mut self.recovery_reporters),
+            app,
+            authority,
+            members,
+            |_, _| {},
+        )
+    }
+
+    /// Prepare the exact UI-product set before runtime retirement becomes irreversible.
+    #[doc(hidden)]
+    pub fn prepare_window_retirement(
+        &self,
+        app: &Application,
+        authority: &WindowUiAuthority,
+        platform_window: AppWindowId,
+        window_scope: fret_runtime::resource::ScopeId,
+        expected_head: WindowPublicationId,
+    ) -> Result<PreparedLifecycleWindowUiRetirement, AuthoringError> {
+        app.validate_lifecycle_window_publication_coordinate(
+            authority,
+            platform_window,
+            window_scope,
+            expected_head,
+        )?;
+        let head = self.publications.get(&expected_head).ok_or(
+            AuthoringError::MissingWindowPublication {
+                publication: expected_head,
+            },
+        )?;
+        if head.platform_window != platform_window || head.window_scope != window_scope {
+            return Err(WindowPublicationError::PlatformWindowBindingMismatch {
+                platform_window,
+                expected: window_scope,
+                actual: head.window_scope,
+            }
+            .into());
+        }
+
+        let count = self
+            .publications
+            .values()
+            .filter(|product| product.window_scope == window_scope)
+            .count();
+        let mut publications = Vec::new();
+        publications
+            .try_reserve_exact(count)
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        publications.push(expected_head);
+        publications.extend(
+            self.publications
+                .iter()
+                .filter_map(|(publication, product)| {
+                    (product.window_scope == window_scope && *publication != expected_head)
+                        .then_some(*publication)
+                }),
+        );
+        for publication in &publications {
+            if !self
+                .recovery_reporters
+                .iter()
+                .any(|(candidate, _)| candidate == publication)
+            {
+                return Err(WindowPublicationError::PublicationRetentionFailed {
+                    publication: *publication,
+                }
+                .into());
+            }
+        }
+        Ok(PreparedLifecycleWindowUiRetirement {
+            platform_window,
+            window_scope,
+            expected_head,
+            publications,
+            runtime_started: false,
+            completed: false,
+        })
+    }
+
+    /// Poll one exact lifecycle Window retirement without losing pending UI-product custody.
+    #[doc(hidden)]
+    pub fn poll_window_retirement(
+        &mut self,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        prepared: &mut PreparedLifecycleWindowUiRetirement,
+    ) -> Result<Option<WindowCloseStatus>, AuthoringError> {
+        if prepared.completed {
+            return Err(WindowPublicationError::UiWindowRetirementFailed {
+                window: prepared.window_scope,
+            }
+            .into());
+        }
+        if !prepared.runtime_started {
+            app.validate_lifecycle_window_publication_coordinate(
+                authority,
+                prepared.platform_window,
+                prepared.window_scope,
+                prepared.expected_head,
+            )?;
+            for publication in &prepared.publications {
+                let product = self.publications.get(publication).ok_or(
+                    AuthoringError::MissingWindowPublication {
+                        publication: *publication,
+                    },
+                )?;
+                if product.platform_window != prepared.platform_window
+                    || product.window_scope != prepared.window_scope
+                {
+                    return Err(WindowPublicationError::UiWindowRetirementFailed {
+                        window: prepared.window_scope,
+                    }
+                    .into());
+                }
+                if !self
+                    .recovery_reporters
+                    .iter()
+                    .any(|(candidate, _)| candidate == publication)
+                {
+                    return Err(WindowPublicationError::PublicationRetentionFailed {
+                        publication: *publication,
+                    }
+                    .into());
+                }
+            }
+        }
+
+        match app.close_lifecycle_managed_platform_window(authority, prepared.platform_window) {
+            Ok(window) => {
+                if window != prepared.window_scope {
+                    return Err(WindowPublicationError::PlatformWindowBindingMismatch {
+                        platform_window: prepared.platform_window,
+                        expected: prepared.window_scope,
+                        actual: window,
+                    }
+                    .into());
+                }
+            }
+            Err(WindowPublicationError::UiWindowRetirementPending { window })
+                if window == prepared.window_scope =>
+            {
+                prepared.runtime_started = true;
+                return Ok(None);
+            }
+            Err(error) => return Err(error.into()),
+        }
+        prepared.runtime_started = true;
+
+        let mut recovery_required = app.restart_reason().is_some();
+        for publication in &prepared.publications {
+            let product = self.publications.remove(publication).ok_or(
+                AuthoringError::MissingWindowPublication {
+                    publication: *publication,
+                },
+            )?;
+            let reporter = self
+                .recovery_reporters
+                .iter()
+                .position(|(candidate, _)| candidate == publication)
+                .map(|index| self.recovery_reporters.remove(index).1)
+                .expect("a prepared lifecycle UI product retains its recovery reporter");
+            let restart_required = matches!(
+                drop_ui_publication_with_reporter(product, &reporter),
+                WindowUiRetentionFinish::RestartRequired
+            );
+            if restart_required {
+                reporter.request_sibling_cleanup_restart_no_unwind();
+            }
+            recovery_required |= restart_required;
+        }
+        prepared.completed = true;
+        recovery_required |= app.restart_reason().is_some();
+        Ok(Some(WindowCloseStatus {
+            retired_publications: prepared.publications.len(),
+            recovery_required,
+        }))
+    }
+
+    #[doc(hidden)]
+    pub fn is_empty(&self) -> bool {
+        self.publications.is_empty() && self.recovery_reporters.is_empty()
+    }
+}
+
+fn publish_initial_window_batch_into<V, F>(
+    publications: &mut HashMap<WindowPublicationId, WindowUiPublication>,
+    mut installed_reporters: Option<
+        &mut Vec<(WindowPublicationId, WindowPublicationSiblingCleanupReporter)>,
+    >,
+    app: &mut Application,
+    authority: &WindowUiAuthority,
+    members: Vec<InitialWindowUiBatchMember<V>>,
+    before_head_commit: F,
+) -> InitialWindowUiBatchOutcome<V>
+where
+    V: View,
+    F: FnOnce(&mut HashMap<WindowPublicationId, WindowUiPublication>, &Application),
+{
+    if members.is_empty() {
+        return InitialWindowUiBatchOutcome::Rejected {
+            roots: Vec::new(),
+            error: WindowPublicationError::FreshWindowPublicationBatchMismatch.into(),
+        };
+    }
+    let count = members.len();
+    let mut products = match InitialWindowUiProductLedger::with_capacity(count) {
+        Ok(products) => products,
+        Err(error) => {
+            return InitialWindowUiBatchOutcome::Rejected {
+                roots: members.into_iter().map(|member| member.root).collect(),
+                error,
+            };
+        }
+    };
+    if publications.try_reserve(count).is_err() {
+        return InitialWindowUiBatchOutcome::Rejected {
+            roots: members.into_iter().map(|member| member.root).collect(),
+            error: AuthoringError::PublicationCapacity,
+        };
+    }
+    if installed_reporters
+        .as_deref_mut()
+        .is_some_and(|reporters| reporters.try_reserve_exact(count).is_err())
+    {
+        return InitialWindowUiBatchOutcome::Rejected {
+            roots: members.into_iter().map(|member| member.root).collect(),
+            error: AuthoringError::PublicationCapacity,
+        };
+    }
+    let mut prepared = Vec::new();
+    if prepared.try_reserve_exact(count).is_err() {
+        return InitialWindowUiBatchOutcome::Rejected {
+            roots: members.into_iter().map(|member| member.root).collect(),
+            error: AuthoringError::PublicationCapacity,
+        };
+    }
+    let mut input = members.into_iter();
+    while let Some(member) = input.next() {
+        let InitialWindowUiBatchMember {
+            window,
+            bounds,
+            root_name,
+            root,
+        } = member;
+        let mut root = Some(root);
+        match prepare_initial_window_ui_member(app, authority, window, bounds, root_name, &mut root)
+        {
+            Ok(member) => prepared.push(member),
+            Err(error) => {
+                let mut roots =
+                    match abort_prepared_initial_window_ui_members(prepared, &mut products) {
+                        Ok(roots) => roots,
+                        Err(cleanup_error) => {
+                            if let Some(root) = root.take() {
+                                std::mem::forget(root);
+                            }
+                            for member in input {
+                                std::mem::forget(member.root);
+                            }
+                            return InitialWindowUiBatchOutcome::PrecommitRecoveryRequired {
+                                member: None,
+                                error: cleanup_error.into(),
+                            };
+                        }
+                    };
+                roots.push(
+                    root.take()
+                        .expect("a pre-transfer rejection returns the exact initial Window root"),
+                );
+                roots.extend(input.map(|member| member.root));
+                return InitialWindowUiBatchOutcome::Rejected { roots, error };
+            }
+        }
+    }
+    if let Err(error) = finish_initial_window_ui_frames(&mut prepared) {
+        let roots = match abort_prepared_initial_window_ui_members(prepared, &mut products) {
+            Ok(roots) => roots,
+            Err(cleanup_error) => {
+                return InitialWindowUiBatchOutcome::PrecommitRecoveryRequired {
+                    member: None,
+                    error: cleanup_error.into(),
+                };
+            }
+        };
+        return InitialWindowUiBatchOutcome::Rejected {
+            roots,
+            error: error.into(),
+        };
+    }
+
+    let mut runtime_members = Vec::new();
+    if runtime_members.try_reserve_exact(count).is_err() {
+        let roots = match abort_prepared_initial_window_ui_members(prepared, &mut products) {
+            Ok(roots) => roots,
+            Err(cleanup_error) => {
+                return InitialWindowUiBatchOutcome::PrecommitRecoveryRequired {
+                    member: None,
+                    error: cleanup_error.into(),
+                };
+            }
+        };
+        return InitialWindowUiBatchOutcome::Rejected {
+            roots,
+            error: AuthoringError::PublicationCapacity,
+        };
+    }
+    split_initial_window_ui_members(prepared, &mut runtime_members, &mut products);
+    let first = runtime_members.remove(0);
+    let batch = match PreparedInitialWindowPublicationBatch::new(first, runtime_members) {
+        Ok(batch) => batch,
+        Err(rejected) => {
+            let (error, roots) =
+                match abort_rejected_initial_window_ui_batch(rejected, &mut products, None) {
+                    Ok(rejected) => rejected,
+                    Err(cleanup_error) => {
+                        return InitialWindowUiBatchOutcome::PrecommitRecoveryRequired {
+                            member: None,
+                            error: cleanup_error.into(),
+                        };
+                    }
+                };
+            products.disarm();
+            return InitialWindowUiBatchOutcome::Rejected {
+                roots,
+                error: error.into(),
+            };
+        }
+    };
+    let commit = match batch.reserve_head_commit(app, authority) {
+        Ok(commit) => commit,
+        Err(rejected) => {
+            let (error, roots) =
+                match abort_rejected_initial_window_ui_batch(rejected, &mut products, None) {
+                    Ok(rejected) => rejected,
+                    Err(cleanup_error) => {
+                        return InitialWindowUiBatchOutcome::PrecommitRecoveryRequired {
+                            member: None,
+                            error: cleanup_error.into(),
+                        };
+                    }
+                };
+            products.disarm();
+            return InitialWindowUiBatchOutcome::Rejected {
+                roots,
+                error: error.into(),
+            };
+        }
+    };
+
+    products.install_into(publications);
+    before_head_commit(publications, app);
+    match commit.publish_and_accept() {
+        InitialWindowPublicationBatchCommitOutcome::Rejected(rejected) => {
+            let (error, roots) = match abort_rejected_initial_window_ui_batch(
+                rejected,
+                &mut products,
+                Some(publications),
+            ) {
+                Ok(rejected) => rejected,
+                Err(cleanup_error) => {
+                    if let Some(reporters) = installed_reporters.take() {
+                        products.install_reporters_into(reporters);
+                    }
+                    return InitialWindowUiBatchOutcome::PrecommitRecoveryRequired {
+                        member: None,
+                        error: cleanup_error.into(),
+                    };
+                }
+            };
+            products.disarm();
+            InitialWindowUiBatchOutcome::Rejected {
+                roots,
+                error: error.into(),
+            }
+        }
+        InitialWindowPublicationBatchCommitOutcome::Accepted(accepted) => {
+            if let Some(reporters) = installed_reporters.take() {
+                products.install_reporters_into(reporters);
+            }
+            products.disarm();
+            InitialWindowUiBatchOutcome::Accepted(accepted)
+        }
+        InitialWindowPublicationBatchCommitOutcome::RecoveryRequired(committed) => {
+            if let Some(reporters) = installed_reporters.take() {
+                products.install_reporters_into(reporters);
+            }
+            products.disarm();
+            InitialWindowUiBatchOutcome::RecoveryRequired(committed)
+        }
+    }
+}
+
+impl Default for LifecycleWindowUiStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for LifecycleWindowUiStore {
+    fn drop(&mut self) {
+        for (publication, reporter) in std::mem::take(&mut self.recovery_reporters) {
+            reporter.request_sibling_cleanup_restart_no_unwind();
+            let Some(product) = self.publications.remove(&publication) else {
+                continue;
+            };
+            // A lifecycle store never owns the authority required to retire runtime heads. Losing
+            // the store with live products is therefore an incomplete final-exit transaction, not
+            // permission to run code-bearing product destructors out of protocol order.
+            std::mem::forget(product);
+        }
+        debug_assert!(
+            self.publications.is_empty(),
+            "every lifecycle UI product must retain an exact recovery reporter"
+        );
+        for (_, product) in self.publications.drain() {
+            std::mem::forget(product);
+        }
+    }
+}
+
+impl WindowUiRuntime {
     #[allow(clippy::too_many_arguments)]
     pub fn publish_window<R>(
         &mut self,
@@ -1807,6 +2905,18 @@ fn drop_ui_publication(publication: WindowUiPublication) -> WindowUiRetentionFin
     unsafe { retention.release_after_cleanup() }
 }
 
+fn drop_ui_publication_with_reporter(
+    publication: WindowUiPublication,
+    reporter: &WindowPublicationSiblingCleanupReporter,
+) -> WindowUiRetentionFinish {
+    let Ok(retention) = destroy_ui_publication_with_reporter(publication, Some(reporter)) else {
+        return WindowUiRetentionFinish::RestartRequired;
+    };
+    // SAFETY: every code-bearing field in the publication was consumed by
+    // `destroy_ui_publication_with_reporter`.
+    unsafe { retention.release_after_cleanup() }
+}
+
 fn retire_ui_publication(
     publication: WindowUiPublication,
     request: WindowPublicationRetirementRequest,
@@ -1849,8 +2959,18 @@ fn retire_ui_publication_for_extension(
 fn destroy_ui_publication(
     publication: WindowUiPublication,
 ) -> Result<WindowUiRetention, WindowUiRetentionFinish> {
+    destroy_ui_publication_with_reporter(publication, None)
+}
+
+fn destroy_ui_publication_with_reporter(
+    publication: WindowUiPublication,
+    reporter: Option<&WindowPublicationSiblingCleanupReporter>,
+) -> Result<WindowUiRetention, WindowUiRetentionFinish> {
     let (publication, retention) = publication.into_detached_with_retention();
     if destroy_detached_ui_publication(publication) {
+        if let Some(reporter) = reporter {
+            reporter.request_sibling_cleanup_restart_no_unwind();
+        }
         drop(retention);
         Err(WindowUiRetentionFinish::RestartRequired)
     } else {
@@ -1896,8 +3016,10 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
     use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
+    use std::pin::Pin;
     use std::rc::Rc;
     use std::sync::{Arc, Mutex};
+    use std::task::{Context, Poll, Waker};
 
     use fret_core::{
         AppWindowId, MaterialDescriptor, MaterialId, MaterialRegistrationError, MouseButton,
@@ -1911,17 +3033,28 @@ mod tests {
         FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
     };
     use fret_runtime::handler::{HandlerCategory, HandlerProtocolId, HandlerRoute, HandlerTarget};
+    use fret_runtime::lifecycle::{
+        ApplicationLifecycle, ApplicationLifecycleBootstrap, ApplicationLifecyclePort,
+        LifecycleFinalExitOutcome, LifecycleInitialWindowBatchOpenOutcome,
+        LifecycleInitialWindowBatchPublishOutcome, LifecycleInitialWindowRequest,
+        LifecyclePortError, LifecycleWindowCloseOutcome, LifecycleWindowId,
+        LifecycleWindowOpenError, LifecycleWindowPublication, LifecycleWindowRequest,
+        LifecycleWindowRetirement, LifecycleWindowRetirementToken,
+    };
     use fret_runtime::owner::{OwnerError, OwnerState};
     use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeKey};
     use fret_runtime::restart::{RuntimeEntryError, RuntimeRestartReason, UiWindowExecutionPhase};
     use fret_runtime::subscription::SubscriptionUnregisterError;
     use fret_runtime::subscription::source::{SourceActivationReceipt, SourceDecodeError};
-    use fret_runtime::window_publication::{WindowHandlerKindId, WindowPublicationError};
+    use fret_runtime::window_publication::{
+        WindowHandlerKindId, WindowPublicationError, WindowUiAuthority,
+    };
     use fret_runtime::{
         Application, CommandDispatchSourceKindV1, CommandId, Effect, Entity, ExtensionId,
         ExtensionManifest, ExtensionRegistrar, ExtensionScopeTarget, ExtensionVersion,
         LocalContributionKey, PlatformTextInputQuery, PlatformTextInputQueryResult, Utf16Range,
     };
+    use slotmap::KeyData;
 
     use crate::action::{ActivateReason, TextInputRegionActionHooks};
     use crate::authoring::{
@@ -1955,9 +3088,11 @@ mod tests {
 
     use super::{
         DetachedWindowUiBuild, DetachedWindowUiCandidate, DetachedWindowUiPublication,
-        PreparedDetachedWindowUiBuild, WindowUiProductInventory, WindowUiProductInventoryGap,
-        WindowUiPublication, WindowUiRetentionFinish, WindowUiRuntime, drop_ui_publication,
-        drop_ui_publication_field,
+        InitialWindowUiBatchMember, InitialWindowUiBatchOutcome, LifecycleWindowUiStore,
+        PreparedDetachedWindowUiBuild, PreparedLifecycleWindowUiRetirement,
+        WindowUiProductInventory, WindowUiProductInventoryGap, WindowUiPublication,
+        WindowUiRetentionFinish, WindowUiRuntime, drop_ui_publication, drop_ui_publication_field,
+        publish_initial_window_batch_into,
     };
 
     fn handler_tree(
@@ -2125,7 +3260,7 @@ mod tests {
         }
     }
 
-    #[derive(Default)]
+    #[derive(Clone, Default)]
     struct RetainedDriverSpawner {
         drivers: Arc<Mutex<Vec<SendDriver>>>,
     }
@@ -2159,8 +3294,26 @@ mod tests {
         }
     }
 
+    impl RetainedDriverSpawner {
+        fn poll_drivers(&self) -> Vec<Poll<()>> {
+            let mut drivers = self
+                .drivers
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut outcomes = Vec::with_capacity(drivers.len());
+            drivers.retain_mut(|driver| {
+                let mut cx = Context::from_waker(Waker::noop());
+                let outcome = Pin::new(driver).poll(&mut cx);
+                outcomes.push(outcome);
+                outcome.is_pending()
+            });
+            outcomes
+        }
+    }
+
     const ACTIVATION_PROBE_SOURCE: SourceKindId = SourceKindId::from_u128(0x3444_5008);
     const INACTIVE_SIBLING_PROBE_SOURCE: SourceKindId = SourceKindId::from_u128(0x3444_501b);
+    const FAILING_INITIAL_ACTIVATION_SOURCE: SourceKindId = SourceKindId::from_u128(0x3444_501c);
 
     #[derive(Clone)]
     struct ActivationProbeSource {
@@ -2208,6 +3361,44 @@ mod tests {
     struct ActivationProbeView {
         activations: Rc<Cell<u32>>,
         order: Option<Rc<RefCell<Vec<&'static str>>>>,
+    }
+
+    struct FailingInitialActivationSource;
+
+    impl SourceCodec for FailingInitialActivationSource {
+        type Event = u8;
+        const KIND: SourceKindId = FAILING_INITIAL_ACTIVATION_SOURCE;
+        const SCHEMA: u32 = 1;
+
+        fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+            payload
+                .first()
+                .copied()
+                .ok_or_else(|| SourceDecodeError::new("expected one failing-source byte"))
+        }
+    }
+
+    unsafe impl WindowSubscriptionSource for FailingInitialActivationSource {
+        fn driver_kind(&self) -> SourceDriverKind {
+            SourceDriverKind::Send
+        }
+
+        fn canonical_config(&self) -> Arc<[u8]> {
+            Arc::from([])
+        }
+
+        fn activate(
+            self,
+            _activation: WindowSubscriptionActivation,
+        ) -> Result<SourceActivationReceipt, SourceActivationError> {
+            Err(SourceActivationError::new(
+                "initial lifecycle source activation failed",
+            ))
+        }
+    }
+
+    struct ConditionalFailingInitialSourceView {
+        subscribe: bool,
     }
 
     struct PublishedActionStateButton {
@@ -2368,6 +3559,19 @@ mod tests {
                 |_view, _event, _cx| {},
             );
             TextProps::new("activation probe")
+        }
+    }
+
+    impl View for ConditionalFailingInitialSourceView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            if self.subscribe {
+                cx.subscribe(
+                    "failing-initial-source",
+                    FailingInitialActivationSource,
+                    |_view, _event, _cx| {},
+                );
+            }
+            TextProps::new("conditional failing initial source")
         }
     }
 
@@ -2612,6 +3816,936 @@ mod tests {
         );
         let windows = WindowUiRuntime::attach(&mut app).unwrap();
         (app, window, windows, bounds)
+    }
+
+    struct InitialBatchView(&'static str);
+
+    impl View for InitialBatchView {
+        fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            TextProps::new(self.0)
+        }
+    }
+
+    struct InitialBatchDependencyView {
+        label: &'static str,
+        dependency: Rc<RefCell<Option<Entity<u32>>>>,
+    }
+
+    impl View for InitialBatchDependencyView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            let dependency = self.dependency.borrow();
+            cx.read_entity(
+                dependency
+                    .as_ref()
+                    .expect("the startup dependency remains live while lowering"),
+                |_| (),
+            )
+            .expect("the startup dependency remains readable while lowering");
+            TextProps::new(self.label)
+        }
+    }
+
+    struct LifecycleUiTarget {
+        platform_window: AppWindowId,
+        released: bool,
+    }
+
+    struct LifecycleUiRetirement {
+        token: u64,
+        window: LifecycleWindowId,
+        publication: LifecycleWindowPublication,
+        prepared: PreparedLifecycleWindowUiRetirement,
+    }
+
+    struct LifecycleUiPort {
+        ui: LifecycleWindowUiStore,
+        retirement: Option<LifecycleUiRetirement>,
+        authoring_errors: Vec<AuthoringError>,
+        prepared_targets: Rc<Cell<usize>>,
+        released_targets: Rc<Cell<usize>>,
+        retired_products: Rc<Cell<usize>>,
+    }
+
+    impl LifecycleUiPort {
+        fn new(
+            prepared_targets: Rc<Cell<usize>>,
+            released_targets: Rc<Cell<usize>>,
+            retired_products: Rc<Cell<usize>>,
+        ) -> Self {
+            Self {
+                ui: LifecycleWindowUiStore::new(),
+                retirement: None,
+                authoring_errors: Vec::new(),
+                prepared_targets,
+                released_targets,
+                retired_products,
+            }
+        }
+
+        fn record_authoring_error(&mut self, error: AuthoringError) -> LifecyclePortError {
+            self.authoring_errors.push(error);
+            LifecyclePortError::new(self.authoring_errors.len() as u32)
+        }
+    }
+
+    impl ApplicationLifecyclePort for LifecycleUiPort {
+        type WindowTarget = LifecycleUiTarget;
+
+        fn prepare_window_target(
+            &mut self,
+            platform_window: AppWindowId,
+        ) -> Result<Self::WindowTarget, LifecyclePortError> {
+            self.prepared_targets
+                .set(self.prepared_targets.get().saturating_add(1));
+            Ok(LifecycleUiTarget {
+                platform_window,
+                released: false,
+            })
+        }
+
+        fn release_window_target(
+            &mut self,
+            target: &mut Self::WindowTarget,
+        ) -> Result<(), LifecyclePortError> {
+            target.released = true;
+            self.released_targets
+                .set(self.released_targets.get().saturating_add(1));
+            Ok(())
+        }
+
+        fn begin_window_retirement(
+            &mut self,
+            app: &mut Application,
+            authority: &WindowUiAuthority,
+            target: &mut Self::WindowTarget,
+            retirement: &LifecycleWindowRetirementToken,
+            window: LifecycleWindowId,
+            publication: LifecycleWindowPublication,
+        ) -> Result<(), LifecyclePortError> {
+            assert_eq!(target.platform_window, window.platform_window());
+            let LifecycleWindowPublication::Known(publication_id) = publication else {
+                return Err(LifecyclePortError::new(0x3444_72ff));
+            };
+            let prepared = self
+                .ui
+                .prepare_window_retirement(
+                    app,
+                    authority,
+                    window.platform_window(),
+                    window.scope(),
+                    publication_id,
+                )
+                .map_err(|error| self.record_authoring_error(error))?;
+            self.retirement = Some(LifecycleUiRetirement {
+                token: retirement.raw(),
+                window,
+                publication,
+                prepared,
+            });
+            Ok(())
+        }
+
+        fn poll_window_retirement(
+            &mut self,
+            app: &mut Application,
+            authority: &WindowUiAuthority,
+            target: &mut Self::WindowTarget,
+            retirement: &LifecycleWindowRetirementToken,
+            window: LifecycleWindowId,
+            publication: LifecycleWindowPublication,
+        ) -> LifecycleWindowRetirement<LifecyclePortError> {
+            assert_eq!(target.platform_window, window.platform_window());
+            let mut active = self
+                .retirement
+                .take()
+                .expect("the UI lifecycle port retains one exact retirement plan");
+            assert_eq!(active.token, retirement.raw());
+            assert_eq!(active.window, window);
+            assert_eq!(active.publication, publication);
+            match self
+                .ui
+                .poll_window_retirement(app, authority, &mut active.prepared)
+            {
+                Ok(None) => {
+                    self.retirement = Some(active);
+                    LifecycleWindowRetirement::Pending
+                }
+                Ok(Some(status)) => {
+                    self.retired_products.set(
+                        self.retired_products
+                            .get()
+                            .saturating_add(status.retired_publications()),
+                    );
+                    LifecycleWindowRetirement::Retired {
+                        recovery_required: status.recovery_required(),
+                    }
+                }
+                Err(error) => {
+                    LifecycleWindowRetirement::RecoveryRequired(self.record_authoring_error(error))
+                }
+            }
+        }
+    }
+
+    impl Drop for LifecycleUiPort {
+        fn drop(&mut self) {
+            assert!(
+                self.ui.is_empty(),
+                "clean lifecycle port drop requires explicit UI product retirement"
+            );
+            assert!(self.retirement.is_none());
+        }
+    }
+
+    fn lifecycle_ui_request(raw: u64) -> LifecycleWindowRequest {
+        LifecycleWindowRequest::new(
+            AppWindowId::from(KeyData::from_ffi(raw)),
+            ScopeKey::from_u128(raw as u128),
+            format!("lifecycle-ui-window-{raw}"),
+            None,
+        )
+    }
+
+    fn open_lifecycle_ui_batch(
+        lifecycle: &mut ApplicationLifecycle<LifecycleUiPort>,
+        bounds: Rect,
+    ) -> Vec<LifecycleWindowId> {
+        open_lifecycle_ui_batch_with_requests(
+            lifecycle,
+            bounds,
+            vec![
+                LifecycleInitialWindowRequest::new(
+                    lifecycle_ui_request(0x3444_7201),
+                    InitialBatchView("lifecycle-first"),
+                ),
+                LifecycleInitialWindowRequest::new(
+                    lifecycle_ui_request(0x3444_7202),
+                    InitialBatchView("lifecycle-second"),
+                ),
+            ],
+        )
+    }
+
+    fn open_lifecycle_ui_batch_with_requests<V>(
+        lifecycle: &mut ApplicationLifecycle<LifecycleUiPort>,
+        bounds: Rect,
+        requests: Vec<LifecycleInitialWindowRequest<V>>,
+    ) -> Vec<LifecycleWindowId>
+    where
+        V: View + 'static,
+    {
+        let outcome = lifecycle.open_initial_window_batch(requests, |cx| {
+            let roots = (0..cx.len())
+                .map(|index| {
+                    let window = cx
+                        .window(index)
+                        .expect("every initial lifecycle member has a Window identity");
+                    let root = cx
+                        .take_root(index)
+                        .expect("every initial lifecycle member transfers one root");
+                    InitialWindowUiBatchMember::new(
+                        window.platform_window(),
+                        bounds,
+                        format!("lifecycle-ui-root-{index}"),
+                        root,
+                    )
+                })
+                .collect::<Vec<_>>();
+            let (port, authorization) = cx.port_and_ui_authorization();
+            match port.ui.publish_initial_window_batch(authorization, roots) {
+                InitialWindowUiBatchOutcome::Rejected { roots, error } => {
+                    let error = port.record_authoring_error(error);
+                    LifecycleInitialWindowBatchPublishOutcome::PrecommitRejected { roots, error }
+                }
+                InitialWindowUiBatchOutcome::PrecommitRecoveryRequired { member, error } => {
+                    let error = port.record_authoring_error(error);
+                    LifecycleInitialWindowBatchPublishOutcome::PrecommitRecoveryRequired {
+                        member,
+                        error,
+                    }
+                }
+                InitialWindowUiBatchOutcome::Accepted(accepted) => {
+                    LifecycleInitialWindowBatchPublishOutcome::Accepted(accepted)
+                }
+                InitialWindowUiBatchOutcome::RecoveryRequired(committed) => {
+                    LifecycleInitialWindowBatchPublishOutcome::RecoveryRequired(committed)
+                }
+            }
+        });
+        match outcome {
+            LifecycleInitialWindowBatchOpenOutcome::Committed { windows } => windows,
+            LifecycleInitialWindowBatchOpenOutcome::Rejected { error, .. } => {
+                panic!("lifecycle UI startup rejected: {:?}", error.cause())
+            }
+            LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired { error, .. } => {
+                panic!(
+                    "lifecycle UI startup required recovery: {:?}",
+                    error.cause()
+                )
+            }
+        }
+    }
+
+    fn initial_batch_setup(
+        first_raw: u64,
+        second_raw: u64,
+    ) -> (
+        Application,
+        WindowUiRuntime,
+        [(AppWindowId, fret_runtime::resource::ScopeId); 2],
+        Rect,
+    ) {
+        let mut app = Application::new();
+        let first_window = AppWindowId::from(KeyData::from_ffi(first_raw));
+        let second_window = AppWindowId::from(KeyData::from_ffi(second_raw));
+        let first_scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(first_raw as u128),
+                "initial batch first",
+                None,
+            )
+            .unwrap();
+        let second_scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(second_raw as u128),
+                "initial batch second",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(first_window, first_scope).unwrap();
+        app.bind_platform_window(second_window, second_scope)
+            .unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let windows = WindowUiRuntime::attach(&mut app).unwrap();
+        (
+            app,
+            windows,
+            [(first_window, first_scope), (second_window, second_scope)],
+            bounds,
+        )
+    }
+
+    fn initial_batch_members(
+        app: &mut Application,
+        windows: [(AppWindowId, fret_runtime::resource::ScopeId); 2],
+        bounds: Rect,
+    ) -> Vec<InitialWindowUiBatchMember<InitialBatchView>> {
+        let first = app.new_entity(InitialBatchView("first")).unwrap();
+        let second = app.new_entity(InitialBatchView("second")).unwrap();
+        vec![
+            InitialWindowUiBatchMember::new(windows[0].0, bounds, "initial-first", first),
+            InitialWindowUiBatchMember::new(windows[1].0, bounds, "initial-second", second),
+        ]
+    }
+
+    #[test]
+    fn initial_window_ui_batch_keeps_committed_roots_opaque_without_lifecycle_custody() {
+        let (mut app, mut ui, windows, bounds) = initial_batch_setup(0x3444_7101, 0x3444_7102);
+        let members = initial_batch_members(&mut app, windows, bounds);
+        let outcome = ui.publish_initial_window_batch(&mut app, members);
+        let accepted = match outcome {
+            InitialWindowUiBatchOutcome::Accepted(accepted) => accepted,
+            InitialWindowUiBatchOutcome::Rejected { error, .. } => {
+                panic!("two initial Window siblings rejected: {error}")
+            }
+            InitialWindowUiBatchOutcome::PrecommitRecoveryRequired { error, .. } => {
+                panic!("two initial Window siblings required precommit recovery: {error}")
+            }
+            InitialWindowUiBatchOutcome::RecoveryRequired(_) => {
+                panic!("a clean initial Window UI batch unexpectedly required recovery")
+            }
+        };
+
+        for (_, scope) in windows {
+            let publication = app
+                .window_publication_head(scope)
+                .unwrap()
+                .expect("every initial Window head becomes visible together");
+            assert!(ui.publications.contains_key(&publication));
+        }
+        assert_eq!(ui.publications.len(), 2);
+        drop(accepted);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
+        ui.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn initial_window_ui_batch_precommit_rejection_removes_every_sibling_and_head() {
+        let (mut app, mut ui, windows, bounds) = initial_batch_setup(0x3444_7111, 0x3444_7112);
+        let members = initial_batch_members(&mut app, windows, bounds);
+        let escaped = members[1].root.clone();
+        let outcome = ui.publish_initial_window_batch(&mut app, members);
+        let roots = match outcome {
+            InitialWindowUiBatchOutcome::Rejected { roots, error } => {
+                assert!(matches!(
+                    error,
+                    AuthoringError::WindowPublication(
+                        WindowPublicationError::InitialRootLeaseEscaped { .. }
+                    )
+                ));
+                roots
+            }
+            InitialWindowUiBatchOutcome::Accepted(_) => {
+                panic!("an escaped initial root lease must reject before visibility")
+            }
+            InitialWindowUiBatchOutcome::PrecommitRecoveryRequired { error, .. } => {
+                panic!("an escaped initial root lease must reject cleanly: {error}")
+            }
+            InitialWindowUiBatchOutcome::RecoveryRequired(_) => {
+                panic!("an escaped initial root lease is a clean precommit rejection")
+            }
+        };
+
+        assert_eq!(roots.len(), 2);
+        assert!(ui.publications.is_empty());
+        for (_, scope) in windows {
+            assert_eq!(app.window_publication_head(scope).unwrap(), None);
+        }
+        drop(escaped);
+        drop(roots);
+        ui.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn initial_window_ui_batch_reports_precommit_cleanup_failure_without_unwinding() {
+        let (mut app, mut ui, windows, bounds) = initial_batch_setup(0x3444_7113, 0x3444_7114);
+        let dependency = app.new_entity(71_u32).unwrap();
+        let dependency = Rc::new(RefCell::new(Some(dependency)));
+        let first = app
+            .new_entity(InitialBatchDependencyView {
+                label: "cleanup-failure-first",
+                dependency: Rc::clone(&dependency),
+            })
+            .unwrap();
+        let second = app
+            .new_entity(InitialBatchDependencyView {
+                label: "cleanup-failure-second",
+                dependency: Rc::clone(&dependency),
+            })
+            .unwrap();
+        let members = vec![
+            InitialWindowUiBatchMember::new(windows[0].0, bounds, "cleanup-first", first),
+            InitialWindowUiBatchMember::new(windows[1].0, bounds, "cleanup-second", second),
+        ];
+        let injected = Rc::new(Cell::new(None));
+        let injected_from_hook = Rc::clone(&injected);
+        let injected_scope = windows[0].1;
+        let dependency_from_hook = Rc::clone(&dependency);
+        let typed_state = app.legacy_element_state_kind_id::<TypedStateDropProbe>();
+        let typed_state_drops = Rc::new(Cell::new(0));
+        let typed_state_drops_from_hook = Rc::clone(&typed_state_drops);
+        let outcome = publish_initial_window_batch_into(
+            &mut ui.publications,
+            None,
+            &mut app,
+            ui.authority
+                .as_ref()
+                .expect("the test UI runtime retains its authority"),
+            members,
+            move |publications, _| {
+                let (publication, product) = publications
+                    .iter_mut()
+                    .find(|(_, product)| product.window_scope == injected_scope)
+                    .expect("the precommit hook observes the first unpublished UI product");
+                injected_from_hook.set(Some((product.window_scope, *publication)));
+                product._element_state.with_state_mut(
+                    GlobalElementId(0x7113),
+                    typed_state,
+                    || TypedStateDropProbe {
+                        drops: Rc::clone(&typed_state_drops_from_hook),
+                    },
+                    |_| {},
+                );
+                drop(dependency_from_hook.borrow_mut().take());
+            },
+        );
+        let (injected_window, injected_publication) = injected
+            .get()
+            .expect("the precommit hook marks one exact UI product");
+
+        assert!(matches!(
+            outcome,
+            InitialWindowUiBatchOutcome::PrecommitRecoveryRequired {
+                member: None,
+                error: AuthoringError::WindowPublication(
+                    WindowPublicationError::PublicationRetentionFailed { publication }
+                ),
+            } if publication == injected_publication
+        ));
+        for (_, scope) in windows {
+            assert_eq!(app.window_publication_head(scope).unwrap(), None);
+        }
+        let restart_reason = app.restart_reason();
+        assert!(
+            matches!(
+                restart_reason,
+                Some(RuntimeRestartReason::UiPublicationRetirementFailed {
+                    window,
+                    publication,
+                }) if window == injected_window && publication == injected_publication
+            ),
+            "unexpected cleanup recovery reason: {restart_reason:?}; injected window={injected_window:?} publication={injected_publication:?}"
+        );
+        assert_eq!(typed_state_drops.get(), 1);
+        let status = ui.shutdown(&mut app).unwrap();
+        assert!(status.recovery_required());
+    }
+
+    #[test]
+    fn initial_window_ui_batch_postcommit_recovery_keeps_every_sibling_product() {
+        let (mut app, mut ui, windows, bounds) = initial_batch_setup(0x3444_7121, 0x3444_7122);
+        let drops = Rc::new(Cell::new(0));
+        let released = app
+            .new_entity(PanickingReleasedEntity(Rc::clone(&drops)))
+            .unwrap();
+        let released_origin = app.entity_origin(released.id()).unwrap();
+        let blocker = app
+            .begin_frame(
+                released_origin,
+                "initial UI batch postcommit reaper blocker",
+            )
+            .unwrap();
+        drop(released);
+        let members = initial_batch_members(&mut app, windows, bounds);
+        let outcome = publish_initial_window_batch_into(
+            &mut ui.publications,
+            None,
+            &mut app,
+            ui.authority
+                .as_ref()
+                .expect("the test UI runtime retains its authority"),
+            members,
+            move |_, _| drop(blocker),
+        );
+        let committed = match outcome {
+            InitialWindowUiBatchOutcome::RecoveryRequired(committed) => committed,
+            InitialWindowUiBatchOutcome::Rejected { error, .. } => {
+                panic!("postcommit recovery crossed no heads: {error}")
+            }
+            InitialWindowUiBatchOutcome::PrecommitRecoveryRequired { error, .. } => {
+                panic!("postcommit recovery was misclassified before commit: {error}")
+            }
+            InitialWindowUiBatchOutcome::Accepted(_) => {
+                panic!("a postcommit restart must return recovery custody")
+            }
+        };
+
+        for (_, scope) in windows {
+            let publication = app
+                .window_publication_head(scope)
+                .unwrap()
+                .expect("postcommit recovery leaves every head visible");
+            assert!(ui.publications.contains_key(&publication));
+        }
+        assert_eq!(ui.publications.len(), 2);
+        assert_eq!(drops.get(), 1);
+        drop(committed);
+        ui.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn lifecycle_ui_batch_uses_one_authority_and_retires_products_before_final_exit() {
+        let prepared_targets = Rc::new(Cell::new(0));
+        let released_targets = Rc::new(Cell::new(0));
+        let retired_products = Rc::new(Cell::new(0));
+        let port = LifecycleUiPort::new(
+            Rc::clone(&prepared_targets),
+            Rc::clone(&released_targets),
+            Rc::clone(&retired_products),
+        );
+        let mut lifecycle = ApplicationLifecycleBootstrap::new(port)
+            .attach_ui()
+            .unwrap_or_else(|_| panic!("the lifecycle must acquire its sole UI authority"));
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+
+        let windows = open_lifecycle_ui_batch(&mut lifecycle, bounds);
+        assert_eq!(windows.len(), 2);
+        assert_eq!(prepared_targets.get(), 2);
+        assert_eq!(released_targets.get(), 0);
+        assert_eq!(retired_products.get(), 0);
+
+        assert!(matches!(
+            lifecycle.close_window(windows[0]),
+            LifecycleWindowCloseOutcome::Closed { window } if window == windows[0]
+        ));
+        assert_eq!(released_targets.get(), 1);
+        assert_eq!(retired_products.get(), 1);
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+        assert_eq!(released_targets.get(), 2);
+        assert_eq!(retired_products.get(), 2);
+    }
+
+    #[test]
+    fn dropping_live_lifecycle_ui_store_retains_exact_committed_member_recovery() {
+        let prepared_targets = Rc::new(Cell::new(0));
+        let released_targets = Rc::new(Cell::new(0));
+        let retired_products = Rc::new(Cell::new(0));
+        let port = LifecycleUiPort::new(
+            Rc::clone(&prepared_targets),
+            Rc::clone(&released_targets),
+            Rc::clone(&retired_products),
+        );
+        let mut lifecycle = ApplicationLifecycleBootstrap::new(port)
+            .attach_ui()
+            .unwrap_or_else(|_| panic!("the lifecycle must acquire its sole UI authority"));
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let observation = Rc::new(RefCell::new(None));
+        let observed = Rc::clone(&observation);
+        let outcome = lifecycle.open_initial_window_batch(
+            vec![
+                LifecycleInitialWindowRequest::new(
+                    lifecycle_ui_request(0x3444_7203),
+                    InitialBatchView("lifecycle store drop first"),
+                ),
+                LifecycleInitialWindowRequest::new(
+                    lifecycle_ui_request(0x3444_7204),
+                    InitialBatchView("lifecycle store drop second"),
+                ),
+            ],
+            |cx| {
+                let roots = (0..cx.len())
+                    .map(|index| {
+                        let window = cx.window(index).unwrap();
+                        let root = cx.take_root(index).unwrap();
+                        InitialWindowUiBatchMember::new(
+                            window.platform_window(),
+                            bounds,
+                            format!("lifecycle-store-drop-root-{index}"),
+                            root,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let (published, first_publication) = {
+                    let (port, authorization) = cx.port_and_ui_authorization();
+                    let published = port.ui.publish_initial_window_batch(authorization, roots);
+                    let first_publication = port
+                        .ui
+                        .recovery_reporters
+                        .first()
+                        .expect("the first committed sibling retains an exact reporter")
+                        .0;
+                    let live_store = std::mem::take(&mut port.ui);
+                    drop(live_store);
+                    (published, first_publication)
+                };
+                observed.borrow_mut().replace(first_publication);
+                match published {
+                    InitialWindowUiBatchOutcome::Rejected { roots, error } => {
+                        let error = cx.port().record_authoring_error(error);
+                        LifecycleInitialWindowBatchPublishOutcome::PrecommitRejected {
+                            roots,
+                            error,
+                        }
+                    }
+                    InitialWindowUiBatchOutcome::PrecommitRecoveryRequired { member, error } => {
+                        let error = cx.port().record_authoring_error(error);
+                        LifecycleInitialWindowBatchPublishOutcome::PrecommitRecoveryRequired {
+                            member,
+                            error,
+                        }
+                    }
+                    InitialWindowUiBatchOutcome::Accepted(accepted) => {
+                        LifecycleInitialWindowBatchPublishOutcome::Accepted(accepted)
+                    }
+                    InitialWindowUiBatchOutcome::RecoveryRequired(committed) => {
+                        LifecycleInitialWindowBatchPublishOutcome::RecoveryRequired(committed)
+                    }
+                }
+            },
+        );
+
+        let error = match outcome {
+            LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired { error, .. } => error,
+            _ => panic!("dropping a live lifecycle UI store must require recovery"),
+        };
+        let first_publication = observation
+            .borrow_mut()
+            .take()
+            .expect("the lifecycle callback observes exact store-drop recovery");
+        assert_eq!(error.member(), Some(0));
+        assert!(
+            matches!(
+                error.cause(),
+                LifecycleWindowOpenError::Window(
+                    WindowPublicationError::SubscriptionSourceAccounting { publication }
+                ) if *publication == first_publication
+            ),
+            "unexpected lifecycle recovery cause: {:?}",
+            error.cause()
+        );
+        std::mem::forget(lifecycle);
+    }
+
+    #[test]
+    fn lifecycle_ui_batch_precommit_rejection_rolls_back_every_window_and_value() {
+        let prepared_targets = Rc::new(Cell::new(0));
+        let released_targets = Rc::new(Cell::new(0));
+        let retired_products = Rc::new(Cell::new(0));
+        let port = LifecycleUiPort::new(
+            Rc::clone(&prepared_targets),
+            Rc::clone(&released_targets),
+            Rc::clone(&retired_products),
+        );
+        let mut lifecycle = ApplicationLifecycleBootstrap::new(port)
+            .attach_ui()
+            .unwrap_or_else(|_| panic!("the lifecycle must acquire its sole UI authority"));
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let outcome = lifecycle.open_initial_window_batch(
+            vec![
+                LifecycleInitialWindowRequest::new(
+                    lifecycle_ui_request(0x3444_7211),
+                    InitialBatchView("rollback-first"),
+                ),
+                LifecycleInitialWindowRequest::new(
+                    lifecycle_ui_request(0x3444_7212),
+                    InitialBatchView("rollback-second"),
+                ),
+            ],
+            |cx| {
+                let roots = (0..cx.len())
+                    .map(|index| {
+                        let window = cx.window(index).unwrap();
+                        let root = cx.take_root(index).unwrap();
+                        InitialWindowUiBatchMember::new(
+                            window.platform_window(),
+                            bounds,
+                            format!("rollback-root-{index}"),
+                            root,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let escaped = roots[1].root.clone();
+                let (port, authorization) = cx.port_and_ui_authorization();
+                let outcome = port.ui.publish_initial_window_batch(authorization, roots);
+                drop(escaped);
+                match outcome {
+                    InitialWindowUiBatchOutcome::Rejected { roots, error } => {
+                        let error = port.record_authoring_error(error);
+                        LifecycleInitialWindowBatchPublishOutcome::PrecommitRejected {
+                            roots,
+                            error,
+                        }
+                    }
+                    InitialWindowUiBatchOutcome::PrecommitRecoveryRequired { member, error } => {
+                        let error = port.record_authoring_error(error);
+                        LifecycleInitialWindowBatchPublishOutcome::PrecommitRecoveryRequired {
+                            member,
+                            error,
+                        }
+                    }
+                    InitialWindowUiBatchOutcome::Accepted(_) => {
+                        panic!("an escaped root must reject the complete lifecycle UI batch")
+                    }
+                    InitialWindowUiBatchOutcome::RecoveryRequired(_) => {
+                        panic!("an escaped root remains a clean precommit rejection")
+                    }
+                }
+            },
+        );
+        let values = match outcome {
+            LifecycleInitialWindowBatchOpenOutcome::Rejected { values, .. } => values,
+            _ => panic!("the rejected UI batch must return every author value"),
+        };
+
+        assert_eq!(values[0].0, "rollback-first");
+        assert_eq!(values[1].0, "rollback-second");
+        assert_eq!(prepared_targets.get(), 2);
+        assert_eq!(released_targets.get(), 2);
+        assert_eq!(retired_products.get(), 0);
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn lifecycle_source_batch_keeps_products_and_targets_until_driver_acknowledges_close() {
+        let prepared_targets = Rc::new(Cell::new(0));
+        let released_targets = Rc::new(Cell::new(0));
+        let retired_products = Rc::new(Cell::new(0));
+        let spawner = RetainedDriverSpawner::default();
+        let port = LifecycleUiPort::new(
+            Rc::clone(&prepared_targets),
+            Rc::clone(&released_targets),
+            Rc::clone(&retired_products),
+        );
+        let activations = Rc::new(Cell::new(0));
+        let mut lifecycle = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            port,
+            Arc::new(InlineDispatcher),
+            Arc::new(spawner.clone()),
+        )
+        .attach_ui()
+        .unwrap_or_else(|_| panic!("the lifecycle must acquire its sole UI authority"));
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let windows = open_lifecycle_ui_batch_with_requests(
+            &mut lifecycle,
+            bounds,
+            vec![LifecycleInitialWindowRequest::new(
+                lifecycle_ui_request(0x3444_7221),
+                ActivationProbeView {
+                    activations: Rc::clone(&activations),
+                    order: None,
+                },
+            )],
+        );
+
+        assert_eq!(activations.get(), 1);
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+        assert!(matches!(
+            lifecycle.close_window(windows[0]),
+            LifecycleWindowCloseOutcome::Pending { window } if window == windows[0]
+        ));
+        assert_eq!(released_targets.get(), 0);
+        assert_eq!(retired_products.get(), 0);
+
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert!(matches!(
+            lifecycle.poll_window_close(windows[0]),
+            LifecycleWindowCloseOutcome::Closed { window } if window == windows[0]
+        ));
+        assert_eq!(released_targets.get(), 1);
+        assert_eq!(retired_products.get(), 1);
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn lifecycle_source_activation_failure_names_the_exact_committed_member() {
+        let prepared_targets = Rc::new(Cell::new(0));
+        let released_targets = Rc::new(Cell::new(0));
+        let retired_products = Rc::new(Cell::new(0));
+        let port = LifecycleUiPort::new(
+            Rc::clone(&prepared_targets),
+            Rc::clone(&released_targets),
+            Rc::clone(&retired_products),
+        );
+        let mut lifecycle = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            port,
+            Arc::new(InlineDispatcher),
+            Arc::new(RetainedDriverSpawner::default()),
+        )
+        .attach_ui()
+        .unwrap_or_else(|_| panic!("the lifecycle must acquire its sole UI authority"));
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let expected_publication = Rc::new(Cell::new(None));
+        let captured_publication = Rc::clone(&expected_publication);
+        let outcome = lifecycle.open_initial_window_batch(
+            vec![
+                LifecycleInitialWindowRequest::new(
+                    lifecycle_ui_request(0x3444_7222),
+                    ConditionalFailingInitialSourceView { subscribe: false },
+                ),
+                LifecycleInitialWindowRequest::new(
+                    lifecycle_ui_request(0x3444_7223),
+                    ConditionalFailingInitialSourceView { subscribe: true },
+                ),
+            ],
+            |cx| {
+                let roots = (0..cx.len())
+                    .map(|index| {
+                        let window = cx.window(index).unwrap();
+                        let root = cx.take_root(index).unwrap();
+                        InitialWindowUiBatchMember::new(
+                            window.platform_window(),
+                            bounds,
+                            format!("failing-source-root-{index}"),
+                            root,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let (port, authorization) = cx.port_and_ui_authorization();
+                let published = port.ui.publish_initial_window_batch(authorization, roots);
+                captured_publication.set(Some(
+                    port.ui
+                        .recovery_reporters
+                        .get(1)
+                        .expect("the second committed sibling retains an exact reporter")
+                        .0,
+                ));
+                match published {
+                    InitialWindowUiBatchOutcome::Rejected { roots, error } => {
+                        let error = port.record_authoring_error(error);
+                        LifecycleInitialWindowBatchPublishOutcome::PrecommitRejected {
+                            roots,
+                            error,
+                        }
+                    }
+                    InitialWindowUiBatchOutcome::PrecommitRecoveryRequired { member, error } => {
+                        let error = port.record_authoring_error(error);
+                        LifecycleInitialWindowBatchPublishOutcome::PrecommitRecoveryRequired {
+                            member,
+                            error,
+                        }
+                    }
+                    InitialWindowUiBatchOutcome::Accepted(accepted) => {
+                        LifecycleInitialWindowBatchPublishOutcome::Accepted(accepted)
+                    }
+                    InitialWindowUiBatchOutcome::RecoveryRequired(committed) => {
+                        LifecycleInitialWindowBatchPublishOutcome::RecoveryRequired(committed)
+                    }
+                }
+            },
+        );
+        let expected_publication = expected_publication
+            .get()
+            .expect("the UI batch exposes the exact failing publication to its owner");
+        let (windows, values, error) = match outcome {
+            LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
+                windows,
+                values,
+                error,
+            } => (windows, values, error),
+            _ => panic!("source activation failure must retain committed lifecycle custody"),
+        };
+
+        assert_eq!(windows.len(), 2);
+        assert!(values.iter().all(Option::is_none));
+        assert_eq!(error.member(), Some(1));
+        assert!(matches!(
+            error.cause(),
+            LifecycleWindowOpenError::Window(
+                WindowPublicationError::SubscriptionSourceAccounting { publication }
+            ) if *publication == expected_publication
+        ));
+        assert_eq!(prepared_targets.get(), 2);
+        assert_eq!(released_targets.get(), 0);
+        assert_eq!(retired_products.get(), 0);
+
+        let mut exit = lifecycle.begin_final_exit();
+        let terminal = (0..8).find_map(|_| match exit.poll() {
+            LifecycleFinalExitOutcome::Pending { .. } => None,
+            outcome => Some(outcome),
+        });
+        assert!(matches!(
+            terminal,
+            Some(LifecycleFinalExitOutcome::ExitedWithFailure { .. })
+        ));
+        assert_eq!(released_targets.get(), 2);
+        assert_eq!(retired_products.get(), 2);
     }
 
     fn structural_element_root(kind: ElementKind) -> impl IntoElement {

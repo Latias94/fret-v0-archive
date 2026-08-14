@@ -535,6 +535,39 @@ impl WindowPublicationStore {
         entity: EntityId,
         placement: ViewPlacementId,
     ) -> Result<(), WindowPublicationError> {
+        self.validate_prepared_initial_root_publication_inner(
+            window,
+            publication,
+            entity,
+            placement,
+            true,
+        )
+    }
+
+    pub(super) fn validate_prepared_retained_initial_root_publication(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        entity: EntityId,
+        placement: ViewPlacementId,
+    ) -> Result<(), WindowPublicationError> {
+        self.validate_prepared_initial_root_publication_inner(
+            window,
+            publication,
+            entity,
+            placement,
+            false,
+        )
+    }
+
+    fn validate_prepared_initial_root_publication_inner(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        entity: EntityId,
+        placement: ViewPlacementId,
+        require_source_free: bool,
+    ) -> Result<(), WindowPublicationError> {
         let record = self.publication(publication)?;
         let management = self.ui_managed_windows.get(&window);
         if publication.runtime != self.runtime
@@ -568,7 +601,7 @@ impl WindowPublicationStore {
                 placement,
             });
         }
-        if !record.subscription_activation_sources.is_empty() {
+        if require_source_free && !record.subscription_activation_sources.is_empty() {
             return Err(
                 WindowPublicationError::InitialWindowPublicationBatchSourcesUnadmitted {
                     publication,
@@ -586,6 +619,30 @@ impl WindowPublicationStore {
         placement: ViewPlacementId,
     ) -> Result<Vec<PreparedPlacementFreshness>, WindowPublicationError> {
         self.validate_prepared_initial_root_publication(window, publication, entity, placement)?;
+        self.prepared_initial_publication_freshness_inner(window, publication)
+    }
+
+    pub(super) fn prepared_retained_initial_publication_freshness(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        entity: EntityId,
+        placement: ViewPlacementId,
+    ) -> Result<Vec<PreparedPlacementFreshness>, WindowPublicationError> {
+        self.validate_prepared_retained_initial_root_publication(
+            window,
+            publication,
+            entity,
+            placement,
+        )?;
+        self.prepared_initial_publication_freshness_inner(window, publication)
+    }
+
+    fn prepared_initial_publication_freshness_inner(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> Result<Vec<PreparedPlacementFreshness>, WindowPublicationError> {
         let record = self.publication(publication)?;
         let mut products = Vec::new();
         products

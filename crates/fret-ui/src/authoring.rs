@@ -8,8 +8,9 @@ use fret_runtime::resource::ResourceError;
 use fret_runtime::subscription::SubscriptionError;
 use fret_runtime::task::TaskError;
 use fret_runtime::window_publication::{
-    PendingWindowHandler, PendingWindowSubscription, SealedViewRenderAttempt, ViewPlacementId,
-    WindowPublicationDraft, WindowPublicationError, WindowPublicationId,
+    InitialWindowRootPlacement, PendingWindowHandler, PendingWindowSubscription,
+    SealedViewRenderAttempt, ViewPlacementId, ViewRenderAttempt, WindowPublicationDraft,
+    WindowPublicationError, WindowPublicationId,
 };
 
 use crate::element::{
@@ -18,7 +19,7 @@ use crate::element::{
     ViewportSurfaceProps,
 };
 use crate::element_key::CanonicalElementKeyIdentity;
-use crate::elements::{ElementContext, GlobalElementId};
+use crate::elements::{ElementContext, ElementContextAccess, GlobalElementId};
 use crate::interaction_snapshot::InteractionTargetCatalog;
 use crate::view::{View, ViewCx, ViewRenderCore};
 
@@ -51,6 +52,26 @@ pub enum AuthoringError {
     MultipleElementOutput { element: GlobalElementId },
     #[error("element occurrence {element:?} contains more than one Entity-backed View")]
     DuplicateViewOccurrence { element: GlobalElementId },
+    #[doc(hidden)]
+    #[error("initial Window root Entity {entity:?} was not lowered at its designated occurrence")]
+    InitialWindowRootNotConsumed { entity: EntityId },
+    #[doc(hidden)]
+    #[error(
+        "initial Window root occurrence {element:?} expected Entity {expected:?}, but received Entity {actual:?}"
+    )]
+    InitialWindowRootEntityMismatch {
+        element: GlobalElementId,
+        expected: EntityId,
+        actual: EntityId,
+    },
+    #[doc(hidden)]
+    #[error(
+        "initial Window root Entity {entity:?} was lowered more than once at occurrence {element:?}"
+    )]
+    InitialWindowRootAlreadyConsumed {
+        element: GlobalElementId,
+        entity: EntityId,
+    },
     #[error("element identity {element:?} occurs more than once in one Window publication")]
     DuplicateElementId { element: GlobalElementId },
     #[error(
@@ -205,7 +226,67 @@ struct ViewBuildState<'draft> {
     pending_subscriptions: Vec<PendingWindowSubscription>,
     handler_advertisements: Vec<UiHandlerAdvertisement>,
     handler_keys: HashSet<(GlobalElementId, UiHandlerKind)>,
+    initial_root: Option<InitialWindowRootLowering>,
     error: Option<AuthoringError>,
+}
+
+struct InitialWindowRootLowering {
+    entity: EntityId,
+    element: Option<GlobalElementId>,
+    placement: ViewPlacementId,
+    attempt: Option<ViewRenderAttempt>,
+}
+
+impl InitialWindowRootLowering {
+    fn new(entity: EntityId, attempt: ViewRenderAttempt) -> Self {
+        Self {
+            entity,
+            element: None,
+            placement: attempt.id().placement_id(),
+            attempt: Some(attempt),
+        }
+    }
+
+    fn designate(&mut self, element: GlobalElementId) {
+        debug_assert!(
+            self.element.replace(element).is_none(),
+            "an initial Window root lowering has exactly one designated occurrence"
+        );
+    }
+
+    fn take_attempt(
+        &mut self,
+        element: GlobalElementId,
+        entity: EntityId,
+    ) -> Result<Option<(ViewPlacementId, ViewRenderAttempt)>, AuthoringError> {
+        if self.element != Some(element) {
+            return Ok(None);
+        }
+        if entity != self.entity {
+            return Err(AuthoringError::InitialWindowRootEntityMismatch {
+                element,
+                expected: self.entity,
+                actual: entity,
+            });
+        }
+        self.attempt
+            .take()
+            .map(|attempt| Some((self.placement, attempt)))
+            .ok_or(AuthoringError::InitialWindowRootAlreadyConsumed {
+                element,
+                entity: self.entity,
+            })
+    }
+
+    fn finish(&self) -> Result<(), AuthoringError> {
+        if self.attempt.is_some() {
+            Err(AuthoringError::InitialWindowRootNotConsumed {
+                entity: self.entity,
+            })
+        } else {
+            Ok(())
+        }
+    }
 }
 
 impl<'draft> ViewBuildState<'draft> {
@@ -226,7 +307,36 @@ impl<'draft> ViewBuildState<'draft> {
             pending_subscriptions: Vec::new(),
             handler_advertisements: Vec::new(),
             handler_keys: HashSet::new(),
+            initial_root: None,
             error: None,
+        }
+    }
+
+    fn new_with_initial_root(
+        draft: &'draft WindowPublicationDraft,
+        current_placements: &'draft HashMap<GlobalElementId, ViewPlacementBinding>,
+        current_key_identities: &'draft HashMap<GlobalElementId, CanonicalElementKeyIdentity>,
+        entity: EntityId,
+        attempt: ViewRenderAttempt,
+    ) -> Self {
+        let mut state = Self::new(draft, current_placements, current_key_identities);
+        state.initial_root = Some(InitialWindowRootLowering::new(entity, attempt));
+        state
+    }
+
+    fn designate_initial_root(&mut self, element: GlobalElementId) {
+        self.initial_root
+            .as_mut()
+            .expect("an initial Window root build retains its lowering admission")
+            .designate(element);
+    }
+
+    fn finish_initial_root(&mut self) {
+        if self.error.is_none()
+            && let Some(initial_root) = self.initial_root.as_ref()
+            && let Err(error) = initial_root.finish()
+        {
+            self.fail(error);
         }
     }
 
@@ -663,17 +773,30 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
         V: View,
     {
         let element = self.current_id();
+        let entity_id = entity.id();
+        let initial = match self.build.initial_root.as_mut() {
+            Some(initial_root) => initial_root.take_attempt(element, entity_id)?,
+            None => None,
+        };
         if self.build.candidate_placements.contains_key(&element) {
             return Err(AuthoringError::DuplicateViewOccurrence { element });
         }
-
-        let entity_id = entity.id();
-        let placement = match self.build.current_placements.get(&element).copied() {
-            Some(binding) if binding.entity == entity_id => binding.placement,
-            _ => self
-                .elements
-                .application_mut()
-                .create_view_placement(self.build.draft, entity_id)?,
+        let (placement, attempt) = match initial {
+            Some(initial) => initial,
+            None => {
+                let placement = match self.build.current_placements.get(&element).copied() {
+                    Some(binding) if binding.entity == entity_id => binding.placement,
+                    _ => self
+                        .elements
+                        .application_mut()
+                        .create_view_placement(self.build.draft, entity_id)?,
+                };
+                let attempt = self
+                    .elements
+                    .application_mut()
+                    .begin_view_render(self.build.draft, placement)?;
+                (placement, attempt)
+            }
         };
         self.build.candidate_placements.insert(
             element,
@@ -682,10 +805,6 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
                 placement,
             },
         );
-        let attempt = self
-            .elements
-            .application_mut()
-            .begin_view_render(self.build.draft, placement)?;
         let mut view_cx = ViewCx::new(attempt);
         let owner_reader = view_cx.owner_reader();
         let view_output = owner_reader.read::<V, _>(|view| view.render(&mut view_cx))?;
@@ -1131,6 +1250,82 @@ where
     })
 }
 
+/// Lowers the lifecycle-owned Entity designated as one Window's first root occurrence.
+///
+/// The preissued runtime attempt is available only at the exact top-level element coordinate.
+/// Nested Entity-backed Views, including another occurrence of the same Entity, use ordinary
+/// placement admission.
+pub(crate) fn lower_initial_window_root_at<'app, V>(
+    root: &Entity<V>,
+    elements: &mut impl ElementContextAccess<'app>,
+    draft: &WindowPublicationDraft,
+    current_placements: &HashMap<GlobalElementId, ViewPlacementBinding>,
+    current_key_identities: &HashMap<GlobalElementId, CanonicalElementKeyIdentity>,
+) -> Result<(WindowLoweringProduct, InitialWindowRootPlacement), AuthoringError>
+where
+    V: View,
+{
+    let elements = elements.elements();
+    let (root_placement, attempt) = elements
+        .application_mut()
+        .begin_initial_window_root_render(draft, root)?;
+    let lowered = lower_window_root_with_initial_attempt_at(
+        root.clone(),
+        root.id(),
+        attempt,
+        elements,
+        draft,
+        current_placements,
+        current_key_identities,
+    )?;
+    Ok((lowered, root_placement))
+}
+
+fn lower_window_root_with_initial_attempt_at<'app, T>(
+    value: T,
+    root: EntityId,
+    attempt: ViewRenderAttempt,
+    elements: &mut impl ElementContextAccess<'app>,
+    draft: &WindowPublicationDraft,
+    current_placements: &HashMap<GlobalElementId, ViewPlacementBinding>,
+    current_key_identities: &HashMap<GlobalElementId, CanonicalElementKeyIdentity>,
+) -> Result<WindowLoweringProduct, AuthoringError>
+where
+    T: IntoElement,
+{
+    let elements = elements.elements();
+    let mut build = ViewBuildState::new_with_initial_root(
+        draft,
+        current_placements,
+        current_key_identities,
+        root,
+        attempt,
+    );
+    let mut lowered = Vec::new();
+    elements.framework_scope("fret-ui.window-root-content.v1", |elements| {
+        build.designate_initial_root(elements.root_id());
+        ElementLoweringCx::new(elements, &mut build).lower_current(value, &mut lowered);
+    });
+    debug_assert!(
+        build.active_cores.is_empty(),
+        "all View render cores must be consumed before lowering returns"
+    );
+    build.finish_initial_root();
+    if let Some(error) = build.error.take() {
+        return Err(error);
+    }
+    let interaction_targets = elements.take_interaction_target_catalog();
+    Ok(WindowLoweringProduct {
+        elements: lowered,
+        placements: build.candidate_placements,
+        interaction_targets,
+        attempts: build.attempts,
+        pending_handlers: build.pending_handlers,
+        pending_subscriptions: build.pending_subscriptions,
+        handler_advertisements: build.handler_advertisements,
+    })
+}
+
 /// Typed child accumulators for advanced [`super::ParentElement`] implementations.
 ///
 /// Component and primitive libraries normally name only [`children::Empty`] and
@@ -1358,4 +1553,326 @@ pub mod children {
     impl_static_tuple!(A, B, C, D, E, F);
     impl_static_tuple!(A, B, C, D, E, F, G);
     impl_static_tuple!(A, B, C, D, E, F, G, H);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fret_core::{Point, Px, Rect, Size};
+    use fret_runtime::Application;
+    use fret_runtime::resource::ScopeKey;
+
+    use crate::element::TextProps;
+    use crate::elements::{WindowElementState, global_root};
+
+    struct LabelView(&'static str);
+
+    impl View for LabelView {
+        fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            TextProps::new(self.0)
+        }
+    }
+
+    struct ParentView {
+        child: Entity<LabelView>,
+    }
+
+    impl View for ParentView {
+        fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            self.child.clone()
+        }
+    }
+
+    struct PlainValue;
+
+    impl IntoElement for PlainValue {
+        type Element = TextProps;
+
+        fn into_element(self) -> Self::Element {
+            TextProps::new("plain")
+        }
+    }
+
+    struct DuplicateRootOccurrence<V: View> {
+        root: Entity<V>,
+    }
+
+    impl<V: View> IntoElement for DuplicateRootOccurrence<V> {
+        type Element = Self;
+
+        fn into_element(self) -> Self::Element {
+            self
+        }
+    }
+
+    impl<V: View> Element for DuplicateRootOccurrence<V> {
+        fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, output: &mut ElementOutput<'_>) {
+            cx.lower_view(self.root.clone(), output);
+            cx.lower_view(self.root, output);
+        }
+    }
+
+    fn bounds() -> Rect {
+        Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        )
+    }
+
+    fn initial_root_harness(
+        key: u128,
+    ) -> (
+        Application,
+        fret_runtime::window_publication::WindowUiAuthority,
+        AppWindowId,
+        fret_runtime::resource::ScopeId,
+    ) {
+        let mut app = Application::new();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(ScopeKey::from_u128(key), "initial root lowering", None)
+            .unwrap();
+        let platform = AppWindowId::default();
+        app.bind_platform_window(platform, window).unwrap();
+        (app, authority, platform, window)
+    }
+
+    #[test]
+    fn initial_window_root_uses_the_exact_preissued_placement() {
+        let (mut app, authority, platform, window) = initial_root_harness(0x3444_8001);
+        let root = app.new_entity(LabelView("root")).unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let publication = draft.id();
+        let mut state = WindowElementState::default();
+        let mut elements = ElementContext::new_for_window_publication(
+            &mut app,
+            platform,
+            bounds(),
+            global_root(platform, "initial-root"),
+            "initial-root",
+            &mut state,
+        );
+
+        let (lowered, proof) = lower_initial_window_root_at(
+            &root,
+            &mut elements,
+            &draft,
+            &HashMap::new(),
+            &HashMap::new(),
+        )
+        .unwrap();
+
+        assert_eq!(lowered.attempts.len(), 1);
+        assert_eq!(lowered.placements.len(), 1);
+        let root_binding = lowered.placements.values().next().unwrap();
+        assert_eq!(root_binding.entity, root.id());
+        drop(elements);
+        assert!(matches!(
+            app.begin_initial_window_root_render(&draft, &root),
+            Err(WindowPublicationError::InitialRootAlreadyDesignated {
+                publication: duplicate,
+            }) if duplicate == publication
+        ));
+
+        let prepared = app
+            .prepare_window_publication(&authority, draft, lowered.attempts)
+            .unwrap();
+        let activation = unsafe { prepared.publish_code_free() };
+        let (_receipt, outcome) = activation.complete_initial_root(&root, proof).unwrap();
+        assert_eq!(
+            outcome,
+            fret_runtime::window_publication::WindowSubscriptionActivationOutcome::Activated
+        );
+    }
+
+    #[test]
+    fn nested_view_uses_an_ordinary_placement_below_the_initial_root() {
+        let (mut app, authority, platform, window) = initial_root_harness(0x3444_8002);
+        let child = app.new_entity(LabelView("child")).unwrap();
+        let root = app
+            .new_entity(ParentView {
+                child: child.clone(),
+            })
+            .unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let mut state = WindowElementState::default();
+        let mut elements = ElementContext::new_for_window_publication(
+            &mut app,
+            platform,
+            bounds(),
+            global_root(platform, "nested-initial-root"),
+            "nested-initial-root",
+            &mut state,
+        );
+
+        let (lowered, _proof) = lower_initial_window_root_at(
+            &root,
+            &mut elements,
+            &draft,
+            &HashMap::new(),
+            &HashMap::new(),
+        )
+        .unwrap();
+
+        assert_eq!(lowered.attempts.len(), 2);
+        let root_placement = lowered
+            .placements
+            .values()
+            .find(|binding| binding.entity == root.id())
+            .unwrap()
+            .placement;
+        let child_placement = lowered
+            .placements
+            .values()
+            .find(|binding| binding.entity == child.id())
+            .unwrap()
+            .placement;
+        assert_ne!(root_placement, child_placement);
+    }
+
+    #[test]
+    fn initial_root_lowering_rejects_a_mismatched_top_level_entity() {
+        let (mut app, authority, platform, window) = initial_root_harness(0x3444_8003);
+        let expected = app.new_entity(LabelView("expected")).unwrap();
+        let actual = app.new_entity(LabelView("actual")).unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let (_proof, attempt) = app
+            .begin_initial_window_root_render(&draft, &expected)
+            .unwrap();
+        let mut state = WindowElementState::default();
+        let mut elements = ElementContext::new_for_window_publication(
+            &mut app,
+            platform,
+            bounds(),
+            global_root(platform, "mismatched-initial-root"),
+            "mismatched-initial-root",
+            &mut state,
+        );
+
+        let error = match lower_window_root_with_initial_attempt_at(
+            actual.clone(),
+            expected.id(),
+            attempt,
+            &mut elements,
+            &draft,
+            &HashMap::new(),
+            &HashMap::new(),
+        ) {
+            Ok(_) => panic!("a mismatched initial root must be rejected"),
+            Err(error) => error,
+        };
+
+        assert!(matches!(
+            error,
+            AuthoringError::InitialWindowRootEntityMismatch {
+                expected: expected_id,
+                actual: actual_id,
+                ..
+            } if expected_id == expected.id() && actual_id == actual.id()
+        ));
+    }
+
+    #[test]
+    fn initial_root_lowering_rejects_a_missing_entity_occurrence() {
+        let (mut app, authority, platform, window) = initial_root_harness(0x3444_8004);
+        let expected = app.new_entity(LabelView("expected")).unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let (_proof, attempt) = app
+            .begin_initial_window_root_render(&draft, &expected)
+            .unwrap();
+        let mut state = WindowElementState::default();
+        let mut elements = ElementContext::new_for_window_publication(
+            &mut app,
+            platform,
+            bounds(),
+            global_root(platform, "missing-initial-root"),
+            "missing-initial-root",
+            &mut state,
+        );
+
+        let error = match lower_window_root_with_initial_attempt_at(
+            PlainValue,
+            expected.id(),
+            attempt,
+            &mut elements,
+            &draft,
+            &HashMap::new(),
+            &HashMap::new(),
+        ) {
+            Ok(_) => panic!("a missing initial root occurrence must be rejected"),
+            Err(error) => error,
+        };
+
+        assert!(matches!(
+            error,
+            AuthoringError::InitialWindowRootNotConsumed { entity }
+                if entity == expected.id()
+        ));
+    }
+
+    #[test]
+    fn initial_root_lowering_rejects_a_second_consumption_at_the_designated_occurrence() {
+        let (mut app, authority, platform, window) = initial_root_harness(0x3444_8005);
+        let root = app.new_entity(LabelView("duplicate")).unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let (_proof, attempt) = app.begin_initial_window_root_render(&draft, &root).unwrap();
+        let mut state = WindowElementState::default();
+        let mut elements = ElementContext::new_for_window_publication(
+            &mut app,
+            platform,
+            bounds(),
+            global_root(platform, "duplicate-initial-root"),
+            "duplicate-initial-root",
+            &mut state,
+        );
+
+        let error = match lower_window_root_with_initial_attempt_at(
+            DuplicateRootOccurrence { root: root.clone() },
+            root.id(),
+            attempt,
+            &mut elements,
+            &draft,
+            &HashMap::new(),
+            &HashMap::new(),
+        ) {
+            Ok(_) => panic!("an initial root attempt cannot be consumed twice"),
+            Err(error) => error,
+        };
+
+        assert!(matches!(
+            error,
+            AuthoringError::InitialWindowRootAlreadyConsumed { entity, .. }
+                if entity == root.id()
+        ));
+    }
+
+    #[test]
+    fn ordinary_window_root_lowering_does_not_designate_an_initial_root() {
+        let (mut app, authority, platform, window) = initial_root_harness(0x3444_8006);
+        let root = app.new_entity(LabelView("ordinary")).unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let mut state = WindowElementState::default();
+        let mut elements = ElementContext::new_for_window_publication(
+            &mut app,
+            platform,
+            bounds(),
+            global_root(platform, "ordinary-root"),
+            "ordinary-root",
+            &mut state,
+        );
+
+        let lowered = lower_window_root_at(
+            root.clone(),
+            &mut elements,
+            &draft,
+            &HashMap::new(),
+            &HashMap::new(),
+        )
+        .unwrap();
+
+        assert_eq!(lowered.attempts.len(), 1);
+        assert_eq!(lowered.placements.len(), 1);
+        drop(elements);
+        assert!(app.begin_initial_window_root_render(&draft, &root).is_ok());
+    }
 }

@@ -412,6 +412,43 @@ impl Application {
             .scope_for_platform_window(platform_window)
     }
 
+    /// Validate the exact platform/scope/head coordinate retained by a lifecycle retirement port.
+    ///
+    /// Unlike ordinary Window lookup, this owner-crate seam remains available after the lifecycle
+    /// has closed user dispatch for final exit. It performs no mutation and exposes no registry
+    /// handle that could be retained by application authors.
+    #[doc(hidden)]
+    pub fn validate_lifecycle_window_publication_coordinate(
+        &self,
+        authority: &WindowUiAuthority,
+        platform_window: AppWindowId,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> Result<(), WindowPublicationError> {
+        authority.validate(self)?;
+        if self.scope_kind(window)? != ScopeKind::Window {
+            return Err(ScopeError::KindMismatch {
+                scope: window,
+                expected: ScopeKind::Window,
+                actual: self.scope_kind(window)?,
+            }
+            .into());
+        }
+        let publications = self.runtime().window_publications.borrow();
+        let actual = publications.scope_for_platform_window(platform_window)?;
+        if actual != window {
+            return Err(WindowPublicationError::PlatformWindowBindingMismatch {
+                platform_window,
+                expected: window,
+                actual,
+            });
+        }
+        if publications.head(window) != Some(publication) {
+            return Err(WindowPublicationError::StalePublication { publication });
+        }
+        Ok(())
+    }
+
     #[doc(hidden)]
     pub fn platform_window_for_scope(
         &self,
