@@ -879,6 +879,21 @@ impl<T> Entity<T> {
     }
 }
 
+impl Entity<()> {
+    pub(crate) fn restore_initial_root_type<U>(
+        self,
+        expected: EntityId,
+    ) -> Result<Entity<U>, Self> {
+        if self.id() != expected {
+            return Err(self);
+        }
+        Ok(Entity {
+            lease: self.lease,
+            _type: PhantomData,
+        })
+    }
+}
+
 impl<T> Clone for Entity<T> {
     fn clone(&self) -> Self {
         Self {

@@ -1,4 +1,5 @@
 use std::cell::{Cell, RefCell, RefMut};
+use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
@@ -997,20 +998,48 @@ pub struct PreparedWindowPublication<'app, 'authority> {
     pub(super) active: bool,
 }
 
+/// Sealed witness that can restore one erased initial root to its exact typed handle.
+///
+/// The witness is minted only while converting the same typed root into an initial Window batch
+/// candidate. It stays on the synchronous UI preparation stack and is never retained by the
+/// runtime batch, lifecycle Window record, or a pending operation.
+#[doc(hidden)]
+#[must_use = "a rejected initial Window root must be restored through its exact witness"]
+pub struct InitialWindowRootReifier<R> {
+    entity: EntityId,
+    _type: PhantomData<fn() -> R>,
+}
+
+impl<R> InitialWindowRootReifier<R> {
+    fn new(root: &Entity<R>) -> Self {
+        Self {
+            entity: root.id(),
+            _type: PhantomData,
+        }
+    }
+
+    pub const fn id(&self) -> EntityId {
+        self.entity
+    }
+
+    pub fn restore(self, root: Entity<()>) -> Result<Entity<R>, Entity<()>> {
+        root.restore_initial_root_type(self.entity)
+    }
+}
+
 /// One inactive first-Window publication that no longer borrows `Application`.
 ///
 /// This type is intentionally runtime-private. It may participate only in one fresh-head startup
-/// batch and has no independent publish operation. The root stays typed and uniquely leased so a
-/// clean pre-commit abort can return the exact value through the lifecycle's existing reclaim
-/// protocol.
+/// batch and has no independent publish operation. The root handle is erased only after typed UI
+/// lowering has finished; an exact UI-owned witness restores it on clean pre-commit rejection.
 #[must_use = "the initial Window candidate must join one batch or be explicitly aborted"]
 #[cfg_attr(not(test), allow(dead_code))]
 #[doc(hidden)]
-pub struct PreparedInitialWindowPublication<R> {
+pub struct PreparedInitialWindowPublication {
     runtime: Rc<RuntimeInner>,
     id: WindowPublicationId,
     window: ScopeId,
-    root: Option<Entity<R>>,
+    root: Option<Entity<()>>,
     root_placement: ViewPlacementId,
     freshness: Vec<PreparedPlacementFreshness>,
     attempt_pins: Option<PreparedPinBatch>,
@@ -1046,34 +1075,34 @@ pub struct RejectedPreparedInitialWindowPublicationWithUiRetention<'app, 'author
 #[must_use = "reserve, commit, or explicitly abort the complete initial Window batch"]
 #[cfg_attr(not(test), allow(dead_code))]
 #[doc(hidden)]
-pub struct PreparedInitialWindowPublicationBatch<R> {
+pub struct PreparedInitialWindowPublicationBatch {
     runtime: Rc<RuntimeInner>,
-    members: Vec<PreparedInitialWindowPublication<R>>,
+    members: Vec<PreparedInitialWindowPublication>,
     active: bool,
 }
 
 #[must_use = "a rejected initial Window batch still owns every unpublished root"]
 #[cfg_attr(not(test), allow(dead_code))]
 #[doc(hidden)]
-pub struct RejectedInitialWindowPublicationBatch<R> {
+pub struct RejectedInitialWindowPublicationBatch {
     reason: Option<WindowPublicationError>,
     runtime: Option<Rc<RuntimeInner>>,
-    members: Vec<PreparedInitialWindowPublication<R>>,
+    members: Vec<PreparedInitialWindowPublication>,
 }
 
 /// Exclusive allocation-free head commit for one validated startup batch.
 #[must_use = "publish the reserved initial Window batch or let every candidate abort"]
 #[cfg_attr(not(test), allow(dead_code))]
 #[doc(hidden)]
-pub struct InitialWindowPublicationHeadBatchCommit<'runtime, 'authority, R> {
+pub struct InitialWindowPublicationHeadBatchCommit<'runtime, 'authority> {
     runtime: Weak<RuntimeInner>,
     _authority: &'authority WindowUiAuthority,
     store: Option<RefMut<'runtime, WindowPublicationStore>>,
     reservation: Option<ReservedFreshHeadBatch>,
     source_admission: Option<PreparedInitialWindowSubscriptionActivationBatch>,
-    batch: Option<PreparedInitialWindowPublicationBatch<R>>,
-    committed_members: Vec<CommittedInitialWindowPublicationMember<R>>,
-    accepted_members: Vec<AcceptedInitialWindowPublication<R>>,
+    batch: Option<PreparedInitialWindowPublicationBatch>,
+    committed_members: Vec<CommittedInitialWindowPublicationMember>,
+    accepted_members: Vec<AcceptedInitialWindowPublication>,
     owner_reap_deferral: Option<OwnedOwnerReapDeferralGuard>,
     active: bool,
 }
@@ -1086,24 +1115,24 @@ pub struct InitialWindowPublicationHeadBatchCommit<'runtime, 'authority, R> {
 #[must_use = "the committed initial Window batch outcome must enter lifecycle custody or recovery"]
 #[cfg_attr(not(test), allow(dead_code))]
 #[doc(hidden)]
-pub enum InitialWindowPublicationBatchCommitOutcome<R> {
-    Rejected(RejectedInitialWindowPublicationBatch<R>),
-    Accepted(AcceptedInitialWindowPublicationBatch<R>),
-    RecoveryRequired(CommittedInitialWindowPublicationBatch<R>),
+pub enum InitialWindowPublicationBatchCommitOutcome {
+    Rejected(RejectedInitialWindowPublicationBatch),
+    Accepted(AcceptedInitialWindowPublicationBatch),
+    RecoveryRequired(CommittedInitialWindowPublicationBatch),
 }
 
-struct CommittedInitialWindowPublicationMember<R> {
+struct CommittedInitialWindowPublicationMember {
     runtime: Weak<RuntimeInner>,
     publication: WindowPublicationId,
     window: ScopeId,
-    root: Option<Entity<R>>,
+    root: Option<Entity<()>>,
     root_placement: ViewPlacementId,
     freshness: Vec<PreparedPlacementFreshness>,
     attempt_pins: Option<PreparedPinBatch>,
     cleanup_barrier: Option<WindowPublicationCleanupBarrier>,
 }
 
-impl<R> Drop for CommittedInitialWindowPublicationMember<R> {
+impl Drop for CommittedInitialWindowPublicationMember {
     fn drop(&mut self) {
         if let Some(root) = self.root.take() {
             std::mem::forget(root);
@@ -1134,9 +1163,9 @@ impl<R> Drop for CommittedInitialWindowPublicationMember<R> {
 #[must_use = "move the committed initial Window roots into lifecycle recovery custody"]
 #[cfg_attr(not(test), allow(dead_code))]
 #[doc(hidden)]
-pub struct CommittedInitialWindowPublicationBatch<R> {
+pub struct CommittedInitialWindowPublicationBatch {
     runtime: Rc<RuntimeInner>,
-    members: Vec<AcceptedInitialWindowPublication<R>>,
+    members: Vec<AcceptedInitialWindowPublication>,
     source_admission: Option<PreparedInitialWindowSubscriptionActivationBatch>,
     armed: bool,
 }
@@ -1144,20 +1173,20 @@ pub struct CommittedInitialWindowPublicationBatch<R> {
 #[must_use = "the accepted initial Window root must move into lifecycle custody"]
 #[cfg_attr(not(test), allow(dead_code))]
 #[doc(hidden)]
-pub(crate) struct AcceptedInitialWindowPublication<R> {
+pub(crate) struct AcceptedInitialWindowPublication {
     runtime: Weak<RuntimeInner>,
     window: ScopeId,
     publication: WindowPublicationId,
-    root: Option<Entity<R>>,
+    root: Option<Entity<()>>,
     armed: bool,
 }
 
 #[must_use = "every accepted initial Window root must move into lifecycle custody"]
 #[cfg_attr(not(test), allow(dead_code))]
 #[doc(hidden)]
-pub struct AcceptedInitialWindowPublicationBatch<R> {
+pub struct AcceptedInitialWindowPublicationBatch {
     runtime: Rc<RuntimeInner>,
-    members: Vec<AcceptedInitialWindowPublication<R>>,
+    members: Vec<AcceptedInitialWindowPublication>,
     source_admission: Option<PreparedInitialWindowSubscriptionActivationBatch>,
     armed: bool,
 }
@@ -2868,7 +2897,10 @@ impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
         root: Entity<R>,
         root_placement: InitialWindowRootPlacement,
     ) -> Result<
-        PreparedInitialWindowPublication<R>,
+        (
+            PreparedInitialWindowPublication,
+            InitialWindowRootReifier<R>,
+        ),
         RejectedPreparedInitialWindowPublication<'app, 'authority, R>,
     > {
         let freshness = match self.initial_window_candidate_freshness(&root, &root_placement, false)
@@ -2893,19 +2925,23 @@ impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
         self.app.take();
         drop(std::mem::take(&mut self.handler_bindings));
         drop(self.external_ui_attribution.take());
-        Ok(PreparedInitialWindowPublication {
-            runtime,
-            id: self.id,
-            window: self.window,
-            root: Some(root),
-            root_placement: root_placement.placement_id(),
-            freshness,
-            attempt_pins: self.attempt_pins.take(),
-            cleanup_barrier: self.cleanup_barrier.take(),
-            external_ui_retention: None,
-            external_ui_retention_required: false,
-            active: true,
-        })
+        let reifier = InitialWindowRootReifier::new(&root);
+        Ok((
+            PreparedInitialWindowPublication {
+                runtime,
+                id: self.id,
+                window: self.window,
+                root: Some(root.erase()),
+                root_placement: root_placement.placement_id(),
+                freshness,
+                attempt_pins: self.attempt_pins.take(),
+                cleanup_barrier: self.cleanup_barrier.take(),
+                external_ui_retention: None,
+                external_ui_retention_required: false,
+                active: true,
+            },
+            reifier,
+        ))
     }
 
     fn initial_window_candidate_freshness<R>(
@@ -3001,7 +3037,7 @@ impl Drop for PreparedWindowPublication<'_, '_> {
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-impl<R> PreparedInitialWindowPublication<R> {
+impl PreparedInitialWindowPublication {
     pub const fn id(&self) -> WindowPublicationId {
         self.id
     }
@@ -3010,7 +3046,7 @@ impl<R> PreparedInitialWindowPublication<R> {
         self.window
     }
 
-    pub fn root(&self) -> &Entity<R> {
+    pub fn root(&self) -> &Entity<()> {
         self.root
             .as_ref()
             .expect("an active initial Window candidate retains its root Entity")
@@ -3056,7 +3092,7 @@ impl<R> PreparedInitialWindowPublication<R> {
         validate_initial_window_freshness(runtime, self.window, &self.freshness)
     }
 
-    fn into_committed_member(mut self) -> CommittedInitialWindowPublicationMember<R> {
+    fn into_committed_member(mut self) -> CommittedInitialWindowPublicationMember {
         if let Some(retention) = self.external_ui_retention.take() {
             retention.mark_published_after_batch_admission();
         }
@@ -3127,7 +3163,7 @@ impl<R> PreparedInitialWindowPublication<R> {
         self.abort_runtime_and_cleanup_without_reap()
     }
 
-    pub(crate) fn abort(mut self) -> Result<Entity<R>, WindowPublicationError> {
+    pub(crate) fn abort(mut self) -> Result<Entity<()>, WindowPublicationError> {
         let window = self.window;
         let reaper = self.runtime.defer_owner_reaping_owned(false);
         let clean = match self.abort_runtime_and_cleanup_without_reap() {
@@ -3318,7 +3354,7 @@ impl<R> Drop for RejectedPreparedInitialWindowPublication<'_, '_, R> {
     }
 }
 
-impl<R> Drop for PreparedInitialWindowPublication<R> {
+impl Drop for PreparedInitialWindowPublication {
     fn drop(&mut self) {
         if !self.active
             && self.root.is_none()
@@ -3350,15 +3386,15 @@ impl<R> Drop for PreparedInitialWindowPublication<R> {
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-impl<R> PreparedInitialWindowPublicationBatch<R> {
+impl PreparedInitialWindowPublicationBatch {
     // Rejection deliberately owns every linear candidate so the caller can recover the exact
     // author roots without allocating another error container on the rejection path.
     #[allow(clippy::result_large_err)]
     #[doc(hidden)]
     pub fn new(
-        first: PreparedInitialWindowPublication<R>,
-        mut remaining: Vec<PreparedInitialWindowPublication<R>>,
-    ) -> Result<Self, RejectedInitialWindowPublicationBatch<R>> {
+        first: PreparedInitialWindowPublication,
+        mut remaining: Vec<PreparedInitialWindowPublication>,
+    ) -> Result<Self, RejectedInitialWindowPublicationBatch> {
         let runtime = Rc::clone(&first.runtime);
         let mut members = Vec::with_capacity(remaining.len().saturating_add(1));
         members.push(first);
@@ -3391,12 +3427,12 @@ impl<R> PreparedInitialWindowPublicationBatch<R> {
     }
 
     #[doc(hidden)]
-    pub fn members(&self) -> &[PreparedInitialWindowPublication<R>] {
+    pub fn members(&self) -> &[PreparedInitialWindowPublication] {
         &self.members
     }
 
     #[doc(hidden)]
-    pub fn abort(mut self) -> Result<Vec<Entity<R>>, WindowPublicationError> {
+    pub fn abort(mut self) -> Result<Vec<Entity<()>>, WindowPublicationError> {
         self.active = false;
         abort_initial_window_members(&self.runtime, std::mem::take(&mut self.members))
     }
@@ -3406,7 +3442,7 @@ impl<R> PreparedInitialWindowPublicationBatch<R> {
     pub fn abort_after_unpublished_ui_cleanup<F>(
         mut self,
         mut cleanup: F,
-    ) -> Result<Vec<Entity<R>>, WindowPublicationError>
+    ) -> Result<Vec<Entity<()>>, WindowPublicationError>
     where
         F: FnMut(
             WindowPublicationId,
@@ -3434,8 +3470,8 @@ impl<R> PreparedInitialWindowPublicationBatch<R> {
         app: &'runtime Application,
         authority: &'authority WindowUiAuthority,
     ) -> Result<
-        InitialWindowPublicationHeadBatchCommit<'runtime, 'authority, R>,
-        RejectedInitialWindowPublicationBatch<R>,
+        InitialWindowPublicationHeadBatchCommit<'runtime, 'authority>,
+        RejectedInitialWindowPublicationBatch,
     > {
         let mut owner_reap_deferral = None;
         let mut source_admission = None;
@@ -3528,7 +3564,7 @@ impl<R> PreparedInitialWindowPublicationBatch<R> {
     }
 }
 
-impl<R> Drop for PreparedInitialWindowPublicationBatch<R> {
+impl Drop for PreparedInitialWindowPublicationBatch {
     fn drop(&mut self) {
         if !self.active || self.members.is_empty() {
             return;
@@ -3556,7 +3592,7 @@ impl<R> Drop for PreparedInitialWindowPublicationBatch<R> {
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-impl<R> RejectedInitialWindowPublicationBatch<R> {
+impl RejectedInitialWindowPublicationBatch {
     #[doc(hidden)]
     pub fn reason(&self) -> &WindowPublicationError {
         self.reason
@@ -3567,7 +3603,7 @@ impl<R> RejectedInitialWindowPublicationBatch<R> {
     #[doc(hidden)]
     pub fn abort(
         mut self,
-    ) -> Result<(WindowPublicationError, Vec<Entity<R>>), WindowPublicationError> {
+    ) -> Result<(WindowPublicationError, Vec<Entity<()>>), WindowPublicationError> {
         let reason = self
             .reason
             .take()
@@ -3590,7 +3626,7 @@ impl<R> RejectedInitialWindowPublicationBatch<R> {
     pub fn abort_after_unpublished_ui_cleanup<F>(
         mut self,
         mut cleanup: F,
-    ) -> Result<(WindowPublicationError, Vec<Entity<R>>), WindowPublicationError>
+    ) -> Result<(WindowPublicationError, Vec<Entity<()>>), WindowPublicationError>
     where
         F: FnMut(
             WindowPublicationId,
@@ -3610,7 +3646,7 @@ impl<R> RejectedInitialWindowPublicationBatch<R> {
     }
 }
 
-impl<R> Drop for RejectedInitialWindowPublicationBatch<R> {
+impl Drop for RejectedInitialWindowPublicationBatch {
     fn drop(&mut self) {
         if self.members.is_empty() {
             return;
@@ -3640,9 +3676,9 @@ impl<R> Drop for RejectedInitialWindowPublicationBatch<R> {
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-impl<R> InitialWindowPublicationHeadBatchCommit<'_, '_, R> {
+impl InitialWindowPublicationHeadBatchCommit<'_, '_> {
     #[doc(hidden)]
-    pub fn publish_and_accept(mut self) -> InitialWindowPublicationBatchCommitOutcome<R> {
+    pub fn publish_and_accept(mut self) -> InitialWindowPublicationBatchCommitOutcome {
         let batch = self
             .batch
             .as_ref()
@@ -3787,7 +3823,7 @@ impl<R> InitialWindowPublicationHeadBatchCommit<'_, '_, R> {
     }
 }
 
-impl<R> Drop for InitialWindowPublicationHeadBatchCommit<'_, '_, R> {
+impl Drop for InitialWindowPublicationHeadBatchCommit<'_, '_> {
     fn drop(&mut self) {
         if !self.active {
             return;
@@ -3816,8 +3852,8 @@ impl<R> Drop for InitialWindowPublicationHeadBatchCommit<'_, '_, R> {
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-impl<R> CommittedInitialWindowPublicationBatch<R> {
-    pub(crate) fn into_members(mut self) -> Vec<AcceptedInitialWindowPublication<R>> {
+impl CommittedInitialWindowPublicationBatch {
+    pub(crate) fn into_members(mut self) -> Vec<AcceptedInitialWindowPublication> {
         self.armed = false;
         if let Some(sources) = self.source_admission.take() {
             sources.abort();
@@ -3828,7 +3864,7 @@ impl<R> CommittedInitialWindowPublicationBatch<R> {
     pub(crate) fn into_lifecycle_parts(
         mut self,
     ) -> (
-        Vec<AcceptedInitialWindowPublication<R>>,
+        Vec<AcceptedInitialWindowPublication>,
         InitialWindowSourceActivationHandoff,
     ) {
         self.armed = false;
@@ -3845,7 +3881,7 @@ impl<R> CommittedInitialWindowPublicationBatch<R> {
     }
 }
 
-impl<R> Drop for CommittedInitialWindowPublicationBatch<R> {
+impl Drop for CommittedInitialWindowPublicationBatch {
     fn drop(&mut self) {
         if self.armed {
             self.runtime
@@ -3855,8 +3891,8 @@ impl<R> Drop for CommittedInitialWindowPublicationBatch<R> {
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-impl<R> AcceptedInitialWindowPublicationBatch<R> {
-    pub(crate) fn into_members(mut self) -> Vec<AcceptedInitialWindowPublication<R>> {
+impl AcceptedInitialWindowPublicationBatch {
+    pub(crate) fn into_members(mut self) -> Vec<AcceptedInitialWindowPublication> {
         self.armed = false;
         if let Some(sources) = self.source_admission.take() {
             sources.abort();
@@ -3867,7 +3903,7 @@ impl<R> AcceptedInitialWindowPublicationBatch<R> {
     pub(crate) fn into_lifecycle_parts(
         mut self,
     ) -> (
-        Vec<AcceptedInitialWindowPublication<R>>,
+        Vec<AcceptedInitialWindowPublication>,
         InitialWindowSourceActivationHandoff,
     ) {
         self.armed = false;
@@ -3885,8 +3921,19 @@ impl<R> AcceptedInitialWindowPublicationBatch<R> {
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-impl<R> AcceptedInitialWindowPublication<R> {
-    pub(crate) fn into_parts(mut self) -> (ScopeId, WindowPublicationId, Entity<R>) {
+impl AcceptedInitialWindowPublication {
+    pub(crate) const fn window_scope(&self) -> ScopeId {
+        self.window
+    }
+
+    pub(crate) fn root_id(&self) -> EntityId {
+        self.root
+            .as_ref()
+            .expect("an accepted initial Window member retains its root Entity")
+            .id()
+    }
+
+    pub(crate) fn into_parts(mut self) -> (ScopeId, WindowPublicationId, Entity<()>) {
         self.armed = false;
         (
             self.window,
@@ -3898,7 +3945,7 @@ impl<R> AcceptedInitialWindowPublication<R> {
     }
 }
 
-impl<R> Drop for AcceptedInitialWindowPublication<R> {
+impl Drop for AcceptedInitialWindowPublication {
     fn drop(&mut self) {
         if !self.armed {
             return;
@@ -3913,7 +3960,7 @@ impl<R> Drop for AcceptedInitialWindowPublication<R> {
     }
 }
 
-impl<R> Drop for AcceptedInitialWindowPublicationBatch<R> {
+impl Drop for AcceptedInitialWindowPublicationBatch {
     fn drop(&mut self) {
         if !self.armed {
             return;
@@ -3924,10 +3971,10 @@ impl<R> Drop for AcceptedInitialWindowPublicationBatch<R> {
     }
 }
 
-fn abort_initial_window_members<R>(
+fn abort_initial_window_members(
     runtime: &Rc<RuntimeInner>,
-    mut members: Vec<PreparedInitialWindowPublication<R>>,
-) -> Result<Vec<Entity<R>>, WindowPublicationError> {
+    mut members: Vec<PreparedInitialWindowPublication>,
+) -> Result<Vec<Entity<()>>, WindowPublicationError> {
     let first_window = members
         .first()
         .map(|member| member.window)
@@ -3956,9 +4003,9 @@ fn abort_initial_window_members<R>(
     Ok(take_initial_window_member_roots(members))
 }
 
-fn abort_foreign_initial_window_members<R>(
-    members: Vec<PreparedInitialWindowPublication<R>>,
-) -> Result<Vec<Entity<R>>, WindowPublicationError> {
+fn abort_foreign_initial_window_members(
+    members: Vec<PreparedInitialWindowPublication>,
+) -> Result<Vec<Entity<()>>, WindowPublicationError> {
     let mut roots = Vec::with_capacity(members.len());
     for member in members.into_iter().rev() {
         match member.abort() {
@@ -3975,8 +4022,8 @@ fn abort_foreign_initial_window_members<R>(
     Ok(roots)
 }
 
-fn cleanup_initial_window_members_without_reap<R>(
-    members: &mut [PreparedInitialWindowPublication<R>],
+fn cleanup_initial_window_members_without_reap(
+    members: &mut [PreparedInitialWindowPublication],
 ) -> Result<bool, ()> {
     let mut clean = true;
     let mut failed = false;
@@ -3989,7 +4036,7 @@ fn cleanup_initial_window_members_without_reap<R>(
     if failed { Err(()) } else { Ok(clean) }
 }
 
-fn forget_initial_window_member_roots<R>(members: &mut [PreparedInitialWindowPublication<R>]) {
+fn forget_initial_window_member_roots(members: &mut [PreparedInitialWindowPublication]) {
     for member in members {
         if let Some(root) = member.root.take() {
             std::mem::forget(root);
@@ -3997,9 +4044,9 @@ fn forget_initial_window_member_roots<R>(members: &mut [PreparedInitialWindowPub
     }
 }
 
-fn take_initial_window_member_roots<R>(
-    mut members: Vec<PreparedInitialWindowPublication<R>>,
-) -> Vec<Entity<R>> {
+fn take_initial_window_member_roots(
+    mut members: Vec<PreparedInitialWindowPublication>,
+) -> Vec<Entity<()>> {
     let mut roots = Vec::with_capacity(members.len());
     for member in &mut members {
         roots.push(
@@ -4012,8 +4059,8 @@ fn take_initial_window_member_roots<R>(
     roots
 }
 
-fn fail_closed_initial_window_members_without_reap<R>(
-    members: &mut [PreparedInitialWindowPublication<R>],
+fn fail_closed_initial_window_members_without_reap(
+    members: &mut [PreparedInitialWindowPublication],
 ) -> Result<bool, ()> {
     forget_initial_window_member_roots(members);
     cleanup_initial_window_members_without_reap(members)
@@ -4029,8 +4076,8 @@ fn drop_initial_window_cleanup_field<T>(value: Option<T>) -> bool {
     }
 }
 
-fn release_committed_initial_window_cleanup_without_reap<R>(
-    members: &mut [CommittedInitialWindowPublicationMember<R>],
+fn release_committed_initial_window_cleanup_without_reap(
+    members: &mut [CommittedInitialWindowPublicationMember],
 ) -> bool {
     let mut clean = true;
     for member in members.iter_mut() {
@@ -4042,8 +4089,8 @@ fn release_committed_initial_window_cleanup_without_reap<R>(
     clean
 }
 
-fn fail_closed_committed_initial_window_members_without_reap<R>(
-    members: &mut Vec<CommittedInitialWindowPublicationMember<R>>,
+fn fail_closed_committed_initial_window_members_without_reap(
+    members: &mut Vec<CommittedInitialWindowPublicationMember>,
 ) {
     for member in members.iter_mut() {
         if let Some(root) = member.root.take() {
@@ -4131,7 +4178,10 @@ impl<'app, 'authority> PreparedWindowPublicationWithUiRetention<'app, 'authority
         root: Entity<R>,
         root_placement: InitialWindowRootPlacement,
     ) -> Result<
-        PreparedInitialWindowPublication<R>,
+        (
+            PreparedInitialWindowPublication,
+            InitialWindowRootReifier<R>,
+        ),
         RejectedPreparedInitialWindowPublicationWithUiRetention<'app, 'authority, R>,
     > {
         if !self.retention.can_mark_published() {
@@ -4175,19 +4225,23 @@ impl<'app, 'authority> PreparedWindowPublicationWithUiRetention<'app, 'authority
         prepared.app.take();
         drop(std::mem::take(&mut prepared.handler_bindings));
         drop(prepared.external_ui_attribution.take());
-        Ok(PreparedInitialWindowPublication {
-            runtime,
-            id: prepared.id,
-            window: prepared.window,
-            root: Some(root),
-            root_placement: root_placement.placement_id(),
-            freshness,
-            attempt_pins: prepared.attempt_pins.take(),
-            cleanup_barrier: prepared.cleanup_barrier.take(),
-            external_ui_retention: Some(Rc::clone(&self.retention)),
-            external_ui_retention_required: true,
-            active: true,
-        })
+        let reifier = InitialWindowRootReifier::new(&root);
+        Ok((
+            PreparedInitialWindowPublication {
+                runtime,
+                id: prepared.id,
+                window: prepared.window,
+                root: Some(root.erase()),
+                root_placement: root_placement.placement_id(),
+                freshness,
+                attempt_pins: prepared.attempt_pins.take(),
+                cleanup_barrier: prepared.cleanup_barrier.take(),
+                external_ui_retention: Some(Rc::clone(&self.retention)),
+                external_ui_retention_required: true,
+                active: true,
+            },
+            reifier,
+        ))
     }
 
     /// Performs the sole visibility operation after validating the linear retention receipt.

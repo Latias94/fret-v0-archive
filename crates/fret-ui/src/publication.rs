@@ -11,10 +11,11 @@ use fret_runtime::restart::UiWindowExecutionPhase;
 use fret_runtime::window_publication::{
     AcceptedInitialWindowPublicationBatch, CommittedInitialWindowPublicationBatch,
     ExtensionWindowUiRetiredProduct, ExtensionWindowUiRetirementFinish,
-    InitialWindowPublicationBatchCommitOutcome, InitialWindowRootPlacement, PendingWindowHandler,
-    PendingWindowSubscription, PreparedInitialWindowPublication,
-    PreparedInitialWindowPublicationBatch, RejectedInitialWindowPublicationBatch,
-    SealedViewRenderAttempt, UnpublishedWindowUiCleanupFinish, UnpublishedWindowUiCleanupProof,
+    InitialWindowPublicationBatchCommitOutcome, InitialWindowRootPlacement,
+    InitialWindowRootReifier, PendingWindowHandler, PendingWindowSubscription,
+    PreparedInitialWindowPublication, PreparedInitialWindowPublicationBatch,
+    RejectedInitialWindowPublicationBatch, SealedViewRenderAttempt,
+    UnpublishedWindowUiCleanupFinish, UnpublishedWindowUiCleanupProof,
     UnpublishedWindowUiCleanupRequest, WindowPublicationDraft, WindowPublicationError,
     WindowPublicationFrameScope, WindowPublicationId, WindowPublicationPostCommit,
     WindowPublicationRetirementRequest, WindowPublicationSiblingCleanupGuard,
@@ -1011,8 +1012,8 @@ pub enum InitialWindowUiBatchOutcome<V: View> {
         member: Option<usize>,
         error: AuthoringError,
     },
-    Accepted(AcceptedInitialWindowPublicationBatch<V>),
-    RecoveryRequired(CommittedInitialWindowPublicationBatch<V>),
+    Accepted(AcceptedInitialWindowPublicationBatch),
+    RecoveryRequired(CommittedInitialWindowPublicationBatch),
 }
 
 /// Exact lifecycle receipt and UI-owned outcome for one initial Window batch.
@@ -1128,7 +1129,8 @@ impl<V: View> Drop for FailClosedInitialWindowUiRoots<V> {
 }
 
 struct PreparedInitialWindowUiMember<V: View> {
-    runtime: Option<PreparedInitialWindowPublication<V>>,
+    runtime: Option<PreparedInitialWindowPublication>,
+    root_reifier: Option<InitialWindowRootReifier<V>>,
     product: Option<WindowUiPublication>,
     cleanup_reporter: Option<WindowPublicationSiblingCleanupReporter>,
     frame_scope: Option<WindowPublicationFrameScope>,
@@ -1152,7 +1154,8 @@ impl<V: View> PreparedInitialWindowUiMember<V> {
     fn into_parts(
         mut self,
     ) -> (
-        PreparedInitialWindowPublication<V>,
+        PreparedInitialWindowPublication,
+        InitialWindowRootReifier<V>,
         WindowUiPublication,
         WindowPublicationSiblingCleanupReporter,
     ) {
@@ -1161,6 +1164,9 @@ impl<V: View> PreparedInitialWindowUiMember<V> {
             self.runtime
                 .take()
                 .expect("a prepared initial Window sibling retains its runtime candidate"),
+            self.root_reifier
+                .take()
+                .expect("a prepared initial Window sibling retains its exact root reifier"),
             self.product
                 .take()
                 .expect("a prepared initial Window sibling retains its unpublished UI product"),
@@ -1341,28 +1347,62 @@ where
 
 fn split_initial_window_ui_members<V>(
     members: Vec<PreparedInitialWindowUiMember<V>>,
-    runtime_members: &mut Vec<PreparedInitialWindowPublication<V>>,
+    runtime_members: &mut Vec<PreparedInitialWindowPublication>,
+    root_reifiers: &mut Vec<InitialWindowRootReifier<V>>,
     products: &mut InitialWindowUiProductLedger,
 ) where
     V: View,
 {
     for member in members {
         let publication = member.publication();
-        let (runtime, product, reporter) = member.into_parts();
+        let (runtime, root_reifier, product, reporter) = member.into_parts();
         runtime_members.push(runtime);
+        root_reifiers.push(root_reifier);
         products.insert(publication, product, reporter);
     }
 }
 
+fn restore_initial_window_ui_roots<V>(
+    roots: Vec<Entity<()>>,
+    root_reifiers: Vec<InitialWindowRootReifier<V>>,
+) -> Result<Vec<Entity<V>>, WindowPublicationError>
+where
+    V: View,
+{
+    let exact = roots.len() == root_reifiers.len()
+        && roots
+            .iter()
+            .zip(&root_reifiers)
+            .all(|(root, reifier)| root.id() == reifier.id());
+    if !exact {
+        for root in roots {
+            std::mem::forget(root);
+        }
+        return Err(WindowPublicationError::FreshWindowPublicationBatchMismatch);
+    }
+
+    Ok(roots
+        .into_iter()
+        .zip(root_reifiers)
+        .map(|(root, reifier)| {
+            reifier.restore(root).unwrap_or_else(|root| {
+                std::mem::forget(root);
+                unreachable!("prevalidated initial Window root identity changed")
+            })
+        })
+        .collect())
+}
+
 fn abort_rejected_initial_window_ui_batch<V>(
-    rejected: RejectedInitialWindowPublicationBatch<V>,
+    rejected: RejectedInitialWindowPublicationBatch,
+    root_reifiers: Vec<InitialWindowRootReifier<V>>,
     products: &mut InitialWindowUiProductLedger,
     installed: Option<&mut HashMap<WindowPublicationId, WindowUiPublication>>,
 ) -> Result<(WindowPublicationError, Vec<Entity<V>>), WindowPublicationError>
 where
     V: View,
 {
-    match installed {
+    let (error, roots) = match installed {
         Some(publications) => {
             rejected.abort_after_unpublished_ui_cleanup(|publication, request| {
                 products.cleanup_unpublished(Some(&mut *publications), publication, request)
@@ -1371,7 +1411,11 @@ where
         None => rejected.abort_after_unpublished_ui_cleanup(|publication, request| {
             products.cleanup_unpublished(None, publication, request)
         }),
-    }
+    }?;
+    Ok((
+        error,
+        restore_initial_window_ui_roots(roots, root_reifiers)?,
+    ))
 }
 
 fn abort_prepared_initial_window_ui_members<V>(
@@ -1386,14 +1430,19 @@ where
     }
     finish_initial_window_ui_frames(&mut members)?;
     let mut runtime_members = Vec::with_capacity(members.len());
-    split_initial_window_ui_members(members, &mut runtime_members, products);
+    let mut root_reifiers = Vec::with_capacity(members.len());
+    split_initial_window_ui_members(members, &mut runtime_members, &mut root_reifiers, products);
     let first = runtime_members.remove(0);
     match PreparedInitialWindowPublicationBatch::new(first, runtime_members) {
-        Ok(batch) => batch.abort_after_unpublished_ui_cleanup(|publication, request| {
-            products.cleanup_unpublished(None, publication, request)
-        }),
+        Ok(batch) => restore_initial_window_ui_roots(
+            batch.abort_after_unpublished_ui_cleanup(|publication, request| {
+                products.cleanup_unpublished(None, publication, request)
+            })?,
+            root_reifiers,
+        ),
         Err(rejected) => {
-            abort_rejected_initial_window_ui_batch(rejected, products, None).map(|(_, roots)| roots)
+            abort_rejected_initial_window_ui_batch(rejected, root_reifiers, products, None)
+                .map(|(_, roots)| roots)
         }
     }
 }
@@ -1737,7 +1786,7 @@ where
             let publication = runtime.id();
             // SAFETY: `product` owns the exact retention receipt and remains reachable only from
             // this stack-owned startup transaction until every sibling is installed together.
-            let runtime = match unsafe {
+            let (runtime, root_reifier) = match unsafe {
                 runtime.into_retained_initial_window_batch_candidate(
                     root.take()
                         .expect("an initial Window sibling root is transferred exactly once"),
@@ -1759,17 +1808,20 @@ where
                     return Err(reason.into());
                 }
             };
-            Ok::<_, AuthoringError>((runtime, product, recovery_reporter))
+            Ok::<_, AuthoringError>((runtime, root_reifier, product, recovery_reporter))
         })()
     }));
 
     match preparation {
-        Ok(Ok((runtime, product, cleanup_reporter))) => Ok(PreparedInitialWindowUiMember {
-            runtime: Some(runtime),
-            product: Some(product),
-            cleanup_reporter: Some(cleanup_reporter),
-            frame_scope,
-        }),
+        Ok(Ok((runtime, root_reifier, product, cleanup_reporter))) => {
+            Ok(PreparedInitialWindowUiMember {
+                runtime: Some(runtime),
+                root_reifier: Some(root_reifier),
+                product: Some(product),
+                cleanup_reporter: Some(cleanup_reporter),
+                frame_scope,
+            })
+        }
         Ok(Err(error)) => {
             let error = match frame_scope
                 .take()
@@ -2204,21 +2256,46 @@ where
             error: AuthoringError::PublicationCapacity,
         };
     }
-    split_initial_window_ui_members(prepared, &mut runtime_members, &mut products);
+    let mut root_reifiers = Vec::new();
+    if root_reifiers.try_reserve_exact(count).is_err() {
+        let roots = match abort_prepared_initial_window_ui_members(prepared, &mut products) {
+            Ok(roots) => roots,
+            Err(cleanup_error) => {
+                return InitialWindowUiBatchOutcome::PrecommitRecoveryRequired {
+                    member: None,
+                    error: cleanup_error.into(),
+                };
+            }
+        };
+        return InitialWindowUiBatchOutcome::Rejected {
+            roots,
+            error: AuthoringError::PublicationCapacity,
+        };
+    }
+    split_initial_window_ui_members(
+        prepared,
+        &mut runtime_members,
+        &mut root_reifiers,
+        &mut products,
+    );
     let first = runtime_members.remove(0);
     let batch = match PreparedInitialWindowPublicationBatch::new(first, runtime_members) {
         Ok(batch) => batch,
         Err(rejected) => {
-            let (error, roots) =
-                match abort_rejected_initial_window_ui_batch(rejected, &mut products, None) {
-                    Ok(rejected) => rejected,
-                    Err(cleanup_error) => {
-                        return InitialWindowUiBatchOutcome::PrecommitRecoveryRequired {
-                            member: None,
-                            error: cleanup_error.into(),
-                        };
-                    }
-                };
+            let (error, roots) = match abort_rejected_initial_window_ui_batch(
+                rejected,
+                root_reifiers,
+                &mut products,
+                None,
+            ) {
+                Ok(rejected) => rejected,
+                Err(cleanup_error) => {
+                    return InitialWindowUiBatchOutcome::PrecommitRecoveryRequired {
+                        member: None,
+                        error: cleanup_error.into(),
+                    };
+                }
+            };
             products.disarm();
             return InitialWindowUiBatchOutcome::Rejected {
                 roots,
@@ -2229,16 +2306,20 @@ where
     let commit = match batch.reserve_head_commit(app, authority) {
         Ok(commit) => commit,
         Err(rejected) => {
-            let (error, roots) =
-                match abort_rejected_initial_window_ui_batch(rejected, &mut products, None) {
-                    Ok(rejected) => rejected,
-                    Err(cleanup_error) => {
-                        return InitialWindowUiBatchOutcome::PrecommitRecoveryRequired {
-                            member: None,
-                            error: cleanup_error.into(),
-                        };
-                    }
-                };
+            let (error, roots) = match abort_rejected_initial_window_ui_batch(
+                rejected,
+                root_reifiers,
+                &mut products,
+                None,
+            ) {
+                Ok(rejected) => rejected,
+                Err(cleanup_error) => {
+                    return InitialWindowUiBatchOutcome::PrecommitRecoveryRequired {
+                        member: None,
+                        error: cleanup_error.into(),
+                    };
+                }
+            };
             products.disarm();
             return InitialWindowUiBatchOutcome::Rejected {
                 roots,
@@ -2253,6 +2334,7 @@ where
         InitialWindowPublicationBatchCommitOutcome::Rejected(rejected) => {
             let (error, roots) = match abort_rejected_initial_window_ui_batch(
                 rejected,
+                root_reifiers,
                 &mut products,
                 Some(publications),
             ) {

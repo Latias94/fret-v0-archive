@@ -460,11 +460,11 @@ enum LifecycleInitialWindowBatchPublishDisposition<R> {
     },
     Accepted {
         receipt: LifecycleInitialWindowBatchPublishReceipt,
-        batch: AcceptedInitialWindowPublicationBatch<R>,
+        batch: AcceptedInitialWindowPublicationBatch,
     },
     RecoveryRequired {
         receipt: LifecycleInitialWindowBatchPublishReceipt,
-        batch: CommittedInitialWindowPublicationBatch<R>,
+        batch: CommittedInitialWindowPublicationBatch,
     },
 }
 
@@ -503,7 +503,7 @@ impl<R> LifecycleInitialWindowBatchPublishOutcome<R> {
 
     fn accepted(
         receipt: LifecycleInitialWindowBatchPublishReceipt,
-        batch: AcceptedInitialWindowPublicationBatch<R>,
+        batch: AcceptedInitialWindowPublicationBatch,
     ) -> Self {
         Self {
             disposition: Some(LifecycleInitialWindowBatchPublishDisposition::Accepted {
@@ -515,7 +515,7 @@ impl<R> LifecycleInitialWindowBatchPublishOutcome<R> {
 
     fn recovery_required(
         receipt: LifecycleInitialWindowBatchPublishReceipt,
-        batch: CommittedInitialWindowPublicationBatch<R>,
+        batch: CommittedInitialWindowPublicationBatch,
     ) -> Self {
         Self {
             disposition: Some(
@@ -561,7 +561,7 @@ impl<R> LifecycleInitialWindowBatchPublishOutcome<R> {
     #[doc(hidden)]
     pub unsafe fn accepted_unchecked(
         receipt: LifecycleInitialWindowBatchPublishReceipt,
-        batch: AcceptedInitialWindowPublicationBatch<R>,
+        batch: AcceptedInitialWindowPublicationBatch,
     ) -> Self {
         Self::accepted(receipt, batch)
     }
@@ -574,7 +574,7 @@ impl<R> LifecycleInitialWindowBatchPublishOutcome<R> {
     #[doc(hidden)]
     pub unsafe fn recovery_required_unchecked(
         receipt: LifecycleInitialWindowBatchPublishReceipt,
-        batch: CommittedInitialWindowPublicationBatch<R>,
+        batch: CommittedInitialWindowPublicationBatch,
     ) -> Self {
         Self::recovery_required(receipt, batch)
     }
@@ -867,7 +867,7 @@ struct InitialWindowLifecycleMembershipMember {
 
 struct InitialWindowBatchInstallation<R> {
     values: Vec<Option<R>>,
-    accepted: Vec<AcceptedInitialWindowPublication<R>>,
+    accepted: Vec<AcceptedInitialWindowPublication>,
     source_activation: InitialWindowSourceActivationHandoff,
     committed_recovery: bool,
     committed_windows: Vec<LifecycleWindowId>,
@@ -3603,42 +3603,38 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             );
         }
 
-        for (index, accepted) in accepted.into_iter().enumerate() {
-            let (window, publication, root) = accepted.into_parts();
-            let member = &mut staged[index];
-            if member.id.scope != window
+        let mismatched_member = accepted.iter().enumerate().find_map(|(index, accepted)| {
+            let member = &staged[index];
+            (member.id.scope != accepted.window_scope()
                 || member.root.is_some()
-                || member.expected_root != Some(root.id())
-            {
+                || member.expected_root != Some(accepted.root_id()))
+            .then_some(member.index)
+        });
+        if let Some(member_index) = mismatched_member {
+            for accepted in accepted {
+                let (_, _, root) = accepted.into_parts();
                 std::mem::forget(root);
-                let member_index = member.index;
-                self.app
-                    .as_ref()
-                    .expect("an active lifecycle retains its Application")
-                    .request_ui_placement_work_restart_no_unwind();
-                return self.retain_panicked_initial_window_batch_with_error(
-                    staged,
-                    values,
-                    LifecycleInitialWindowBatchOpenError::new(
-                        Some(member_index),
-                        LifecycleWindowOpenError::Protocol(
-                            LifecycleProtocolError::InitialWindowBatchMemberMismatch,
-                        ),
-                    ),
-                );
             }
-            member.publication = Some(publication);
-            member.root = Some(root);
+            self.app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .request_ui_placement_work_restart_no_unwind();
+            return self.retain_panicked_initial_window_batch_with_error(
+                staged,
+                values,
+                LifecycleInitialWindowBatchOpenError::new(
+                    Some(member_index),
+                    LifecycleWindowOpenError::Protocol(
+                        LifecycleProtocolError::InitialWindowBatchMemberMismatch,
+                    ),
+                ),
+            );
         }
 
-        for member in &mut staged {
-            let publication = member
-                .publication
-                .expect("a validated committed member retains its publication");
-            let root = member
-                .root
-                .take()
-                .expect("a validated committed member retains its root");
+        for (member, accepted) in staged.iter_mut().zip(accepted) {
+            let (window, publication, root) = accepted.into_parts();
+            debug_assert_eq!(member.id.scope, window);
+            member.publication = Some(publication);
             membership_members.push(InitialWindowLifecycleMembershipMember {
                 window: member.id,
                 publication,
@@ -3655,7 +3651,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                         .target
                         .take()
                         .expect("a committed staged Window retains its target"),
-                    root: Some(root.erase()),
+                    root: Some(root),
                     root_owner: Some(member.root_owner),
                     runtime_retired: false,
                     retirement: None,
@@ -6793,6 +6789,7 @@ mod tests {
         cx: &mut LifecycleInitialWindowBatchPublishCx<'_, FakePort, T>,
     ) -> LifecycleInitialWindowBatchPublishOutcome<T> {
         let mut candidates = Vec::with_capacity(cx.len());
+        let mut reifiers = Vec::with_capacity(cx.len());
         for index in 0..cx.len() {
             let id = cx
                 .window(index)
@@ -6818,7 +6815,9 @@ mod tests {
                         })
                 }
             };
+            let (candidate, reifier) = candidate;
             candidates.push(candidate);
+            reifiers.push(reifier);
         }
         let first = candidates.remove(0);
         let batch = PreparedInitialWindowPublicationBatch::new(first, candidates)
@@ -6847,6 +6846,15 @@ mod tests {
                         .abort()
                         .unwrap_or_else(|error| panic!("initial batch abort failed: {error}"));
                     let _ = error;
+                    let roots = roots
+                        .into_iter()
+                        .zip(reifiers)
+                        .map(|(root, reifier)| {
+                            reifier.restore(root).unwrap_or_else(|_| {
+                                panic!("the exact fake root reifier must match")
+                            })
+                        })
+                        .collect();
                     LifecycleInitialWindowBatchPublishOutcome::precommit_rejected(
                         receipt,
                         roots,
@@ -7090,7 +7098,7 @@ mod tests {
                 vec![foreign_attempt.seal()],
             )
             .unwrap();
-        let foreign_candidate = unsafe {
+        let (foreign_candidate, _foreign_reifier) = unsafe {
             foreign_prepared
                 .into_initial_window_batch_candidate(foreign_root, foreign_root_placement)
                 .unwrap_or_else(|_| panic!("the foreign candidate must enter its initial batch"))

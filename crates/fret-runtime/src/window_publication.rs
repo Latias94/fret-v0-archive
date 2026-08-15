@@ -45,7 +45,7 @@ pub use transaction::{
     AcceptedInitialWindowPublicationBatch, ActivatedExtensionWindowPublicationBatch,
     CommittedExtensionWindowPublicationBatch, CommittedInitialWindowPublicationBatch,
     ExtensionWindowPublicationHeadBatchCommit, InitialWindowPublicationBatchCommitOutcome,
-    InitialWindowPublicationHeadBatchCommit, InitialWindowRootPlacement,
+    InitialWindowPublicationHeadBatchCommit, InitialWindowRootPlacement, InitialWindowRootReifier,
     KernelReadyNoProofExtensionWindowPublicationBatch, PreparedExtensionWindowPublication,
     PreparedExtensionWindowPublicationBatchAdmission,
     PreparedExtensionWindowPublicationWithUiRetention, PreparedInitialWindowPublication,

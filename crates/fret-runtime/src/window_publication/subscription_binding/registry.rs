@@ -2967,8 +2967,8 @@ mod initial_startup_tests {
         PreparedInitialWindowPublication, PreparedInitialWindowPublicationBatch,
     };
     use crate::window_publication::{
-        UnpublishedWindowUiCleanupFinish, WindowPublicationId, WindowSubscriptionKey,
-        WindowUiAuthority, WindowUiRetention,
+        InitialWindowRootReifier, UnpublishedWindowUiCleanupFinish, WindowPublicationId,
+        WindowSubscriptionKey, WindowUiAuthority, WindowUiRetention,
     };
 
     const INITIAL_SOURCE_KIND: SourceKindId = SourceKindId::from_u128(0x5354_4152_5455_5001);
@@ -3083,8 +3083,25 @@ mod initial_startup_tests {
     struct PreparedInitialSourceCandidate {
         publication: WindowPublicationId,
         window: ScopeId,
-        candidate: PreparedInitialWindowPublication<u64>,
+        candidate: PreparedInitialWindowPublication,
+        reifier: InitialWindowRootReifier<u64>,
         retention: WindowUiRetention,
+    }
+
+    fn restore_candidate_roots(
+        roots: Vec<Entity<()>>,
+        reifiers: Vec<InitialWindowRootReifier<u64>>,
+    ) -> Vec<Entity<u64>> {
+        assert_eq!(roots.len(), reifiers.len());
+        roots
+            .into_iter()
+            .zip(reifiers)
+            .map(|(root, reifier)| {
+                reifier
+                    .restore(root)
+                    .unwrap_or_else(|_| panic!("the exact initial source root reifier must match"))
+            })
+            .collect()
     }
 
     fn window(app: &mut Application, raw: u64) -> ScopeId {
@@ -3163,7 +3180,7 @@ mod initial_startup_tests {
             .expect("the synthetic sibling must register retention");
         // SAFETY: the synthetic sibling consists only of the exact retention receipt returned
         // above, which remains owned by this test candidate until cleanup.
-        let candidate = unsafe {
+        let (candidate, reifier) = unsafe {
             prepared
                 .into_retained_initial_window_batch_candidate(root, root_placement)
                 .unwrap_or_else(|rejected| {
@@ -3177,12 +3194,14 @@ mod initial_startup_tests {
             publication,
             window,
             candidate,
+            reifier,
             retention,
         }
     }
 
     fn abort_candidates(candidates: Vec<PreparedInitialSourceCandidate>) -> Vec<Entity<u64>> {
         let mut members = Vec::with_capacity(candidates.len());
+        let mut reifiers = Vec::with_capacity(candidates.len());
         for mut candidate in candidates {
             let request = candidate
                 .candidate
@@ -3206,15 +3225,17 @@ mod initial_startup_tests {
                 .candidate
                 .accept_unpublished_ui_cleanup(proof)
                 .expect("the exact cleanup proof must match the candidate");
+            reifiers.push(candidate.reifier);
             members.push(candidate.candidate);
         }
         let first = members.remove(0);
-        PreparedInitialWindowPublicationBatch::new(first, members)
+        let roots = PreparedInitialWindowPublicationBatch::new(first, members)
             .unwrap_or_else(|rejected| {
                 panic!("the cleanup batch must validate: {}", rejected.reason())
             })
             .abort()
-            .expect("the unpublished runtime candidates must abort cleanly")
+            .expect("the unpublished runtime candidates must abort cleanly");
+        restore_candidate_roots(roots, reifiers)
     }
 
     fn commit_candidates(
@@ -3227,9 +3248,11 @@ mod initial_startup_tests {
         InitialWindowSourceActivationHandoff,
     ) {
         let mut members = Vec::with_capacity(candidates.len());
+        let mut reifiers = Vec::with_capacity(candidates.len());
         let mut retentions = Vec::with_capacity(candidates.len());
         for candidate in candidates {
             members.push(candidate.candidate);
+            reifiers.push(candidate.reifier);
             retentions.push(candidate.retention);
         }
         let first = members.remove(0);
@@ -3258,7 +3281,11 @@ mod initial_startup_tests {
             .into_iter()
             .map(|member| member.into_parts().2)
             .collect();
-        (roots, retentions, source_handoff)
+        (
+            restore_candidate_roots(roots, reifiers),
+            retentions,
+            source_handoff,
+        )
     }
 
     fn initial_source_activator_accounting(
