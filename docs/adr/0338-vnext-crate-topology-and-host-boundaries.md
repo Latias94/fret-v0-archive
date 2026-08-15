@@ -147,6 +147,13 @@ request/proof typestates, host, renderer, `SurfaceTargetLease`, release tickets/
 or Dialog, and final shutdown use focused facade operations and structured results. Ordinary
 inherent methods on Entity-owned values never require raw Application access.
 
+The focused `fret::extension::Controller<'_>` is a bounded capability borrowed from this same
+lifecycle owner, not a second application or Extension state machine. It erases the host port type,
+has no public constructor, and cannot be stored in a View, `UpdateCx`, `ComponentCx`, or Extension
+session. Its move-only pending identity contains no runtime reference or scheduler authority. Test,
+native, and web adapters may issue the same bounded borrow from their shared lifecycle integration
+context; they do not implement separate controller backends or duplicate transaction progress.
+
 One root factory may return one or more startup Window specs. A stateful spec carries an unowned
 `V: View`; the lifecycle performs the initial Entity allocation under the submitting lifetime domain
 before publication. The ordinary app root resolves to the Application domain; an Extension-owned

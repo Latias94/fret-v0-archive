@@ -21,9 +21,19 @@ use crate::application::{
 use crate::entity::{Entity, EntityError, EntityId, EntityReclaim, EntityReclaimError};
 use crate::execution::{DispatcherHandle, FutureSpawnerHandle};
 use crate::extension::{
-    Extension, ExtensionCommit, ExtensionError, ExtensionId, ExtensionRestartReason,
-    ExtensionTransaction, LifecycleExtensionShutdown, LifecycleExtensionShutdownReceipt,
-    RejectedExtensions,
+    Change as ExtensionControllerChange, Controller as ExtensionController,
+    ControllerBackend as ExtensionControllerBackend, Extension, ExtensionCommit, ExtensionError,
+    ExtensionId, ExtensionRestartReason, ExtensionTransaction,
+    InstallOutcome as ExtensionControllerInstallOutcome,
+    InvalidOperation as InvalidExtensionControllerOperation,
+    InvalidOperationReason as InvalidExtensionControllerOperationReason,
+    LifecycleExtensionShutdown, LifecycleExtensionShutdownReceipt,
+    Operation as ExtensionControllerOperation, OperationKind as ExtensionControllerOperationKind,
+    PollOutcome as ExtensionControllerPollOutcome,
+    RecoveryRequired as ExtensionControllerRecoveryRequired, RejectedChange, RejectedExtensions,
+    Rejection as ExtensionControllerRejection, RejectionKind as ExtensionControllerRejectionKind,
+    ReplaceOutcome as ExtensionControllerReplaceOutcome,
+    UninstallOutcome as ExtensionControllerUninstallOutcome,
 };
 use crate::owner::{OwnerError, OwnerId};
 use crate::resource::{ScopeError, ScopeId, ScopeKey};
@@ -1011,10 +1021,12 @@ pub enum LifecycleExtensionOperationOutcome {
 
 enum LifecycleExtensionOperation {
     Replace {
+        identity: Rc<()>,
         extension: ExtensionId,
         transaction: ExtensionTransaction,
     },
     Uninstall {
+        identity: Rc<()>,
         extension: ExtensionId,
         transaction: ExtensionTransaction,
     },
@@ -1023,6 +1035,13 @@ enum LifecycleExtensionOperation {
 enum LifecycleExtensionOperationStartFailure {
     Rejected(LifecycleExtensionOperationError),
     RecoveryRequired(LifecycleExtensionOperationError),
+}
+
+enum ControllerOperationDisposition {
+    Rejected(RejectedChange),
+    Pending(ExtensionControllerOperation),
+    Committed(ExtensionControllerChange),
+    RecoveryRequired(ExtensionControllerRecoveryRequired),
 }
 
 impl LifecycleExtensionOperation {
@@ -1036,6 +1055,12 @@ impl LifecycleExtensionOperation {
     const fn extension(&self) -> ExtensionId {
         match self {
             Self::Replace { extension, .. } | Self::Uninstall { extension, .. } => *extension,
+        }
+    }
+
+    fn identity(&self) -> &Rc<()> {
+        match self {
+            Self::Replace { identity, .. } | Self::Uninstall { identity, .. } => identity,
         }
     }
 
@@ -1615,6 +1640,12 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         }
     }
 
+    /// Borrow the focused Extension graph capability from this sole lifecycle owner.
+    #[doc(hidden)]
+    pub fn extension_controller(&mut self) -> ExtensionController<'_> {
+        ExtensionController::new(self)
+    }
+
     /// Install one builder-complete Extension through the running lifecycle owner.
     pub fn install_extension(
         &mut self,
@@ -1692,6 +1723,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         match begun {
             Ok(Ok(transaction)) => {
                 self.extension_operation = Some(LifecycleExtensionOperation::Replace {
+                    identity: Rc::new(()),
                     extension: extension_id,
                     transaction,
                 });
@@ -1725,6 +1757,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         match begun {
             Ok(Ok(transaction)) => {
                 self.extension_operation = Some(LifecycleExtensionOperation::Uninstall {
+                    identity: Rc::new(()),
                     extension,
                     transaction,
                 });
@@ -1800,27 +1833,477 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         }
     }
 
+    fn install_extension_through_controller(
+        &mut self,
+        extension: Extension,
+    ) -> ExtensionControllerInstallOutcome {
+        let expected_extension = extension.id();
+        let outcome = ApplicationLifecycle::install_extension(self, extension);
+        match outcome {
+            LifecycleExtensionOperationOutcome::Rejected {
+                kind: LifecycleExtensionOperationKind::Install,
+                extension,
+                value: Some(value),
+                error,
+            } if extension == expected_extension && value.id() == extension => {
+                let Some(reason) = Self::controller_rejection(&error) else {
+                    return ExtensionControllerInstallOutcome::RecoveryRequired(
+                        self.controller_recovery(
+                            ExtensionControllerOperationKind::Install,
+                            extension,
+                            Some(value),
+                        ),
+                    );
+                };
+                ExtensionControllerInstallOutcome::Rejected {
+                    extension: value,
+                    reason,
+                }
+            }
+            LifecycleExtensionOperationOutcome::Committed {
+                kind: LifecycleExtensionOperationKind::Install,
+                change,
+            } if Self::controller_change_matches(
+                LifecycleExtensionOperationKind::Install,
+                expected_extension,
+                &change,
+            ) =>
+            {
+                ExtensionControllerInstallOutcome::Installed(ExtensionControllerChange::new(
+                    ExtensionControllerOperationKind::Install,
+                    expected_extension,
+                ))
+            }
+            LifecycleExtensionOperationOutcome::RecoveryRequired {
+                kind: LifecycleExtensionOperationKind::Install,
+                extension,
+                value,
+                ..
+            } if extension == expected_extension => {
+                ExtensionControllerInstallOutcome::RecoveryRequired(self.controller_recovery(
+                    ExtensionControllerOperationKind::Install,
+                    extension,
+                    value,
+                ))
+            }
+            LifecycleExtensionOperationOutcome::Rejected { value, .. }
+            | LifecycleExtensionOperationOutcome::RecoveryRequired { value, .. } => {
+                ExtensionControllerInstallOutcome::RecoveryRequired(self.controller_recovery(
+                    ExtensionControllerOperationKind::Install,
+                    expected_extension,
+                    Self::normalize_controller_value(expected_extension, value),
+                ))
+            }
+            LifecycleExtensionOperationOutcome::Pending { .. }
+            | LifecycleExtensionOperationOutcome::Committed { .. } => {
+                ExtensionControllerInstallOutcome::RecoveryRequired(self.controller_recovery(
+                    ExtensionControllerOperationKind::Install,
+                    expected_extension,
+                    None,
+                ))
+            }
+        }
+    }
+
+    fn replace_extension_through_controller(
+        &mut self,
+        extension: Extension,
+    ) -> ExtensionControllerReplaceOutcome {
+        let expected_extension = extension.id();
+        let outcome = ApplicationLifecycle::replace_extension(self, extension);
+        match self.map_controller_change_outcome(
+            LifecycleExtensionOperationKind::Replace,
+            expected_extension,
+            outcome,
+        ) {
+            ControllerOperationDisposition::Rejected(RejectedChange::Replace {
+                extension,
+                reason,
+            }) => ExtensionControllerReplaceOutcome::Rejected { extension, reason },
+            ControllerOperationDisposition::Rejected(rejected) => {
+                ExtensionControllerReplaceOutcome::RecoveryRequired(self.controller_recovery(
+                    ExtensionControllerOperationKind::Replace,
+                    expected_extension,
+                    rejected.into_preserved_extension(),
+                ))
+            }
+            ControllerOperationDisposition::Pending(operation) => {
+                ExtensionControllerReplaceOutcome::Pending(operation)
+            }
+            ControllerOperationDisposition::Committed(change) => {
+                ExtensionControllerReplaceOutcome::Committed(change)
+            }
+            ControllerOperationDisposition::RecoveryRequired(recovery) => {
+                ExtensionControllerReplaceOutcome::RecoveryRequired(recovery)
+            }
+        }
+    }
+
+    fn uninstall_extension_through_controller(
+        &mut self,
+        extension: ExtensionId,
+    ) -> ExtensionControllerUninstallOutcome {
+        let outcome = ApplicationLifecycle::uninstall_extension(self, extension);
+        match self.map_controller_change_outcome(
+            LifecycleExtensionOperationKind::Uninstall,
+            extension,
+            outcome,
+        ) {
+            ControllerOperationDisposition::Rejected(RejectedChange::Uninstall {
+                extension,
+                reason,
+            }) => ExtensionControllerUninstallOutcome::Rejected { extension, reason },
+            ControllerOperationDisposition::Rejected(rejected) => {
+                if let Some(value) = rejected.into_preserved_extension() {
+                    std::mem::forget(value);
+                }
+                ExtensionControllerUninstallOutcome::RecoveryRequired(self.controller_recovery(
+                    ExtensionControllerOperationKind::Uninstall,
+                    extension,
+                    None,
+                ))
+            }
+            ControllerOperationDisposition::Pending(operation) => {
+                ExtensionControllerUninstallOutcome::Pending(operation)
+            }
+            ControllerOperationDisposition::Committed(change) => {
+                ExtensionControllerUninstallOutcome::Committed(change)
+            }
+            ControllerOperationDisposition::RecoveryRequired(mut recovery) => {
+                if let Some(value) = recovery.take_preserved_extension() {
+                    std::mem::forget(value);
+                }
+                ExtensionControllerUninstallOutcome::RecoveryRequired(recovery)
+            }
+        }
+    }
+
+    fn poll_extension_through_controller(
+        &mut self,
+        operation: ExtensionControllerOperation,
+    ) -> ExtensionControllerPollOutcome {
+        let expected_kind = operation.kind();
+        let expected_extension = operation.extension();
+        let exact = self.extension_operation.as_ref().is_some_and(|current| {
+            operation.matches(
+                current.identity(),
+                Self::controller_operation_kind(current.kind()),
+                current.extension(),
+            )
+        });
+        if !exact {
+            return ExtensionControllerPollOutcome::InvalidOperation(
+                InvalidExtensionControllerOperation::new(
+                    operation,
+                    InvalidExtensionControllerOperationReason::StaleOrForeign,
+                ),
+            );
+        }
+
+        let expected_lifecycle_kind = match expected_kind {
+            ExtensionControllerOperationKind::Replace => LifecycleExtensionOperationKind::Replace,
+            ExtensionControllerOperationKind::Uninstall => {
+                LifecycleExtensionOperationKind::Uninstall
+            }
+            ExtensionControllerOperationKind::Install => {
+                return ExtensionControllerPollOutcome::InvalidOperation(
+                    InvalidExtensionControllerOperation::new(
+                        operation,
+                        InvalidExtensionControllerOperationReason::StaleOrForeign,
+                    ),
+                );
+            }
+        };
+        let outcome =
+            match ApplicationLifecycle::poll_extension_operation(self) {
+                Some(outcome) => outcome,
+                None => {
+                    return ExtensionControllerPollOutcome::RecoveryRequired(
+                        self.controller_recovery(expected_kind, expected_extension, None),
+                    );
+                }
+            };
+        match self.map_controller_change_outcome(
+            expected_lifecycle_kind,
+            expected_extension,
+            outcome,
+        ) {
+            ControllerOperationDisposition::Rejected(rejected) => {
+                ExtensionControllerPollOutcome::Rejected(rejected)
+            }
+            ControllerOperationDisposition::Pending(operation) => {
+                ExtensionControllerPollOutcome::Pending(operation)
+            }
+            ControllerOperationDisposition::Committed(change) => {
+                ExtensionControllerPollOutcome::Committed(change)
+            }
+            ControllerOperationDisposition::RecoveryRequired(recovery) => {
+                ExtensionControllerPollOutcome::RecoveryRequired(recovery)
+            }
+        }
+    }
+
+    fn map_controller_change_outcome(
+        &mut self,
+        expected_kind: LifecycleExtensionOperationKind,
+        expected_extension: ExtensionId,
+        outcome: LifecycleExtensionOperationOutcome,
+    ) -> ControllerOperationDisposition {
+        let public_kind = Self::controller_operation_kind(expected_kind);
+        match outcome {
+            LifecycleExtensionOperationOutcome::Rejected {
+                kind,
+                extension,
+                value,
+                error,
+            } if kind == expected_kind && extension == expected_extension => {
+                let Some(reason) = Self::controller_rejection(&error) else {
+                    return ControllerOperationDisposition::RecoveryRequired(
+                        self.controller_recovery(
+                            public_kind,
+                            extension,
+                            Self::normalize_controller_value(extension, value),
+                        ),
+                    );
+                };
+                match (kind, value) {
+                    (LifecycleExtensionOperationKind::Replace, Some(value))
+                        if value.id() == extension =>
+                    {
+                        ControllerOperationDisposition::Rejected(RejectedChange::Replace {
+                            extension: value,
+                            reason,
+                        })
+                    }
+                    (LifecycleExtensionOperationKind::Uninstall, None) => {
+                        ControllerOperationDisposition::Rejected(RejectedChange::Uninstall {
+                            extension,
+                            reason,
+                        })
+                    }
+                    (_, value) => {
+                        ControllerOperationDisposition::RecoveryRequired(self.controller_recovery(
+                            public_kind,
+                            extension,
+                            Self::normalize_controller_value(extension, value),
+                        ))
+                    }
+                }
+            }
+            LifecycleExtensionOperationOutcome::Pending {
+                kind, extension, ..
+            } if kind == expected_kind && extension == expected_extension => {
+                let Some(operation) = self.extension_operation.as_ref() else {
+                    return ControllerOperationDisposition::RecoveryRequired(
+                        self.controller_recovery(public_kind, extension, None),
+                    );
+                };
+                if operation.kind() != kind || operation.extension() != extension {
+                    return ControllerOperationDisposition::RecoveryRequired(
+                        self.controller_recovery(public_kind, extension, None),
+                    );
+                }
+                ControllerOperationDisposition::Pending(ExtensionControllerOperation::new(
+                    Rc::clone(operation.identity()),
+                    public_kind,
+                    extension,
+                ))
+            }
+            LifecycleExtensionOperationOutcome::Committed { kind, change }
+                if kind == expected_kind
+                    && Self::controller_change_matches(kind, expected_extension, &change) =>
+            {
+                ControllerOperationDisposition::Committed(ExtensionControllerChange::new(
+                    public_kind,
+                    expected_extension,
+                ))
+            }
+            LifecycleExtensionOperationOutcome::RecoveryRequired {
+                kind,
+                extension,
+                value,
+                ..
+            } if kind == expected_kind && extension == expected_extension => {
+                ControllerOperationDisposition::RecoveryRequired(self.controller_recovery(
+                    public_kind,
+                    extension,
+                    Self::normalize_controller_value(extension, value),
+                ))
+            }
+            LifecycleExtensionOperationOutcome::Rejected { value, .. }
+            | LifecycleExtensionOperationOutcome::RecoveryRequired { value, .. } => {
+                ControllerOperationDisposition::RecoveryRequired(self.controller_recovery(
+                    public_kind,
+                    expected_extension,
+                    Self::normalize_controller_value(expected_extension, value),
+                ))
+            }
+            LifecycleExtensionOperationOutcome::Pending { .. }
+            | LifecycleExtensionOperationOutcome::Committed { .. } => {
+                ControllerOperationDisposition::RecoveryRequired(self.controller_recovery(
+                    public_kind,
+                    expected_extension,
+                    None,
+                ))
+            }
+        }
+    }
+
+    const fn controller_operation_kind(
+        kind: LifecycleExtensionOperationKind,
+    ) -> ExtensionControllerOperationKind {
+        match kind {
+            LifecycleExtensionOperationKind::Install => ExtensionControllerOperationKind::Install,
+            LifecycleExtensionOperationKind::Replace => ExtensionControllerOperationKind::Replace,
+            LifecycleExtensionOperationKind::Uninstall => {
+                ExtensionControllerOperationKind::Uninstall
+            }
+        }
+    }
+
+    fn controller_change_matches(
+        kind: LifecycleExtensionOperationKind,
+        extension: ExtensionId,
+        change: &LifecycleExtensionChange,
+    ) -> bool {
+        match kind {
+            LifecycleExtensionOperationKind::Install => {
+                change.installed() == [extension]
+                    && change.replaced().is_empty()
+                    && change.removed().is_empty()
+            }
+            LifecycleExtensionOperationKind::Replace => {
+                change.installed().is_empty()
+                    && change.replaced() == [extension]
+                    && change.removed().is_empty()
+            }
+            LifecycleExtensionOperationKind::Uninstall => {
+                change.installed().is_empty()
+                    && change.replaced().is_empty()
+                    && change.removed() == [extension]
+            }
+        }
+    }
+
+    fn normalize_controller_value(
+        extension: ExtensionId,
+        value: Option<Extension>,
+    ) -> Option<Extension> {
+        match value {
+            Some(value) if value.id() == extension => Some(value),
+            Some(value) => {
+                std::mem::forget(value);
+                None
+            }
+            None => None,
+        }
+    }
+
+    fn controller_recovery(
+        &self,
+        kind: ExtensionControllerOperationKind,
+        extension: ExtensionId,
+        value: Option<Extension>,
+    ) -> ExtensionControllerRecoveryRequired {
+        self.request_extension_operation_recovery();
+        ExtensionControllerRecoveryRequired::new(
+            kind,
+            extension,
+            Self::normalize_controller_value(extension, value),
+        )
+    }
+
+    fn controller_rejection(
+        error: &LifecycleExtensionOperationError,
+    ) -> Option<ExtensionControllerRejection> {
+        let kind = match error {
+            LifecycleExtensionOperationError::UnmanagedAuthoring { .. } => {
+                ExtensionControllerRejectionKind::InvalidDefinition
+            }
+            LifecycleExtensionOperationError::OperationAlreadyPending { .. }
+            | LifecycleExtensionOperationError::WindowOperationPending { .. } => {
+                ExtensionControllerRejectionKind::Busy
+            }
+            LifecycleExtensionOperationError::Extension(error) => {
+                Self::controller_extension_rejection_kind(error)?
+            }
+            LifecycleExtensionOperationError::RuntimeRecovery(_)
+            | LifecycleExtensionOperationError::PendingActivationEscaped { .. }
+            | LifecycleExtensionOperationError::RejectedBatchMismatch { .. } => return None,
+        };
+        Some(ExtensionControllerRejection::new(kind))
+    }
+
+    fn controller_extension_rejection_kind(
+        error: &ExtensionError,
+    ) -> Option<ExtensionControllerRejectionKind> {
+        let kind = match error {
+            ExtensionError::DuplicateExtension { .. } => {
+                ExtensionControllerRejectionKind::AlreadyInstalled
+            }
+            ExtensionError::EmptyBatch => ExtensionControllerRejectionKind::InvalidDefinition,
+            ExtensionError::MissingExtension { .. } => {
+                ExtensionControllerRejectionKind::NotInstalled
+            }
+            ExtensionError::MissingDependency { .. } => {
+                ExtensionControllerRejectionKind::MissingDependency
+            }
+            ExtensionError::DependencyVersionMismatch { .. } => {
+                ExtensionControllerRejectionKind::DependencyVersion
+            }
+            ExtensionError::DependencyCycle { .. } => {
+                ExtensionControllerRejectionKind::DependencyCycle
+            }
+            ExtensionError::ActiveDependents { .. } => {
+                ExtensionControllerRejectionKind::ActiveDependents
+            }
+            ExtensionError::ReplacementVersionNotNewer { .. } => {
+                ExtensionControllerRejectionKind::VersionMustAdvance
+            }
+            ExtensionError::ReplacementRejected { .. } => {
+                ExtensionControllerRejectionKind::ReplacementDisabled
+            }
+            ExtensionError::RuntimeContractMismatch { .. } => {
+                ExtensionControllerRejectionKind::RuntimeContract
+            }
+            ExtensionError::ContributionIdentityConflict { .. }
+            | ExtensionError::ExclusiveConflict { .. }
+            | ExtensionError::InvalidOverride { .. }
+            | ExtensionError::PointOwnerDependencyMissing { .. } => {
+                ExtensionControllerRejectionKind::ContributionConflict
+            }
+            ExtensionError::SafePointBusy { .. }
+            | ExtensionError::RequiredActivationPending { .. } => {
+                ExtensionControllerRejectionKind::Busy
+            }
+            ExtensionError::CapabilityNotDeclared { .. }
+            | ExtensionError::HandlerCategoryMismatch { .. }
+            | ExtensionError::RequiredActivationIncomplete { .. }
+            | ExtensionError::Resource(_)
+            | ExtensionError::Migration(_)
+            | ExtensionError::Point(_) => ExtensionControllerRejectionKind::InvalidDefinition,
+            ExtensionError::WindowUiRetirementNotPending
+            | ExtensionError::WindowUiRetirementRequestAlreadyIssued
+            | ExtensionError::WindowUiRetirementProofMismatch
+            | ExtensionError::WindowUiReconstructionNotPending
+            | ExtensionError::WindowUiReconstructionRequestAlreadyIssued
+            | ExtensionError::WindowUiReconstructionProofMismatch
+            | ExtensionError::OwnerMappingMissing { .. }
+            | ExtensionError::StaleActivation { .. }
+            | ExtensionError::ActivationDeadlineExceeded { .. }
+            | ExtensionError::CapabilityAlreadyActivated { .. }
+            | ExtensionError::CapabilityNotReserved { .. }
+            | ExtensionError::LifecycleShutdownInvariant
+            | ExtensionError::Owner(_)
+            | ExtensionError::RestartRequired { .. }
+            | ExtensionError::RuntimeUnavailable(_) => return None,
+        };
+        Some(kind)
+    }
+
     fn validate_extension_operation_start(
         &self,
     ) -> Result<(), LifecycleExtensionOperationStartFailure> {
-        if let Some(pending) = self.extension_operation.as_ref() {
-            return Err(LifecycleExtensionOperationStartFailure::Rejected(
-                LifecycleExtensionOperationError::OperationAlreadyPending {
-                    extension: pending.extension(),
-                },
-            ));
-        }
-        if let Some(window) = self.windows.values().find(|window| {
-            window.retirement.is_some()
-                || window.retirement_recovery
-                || window.runtime_retired
-                || window.close_progress_blocked
-                || window.target_release_unknown
-        }) {
-            return Err(LifecycleExtensionOperationStartFailure::Rejected(
-                LifecycleExtensionOperationError::WindowOperationPending { window: window.id },
-            ));
-        }
         let recovery = catch_unwind(AssertUnwindSafe(|| {
             self.app
                 .as_ref()
@@ -1829,17 +2312,48 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                 .current_first_restart_reason()
         }));
         match recovery {
-            Ok(None) => Ok(()),
-            Ok(Some(reason)) => Err(LifecycleExtensionOperationStartFailure::RecoveryRequired(
-                LifecycleExtensionOperationError::RuntimeRecovery(reason),
-            )),
+            Ok(Some(reason)) => {
+                return Err(LifecycleExtensionOperationStartFailure::RecoveryRequired(
+                    LifecycleExtensionOperationError::RuntimeRecovery(reason),
+                ));
+            }
+            Ok(None) => {}
             Err(panic) => {
                 let _ = crate::task::dispose_panic_payload(panic);
-                Err(LifecycleExtensionOperationStartFailure::RecoveryRequired(
+                return Err(LifecycleExtensionOperationStartFailure::RecoveryRequired(
                     self.operation_panic_error(),
-                ))
+                ));
             }
         }
+        if !self.quarantined_targets.is_empty()
+            || self.windows.values().any(|window| {
+                window.retirement_recovery
+                    || window.close_progress_blocked
+                    || window.target_release_unknown
+                    || window.first_close_fault.is_some()
+            })
+        {
+            return Err(LifecycleExtensionOperationStartFailure::RecoveryRequired(
+                self.operation_panic_error(),
+            ));
+        }
+        if let Some(pending) = self.extension_operation.as_ref() {
+            return Err(LifecycleExtensionOperationStartFailure::Rejected(
+                LifecycleExtensionOperationError::OperationAlreadyPending {
+                    extension: pending.extension(),
+                },
+            ));
+        }
+        if let Some(window) = self
+            .windows
+            .values()
+            .find(|window| window.retirement.is_some() || window.runtime_retired)
+        {
+            return Err(LifecycleExtensionOperationStartFailure::Rejected(
+                LifecycleExtensionOperationError::WindowOperationPending { window: window.id },
+            ));
+        }
+        Ok(())
     }
 
     fn finish_extension_start_failure(
@@ -5710,6 +6224,24 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
     }
 }
 
+impl<P: ApplicationLifecyclePort> ExtensionControllerBackend for ApplicationLifecycle<P> {
+    fn install(&mut self, extension: Extension) -> ExtensionControllerInstallOutcome {
+        self.install_extension_through_controller(extension)
+    }
+
+    fn replace(&mut self, extension: Extension) -> ExtensionControllerReplaceOutcome {
+        self.replace_extension_through_controller(extension)
+    }
+
+    fn uninstall(&mut self, extension: ExtensionId) -> ExtensionControllerUninstallOutcome {
+        self.uninstall_extension_through_controller(extension)
+    }
+
+    fn poll(&mut self, operation: ExtensionControllerOperation) -> ExtensionControllerPollOutcome {
+        self.poll_extension_through_controller(operation)
+    }
+}
+
 impl<P: ApplicationLifecyclePort> Drop for ApplicationLifecycle<P> {
     fn drop(&mut self) {
         if self.windows.is_empty()
@@ -6943,6 +7475,340 @@ mod tests {
     }
 
     #[test]
+    fn focused_extension_controller_installs_replaces_and_uninstalls() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+
+        let installed = lifecycle
+            .extension_controller()
+            .install(managed_extension(MANAGED_EXTENSION, Some(7)));
+        assert!(matches!(
+            installed,
+            ExtensionControllerInstallOutcome::Installed(change)
+                if change.operation() == ExtensionControllerOperationKind::Install
+                    && change.extension() == MANAGED_EXTENSION
+        ));
+
+        let replacement = managed_extension_version(
+            MANAGED_EXTENSION,
+            ExtensionVersion::new(1, 1, 0),
+            ExtensionBuilderReplacementPolicy::Reset,
+            Some(11),
+        );
+        let replaced = lifecycle.extension_controller().replace(replacement);
+        assert!(matches!(
+            replaced,
+            ExtensionControllerReplaceOutcome::Committed(change)
+                if change.operation() == ExtensionControllerOperationKind::Replace
+                    && change.extension() == MANAGED_EXTENSION
+        ));
+
+        let removed = lifecycle
+            .extension_controller()
+            .uninstall(MANAGED_EXTENSION);
+        assert!(matches!(
+            removed,
+            ExtensionControllerUninstallOutcome::Committed(change)
+                if change.operation() == ExtensionControllerOperationKind::Uninstall
+                    && change.extension() == MANAGED_EXTENSION
+        ));
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn focused_extension_controller_returns_exact_rejected_replacement() {
+        let mut bootstrap = ApplicationLifecycleBootstrap::new(FakePort::default());
+        assert!(matches!(
+            bootstrap.install_extension(managed_extension(MANAGED_EXTENSION, Some(7))),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+        let mut lifecycle = attach_bootstrap(bootstrap);
+        let revision = lifecycle.app().extension_graph_revision();
+        let replacement = managed_extension_version(
+            MANAGED_EXTENSION,
+            ExtensionVersion::new(1, 1, 0),
+            ExtensionBuilderReplacementPolicy::Reject,
+            Some(11),
+        );
+
+        let returned = match lifecycle.extension_controller().replace(replacement) {
+            ExtensionControllerReplaceOutcome::Rejected { extension, reason } => {
+                assert_eq!(
+                    reason.kind(),
+                    ExtensionControllerRejectionKind::ReplacementDisabled
+                );
+                extension
+            }
+            outcome => panic!("a Reject replacement returned {outcome:?}"),
+        };
+        assert_eq!(returned.id(), MANAGED_EXTENSION);
+        assert_eq!(lifecycle.app().extension_graph_revision(), revision);
+        assert!(lifecycle.app().restart_reason().is_none());
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn focused_extension_operation_is_exact_across_lifecycles() {
+        let spawner = RetainedSpawner::default();
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let (_sender, source) = byte_channel();
+        assert!(matches!(
+            bootstrap.install_extension(managed_subscription_extension(MANAGED_EXTENSION, source,)),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+        let mut lifecycle = attach_bootstrap(bootstrap);
+
+        let operation = match lifecycle
+            .extension_controller()
+            .uninstall(MANAGED_EXTENSION)
+        {
+            ExtensionControllerUninstallOutcome::Pending(operation) => operation,
+            outcome => panic!("managed unregister must remain pending, got {outcome:?}"),
+        };
+
+        let mut foreign = attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        let operation = match foreign.extension_controller().poll(operation) {
+            ExtensionControllerPollOutcome::InvalidOperation(invalid) => {
+                assert_eq!(
+                    invalid.reason(),
+                    InvalidExtensionControllerOperationReason::StaleOrForeign
+                );
+                invalid.into_operation()
+            }
+            outcome => panic!("a foreign lifecycle accepted an operation: {outcome:?}"),
+        };
+
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert!(matches!(
+            lifecycle.extension_controller().poll(operation),
+            ExtensionControllerPollOutcome::Committed(change)
+                if change.operation() == ExtensionControllerOperationKind::Uninstall
+                    && change.extension() == MANAGED_EXTENSION
+        ));
+
+        let mut foreign_exit = foreign.begin_final_exit();
+        assert!(matches!(
+            foreign_exit.poll(),
+            LifecycleFinalExitOutcome::Exited
+        ));
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn focused_extension_operation_becomes_stale_after_owner_driven_completion() {
+        let spawner = RetainedSpawner::default();
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let (_sender, source) = byte_channel();
+        assert!(matches!(
+            bootstrap.install_extension(managed_subscription_extension(MANAGED_EXTENSION, source,)),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+        let mut lifecycle = attach_bootstrap(bootstrap);
+        let operation = match lifecycle
+            .extension_controller()
+            .uninstall(MANAGED_EXTENSION)
+        {
+            ExtensionControllerUninstallOutcome::Pending(operation) => operation,
+            outcome => panic!("managed unregister must remain pending, got {outcome:?}"),
+        };
+
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert!(matches!(
+            lifecycle.poll_extension_operation(),
+            Some(LifecycleExtensionOperationOutcome::Committed {
+                kind: LifecycleExtensionOperationKind::Uninstall,
+                ..
+            })
+        ));
+        assert!(matches!(
+            lifecycle.extension_controller().poll(operation),
+            ExtensionControllerPollOutcome::InvalidOperation(invalid)
+                if invalid.reason()
+                    == InvalidExtensionControllerOperationReason::StaleOrForeign
+        ));
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn focused_extension_operation_cannot_drive_a_later_operation_in_the_same_lifecycle() {
+        let spawner = RetainedSpawner::default();
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let (_first_sender, first_source) = byte_channel();
+        assert!(matches!(
+            bootstrap.install_extension(managed_subscription_extension(
+                MANAGED_EXTENSION,
+                first_source,
+            )),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+        let mut lifecycle = attach_bootstrap(bootstrap);
+
+        let stale = match lifecycle
+            .extension_controller()
+            .uninstall(MANAGED_EXTENSION)
+        {
+            ExtensionControllerUninstallOutcome::Pending(operation) => operation,
+            outcome => panic!("the first unregister must remain pending, got {outcome:?}"),
+        };
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert!(matches!(
+            lifecycle.poll_extension_operation(),
+            Some(LifecycleExtensionOperationOutcome::Committed {
+                kind: LifecycleExtensionOperationKind::Uninstall,
+                ..
+            })
+        ));
+
+        let (_second_sender, second_source) = byte_channel();
+        assert!(matches!(
+            lifecycle
+                .extension_controller()
+                .install(managed_subscription_extension(
+                    MANAGED_EXTENSION,
+                    second_source,
+                )),
+            ExtensionControllerInstallOutcome::Installed(_)
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+        let current = match lifecycle
+            .extension_controller()
+            .uninstall(MANAGED_EXTENSION)
+        {
+            ExtensionControllerUninstallOutcome::Pending(operation) => operation,
+            outcome => panic!("the second unregister must remain pending, got {outcome:?}"),
+        };
+
+        let stale = match lifecycle.extension_controller().poll(stale) {
+            ExtensionControllerPollOutcome::InvalidOperation(invalid) => {
+                assert_eq!(
+                    invalid.reason(),
+                    InvalidExtensionControllerOperationReason::StaleOrForeign
+                );
+                invalid.into_operation()
+            }
+            outcome => panic!("an old operation advanced a later transaction: {outcome:?}"),
+        };
+        drop(stale);
+
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert!(matches!(
+            lifecycle.extension_controller().poll(current),
+            ExtensionControllerPollOutcome::Committed(change)
+                if change.operation() == ExtensionControllerOperationKind::Uninstall
+                    && change.extension() == MANAGED_EXTENSION
+        ));
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn forgotten_extension_operation_does_not_cancel_lifecycle_teardown() {
+        let spawner = RetainedSpawner::default();
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let (_sender, source) = byte_channel();
+        assert!(matches!(
+            bootstrap.install_extension(managed_subscription_extension(MANAGED_EXTENSION, source,)),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+        let mut lifecycle = attach_bootstrap(bootstrap);
+        let operation = match lifecycle
+            .extension_controller()
+            .uninstall(MANAGED_EXTENSION)
+        {
+            ExtensionControllerUninstallOutcome::Pending(operation) => operation,
+            outcome => panic!("managed unregister must remain pending, got {outcome:?}"),
+        };
+        std::mem::forget(operation);
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::Pending { .. }
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn focused_extension_controller_prioritizes_sticky_recovery_over_busy() {
+        let spawner = RetainedSpawner::default();
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let (_sender, source) = byte_channel();
+        assert!(matches!(
+            bootstrap.install_extension(managed_subscription_extension(MANAGED_EXTENSION, source,)),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+        let mut lifecycle = attach_bootstrap(bootstrap);
+        let operation = match lifecycle
+            .extension_controller()
+            .uninstall(MANAGED_EXTENSION)
+        {
+            ExtensionControllerUninstallOutcome::Pending(operation) => operation,
+            outcome => panic!("managed unregister must remain pending, got {outcome:?}"),
+        };
+        let reason = RuntimeRestartReason::Extension(ExtensionRestartReason::CommitPanic);
+        lifecycle
+            .app()
+            .runtime()
+            .request_restart_no_unwind(reason.clone());
+
+        let outcome = lifecycle
+            .extension_controller()
+            .install(managed_extension(SECOND_MANAGED_EXTENSION, None));
+        let ExtensionControllerInstallOutcome::RecoveryRequired(mut recovery) = outcome else {
+            panic!("sticky recovery was hidden behind a reversible busy outcome")
+        };
+        assert_eq!(
+            recovery.operation(),
+            ExtensionControllerOperationKind::Install
+        );
+        assert_eq!(recovery.extension(), SECOND_MANAGED_EXTENSION);
+        assert!(recovery.take_preserved_extension().is_some());
+        assert_eq!(lifecycle.app().restart_reason(), Some(reason));
+        drop(operation);
+
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure { .. }
+        ));
+    }
+
+    #[test]
     fn running_lifecycle_install_preflight_panic_does_not_drop_the_transferred_extension() {
         let drops = Rc::new(Cell::new(0));
         let mut lifecycle =
@@ -7076,7 +7942,7 @@ mod tests {
     }
 
     #[test]
-    fn retained_window_ui_forces_recovery_before_extension_owner_closing() {
+    fn focused_extension_controller_retained_ui_requires_recovery_before_owner_closing() {
         let mut bootstrap = ApplicationLifecycleBootstrap::new(FakePort::default());
         assert!(matches!(
             bootstrap.install_extension(managed_extension(MANAGED_EXTENSION, Some(7))),
@@ -7122,27 +7988,28 @@ mod tests {
                 .outstanding_window_ui_product_count(),
             1
         );
-        let returned = match lifecycle.replace_extension(replacement) {
-            LifecycleExtensionOperationOutcome::RecoveryRequired {
-                kind: LifecycleExtensionOperationKind::Replace,
-                extension: MANAGED_EXTENSION,
-                value: Some(extension),
-                error: LifecycleExtensionOperationError::RuntimeRecovery(observed),
-            } if observed == reason => extension,
-            LifecycleExtensionOperationOutcome::Rejected { value, error, .. } => panic!(
-                "retained UI was reversibly rejected: value={}, error={error:?}",
-                value.is_some()
-            ),
-            LifecycleExtensionOperationOutcome::Pending { .. } => {
+        let returned = match lifecycle.extension_controller().replace(replacement) {
+            ExtensionControllerReplaceOutcome::RecoveryRequired(mut recovery)
+                if recovery.operation() == ExtensionControllerOperationKind::Replace
+                    && recovery.extension() == MANAGED_EXTENSION =>
+            {
+                recovery
+                    .take_preserved_extension()
+                    .expect("retained UI cleanup authenticates the incoming Extension")
+            }
+            ExtensionControllerReplaceOutcome::Rejected { extension, reason } => {
+                panic!(
+                    "retained UI was reversibly rejected: extension={:?}, reason={reason:?}",
+                    extension.id()
+                )
+            }
+            ExtensionControllerReplaceOutcome::Pending(_) => {
                 panic!("retained UI unexpectedly entered a pending transaction")
             }
-            LifecycleExtensionOperationOutcome::Committed { .. } => {
+            ExtensionControllerReplaceOutcome::Committed(_) => {
                 panic!("retained UI unexpectedly committed in process")
             }
-            LifecycleExtensionOperationOutcome::RecoveryRequired { value, error, .. } => panic!(
-                "retained UI returned the wrong recovery: value={}, error={error:?}",
-                value.is_some()
-            ),
+            _ => panic!("retained UI returned an unknown controller outcome"),
         };
         assert_eq!(returned.id(), MANAGED_EXTENSION);
         assert_eq!(lifecycle.app().extension_graph_revision(), revision);

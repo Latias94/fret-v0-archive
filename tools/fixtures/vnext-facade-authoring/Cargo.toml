@@ -14,6 +14,11 @@ case-root-leaks = []
 case-declared-slot-clone = []
 case-declared-slot-reuse = []
 case-managed-handler-context-task = []
+case-extension-controller-new = []
+case-extension-controller-clone = []
+case-extension-controller-from-context = []
+case-extension-operation-clone = []
+case-extension-operation-deadline = []
 
 [[bin]]
 name = "root_leaks"
@@ -34,6 +39,31 @@ required-features = ["case-declared-slot-reuse"]
 name = "managed_handler_context_task"
 path = "cases/managed_handler_context_task.rs"
 required-features = ["case-managed-handler-context-task"]
+
+[[bin]]
+name = "extension_controller_new"
+path = "cases/extension_controller_new.rs"
+required-features = ["case-extension-controller-new"]
+
+[[bin]]
+name = "extension_controller_clone"
+path = "cases/extension_controller_clone.rs"
+required-features = ["case-extension-controller-clone"]
+
+[[bin]]
+name = "extension_controller_from_context"
+path = "cases/extension_controller_from_context.rs"
+required-features = ["case-extension-controller-from-context"]
+
+[[bin]]
+name = "extension_operation_clone"
+path = "cases/extension_operation_clone.rs"
+required-features = ["case-extension-operation-clone"]
+
+[[bin]]
+name = "extension_operation_deadline"
+path = "cases/extension_operation_deadline.rs"
+required-features = ["case-extension-operation-deadline"]
 
 [workspace]
 resolver = "3"

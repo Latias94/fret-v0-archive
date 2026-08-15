@@ -1,5 +1,6 @@
 mod activation;
 mod authoring;
+mod controller;
 mod id;
 mod ledger;
 mod manifest;
@@ -18,6 +19,12 @@ pub use authoring::{
     DeclaredSlot, ExtensionBuildError, ExtensionBuilder, ExtensionBuilderReplacementPolicy,
     ExtensionFailure, ExtensionSessionCx, HandlerSlot, RejectedActivation,
     RejectedExtensionResource, SubscriptionSlot, TaskSlot, handler, subscription, task,
+};
+pub(crate) use controller::ControllerBackend;
+pub use controller::{
+    Change, Controller, InstallOutcome, InvalidOperation, InvalidOperationReason, Operation,
+    OperationKind, PollOutcome, RecoveryRequired, RejectedChange, Rejection, RejectionKind,
+    ReplaceOutcome, UninstallOutcome,
 };
 pub(crate) use id::ExtensionContributionIdentity;
 pub use id::{ExtensionId, ExtensionPointId, LocalContributionKey};

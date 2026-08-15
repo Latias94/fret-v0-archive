@@ -366,6 +366,22 @@ destroys every opening Resource and codec under one no-reap batch. Runtime shutd
 ledger before owner/census teardown. Fresh install remains synchronously driven and does not create
 an otherwise unused departure deadline.
 
+The ordinary facade projects this contract through a focused, borrowed
+`fret::extension::Controller<'_>` issued only by the single Application lifecycle. Fresh install is
+synchronous. Replace and uninstall may return a move-only `Operation` containing only the exact
+lifecycle-issued identity plus code-free operation and Extension summaries. `Controller::poll`
+consumes that handle and either returns a new move-only handle carrying the same transaction
+identity or one terminal disposition. A foreign, stale, or already-consumed identity cannot poll
+the lifecycle's current operation and is returned intact as `InvalidOperation`. Start outcomes
+expose only their operation-specific reversible rejection, code-free commit, normal pending, or
+`RecoveryRequired`; poll adds the non-mutating `InvalidOperation` disposition. None exposes the
+deadline, wake hints, raw transaction, owner, Window identity, or restart reason. Dropping or
+forgetting an `Operation` gives up author observation but never cancels ledger state. The runtime
+deadline driver and consuming final exit may still settle that same transaction; a subsequently
+presented old identity is stale rather than authority over another operation. When exact cleanup
+authenticates an uncommitted incoming Extension, the author may take that value without consuming
+the separate code-free recovery notification that still belongs to the application supervisor.
+
 Migration executable code is split by generation rather than retained in the code-free Extension
 graph. The departing generation's encoder lives in its exact owner/epoch code registry until
 reversible capture has restored every source slot and sealed the batch. The incoming decoder is
@@ -637,6 +653,10 @@ Alignment requires reproducible evidence that:
     unbounded or its duration cannot be represented by the host clock. Official native and web
     hosts consume it directly when selecting event-loop `ControlFlow`; Dispatcher delayed callbacks
     cannot substitute for this host boundary.
+    The facade wait handle is move-only, identifies exactly one lifecycle-owned replace/uninstall
+    transaction, and exposes no scheduler data. Polling consumes one handle; pending returns a new
+    move-only handle with the same transaction identity, foreign or stale identities are
+    non-mutating, and abandonment cannot cancel or replace the ledger transaction.
 20. Extension Subscription decode errors retire normally with exact attribution. Decoder and
     callback panics record distinct bounded phases for the exact Extension, contribution, and
     Subscription, preserve the original panic and sticky restart reason, and keep both the route and

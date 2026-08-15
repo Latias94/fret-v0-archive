@@ -32,6 +32,11 @@ pub mod authoring {
 /// The root keeps only the canonical `Extension` noun. Manifest, registrar, commit, transaction,
 /// ticket, dispatcher, owner, and epoch machinery deliberately remain outside this facade.
 pub mod extension {
+    pub use fret_runtime::extension::{
+        Change, Controller, InstallOutcome, InvalidOperation, InvalidOperationReason, Operation,
+        OperationKind, PollOutcome, RecoveryRequired, RejectedChange, Rejection, RejectionKind,
+        ReplaceOutcome, UninstallOutcome,
+    };
     pub use fret_runtime::{
         DeclaredSlot, ExtensionBuildError, ExtensionBuilder,
         ExtensionBuilderReplacementPolicy as ReplacementPolicy, ExtensionFailure, ExtensionId,

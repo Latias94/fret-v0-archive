@@ -40,6 +40,22 @@ FORBIDDEN_IMPORTS = (
     "fret::async_work::FutureSpawnerHandle",
     "fret::extension::SendDriverPermit",
     "fret::extension::TaskTicket",
+    "fret::extension::ApplicationLifecycle",
+    "fret::extension::ExtensionTransaction",
+    "fret::extension::RuntimeRestartReason",
+    "fret::ApplicationLifecycle",
+    "fret::Change",
+    "fret::Controller",
+    "fret::InstallOutcome",
+    "fret::InvalidOperation",
+    "fret::LifecycleExtensionOperationOutcome",
+    "fret::Operation",
+    "fret::PollOutcome",
+    "fret::RecoveryRequired",
+    "fret::Rejection",
+    "fret::ReplaceOutcome",
+    "fret::RuntimeRestartReason",
+    "fret::UninstallOutcome",
 )
 
 
@@ -178,6 +194,43 @@ def main() -> None:
             ).resolve(),
             "E0599",
             "no method named `task` found for mutable reference `&mut ExtensionSessionCx",
+        ),
+        (
+            "case-extension-controller-new",
+            "extension_controller_new",
+            (FIXTURE_ROOT / "cases" / "extension_controller_new.rs").resolve(),
+            "E0624",
+            "associated function `new` is private",
+        ),
+        (
+            "case-extension-controller-clone",
+            "extension_controller_clone",
+            (FIXTURE_ROOT / "cases" / "extension_controller_clone.rs").resolve(),
+            "E0599",
+            "no method named `clone` found for struct `Controller",
+        ),
+        (
+            "case-extension-controller-from-context",
+            "extension_controller_from_context",
+            (
+                FIXTURE_ROOT / "cases" / "extension_controller_from_context.rs"
+            ).resolve(),
+            "E0599",
+            "no method named `extension_controller` found for mutable reference",
+        ),
+        (
+            "case-extension-operation-clone",
+            "extension_operation_clone",
+            (FIXTURE_ROOT / "cases" / "extension_operation_clone.rs").resolve(),
+            "E0599",
+            "no method named `clone` found for struct `Operation`",
+        ),
+        (
+            "case-extension-operation-deadline",
+            "extension_operation_deadline",
+            (FIXTURE_ROOT / "cases" / "extension_operation_deadline.rs").resolve(),
+            "E0599",
+            "no method named `next_deadline` found for reference `&Operation`",
         ),
     )
     for feature, binary, source, error_code, expected in negative_cases:

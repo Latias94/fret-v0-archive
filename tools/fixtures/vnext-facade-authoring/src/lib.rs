@@ -4,7 +4,9 @@ use fret::authoring::{
 };
 use fret::sources::{ByteChannelSender, byte_channel};
 use fret::extension::{
-    ExtensionId, LocalContributionKey, ReplacementPolicy, Version, handler, subscription, task,
+    Controller, ExtensionId, InstallOutcome, LocalContributionKey, Operation, OperationKind,
+    PollOutcome, RecoveryRequired, RejectedChange, ReplaceOutcome, ReplacementPolicy,
+    UninstallOutcome, Version, handler, subscription, task,
 };
 use fret::resource::{ResourceId, ResourceScopes};
 use fret::{
@@ -176,6 +178,106 @@ pub fn managed_extension_definition(
         .expect("every executable declaration has one activation recipe");
     (extension, sender)
 }
+
+#[allow(dead_code)]
+pub fn lifecycle_owned_extension_control(
+    controller: &mut Controller<'_>,
+    install: Extension,
+    replacement: Extension,
+    uninstall: ExtensionId,
+) {
+    match controller.install(install) {
+        InstallOutcome::Rejected { extension, reason } => {
+            let _ = (extension, reason.kind());
+        }
+        InstallOutcome::Installed(change) => {
+            assert_eq!(change.operation(), OperationKind::Install);
+        }
+        InstallOutcome::RecoveryRequired(mut recovery) => {
+            let _ = recovery.take_preserved_extension();
+            hand_off_recovery(recovery);
+        }
+        _ => {}
+    }
+
+    let replacement = match controller.replace(replacement) {
+        ReplaceOutcome::Rejected { extension, reason } => {
+            let _ = reason.kind();
+            Some(extension)
+        }
+        ReplaceOutcome::Pending(operation) => {
+            let _ = observe_extension_operation(controller, operation);
+            None
+        }
+        ReplaceOutcome::Committed(change) => {
+            assert_eq!(change.operation(), OperationKind::Replace);
+            None
+        }
+        ReplaceOutcome::RecoveryRequired(mut recovery) => {
+            let preserved = recovery.take_preserved_extension();
+            hand_off_recovery(recovery);
+            preserved
+        }
+        _ => None,
+    };
+    drop(replacement);
+
+    match controller.uninstall(uninstall) {
+        UninstallOutcome::Pending(operation) => {
+            let _ = observe_extension_operation(controller, operation);
+        }
+        UninstallOutcome::Rejected { extension, reason } => {
+            let _ = (extension, reason.kind());
+        }
+        UninstallOutcome::Committed(change) => {
+            assert_eq!(change.operation(), OperationKind::Uninstall);
+        }
+        UninstallOutcome::RecoveryRequired(mut recovery) => {
+            let _ = recovery.take_preserved_extension();
+            hand_off_recovery(recovery);
+        }
+        _ => {}
+    }
+}
+
+fn observe_extension_operation(
+    controller: &mut Controller<'_>,
+    operation: Operation,
+) -> Option<Extension> {
+    match controller.poll(operation) {
+        PollOutcome::Rejected(rejected) => match rejected {
+            RejectedChange::Replace { extension, reason } => {
+                let _ = reason.kind();
+                Some(extension)
+            }
+            RejectedChange::Uninstall { extension, reason } => {
+                let _ = (extension, reason.kind());
+                None
+            }
+            _ => None,
+        },
+        PollOutcome::Pending(operation) => {
+            drop(operation);
+            None
+        }
+        PollOutcome::Committed(change) => {
+            let _ = (change.operation(), change.extension());
+            None
+        }
+        PollOutcome::RecoveryRequired(mut recovery) => {
+            let preserved = recovery.take_preserved_extension();
+            hand_off_recovery(recovery);
+            preserved
+        }
+        PollOutcome::InvalidOperation(invalid) => {
+            let _ = invalid.into_operation();
+            None
+        }
+        _ => None,
+    }
+}
+
+fn hand_off_recovery(_recovery: RecoveryRequired) {}
 
 pub struct OwnedWorkState {
     pub tasks: Vec<Task>,

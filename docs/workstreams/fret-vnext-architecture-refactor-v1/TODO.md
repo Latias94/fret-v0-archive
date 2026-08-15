@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-14
+Last updated: 2026-08-15
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -193,14 +193,20 @@ running lifecycle now owns one exact
 managed install/replace/uninstall operation, retains its opaque transaction across `Pending`,
 returns the exact replacement artifact only after reversible carrier and opening-owner cleanup is
 fully authenticated, surfaces retained-UI departure as `RecoveryRequired` before owner `Closing`,
-and consumes the same pending operation during final exit. Focused builder artifacts explicitly
+and consumes the same pending operation during final exit. The focused public
+`fret::extension::Controller<'_>` is a bounded borrow of that same lifecycle. Fresh install remains
+synchronous; replace/uninstall return a move-only exact `Operation` that exposes neither deadline nor
+restart policy, rejects foreign or stale identities without mutating the current operation, and
+cannot cancel ledger state when dropped or forgotten. Reversible rejection returns the exact
+incoming builder artifact, while retained UI and every uncertain/post-boundary disposition remain
+`RecoveryRequired`. Focused builder artifacts explicitly
 select `Reject` or destructive `Reset`, with `Reject` as the default. Typed `Migrate` authoring
 remains low-level until exact codec and route declarations exist. Runtime-owned fail-closed custody
 also prevents an unexpected install/replace preflight panic or uncertain cleanup from exposing or
 dropping uncounted author values after transfer. Authenticated deadline/shutdown teardown removes
 every carrier before destroying the settled code-free Extension shells. This is not yet a complete
-third-party product path: the focused public lifecycle controller, dependency authoring, exact child
-sessions and `EachWorkspace`/`EachWindow` factories,
+third-party product path: dependency authoring, exact child sessions and
+`EachWorkspace`/`EachWindow` factories,
 ExtensionPoint observation, and Test/native/web startup adapters remain open.
 
 The first U8a lifecycle-substrate correction makes first-publication UI management provisional.
@@ -277,7 +283,7 @@ release order.
 
 This remains fake-port lifecycle evidence, not the public startup product. The homogeneous atomic
 multi-Window startup transaction now consumes this owner, while heterogeneous root/application
-specs, the focused public Extension controller, exact child sessions and observation, renderer
+specs, controller acquisition from that final spec, exact child sessions and observation, renderer
 release acknowledgement, host scheduler integration, and Test/native/web
 adapters remain open.
 
@@ -523,10 +529,12 @@ and the final kernel-ready reaper. Attachment ABA fails closed without reattachm
 preedit is now an explicit restart-only blocker before an exact retirement target can be consumed;
 this does not claim host-mediated text-state transfer.
 U8a still owns the remainder of the third-party Extension product path: dependency authoring, exact
-child sessions/factories, observation, per-scope authoring, and the focused facade controller. The
-focused builder, provider-local keys, explicit replacement policy, runtime-private activation slots,
-managed root Handler/Task/Subscription sessions, and hidden lifecycle-owned
-install/replace/uninstall path are landed.
+child sessions/factories, observation, and per-scope authoring. The focused builder, provider-local
+keys, explicit replacement policy, runtime-private activation slots, managed root
+Handler/Task/Subscription sessions, lifecycle-owned install/replace/uninstall path, and focused
+facade controller are landed. Controller acquisition still belongs to the final heterogeneous
+application/root specification and Test/native/web adapters rather than a temporary public
+constructor.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root-only handlers use explicit runtime-root
@@ -638,9 +646,10 @@ into the U14a/U14b owners.
    rollback, explicit Window teardown recovery status, hidden pre-UI fresh Extension install, the
    lifecycle transaction, its deterministic consuming multi-Window final-exit driver, one exact
    lifecycle-owned managed Extension operation, and explicit focused `Reject | Reset` replacement
-   policy and homogeneous atomic multi-Window UI/source startup are now landed. Typed migration
-   authoring remains open. Next add the focused public Extension controller, exact
-   child-session/observation paths, and heterogeneous application/root specification before
+   policy, homogeneous atomic multi-Window UI/source startup, and the focused borrowed Extension
+   controller with exact move-only pending identities are now landed. Typed migration authoring
+   remains open. Next add exact child-session/observation paths and the heterogeneous
+   application/root specification before
    connecting the real scheduler, renderer, Test, native, or web adapters. Do not build a second
    lifecycle in those adapters.
    U8a must teach the

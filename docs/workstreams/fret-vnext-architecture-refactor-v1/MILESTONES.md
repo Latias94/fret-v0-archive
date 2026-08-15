@@ -42,9 +42,11 @@ Initial roots and host targets remain under fail-closed custody across reversibl
 committed recovery, delayed source acknowledgement, and outcome-unknown target release. Managed
 Handler activation keeps ordinary dispatch closed, commits its code-free category in the graph
 fingerprint, resolves only the current provider-local generation, and exposes only the narrow
-`ExtensionSessionCx` callback context. Heterogeneous application/root specifications, the focused
-public lifecycle/Extension controller, typed migration authoring, exact child sessions and
-observation, renderer/host integration, and Test/native/web adapters remain open. The
+`ExtensionSessionCx` callback context. A focused, borrowed `fret::extension::Controller<'_>` now
+projects synchronous install plus exact move-only replace/uninstall operations without exposing the
+host type, raw lifecycle, deadline, transaction, or recovery reason. Heterogeneous application/root
+specifications and controller acquisition from them, typed migration authoring, exact child
+sessions and observation, renderer/host integration, and Test/native/web adapters remain open. The
 activation path canonicalizes receiving-control and returned requests against the exact target,
 routes pointer and accessibility focus requests through the same active focus-layer policy,
 binds runtime recovery to the actual Entity/Resource/Task/Subscription operation and admitted
