@@ -281,11 +281,11 @@ pending owner-reap, and transaction state empty. Dropping an unresolved ordinary
 final-exit typestate still requests recovery and forgets the connected state rather than violating
 release order.
 
-This remains fake-port lifecycle evidence, not the public startup product. The homogeneous atomic
-multi-Window startup transaction now consumes this owner, while heterogeneous root/application
-specs, controller acquisition from that final spec, exact child sessions and observation, renderer
-release acknowledgement, host scheduler integration, and Test/native/web
-adapters remain open.
+This remains fake-port lifecycle evidence, not the public startup product. The atomic multi-Window
+startup transaction now consumes this owner, and a private fixed-pair proof drives two different
+concrete root types through that same transaction. The general heterogeneous application spec,
+controller acquisition from that final spec, exact child sessions and observation, renderer release
+acknowledgement, host scheduler integration, and Test/native/web adapters remain open.
 
 The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
 without looping the already-committing single-Window lifecycle API or borrowing Extension
@@ -317,8 +317,17 @@ all roots in input order, and reverses bindings, scopes, and targets. Post-commi
 cleanup failure preserves every head, product, target, and lifecycle record under
 `RecoveryRequired`. Pending close retains the exact product set and target until a managed source
 driver acknowledges unregister; only then are UI products retired before root and target release.
-The remaining startup gap is heterogeneous author/application specification plus the public
-Test/native/web adapters, not another runtime or lifecycle state machine.
+
+The sixth U8a lifecycle slice proves that heterogeneous roots do not require another runtime or a
+universal root Entity. A sealed fixed-pair adapter allocates the two values as their real
+`Entity<A>` and `Entity<B>`. `fret-ui` lowers each typed root through the ordinary initial-root path
+before erasing only the Entity handle family handed to the existing root-neutral batch kernel. Both
+members still share one lifecycle authorization, one source admission set, and one zero-or-all head
+commit. Clean failure while lowering the second root destroys the first unpublished sibling and
+returns both exact typed values in input order; an error-mapper panic first records recovery and
+forgets both roots rather than running author destructors. This proof intentionally does not freeze
+the public application-spec name, arbitrary tuple arities, Extension-owned startup roots, or the
+Test/native/web adapter surface. Those remain the startup gap, not another lifecycle state machine.
 
 The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
@@ -646,10 +655,10 @@ into the U14a/U14b owners.
    rollback, explicit Window teardown recovery status, hidden pre-UI fresh Extension install, the
    lifecycle transaction, its deterministic consuming multi-Window final-exit driver, one exact
    lifecycle-owned managed Extension operation, and explicit focused `Reject | Reset` replacement
-   policy, homogeneous atomic multi-Window UI/source startup, and the focused borrowed Extension
-   controller with exact move-only pending identities are now landed. Typed migration authoring
-   remains open. Next add exact child-session/observation paths and the heterogeneous
-   application/root specification before
+   policy, atomic multi-Window UI/source startup with homogeneous and private fixed-pair root proof,
+   and the focused borrowed Extension controller with exact move-only pending identities are now
+   landed. Typed migration authoring remains open. Next add exact child-session/observation paths
+   and the general heterogeneous application/root specification before
    connecting the real scheduler, renderer, Test, native, or web adapters. Do not build a second
    lifecycle in those adapters.
    U8a must teach the

@@ -170,6 +170,281 @@ impl<R> LifecycleInitialWindowRequest<R> {
     }
 }
 
+mod initial_window_root_adapter_sealed {
+    pub trait Sealed {}
+}
+
+/// Runtime-owned adapter for staging one family of typed initial root handles.
+///
+/// The adapter exists only on the synchronous startup stack. Implementations must allocate each
+/// concrete value as its real `Entity<V>` and may erase only the handle family used by the atomic
+/// publication kernel; no adapter value may enter a lifecycle Window or pending operation.
+#[doc(hidden)]
+pub trait LifecycleInitialWindowRootAdapter<R>: initial_window_root_adapter_sealed::Sealed {
+    type Root;
+
+    fn allocate(app: &mut Application, value: R)
+    -> Result<(Self::Root, OwnerId), (EntityError, R)>;
+
+    fn id(root: &Self::Root) -> EntityId;
+
+    fn erase(root: Self::Root) -> Entity<()>;
+
+    fn reclaim(
+        app: &mut Application,
+        root: Self::Root,
+    ) -> LifecycleInitialWindowRootReclaim<R, Self::Root>;
+}
+
+/// Root reclaim result used by the startup-only handle-family adapter.
+#[doc(hidden)]
+pub enum LifecycleInitialWindowRootReclaim<R, H> {
+    Returned(R),
+    RecoveryRequired {
+        value: R,
+        owner: OwnerId,
+        reason: RuntimeRestartReason,
+    },
+    StillOwned {
+        root: H,
+        error: LifecycleRootReclaimError,
+    },
+}
+
+/// Default adapter for one homogeneous initial-root type.
+#[doc(hidden)]
+pub struct LifecycleTypedInitialWindowRoot<R>(std::marker::PhantomData<fn() -> R>);
+
+impl<R> initial_window_root_adapter_sealed::Sealed for LifecycleTypedInitialWindowRoot<R> {}
+
+impl<R: 'static> LifecycleInitialWindowRootAdapter<R> for LifecycleTypedInitialWindowRoot<R> {
+    type Root = Entity<R>;
+
+    fn allocate(
+        app: &mut Application,
+        value: R,
+    ) -> Result<(Self::Root, OwnerId), (EntityError, R)> {
+        app.new_lifecycle_root_entity(value).map_err(|rejected| {
+            let (error, value) = rejected.into_parts();
+            (error, value)
+        })
+    }
+
+    fn id(root: &Self::Root) -> EntityId {
+        root.id()
+    }
+
+    fn erase(root: Self::Root) -> Entity<()> {
+        root.erase()
+    }
+
+    fn reclaim(
+        app: &mut Application,
+        root: Self::Root,
+    ) -> LifecycleInitialWindowRootReclaim<R, Self::Root> {
+        match app.reclaim_initial_entity(root) {
+            EntityReclaim::Returned(value) => LifecycleInitialWindowRootReclaim::Returned(value),
+            EntityReclaim::RecoveryRequired {
+                value,
+                owner,
+                reason,
+            } => LifecycleInitialWindowRootReclaim::RecoveryRequired {
+                value,
+                owner,
+                reason,
+            },
+            EntityReclaim::StillOwned { entity, error } => {
+                LifecycleInitialWindowRootReclaim::StillOwned {
+                    root: entity,
+                    error: error.into(),
+                }
+            }
+        }
+    }
+}
+
+/// Startup-only value family for two different concrete initial root types.
+#[doc(hidden)]
+pub enum LifecycleInitialWindowPairValue<A, B> {
+    First(A),
+    Second(B),
+}
+
+/// Startup-only typed handle family for two different concrete initial root Entities.
+#[doc(hidden)]
+pub enum LifecycleInitialWindowPairRoot<A, B> {
+    First(Entity<A>),
+    Second(Entity<B>),
+}
+
+fn take_initial_window_pair_values<A, B>(
+    values: Vec<LifecycleInitialWindowPairValue<A, B>>,
+) -> Option<(A, B)> {
+    match <Vec<_> as TryInto<[_; 2]>>::try_into(values) {
+        Ok(
+            [
+                LifecycleInitialWindowPairValue::First(first),
+                LifecycleInitialWindowPairValue::Second(second),
+            ],
+        ) => Some((first, second)),
+        Ok(values) => {
+            for value in values {
+                std::mem::forget(value);
+            }
+            None
+        }
+        Err(values) => {
+            for value in values {
+                std::mem::forget(value);
+            }
+            None
+        }
+    }
+}
+
+fn take_optional_initial_window_pair_values<A, B>(
+    values: Vec<Option<LifecycleInitialWindowPairValue<A, B>>>,
+) -> Option<(Option<A>, Option<B>)> {
+    let values = match <Vec<_> as TryInto<[_; 2]>>::try_into(values) {
+        Ok(values) => values,
+        Err(values) => {
+            for value in values.into_iter().flatten() {
+                std::mem::forget(value);
+            }
+            return None;
+        }
+    };
+    match values {
+        [first, second] => {
+            let first = match first {
+                Some(LifecycleInitialWindowPairValue::First(value)) => Some(value),
+                None => None,
+                Some(value) => {
+                    std::mem::forget(value);
+                    if let Some(value) = second {
+                        std::mem::forget(value);
+                    }
+                    return None;
+                }
+            };
+            let second = match second {
+                Some(LifecycleInitialWindowPairValue::Second(value)) => Some(value),
+                None => None,
+                Some(value) => {
+                    if let Some(first) = first {
+                        std::mem::forget(first);
+                    }
+                    std::mem::forget(value);
+                    return None;
+                }
+            };
+            Some((first, second))
+        }
+    }
+}
+
+/// Adapter that keeps both heterogeneous roots as their real typed Entities.
+#[doc(hidden)]
+pub struct LifecycleInitialWindowPairRootAdapter<A, B>(std::marker::PhantomData<fn() -> (A, B)>);
+
+impl<A, B> initial_window_root_adapter_sealed::Sealed
+    for LifecycleInitialWindowPairRootAdapter<A, B>
+{
+}
+
+impl<A: 'static, B: 'static>
+    LifecycleInitialWindowRootAdapter<LifecycleInitialWindowPairValue<A, B>>
+    for LifecycleInitialWindowPairRootAdapter<A, B>
+{
+    type Root = LifecycleInitialWindowPairRoot<A, B>;
+
+    fn allocate(
+        app: &mut Application,
+        value: LifecycleInitialWindowPairValue<A, B>,
+    ) -> Result<(Self::Root, OwnerId), (EntityError, LifecycleInitialWindowPairValue<A, B>)> {
+        match value {
+            LifecycleInitialWindowPairValue::First(value) => app
+                .new_lifecycle_root_entity(value)
+                .map(|(root, owner)| (LifecycleInitialWindowPairRoot::First(root), owner))
+                .map_err(|rejected| {
+                    let (error, value) = rejected.into_parts();
+                    (error, LifecycleInitialWindowPairValue::First(value))
+                }),
+            LifecycleInitialWindowPairValue::Second(value) => app
+                .new_lifecycle_root_entity(value)
+                .map(|(root, owner)| (LifecycleInitialWindowPairRoot::Second(root), owner))
+                .map_err(|rejected| {
+                    let (error, value) = rejected.into_parts();
+                    (error, LifecycleInitialWindowPairValue::Second(value))
+                }),
+        }
+    }
+
+    fn id(root: &Self::Root) -> EntityId {
+        match root {
+            LifecycleInitialWindowPairRoot::First(root) => root.id(),
+            LifecycleInitialWindowPairRoot::Second(root) => root.id(),
+        }
+    }
+
+    fn erase(root: Self::Root) -> Entity<()> {
+        match root {
+            LifecycleInitialWindowPairRoot::First(root) => root.erase(),
+            LifecycleInitialWindowPairRoot::Second(root) => root.erase(),
+        }
+    }
+
+    fn reclaim(
+        app: &mut Application,
+        root: Self::Root,
+    ) -> LifecycleInitialWindowRootReclaim<LifecycleInitialWindowPairValue<A, B>, Self::Root> {
+        match root {
+            LifecycleInitialWindowPairRoot::First(root) => match app.reclaim_initial_entity(root) {
+                EntityReclaim::Returned(value) => LifecycleInitialWindowRootReclaim::Returned(
+                    LifecycleInitialWindowPairValue::First(value),
+                ),
+                EntityReclaim::RecoveryRequired {
+                    value,
+                    owner,
+                    reason,
+                } => LifecycleInitialWindowRootReclaim::RecoveryRequired {
+                    value: LifecycleInitialWindowPairValue::First(value),
+                    owner,
+                    reason,
+                },
+                EntityReclaim::StillOwned { entity, error } => {
+                    LifecycleInitialWindowRootReclaim::StillOwned {
+                        root: LifecycleInitialWindowPairRoot::First(entity),
+                        error: error.into(),
+                    }
+                }
+            },
+            LifecycleInitialWindowPairRoot::Second(root) => {
+                match app.reclaim_initial_entity(root) {
+                    EntityReclaim::Returned(value) => LifecycleInitialWindowRootReclaim::Returned(
+                        LifecycleInitialWindowPairValue::Second(value),
+                    ),
+                    EntityReclaim::RecoveryRequired {
+                        value,
+                        owner,
+                        reason,
+                    } => LifecycleInitialWindowRootReclaim::RecoveryRequired {
+                        value: LifecycleInitialWindowPairValue::Second(value),
+                        owner,
+                        reason,
+                    },
+                    EntityReclaim::StillOwned { entity, error } => {
+                        LifecycleInitialWindowRootReclaim::StillOwned {
+                            root: LifecycleInitialWindowPairRoot::Second(entity),
+                            error: error.into(),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl LifecycleWindowRequest {
     pub fn new(
         platform_window: AppWindowId,
@@ -428,6 +703,24 @@ pub enum LifecycleInitialWindowBatchOpenOutcome<R, E> {
     },
 }
 
+/// Complete author-value disposition for one two-type initial-Window proof batch.
+#[doc(hidden)]
+#[must_use = "an initial Window pair retains both values or lifecycle-owned Windows"]
+pub enum LifecycleInitialWindowPairOpenOutcome<A, B, E> {
+    Rejected {
+        values: (A, B),
+        error: LifecycleInitialWindowBatchOpenError<E>,
+    },
+    Committed {
+        windows: Vec<LifecycleWindowId>,
+    },
+    RecoveryRequired {
+        windows: Vec<LifecycleWindowId>,
+        values: (Option<A>, Option<B>),
+        error: LifecycleInitialWindowBatchOpenError<E>,
+    },
+}
+
 /// Failure category and optional input member for one initial-Window batch.
 #[doc(hidden)]
 #[derive(Debug)]
@@ -443,14 +736,33 @@ pub struct LifecycleInitialWindowBatchOpenError<E> {
 /// remain opaque and retain their admitted source handoff until lifecycle records exist.
 #[doc(hidden)]
 #[must_use = "initial Window publication must return roots or transfer committed custody"]
-pub struct LifecycleInitialWindowBatchPublishOutcome<R> {
-    disposition: Option<LifecycleInitialWindowBatchPublishDisposition<R>>,
+pub struct LifecycleInitialWindowBatchPublishOutcome<
+    R,
+    A: LifecycleInitialWindowRootAdapter<R> = LifecycleTypedInitialWindowRoot<R>,
+> {
+    disposition: Option<LifecycleInitialWindowBatchPublishDisposition<R, A>>,
 }
 
-enum LifecycleInitialWindowBatchPublishDisposition<R> {
+/// Owner-crate context for one two-type initial Window proof batch.
+#[doc(hidden)]
+pub type LifecycleInitialWindowPairPublishCx<'a, P, A, B> = LifecycleInitialWindowBatchPublishCx<
+    'a,
+    P,
+    LifecycleInitialWindowPairValue<A, B>,
+    LifecycleInitialWindowPairRootAdapter<A, B>,
+>;
+
+/// UI/host disposition for one two-type initial Window proof batch.
+#[doc(hidden)]
+pub type LifecycleInitialWindowPairPublishOutcome<A, B> = LifecycleInitialWindowBatchPublishOutcome<
+    LifecycleInitialWindowPairValue<A, B>,
+    LifecycleInitialWindowPairRootAdapter<A, B>,
+>;
+
+enum LifecycleInitialWindowBatchPublishDisposition<R, A: LifecycleInitialWindowRootAdapter<R>> {
     PrecommitRejected {
         receipt: LifecycleInitialWindowBatchPublishReceipt,
-        roots: Vec<Entity<R>>,
+        roots: Vec<A::Root>,
         error: LifecyclePortError,
     },
     PrecommitRecoveryRequired {
@@ -468,10 +780,10 @@ enum LifecycleInitialWindowBatchPublishDisposition<R> {
     },
 }
 
-impl<R> LifecycleInitialWindowBatchPublishOutcome<R> {
+impl<R, A: LifecycleInitialWindowRootAdapter<R>> LifecycleInitialWindowBatchPublishOutcome<R, A> {
     fn precommit_rejected(
         receipt: LifecycleInitialWindowBatchPublishReceipt,
-        roots: Vec<Entity<R>>,
+        roots: Vec<A::Root>,
         error: LifecyclePortError,
     ) -> Self {
         Self {
@@ -532,7 +844,7 @@ impl<R> LifecycleInitialWindowBatchPublishOutcome<R> {
     #[doc(hidden)]
     pub unsafe fn precommit_rejected_unchecked(
         receipt: LifecycleInitialWindowBatchPublishReceipt,
-        roots: Vec<Entity<R>>,
+        roots: Vec<A::Root>,
         error: LifecyclePortError,
     ) -> Self {
         Self::precommit_rejected(receipt, roots, error)
@@ -580,20 +892,22 @@ impl<R> LifecycleInitialWindowBatchPublishOutcome<R> {
     }
 
     #[cfg(test)]
-    fn disposition(&self) -> &LifecycleInitialWindowBatchPublishDisposition<R> {
+    fn disposition(&self) -> &LifecycleInitialWindowBatchPublishDisposition<R, A> {
         self.disposition
             .as_ref()
             .expect("an active initial Window publication outcome retains its disposition")
     }
 
-    fn into_disposition(mut self) -> LifecycleInitialWindowBatchPublishDisposition<R> {
+    fn into_disposition(mut self) -> LifecycleInitialWindowBatchPublishDisposition<R, A> {
         self.disposition
             .take()
             .expect("an active initial Window publication outcome retains its disposition")
     }
 }
 
-impl<R> Drop for LifecycleInitialWindowBatchPublishOutcome<R> {
+impl<R, A: LifecycleInitialWindowRootAdapter<R>> Drop
+    for LifecycleInitialWindowBatchPublishOutcome<R, A>
+{
     fn drop(&mut self) {
         let Some(disposition) = self.disposition.take() else {
             return;
@@ -640,11 +954,11 @@ impl<E> LifecycleInitialWindowBatchOpenError<E> {
     }
 }
 
-struct StagedInitialWindow<P: ApplicationLifecyclePort, R> {
+struct StagedInitialWindow<P: ApplicationLifecyclePort, H> {
     index: usize,
     id: LifecycleWindowId,
     target: Option<P::WindowTarget>,
-    root: Option<Entity<R>>,
+    root: Option<H>,
     root_owner: OwnerId,
     publication: Option<WindowPublicationId>,
     expected_root: Option<EntityId>,
@@ -655,14 +969,20 @@ struct StagedInitialWindow<P: ApplicationLifecyclePort, R> {
 ///
 /// This context is never retained. Ordinary facade authors must not receive or name it.
 #[doc(hidden)]
-pub struct LifecycleInitialWindowBatchPublishCx<'a, P: ApplicationLifecyclePort, R> {
+pub struct LifecycleInitialWindowBatchPublishCx<
+    'a,
+    P: ApplicationLifecyclePort,
+    R,
+    A: LifecycleInitialWindowRootAdapter<R> = LifecycleTypedInitialWindowRoot<R>,
+> {
     port: &'a mut P,
     app: &'a mut Application,
     authority: &'a WindowUiAuthority,
-    members: &'a mut [StagedInitialWindow<P, R>],
+    members: &'a mut [StagedInitialWindow<P, A::Root>],
     authorized_members: &'a [LifecycleInitialWindowBatchAuthorizedMember],
     identity: Rc<LifecycleInitialWindowBatchIdentity>,
     authorization_issued: bool,
+    _adapter: std::marker::PhantomData<fn() -> (R, A)>,
 }
 
 struct LifecycleInitialWindowBatchAuthorizedMember {
@@ -798,7 +1118,11 @@ impl Drop for LifecycleInitialWindowBatchPublishAuthorization<'_> {
     }
 }
 
-impl<P: ApplicationLifecyclePort, R> LifecycleInitialWindowBatchPublishCx<'_, P, R> {
+impl<P, R, A> LifecycleInitialWindowBatchPublishCx<'_, P, R, A>
+where
+    P: ApplicationLifecyclePort,
+    A: LifecycleInitialWindowRootAdapter<R>,
+{
     pub fn len(&self) -> usize {
         self.members.len()
     }
@@ -849,7 +1173,7 @@ impl<P: ApplicationLifecyclePort, R> LifecycleInitialWindowBatchPublishCx<'_, P,
         self.members.get_mut(index)?.target.as_mut()
     }
 
-    pub fn take_root(&mut self, index: usize) -> Option<Entity<R>> {
+    pub fn take_root(&mut self, index: usize) -> Option<A::Root> {
         self.members.get_mut(index)?.root.take()
     }
 }
@@ -2512,6 +2836,101 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             .request_restart_no_unwind(ExtensionRestartReason::CommitPanic.into())
     }
 
+    fn initial_window_pair_protocol_recovery<A, B>(
+        &self,
+        windows: Vec<LifecycleWindowId>,
+    ) -> LifecycleInitialWindowPairOpenOutcome<A, B, LifecyclePortError> {
+        self.app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .request_ui_placement_work_restart_no_unwind();
+        LifecycleInitialWindowPairOpenOutcome::RecoveryRequired {
+            windows,
+            values: (None, None),
+            error: LifecycleInitialWindowBatchOpenError::new(
+                None,
+                LifecycleWindowOpenError::Protocol(
+                    LifecycleProtocolError::InitialWindowBatchMemberMismatch,
+                ),
+            ),
+        }
+    }
+
+    /// Atomically stages two different concrete initial root types through the same lifecycle and
+    /// fresh-head commit boundary used by homogeneous startup.
+    ///
+    /// This owner-crate proof seam intentionally supports only a fixed pair. The final public
+    /// tuple spelling and arity family remain U15 facade work; this method freezes the shared
+    /// lifecycle semantics without introducing a public erased-root doctrine.
+    #[doc(hidden)]
+    pub fn open_initial_window_pair<A, B, F>(
+        &mut self,
+        first: LifecycleInitialWindowRequest<A>,
+        second: LifecycleInitialWindowRequest<B>,
+        publish: F,
+    ) -> LifecycleInitialWindowPairOpenOutcome<A, B, LifecyclePortError>
+    where
+        A: 'static,
+        B: 'static,
+        F: FnOnce(
+            &mut LifecycleInitialWindowPairPublishCx<'_, P, A, B>,
+        ) -> LifecycleInitialWindowPairPublishOutcome<A, B>,
+    {
+        let LifecycleInitialWindowRequest {
+            request: first_request,
+            root: first_root,
+        } = first;
+        let LifecycleInitialWindowRequest {
+            request: second_request,
+            root: second_root,
+        } = second;
+        let requests = vec![
+            LifecycleInitialWindowRequest::new(
+                first_request,
+                LifecycleInitialWindowPairValue::First(
+                    first_root.expect("an unstaged first Window request retains its root"),
+                ),
+            ),
+            LifecycleInitialWindowRequest::new(
+                second_request,
+                LifecycleInitialWindowPairValue::Second(
+                    second_root.expect("an unstaged second Window request retains its root"),
+                ),
+            ),
+        ];
+        match self.open_initial_window_batch_with_adapter::<
+            LifecycleInitialWindowPairValue<A, B>,
+            LifecycleInitialWindowPairRootAdapter<A, B>,
+            F,
+        >(requests, publish)
+        {
+            LifecycleInitialWindowBatchOpenOutcome::Rejected { values, error } => {
+                match take_initial_window_pair_values(values) {
+                    Some((first, second)) => LifecycleInitialWindowPairOpenOutcome::Rejected {
+                        values: (first, second),
+                        error,
+                    },
+                    None => self.initial_window_pair_protocol_recovery(Vec::new()),
+                }
+            }
+            LifecycleInitialWindowBatchOpenOutcome::Committed { windows } => {
+                LifecycleInitialWindowPairOpenOutcome::Committed { windows }
+            }
+            LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
+                windows,
+                values,
+                error,
+            } => match take_optional_initial_window_pair_values(values) {
+                Some(values) => LifecycleInitialWindowPairOpenOutcome::RecoveryRequired {
+                    windows,
+                    values,
+                    error,
+                },
+                None => self.initial_window_pair_protocol_recovery(windows),
+            },
+        }
+    }
+
     /// Atomically stages a homogeneous set of host targets, logical Windows, roots, and first
     /// publications.
     ///
@@ -2520,7 +2939,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
     #[doc(hidden)]
     pub fn open_initial_window_batch<R, F>(
         &mut self,
-        mut requests: Vec<LifecycleInitialWindowRequest<R>>,
+        requests: Vec<LifecycleInitialWindowRequest<R>>,
         publish: F,
     ) -> LifecycleInitialWindowBatchOpenOutcome<R, LifecyclePortError>
     where
@@ -2528,6 +2947,23 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         F: FnOnce(
             &mut LifecycleInitialWindowBatchPublishCx<'_, P, R>,
         ) -> LifecycleInitialWindowBatchPublishOutcome<R>,
+    {
+        self.open_initial_window_batch_with_adapter::<R, LifecycleTypedInitialWindowRoot<R>, F>(
+            requests, publish,
+        )
+    }
+
+    fn open_initial_window_batch_with_adapter<R, A, F>(
+        &mut self,
+        mut requests: Vec<LifecycleInitialWindowRequest<R>>,
+        publish: F,
+    ) -> LifecycleInitialWindowBatchOpenOutcome<R, LifecyclePortError>
+    where
+        R: 'static,
+        A: LifecycleInitialWindowRootAdapter<R>,
+        F: FnOnce(
+            &mut LifecycleInitialWindowBatchPublishCx<'_, P, R, A>,
+        ) -> LifecycleInitialWindowBatchPublishOutcome<R, A>,
     {
         let count = requests.len();
         if count == 0 {
@@ -2677,7 +3113,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                 for (remaining, request) in requests.iter_mut().enumerate().skip(index) {
                     values[remaining] = request.root.take();
                 }
-                return self.rollback_initial_window_batch(
+                return self.rollback_initial_window_batch::<R, A>(
                     staged,
                     values,
                     LifecycleInitialWindowBatchOpenError::new(
@@ -2710,7 +3146,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                     for (remaining, request) in requests.iter_mut().enumerate().skip(index + 1) {
                         values[remaining] = request.root.take();
                     }
-                    return self.rollback_initial_window_batch(
+                    return self.rollback_initial_window_batch::<R, A>(
                         staged,
                         values,
                         LifecycleInitialWindowBatchOpenError::new(
@@ -2733,7 +3169,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                         .expect("an active lifecycle retains its Application")
                         .request_ui_placement_work_restart_no_unwind();
                     let _ = crate::task::dispose_panic_payload(panic);
-                    return self.rollback_initial_window_batch_recovery(
+                    return self.rollback_initial_window_batch_recovery::<R, A>(
                         staged,
                         values,
                         LifecycleInitialWindowBatchOpenError::new(
@@ -2788,9 +3224,9 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                         LifecycleWindowOpenError::Scope(error),
                     );
                     return if release_clean {
-                        self.rollback_initial_window_batch(staged, values, error)
+                        self.rollback_initial_window_batch::<R, A>(staged, values, error)
                     } else {
-                        self.rollback_initial_window_batch_recovery(staged, values, error)
+                        self.rollback_initial_window_batch_recovery::<R, A>(staged, values, error)
                     };
                 }
                 Err(panic) => {
@@ -2807,7 +3243,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                         .expect("an active lifecycle retains its Application")
                         .request_ui_placement_work_restart_no_unwind();
                     let _ = crate::task::dispose_panic_payload(panic);
-                    return self.rollback_initial_window_batch_recovery(
+                    return self.rollback_initial_window_batch_recovery::<R, A>(
                         staged,
                         values,
                         LifecycleInitialWindowBatchOpenError::new(
@@ -2848,7 +3284,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                     for (remaining, request) in requests.iter_mut().enumerate().skip(index + 1) {
                         values[remaining] = request.root.take();
                     }
-                    return self.rollback_initial_window_batch(
+                    return self.rollback_initial_window_batch::<R, A>(
                         staged,
                         values,
                         LifecycleInitialWindowBatchOpenError::new(
@@ -2868,7 +3304,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                         .expect("an active lifecycle retains its Application")
                         .request_ui_placement_work_restart_no_unwind();
                     let _ = crate::task::dispose_panic_payload(panic);
-                    return self.rollback_initial_window_batch_with_existing_recovery(
+                    return self.rollback_initial_window_batch_with_existing_recovery::<R, A>(
                         staged,
                         values,
                         id,
@@ -2881,15 +3317,16 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             }
 
             let allocated = catch_unwind(AssertUnwindSafe(|| {
-                self.app
-                    .as_mut()
-                    .expect("an active lifecycle retains its Application")
-                    .new_lifecycle_root_entity(root)
+                A::allocate(
+                    self.app
+                        .as_mut()
+                        .expect("an active lifecycle retains its Application"),
+                    root,
+                )
             }));
             let (root, root_owner) = match allocated {
                 Ok(Ok(allocated)) => allocated,
-                Ok(Err(rejected)) => {
-                    let (error, root) = rejected.into_parts();
+                Ok(Err((error, root))) => {
                     values[index] = Some(root);
                     staged.push(StagedInitialWindow {
                         index,
@@ -2908,7 +3345,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                     for (remaining, request) in requests.iter_mut().enumerate().skip(index + 1) {
                         values[remaining] = request.root.take();
                     }
-                    return self.rollback_initial_window_batch(
+                    return self.rollback_initial_window_batch::<R, A>(
                         staged,
                         values,
                         LifecycleInitialWindowBatchOpenError::new(
@@ -2928,7 +3365,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                         .expect("an active lifecycle retains its Application")
                         .request_ui_placement_work_restart_no_unwind();
                     let _ = crate::task::dispose_panic_payload(panic);
-                    return self.rollback_initial_window_batch_with_existing_recovery(
+                    return self.rollback_initial_window_batch_with_existing_recovery::<R, A>(
                         staged,
                         values,
                         id,
@@ -2941,7 +3378,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                     );
                 }
             };
-            let expected_root = root.id();
+            let expected_root = A::id(&root);
             authorized_members.push(LifecycleInitialWindowBatchAuthorizedMember {
                 window: id,
                 root: expected_root,
@@ -2984,6 +3421,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                 authorized_members: &authorized_members,
                 identity: Rc::clone(&batch_identity),
                 authorization_issued: false,
+                _adapter: std::marker::PhantomData,
             };
             publish(&mut context)
         }));
@@ -2995,7 +3433,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                     .expect("an active lifecycle retains its Application")
                     .request_ui_placement_work_restart_no_unwind();
                 let _ = crate::task::dispose_panic_payload(panic);
-                return self.retain_panicked_initial_window_batch(staged, values);
+                return self.retain_panicked_initial_window_batch::<R, A>(staged, values);
             }
         };
 
@@ -3013,7 +3451,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                         .as_ref()
                         .expect("an active lifecycle retains its Application")
                         .request_ui_placement_work_restart_no_unwind();
-                    return self.retain_panicked_initial_window_batch_with_error(
+                    return self.retain_panicked_initial_window_batch_with_error::<R, A>(
                         staged,
                         values,
                         LifecycleInitialWindowBatchOpenError::new(
@@ -3032,7 +3470,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                         .as_ref()
                         .expect("an active lifecycle retains its Application")
                         .request_ui_placement_work_restart_no_unwind();
-                    return self.retain_panicked_initial_window_batch_with_error(
+                    return self.retain_panicked_initial_window_batch_with_error::<R, A>(
                         staged,
                         values,
                         LifecycleInitialWindowBatchOpenError::new(
@@ -3044,7 +3482,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                     );
                 }
                 let mismatched_member = staged.iter().zip(&roots).find_map(|(member, root)| {
-                    if member.root.is_some() || member.expected_root != Some(root.id()) {
+                    if member.root.is_some() || member.expected_root != Some(A::id(root)) {
                         Some(member.index)
                     } else {
                         None
@@ -3058,7 +3496,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                         .as_ref()
                         .expect("an active lifecycle retains its Application")
                         .request_ui_placement_work_restart_no_unwind();
-                    return self.retain_panicked_initial_window_batch_with_error(
+                    return self.retain_panicked_initial_window_batch_with_error::<R, A>(
                         staged,
                         values,
                         LifecycleInitialWindowBatchOpenError::new(
@@ -3073,7 +3511,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                     member.root = Some(root);
                 }
                 receipt.disarm();
-                self.rollback_initial_window_batch(
+                self.rollback_initial_window_batch::<R, A>(
                     staged,
                     values,
                     LifecycleInitialWindowBatchOpenError::new(
@@ -3092,7 +3530,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                         .as_ref()
                         .expect("an active lifecycle retains its Application")
                         .request_ui_placement_work_restart_no_unwind();
-                    return self.retain_panicked_initial_window_batch_with_error(
+                    return self.retain_panicked_initial_window_batch_with_error::<R, A>(
                         staged,
                         values,
                         LifecycleInitialWindowBatchOpenError::new(
@@ -3108,7 +3546,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                     .as_ref()
                     .expect("an active lifecycle retains its Application")
                     .request_ui_placement_work_restart_no_unwind();
-                self.retain_panicked_initial_window_batch_with_error(
+                self.retain_panicked_initial_window_batch_with_error::<R, A>(
                     staged,
                     values,
                     LifecycleInitialWindowBatchOpenError::new(
@@ -3124,7 +3562,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                         .as_ref()
                         .expect("an active lifecycle retains its Application")
                         .request_ui_placement_work_restart_no_unwind();
-                    return self.retain_panicked_initial_window_batch_with_error(
+                    return self.retain_panicked_initial_window_batch_with_error::<R, A>(
                         staged,
                         values,
                         LifecycleInitialWindowBatchOpenError::new(
@@ -3137,7 +3575,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                 }
                 receipt.disarm();
                 let (accepted, source_activation) = batch.into_lifecycle_parts();
-                self.install_committed_initial_window_batch(
+                self.install_committed_initial_window_batch::<R, A>(
                     staged,
                     InitialWindowBatchInstallation {
                         values,
@@ -3159,7 +3597,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                         .as_ref()
                         .expect("an active lifecycle retains its Application")
                         .request_ui_placement_work_restart_no_unwind();
-                    return self.retain_panicked_initial_window_batch_with_error(
+                    return self.retain_panicked_initial_window_batch_with_error::<R, A>(
                         staged,
                         values,
                         LifecycleInitialWindowBatchOpenError::new(
@@ -3172,7 +3610,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                 }
                 receipt.disarm();
                 let (accepted, source_activation) = batch.into_lifecycle_parts();
-                self.install_committed_initial_window_batch(
+                self.install_committed_initial_window_batch::<R, A>(
                     staged,
                     InitialWindowBatchInstallation {
                         values,
@@ -3190,14 +3628,15 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         }
     }
 
-    fn rollback_initial_window_batch<R>(
+    fn rollback_initial_window_batch<R, A>(
         &mut self,
-        mut staged: Vec<StagedInitialWindow<P, R>>,
+        mut staged: Vec<StagedInitialWindow<P, A::Root>>,
         mut values: Vec<Option<R>>,
         error: LifecycleInitialWindowBatchOpenError<LifecyclePortError>,
     ) -> LifecycleInitialWindowBatchOpenOutcome<R, LifecyclePortError>
     where
         R: 'static,
+        A: LifecycleInitialWindowRootAdapter<R>,
     {
         let mut original_error = Some(error);
         let mut recovery_windows = Vec::new();
@@ -3206,14 +3645,16 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
 
         while let Some(mut member) = staged.pop() {
             if let Some(root) = member.root.take() {
-                match self
-                    .app
-                    .as_mut()
-                    .expect("an active lifecycle retains its Application")
-                    .reclaim_initial_entity(root)
-                {
-                    EntityReclaim::Returned(value) => values[member.index] = Some(value),
-                    EntityReclaim::RecoveryRequired {
+                match A::reclaim(
+                    self.app
+                        .as_mut()
+                        .expect("an active lifecycle retains its Application"),
+                    root,
+                ) {
+                    LifecycleInitialWindowRootReclaim::Returned(value) => {
+                        values[member.index] = Some(value)
+                    }
+                    LifecycleInitialWindowRootReclaim::RecoveryRequired {
                         value,
                         owner,
                         reason,
@@ -3238,8 +3679,8 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                         });
                         continue;
                     }
-                    EntityReclaim::StillOwned {
-                        entity,
+                    LifecycleInitialWindowRootReclaim::StillOwned {
+                        root,
                         error: reclaim_error,
                     } => {
                         self.store_recovery_window(
@@ -3249,7 +3690,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                                 .target
                                 .take()
                                 .expect("a staged Window retains its target"),
-                            Some(entity.erase()),
+                            Some(A::erase(root)),
                             Some(member.root_owner),
                         );
                         recovery_windows.push(member.id);
@@ -3274,7 +3715,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                                     )
                                 };
                                 LifecycleWindowOpenError::RootReclaim {
-                                    error: reclaim_error.into(),
+                                    error: reclaim_error,
                                     publication,
                                 }
                             } else {
@@ -3411,16 +3852,17 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         }
     }
 
-    fn rollback_initial_window_batch_recovery<R>(
+    fn rollback_initial_window_batch_recovery<R, A>(
         &mut self,
-        staged: Vec<StagedInitialWindow<P, R>>,
+        staged: Vec<StagedInitialWindow<P, A::Root>>,
         values: Vec<Option<R>>,
         error: LifecycleInitialWindowBatchOpenError<LifecyclePortError>,
     ) -> LifecycleInitialWindowBatchOpenOutcome<R, LifecyclePortError>
     where
         R: 'static,
+        A: LifecycleInitialWindowRootAdapter<R>,
     {
-        match self.rollback_initial_window_batch(staged, values, error) {
+        match self.rollback_initial_window_batch::<R, A>(staged, values, error) {
             LifecycleInitialWindowBatchOpenOutcome::Rejected { values, error } => {
                 LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
                     windows: Vec::new(),
@@ -3432,9 +3874,9 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         }
     }
 
-    fn release_unenrolled_initial_target<R>(
+    fn release_unenrolled_initial_target<H>(
         &mut self,
-        member: &mut StagedInitialWindow<P, R>,
+        member: &mut StagedInitialWindow<P, H>,
     ) -> bool {
         let Some(mut target) = member.target.take() else {
             return true;
@@ -3474,17 +3916,18 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         }
     }
 
-    fn rollback_initial_window_batch_with_existing_recovery<R>(
+    fn rollback_initial_window_batch_with_existing_recovery<R, A>(
         &mut self,
-        staged: Vec<StagedInitialWindow<P, R>>,
+        staged: Vec<StagedInitialWindow<P, A::Root>>,
         values: Vec<Option<R>>,
         existing: LifecycleWindowId,
         error: LifecycleInitialWindowBatchOpenError<LifecyclePortError>,
     ) -> LifecycleInitialWindowBatchOpenOutcome<R, LifecyclePortError>
     where
         R: 'static,
+        A: LifecycleInitialWindowRootAdapter<R>,
     {
-        match self.rollback_initial_window_batch(staged, values, error) {
+        match self.rollback_initial_window_batch::<R, A>(staged, values, error) {
             LifecycleInitialWindowBatchOpenOutcome::Rejected { values, error } => {
                 LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
                     windows: vec![existing],
@@ -3510,16 +3953,20 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         }
     }
 
-    fn retain_panicked_initial_window_batch<R>(
+    fn retain_panicked_initial_window_batch<R, A>(
         &mut self,
-        staged: Vec<StagedInitialWindow<P, R>>,
+        staged: Vec<StagedInitialWindow<P, A::Root>>,
         values: Vec<Option<R>>,
-    ) -> LifecycleInitialWindowBatchOpenOutcome<R, LifecyclePortError> {
+    ) -> LifecycleInitialWindowBatchOpenOutcome<R, LifecyclePortError>
+    where
+        R: 'static,
+        A: LifecycleInitialWindowRootAdapter<R>,
+    {
         let first_member = staged
             .first()
             .map(|member| (member.index, member.id.scope))
             .expect("an initial Window batch panic retains at least one member");
-        self.retain_panicked_initial_window_batch_with_error(
+        self.retain_panicked_initial_window_batch_with_error::<R, A>(
             staged,
             values,
             LifecycleInitialWindowBatchOpenError::new(
@@ -3531,12 +3978,16 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         )
     }
 
-    fn retain_panicked_initial_window_batch_with_error<R>(
+    fn retain_panicked_initial_window_batch_with_error<R, A>(
         &mut self,
-        staged: Vec<StagedInitialWindow<P, R>>,
+        staged: Vec<StagedInitialWindow<P, A::Root>>,
         values: Vec<Option<R>>,
         error: LifecycleInitialWindowBatchOpenError<LifecyclePortError>,
-    ) -> LifecycleInitialWindowBatchOpenOutcome<R, LifecyclePortError> {
+    ) -> LifecycleInitialWindowBatchOpenOutcome<R, LifecyclePortError>
+    where
+        R: 'static,
+        A: LifecycleInitialWindowRootAdapter<R>,
+    {
         let mut windows = Vec::new();
         let _ = windows.try_reserve_exact(staged.len());
         for mut member in staged {
@@ -3551,7 +4002,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                     .target
                     .take()
                     .expect("a staged Window retains its target"),
-                member.root.take().map(Entity::erase),
+                member.root.take().map(A::erase),
                 Some(member.root_owner),
             );
         }
@@ -3562,13 +4013,14 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         }
     }
 
-    fn install_committed_initial_window_batch<R>(
+    fn install_committed_initial_window_batch<R, A>(
         &mut self,
-        mut staged: Vec<StagedInitialWindow<P, R>>,
+        mut staged: Vec<StagedInitialWindow<P, A::Root>>,
         installation: InitialWindowBatchInstallation<R>,
     ) -> LifecycleInitialWindowBatchOpenOutcome<R, LifecyclePortError>
     where
         R: 'static,
+        A: LifecycleInitialWindowRootAdapter<R>,
     {
         let InitialWindowBatchInstallation {
             values,
@@ -3591,7 +4043,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                 .as_ref()
                 .expect("an active lifecycle retains its Application")
                 .request_ui_placement_work_restart_no_unwind();
-            return self.retain_panicked_initial_window_batch_with_error(
+            return self.retain_panicked_initial_window_batch_with_error::<R, A>(
                 staged,
                 values,
                 LifecycleInitialWindowBatchOpenError::new(
@@ -3619,7 +4071,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                 .as_ref()
                 .expect("an active lifecycle retains its Application")
                 .request_ui_placement_work_restart_no_unwind();
-            return self.retain_panicked_initial_window_batch_with_error(
+            return self.retain_panicked_initial_window_batch_with_error::<R, A>(
                 staged,
                 values,
                 LifecycleInitialWindowBatchOpenError::new(
