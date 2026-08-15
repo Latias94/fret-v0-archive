@@ -8,6 +8,7 @@ use crate::CommandId;
 use crate::application::RuntimeInner;
 use crate::census::{CarrierId, TransferableCodeCarrier, TransferableCodeCarrierRelease};
 use crate::commands::CommandMeta;
+use crate::handler::HandlerCategory;
 use crate::keymap::Binding;
 use crate::menu::Menu;
 use crate::owner::CodeOrigin;
@@ -480,19 +481,40 @@ impl ExtensionRegistrar {
     ) -> Result<(), ExtensionStageError> {
         if !matches!(
             kind,
-            ExtensionContributionKind::Handler
-                | ExtensionContributionKind::Task
-                | ExtensionContributionKind::Subscription
+            ExtensionContributionKind::Task | ExtensionContributionKind::Subscription
         ) {
             return Err(ExtensionStageError::InvalidCapabilityKind { kind });
         }
         self.validate_local_key(local_key)?;
         self.local_keys.insert(local_key);
         self.contributions
-            .push(StagedContribution::Capability(CapabilityContribution {
-                local_key,
-                kind,
+            .push(StagedContribution::Capability(match kind {
+                ExtensionContributionKind::Task => CapabilityContribution::Task { local_key },
+                ExtensionContributionKind::Subscription => {
+                    CapabilityContribution::Subscription { local_key }
+                }
+                _ => unreachable!("validated capability kind"),
             }));
+        Ok(())
+    }
+
+    /// Declare one code-free, Application-targeted unit Handler capability.
+    ///
+    /// The category is committed with the Extension graph so activation cannot replace an Event
+    /// declaration with an Action or Command route while preserving the same fingerprint.
+    pub fn declare_owned_handler(
+        &mut self,
+        local_key: LocalContributionKey,
+        category: HandlerCategory,
+    ) -> Result<(), ExtensionStageError> {
+        self.validate_local_key(local_key)?;
+        self.local_keys.insert(local_key);
+        self.contributions.push(StagedContribution::Capability(
+            CapabilityContribution::Handler {
+                local_key,
+                category,
+            },
+        ));
         Ok(())
     }
 
@@ -552,7 +574,7 @@ impl StagedContribution {
             Self::Menu(value) => value.local_key,
             Self::PointDeclaration(value) => value.local_key,
             Self::PointEntry(value) => value.local_key,
-            Self::Capability(value) => value.local_key,
+            Self::Capability(value) => value.local_key(),
         }
     }
 
@@ -564,7 +586,7 @@ impl StagedContribution {
             Self::Menu(_) => ExtensionContributionKind::Menu,
             Self::PointDeclaration(_) => ExtensionContributionKind::ExtensionPoint,
             Self::PointEntry(_) => ExtensionContributionKind::ExtensionPointEntry,
-            Self::Capability(value) => value.kind,
+            Self::Capability(value) => value.kind(),
         }
     }
 }
@@ -858,9 +880,42 @@ pub(crate) struct PointContribution {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CapabilityContribution {
-    pub(crate) local_key: LocalContributionKey,
-    pub(crate) kind: ExtensionContributionKind,
+pub(crate) enum CapabilityContribution {
+    Handler {
+        local_key: LocalContributionKey,
+        category: HandlerCategory,
+    },
+    Task {
+        local_key: LocalContributionKey,
+    },
+    Subscription {
+        local_key: LocalContributionKey,
+    },
+}
+
+impl CapabilityContribution {
+    pub(crate) const fn local_key(self) -> LocalContributionKey {
+        match self {
+            Self::Handler { local_key, .. }
+            | Self::Task { local_key }
+            | Self::Subscription { local_key } => local_key,
+        }
+    }
+
+    pub(crate) const fn kind(self) -> ExtensionContributionKind {
+        match self {
+            Self::Handler { .. } => ExtensionContributionKind::Handler,
+            Self::Task { .. } => ExtensionContributionKind::Task,
+            Self::Subscription { .. } => ExtensionContributionKind::Subscription,
+        }
+    }
+
+    pub(crate) const fn handler_category(self) -> Option<HandlerCategory> {
+        match self {
+            Self::Handler { category, .. } => Some(category),
+            Self::Task { .. } | Self::Subscription { .. } => None,
+        }
+    }
 }
 
 /// A Resource contribution rejected before the registrar takes ownership of its typed value.
@@ -1043,6 +1098,7 @@ mod tests {
         ExtensionContributionKind, ExtensionManifest, ExtensionRegistrar, ExtensionScopeTarget,
         ExtensionVersion, LocalContributionKey,
     };
+    use crate::handler::HandlerCategory;
     use crate::menu::{Menu, MenuItem};
     use crate::resource::{
         Resource, ResourceError, ResourceId, ResourceMigrationError, ResourceProviderAuthority,
@@ -1089,9 +1145,24 @@ mod tests {
                 ExtensionContributionKind::Subscription,
             )
             .unwrap();
+        registrar
+            .declare_owned_handler(
+                LocalContributionKey::from_u128(0x9f4),
+                HandlerCategory::Command,
+            )
+            .unwrap();
         assert_eq!(
             registrar.declare_owned_capability(
-                LocalContributionKey::from_u128(0x9f4),
+                LocalContributionKey::from_u128(0x9f5),
+                ExtensionContributionKind::Handler,
+            ),
+            Err(ExtensionStageError::InvalidCapabilityKind {
+                kind: ExtensionContributionKind::Handler,
+            })
+        );
+        assert_eq!(
+            registrar.declare_owned_capability(
+                LocalContributionKey::from_u128(0x9f6),
                 ExtensionContributionKind::Registry,
             ),
             Err(ExtensionStageError::InvalidCapabilityKind {

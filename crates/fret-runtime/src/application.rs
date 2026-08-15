@@ -25,7 +25,7 @@ use crate::execution::{
     AsyncWorkCounts, AsyncWorkPoll, AsyncWorkState, DispatcherHandle, FutureSpawnerHandle,
 };
 use crate::extension::{
-    ExtensionLedger, ExtensionRestartReason, ExtensionTransactionLedger,
+    ExtensionActivationEntry, ExtensionLedger, ExtensionRestartReason, ExtensionTransactionLedger,
     LifecycleExtensionShutdownReceipt,
 };
 use crate::handler::{
@@ -1871,6 +1871,16 @@ impl Application {
         })
     }
 
+    pub(crate) fn register_typed_handler_from<P: 'static, R: 'static>(
+        &mut self,
+        origin: CodeOrigin,
+        route: HandlerRoute,
+        handler: impl for<'a> FnMut(&mut HandlerCx<'a>, P) -> R + 'static,
+    ) -> Result<HandlerId, HandlerError> {
+        self.register_handler_value::<P, R>(origin, route, typed_handler_fn(handler))
+    }
+
+    #[cfg(test)]
     pub(crate) fn register_handler_from(
         &mut self,
         origin: CodeOrigin,
@@ -1881,13 +1891,20 @@ impl Application {
         self.register_typed_handler_from::<(), ()>(origin, route, move |cx, ()| handler(cx))
     }
 
-    pub(crate) fn register_typed_handler_from<P: 'static, R: 'static>(
+    pub(crate) fn register_extension_handler_from(
         &mut self,
         origin: CodeOrigin,
         route: HandlerRoute,
-        handler: impl for<'a> FnMut(&mut HandlerCx<'a>, P) -> R + 'static,
+        entry: ExtensionActivationEntry,
+        mut handler: impl for<'a> FnMut(&mut HandlerCx<'a>) -> Result<(), HandlerError> + 'static,
     ) -> Result<HandlerId, HandlerError> {
-        self.register_handler_value::<P, R>(origin, route, typed_handler_fn(handler))
+        Self::require_handler_protocol(route, HandlerProtocolId::UNIT)?;
+        entry.require(self)?;
+        self.register_handler_value_after_admission::<(), ()>(
+            origin,
+            route,
+            fallible_typed_handler_fn(move |cx, ()| handler(cx)),
+        )
     }
 
     fn register_handler_value<P: 'static, R: 'static>(
@@ -1897,6 +1914,15 @@ impl Application {
         handler: HandlerFn,
     ) -> Result<HandlerId, HandlerError> {
         self.require_user_dispatch_open()?;
+        self.register_handler_value_after_admission::<P, R>(origin, route, handler)
+    }
+
+    fn register_handler_value_after_admission<P: 'static, R: 'static>(
+        &mut self,
+        origin: CodeOrigin,
+        route: HandlerRoute,
+        handler: HandlerFn,
+    ) -> Result<HandlerId, HandlerError> {
         self.inner
             .owners
             .borrow()

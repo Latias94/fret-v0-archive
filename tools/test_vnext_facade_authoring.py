@@ -32,6 +32,9 @@ FORBIDDEN_IMPORTS = (
     "fret::ExtensionManifest",
     "fret::ExtensionRegistrar",
     "fret::ExtensionTransaction",
+    "fret::HandlerCx",
+    "fret::HandlerId",
+    "fret::HandlerRoute",
     "fret::extension::DispatcherHandle",
     "fret::async_work::DispatcherHandle",
     "fret::async_work::FutureSpawnerHandle",
@@ -166,6 +169,15 @@ def main() -> None:
             (FIXTURE_ROOT / "cases" / "declared_slot_reuse.rs").resolve(),
             "E0382",
             "use of moved value: `slot`",
+        ),
+        (
+            "case-managed-handler-context-task",
+            "managed_handler_context_task",
+            (
+                FIXTURE_ROOT / "cases" / "managed_handler_context_task.rs"
+            ).resolve(),
+            "E0599",
+            "no method named `task` found for mutable reference `&mut ExtensionSessionCx",
         ),
     )
     for feature, binary, source, error_code, expected in negative_cases:

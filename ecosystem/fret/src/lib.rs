@@ -35,9 +35,15 @@ pub mod extension {
     pub use fret_runtime::{
         DeclaredSlot, ExtensionBuildError, ExtensionBuilder,
         ExtensionBuilderReplacementPolicy as ReplacementPolicy, ExtensionFailure, ExtensionId,
-        ExtensionSessionCx, ExtensionVersion as Version, LocalContributionKey, RejectedActivation,
-        RejectedExtensionResource, SubscriptionSlot, TaskSlot,
+        ExtensionSessionCx, ExtensionVersion as Version, HandlerSlot, LocalContributionKey,
+        RejectedActivation, RejectedExtensionResource, SubscriptionSlot, TaskSlot,
     };
+
+    pub mod handler {
+        pub use fret_runtime::extension::handler::{
+            Declaration, Recipe, action, command, event, handle,
+        };
+    }
 
     pub mod subscription {
         pub use fret_runtime::extension::subscription::{Recipe, listen};

@@ -280,6 +280,17 @@ before destroying the owning session. Terminal runtime shutdown first detaches e
 admission index, then drains and cancels the complete Task and Subscription registries while their
 accounting authority is still alive; no Extension admission can occur after that detach.
 
+A managed root Handler declaration fixes its target to the Application root and its payload and
+response protocol to unit. Its code-free category (`Event`, `Action`, or `Command`) is part of the
+committed contribution descriptor and graph fingerprint; callback code and captures are not. The
+runtime registers the callback only through the exact opening session while ordinary dispatch is
+closed, and invocation resolves the current `(ExtensionId, LocalContributionKey)` binding at the
+call boundary instead of returning a cacheable generational `HandlerId`. The ordinary facade
+exposes neither raw Handler routes/IDs nor `HandlerCx`; the callback receives only
+`ExtensionSessionCx`. A returned `ExtensionFailure` is owned author data and does not disable the
+Handler or manufacture recovery. A callback panic records the exact Extension and local key before
+the original panic resumes.
+
 Views and stateless components observe ExtensionPoints through placement-scoped, framework-
 controlled decode operations. Closure scope alone is not a lifetime proof: the operation must either
 lower the decoded value synchronously into the current counted frame, project it into a sealed
@@ -589,7 +600,10 @@ Alignment requires reproducible evidence that:
     Subscription handles, acknowledge quiescence, and leave the exact owner census at zero without
     one scope close cancelling sibling or App work. Dropping a public observation handle does not
     cancel session-owned work, natural completion remains completed, and runtime shutdown destroys
-    session retention before registry/accounting teardown.
+    session retention before registry/accounting teardown. A managed root Handler commits its
+    Application/unit/category descriptor, activates only for the exact opening generation, resolves
+    only the current provider-local binding, and records an exact panic disposition without exposing
+    raw Handler authority through the ordinary facade.
 13. View and Component ExtensionPoint observations invalidate on provider generation, local key,
     payload/schema revision, order, Scope generation, and resolution stamp. A known empty point is
     observable; an unknown point is an error. Decoded values either lower in a counted frame, project

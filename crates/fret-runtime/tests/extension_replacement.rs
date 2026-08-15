@@ -6,10 +6,9 @@ mod support;
 use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
 use fret_runtime::resource::ResourceMigrationError;
 use fret_runtime::{
-    Application, Extension, ExtensionContributionKind, ExtensionError, ExtensionId,
-    ExtensionManifest, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason,
-    ExtensionScopeTarget, ExtensionVersion, LocalContributionKey, Resource, ResourceId,
-    ResourceRetention, ResourceSchema, ResourceScopes,
+    Application, Extension, ExtensionError, ExtensionId, ExtensionManifest, ExtensionRegistrar,
+    ExtensionReplacementPolicy, ExtensionRestartReason, ExtensionScopeTarget, ExtensionVersion,
+    LocalContributionKey, Resource, ResourceId, ResourceRetention, ResourceSchema, ResourceScopes,
 };
 
 const EXTENSION_A: ExtensionId = ExtensionId::from_u128(0xa);
@@ -340,7 +339,7 @@ fn resource_drop_panic_is_caught_as_restart_required_and_never_opens_v2() {
         ),
         |registrar| {
             registrar
-                .declare_owned_capability(HANDLER_CONTRIBUTION, ExtensionContributionKind::Handler)
+                .declare_owned_handler(HANDLER_CONTRIBUTION, HandlerCategory::Event)
                 .unwrap();
         },
     );
@@ -442,7 +441,7 @@ fn replacement_invalidates_v1_activation_and_opens_a_fresh_v2_handler_capability
     let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
     let v1 = finish(manifest(0), |registrar| {
         registrar
-            .declare_owned_capability(HANDLER_CONTRIBUTION, ExtensionContributionKind::Handler)
+            .declare_owned_handler(HANDLER_CONTRIBUTION, HandlerCategory::Event)
             .unwrap();
     });
     let mut v1_commit = app.install_extension(v1).unwrap();
@@ -456,7 +455,7 @@ fn replacement_invalidates_v1_activation_and_opens_a_fresh_v2_handler_capability
 
     let v2 = finish(manifest(1), |registrar| {
         registrar
-            .declare_owned_capability(HANDLER_CONTRIBUTION, ExtensionContributionKind::Handler)
+            .declare_owned_handler(HANDLER_CONTRIBUTION, HandlerCategory::Event)
             .unwrap();
     });
     let mut v2_commit = support::replace(&mut app, v2).unwrap();

@@ -3,8 +3,11 @@ use crate::application::{
 };
 use crate::census::CodeLease;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::Arc;
 
-use crate::handler::{HandlerCx, HandlerError, HandlerId, HandlerRoute};
+use crate::handler::{
+    HandlerCategory, HandlerCx, HandlerError, HandlerId, HandlerRoute, HandlerTarget,
+};
 use crate::owner::{CodeOrigin, OwnerError};
 #[cfg(test)]
 use crate::subscription::SubscriptionTicket;
@@ -14,8 +17,8 @@ use crate::task::{Task, TaskError, TaskId, TaskTicket, dispose_panic_payload};
 
 use super::{
     ActivationSlot, ExtensionContributionKind, ExtensionError, ExtensionFailure, ExtensionId,
-    ExtensionSessionCx, LocalContributionKey, ManagedSubscriptionRecipe, ManagedTaskRecipe,
-    SubscriptionSlot, TaskSlot,
+    ExtensionSessionCx, HandlerSlot, LocalContributionKey, ManagedHandlerRecipe,
+    ManagedSubscriptionRecipe, ManagedTaskRecipe, SubscriptionSlot, TaskSlot,
 };
 
 /// A capability for activating one exact committed Extension generation.
@@ -107,9 +110,20 @@ impl ExtensionActivationEntry {
 }
 
 enum ActivatedRuntimeCapability {
-    Handler(HandlerId),
+    Handler {
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+        origin: CodeOrigin,
+        handler: Option<HandlerId>,
+    },
     Task(TaskId),
     Subscription(SubscriptionId),
+}
+
+pub(crate) struct PreparedExtensionHandler {
+    local_key: LocalContributionKey,
+    category: HandlerCategory,
+    tracking_index: usize,
 }
 
 impl ExtensionActivationCx<'_> {
@@ -122,21 +136,46 @@ impl ExtensionActivationCx<'_> {
         &mut self,
         local_key: LocalContributionKey,
         route: HandlerRoute,
-        handler: impl for<'a> FnMut(&mut HandlerCx<'a>) + 'static,
+        mut handler: impl for<'a> FnMut(&mut HandlerCx<'a>) + 'static,
     ) -> Result<HandlerId, ExtensionActivationError> {
+        if route.target() != HandlerTarget::Application {
+            return Err(HandlerError::TargetMismatch.into());
+        }
+        if route.protocol() != crate::handler::HandlerProtocolId::UNIT {
+            return Err(HandlerError::ProtocolMismatch {
+                expected: crate::handler::HandlerProtocolId::UNIT,
+                actual: route.protocol(),
+            }
+            .into());
+        }
+        self.registered.reserve(1);
         self.app
             .runtime()
             .extensions
             .borrow_mut()
-            .claim_capability(
-                self.extension,
-                self.origin,
-                local_key,
-                ExtensionContributionKind::Handler,
-            )?;
+            .claim_handler_capability(self.extension, self.origin, local_key, route.category())?;
+        let tracking_index = self.registered.len();
+        self.registered.push(ActivatedRuntimeCapability::Handler {
+            extension: self.extension,
+            local_key,
+            origin: self.origin,
+            handler: None,
+        });
 
-        match self.app.register_handler_from(self.origin, route, handler) {
+        match self
+            .app
+            .register_extension_handler_from(self.origin, route, self.entry, move |cx| {
+                handler(cx);
+                Ok(())
+            }) {
             Ok(handler) => {
+                let ActivatedRuntimeCapability::Handler {
+                    handler: tracked, ..
+                } = &mut self.registered[tracking_index]
+                else {
+                    unreachable!("the reserved Handler cleanup slot remains stable")
+                };
+                *tracked = Some(handler);
                 let binding = {
                     self.app
                         .runtime()
@@ -145,27 +184,95 @@ impl ExtensionActivationCx<'_> {
                         .bind_handler_capability(self.extension, self.origin, local_key, handler)
                 };
                 if let Err(error) = binding {
-                    self.app
-                        .runtime()
-                        .extensions
-                        .borrow_mut()
-                        .release_unbound_capability(self.extension, self.origin, local_key);
-                    let _ = self.app.unregister_handler_from(handler);
                     return Err(error.into());
                 }
-                self.registered
-                    .push(ActivatedRuntimeCapability::Handler(handler));
                 Ok(handler)
             }
-            Err(error) => {
-                self.app
-                    .runtime()
-                    .extensions
-                    .borrow_mut()
-                    .release_unbound_capability(self.extension, self.origin, local_key);
-                Err(error.into())
-            }
+            Err(error) => Err(error.into()),
         }
+    }
+
+    pub(crate) fn prepare_handler_slot(
+        &mut self,
+        slot: ActivationSlot<HandlerSlot>,
+        category: HandlerCategory,
+    ) -> Result<PreparedExtensionHandler, ExtensionActivationError> {
+        assert_eq!(
+            slot.extension(),
+            self.extension,
+            "an activation slot belongs to its exact Extension session"
+        );
+        assert_eq!(
+            slot.revision(),
+            self.revision,
+            "an activation slot belongs to its exact committed graph revision"
+        );
+        assert_eq!(
+            slot.origin(),
+            self.origin,
+            "an activation slot belongs to its exact opening owner generation"
+        );
+        self.registered.reserve(1);
+        self.app
+            .runtime()
+            .extensions
+            .borrow_mut()
+            .claim_handler_capability(self.extension, self.origin, slot.local_key(), category)?;
+        let tracking_index = self.registered.len();
+        self.registered.push(ActivatedRuntimeCapability::Handler {
+            extension: self.extension,
+            local_key: slot.local_key(),
+            origin: self.origin,
+            handler: None,
+        });
+        Ok(PreparedExtensionHandler {
+            local_key: slot.local_key(),
+            category,
+            tracking_index,
+        })
+    }
+
+    pub(crate) fn start_prepared_handler_slot<C>(
+        &mut self,
+        prepared: PreparedExtensionHandler,
+        recipe: ManagedHandlerRecipe<C>,
+    ) -> Result<(), ExtensionActivationError>
+    where
+        C: FnMut(&mut ExtensionSessionCx<'_>) -> Result<(), ExtensionFailure> + 'static,
+    {
+        let extension = self.extension;
+        let local_key = prepared.local_key;
+        let origin = self.origin;
+        let mut callback = recipe.into_callback();
+        let route = HandlerRoute::new(prepared.category, HandlerTarget::Application);
+        let handler = self.app.register_extension_handler_from(
+            origin,
+            route,
+            self.entry,
+            move |handler_cx| {
+                let mut session_cx =
+                    ExtensionSessionCx::new(handler_cx.app, extension, local_key, origin);
+                callback(&mut session_cx).map_err(|failure| HandlerError::ExtensionCallbackFailed {
+                    extension,
+                    local_key,
+                    code: Arc::from(failure.code()),
+                    message: Arc::from(failure.message()),
+                })
+            },
+        )?;
+        let ActivatedRuntimeCapability::Handler {
+            handler: tracked, ..
+        } = &mut self.registered[prepared.tracking_index]
+        else {
+            unreachable!("the prepared Handler retains its exact cleanup slot")
+        };
+        *tracked = Some(handler);
+        self.app
+            .runtime()
+            .extensions
+            .borrow_mut()
+            .bind_handler_capability(extension, origin, local_key, handler)?;
+        Ok(())
     }
 
     pub fn register_task<T: Send + 'static>(
@@ -796,16 +903,27 @@ impl Application {
     fn cleanup_failed_extension_activation(&mut self, registered: Vec<ActivatedRuntimeCapability>) {
         for capability in registered.into_iter().rev() {
             match capability {
-                ActivatedRuntimeCapability::Handler(handler) => {
+                ActivatedRuntimeCapability::Handler {
+                    extension,
+                    local_key,
+                    origin,
+                    handler,
+                } => {
+                    if let Some(handler) = handler {
+                        self.runtime()
+                            .extensions
+                            .borrow_mut()
+                            .release_handler_capability(handler);
+                        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
+                            let _ = self.unregister_handler_for_runtime_cleanup(handler);
+                        })) {
+                            std::mem::forget(panic);
+                        }
+                    }
                     self.runtime()
                         .extensions
                         .borrow_mut()
-                        .release_handler_capability(handler);
-                    if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
-                        let _ = self.unregister_handler_for_runtime_cleanup(handler);
-                    })) {
-                        std::mem::forget(panic);
-                    }
+                        .release_unbound_capability(extension, origin, local_key);
                 }
                 ActivatedRuntimeCapability::Task(task) => self.cancel_task_from(task),
                 ActivatedRuntimeCapability::Subscription(subscription) => {
@@ -814,6 +932,38 @@ impl Application {
             }
         }
         let _ = self.poll_async_work();
+    }
+}
+
+impl Application {
+    /// Invoke the currently active Application-targeted unit Handler for one Extension-local key.
+    ///
+    /// Resolution happens at the call boundary so replacement cannot leak a cached generational
+    /// [`HandlerId`]. Ordinary `fret` authors receive no `Application` or raw Handler authority;
+    /// the future focused Extension controller will delegate to this owner-crate seam.
+    pub fn invoke_extension_root_handler(
+        &mut self,
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+    ) -> Result<(), ExtensionActivationError> {
+        let (handler, category) = self
+            .runtime()
+            .extensions
+            .borrow()
+            .resolve_active_handler(extension, local_key)?;
+        let _first_fault = self.begin_unwind_first_fault_reservation(
+            crate::restart::RuntimeRestartReason::Extension(
+                super::ExtensionRestartReason::HandlerPanicked {
+                    extension,
+                    local_key,
+                },
+            ),
+        );
+        self.invoke_handler(
+            handler,
+            HandlerRoute::new(category, HandlerTarget::Application),
+        )?;
+        Ok(())
     }
 }
 

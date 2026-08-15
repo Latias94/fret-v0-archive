@@ -4621,7 +4621,7 @@ mod tests {
         ))
         .unwrap();
         registrar
-            .declare_owned_capability(CAPABILITY, ExtensionContributionKind::Handler)
+            .declare_owned_handler(CAPABILITY, HandlerCategory::Event)
             .unwrap();
         let commit = app.install_extension(registrar.finish()).unwrap();
         drop(commit);
@@ -4667,7 +4667,7 @@ mod tests {
         ))
         .unwrap();
         registrar
-            .declare_owned_capability(CAPABILITY, ExtensionContributionKind::Handler)
+            .declare_owned_handler(CAPABILITY, HandlerCategory::Event)
             .unwrap();
         let mut commit = app.install_extension(registrar.finish()).unwrap();
         let activation = commit.take_activation(EXTENSION).unwrap();
@@ -4710,7 +4710,7 @@ mod tests {
         ))
         .unwrap();
         registrar
-            .declare_owned_capability(CAPABILITY, ExtensionContributionKind::Handler)
+            .declare_owned_handler(CAPABILITY, HandlerCategory::Event)
             .unwrap();
         let mut commit = app.install_extension(registrar.finish()).unwrap();
         let activation = commit.take_activation(EXTENSION).unwrap();
@@ -4750,7 +4750,7 @@ mod tests {
         ))
         .unwrap();
         registrar
-            .declare_owned_capability(CAPABILITY, ExtensionContributionKind::Handler)
+            .declare_owned_handler(CAPABILITY, HandlerCategory::Event)
             .unwrap();
         let mut commit = app.install_extension(registrar.finish()).unwrap();
         let activation = commit.take_activation(EXTENSION).unwrap();
@@ -4794,7 +4794,7 @@ mod tests {
         ))
         .unwrap();
         registrar
-            .declare_owned_capability(CAPABILITY, ExtensionContributionKind::Handler)
+            .declare_owned_handler(CAPABILITY, HandlerCategory::Event)
             .unwrap();
         let mut commit = app.install_extension(registrar.finish()).unwrap();
         let activation = commit.take_activation(EXTENSION).unwrap();
@@ -4833,7 +4833,7 @@ mod tests {
         ))
         .unwrap();
         registrar
-            .declare_owned_capability(CAPABILITY, ExtensionContributionKind::Handler)
+            .declare_owned_handler(CAPABILITY, HandlerCategory::Event)
             .unwrap();
         let mut commit = app.install_extension(registrar.finish()).unwrap();
         let activation = commit.take_activation(EXTENSION).unwrap();
@@ -7927,7 +7927,7 @@ mod tests {
         )
         .unwrap();
         registrar
-            .declare_owned_capability(CAPABILITY, ExtensionContributionKind::Handler)
+            .declare_owned_handler(CAPABILITY, HandlerCategory::Event)
             .unwrap();
         let mut transaction = begin_conditional_replace(&mut app, registrar.finish());
         let request = take_synthetic_extension_window_ui_reconstruction(

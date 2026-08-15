@@ -1,8 +1,10 @@
 use std::any::{Any, TypeId};
+use std::sync::Arc;
 
 use crate::application::Application;
 use crate::code_registry::{CodeEntry, CodeRegistry, CodeSlotId};
 use crate::entity::{Entity, EntityError, EntityId, UpdateCx};
+use crate::extension::{ExtensionId, LocalContributionKey};
 use crate::owner::{CodeOrigin, OwnerError};
 use crate::resource::{Resource, ResourceError, ScopeId};
 use crate::restart::RuntimeEntryError;
@@ -132,6 +134,13 @@ pub enum HandlerError {
     DuplicateResponse { protocol: HandlerProtocolId },
     #[error("handler response type does not match protocol {protocol}")]
     ResponseTypeMismatch { protocol: HandlerProtocolId },
+    #[error("Extension {extension} Handler {local_key} failed: {code}: {message}")]
+    ExtensionCallbackFailed {
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+        code: Arc<str>,
+        message: Arc<str>,
+    },
     #[error("Extension-owned handlers are controlled by their Extension activation capability")]
     ExtensionCapabilityRequired,
     #[error("Window publication handlers require current-publication dispatch authority")]

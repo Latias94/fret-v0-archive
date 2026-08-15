@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::CommandId;
 use crate::code_epoch::CodeEpoch;
 use crate::commands::CommandMeta;
-use crate::handler::HandlerId;
+use crate::handler::{HandlerCategory, HandlerId};
 use crate::keymap::{Binding, KeymapBindingSignature};
 use crate::menu::{Menu, MenuRole};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId};
@@ -96,7 +96,7 @@ impl ExtensionRecord {
         self.menus.sort_by_key(|value| value.local_key);
         self.point_declarations.sort_by_key(|value| value.local_key);
         self.point_entries.sort_by_key(|value| value.local_key);
-        self.capabilities.sort_by_key(|value| value.local_key);
+        self.capabilities.sort_by_key(|value| value.local_key());
     }
 }
 
@@ -379,7 +379,7 @@ impl ExtensionSession {
     fn new(origin: CodeOrigin, capabilities: &[CapabilityContribution], timeout: Duration) -> Self {
         let required = capabilities
             .iter()
-            .map(|capability| (capability.local_key, capability.kind))
+            .map(|capability| (capability.local_key(), capability.kind()))
             .collect::<BTreeMap<_, _>>();
         let state = if required.is_empty() {
             ExtensionSessionState::Active
@@ -807,7 +807,7 @@ impl ExtensionLedger {
         let declared = record
             .capabilities
             .iter()
-            .any(|capability| capability.local_key == local_key && capability.kind == kind);
+            .any(|capability| capability.local_key() == local_key && capability.kind() == kind);
         if !declared {
             return Err(ExtensionError::CapabilityNotDeclared {
                 extension,
@@ -815,6 +815,65 @@ impl ExtensionLedger {
                 kind,
             });
         }
+        self.reserve_capability(extension, origin, local_key, kind)
+    }
+
+    pub(crate) fn claim_handler_capability(
+        &mut self,
+        extension: ExtensionId,
+        origin: crate::owner::CodeOrigin,
+        local_key: LocalContributionKey,
+        category: HandlerCategory,
+    ) -> Result<(), ExtensionError> {
+        self.begin_activation(extension, origin, Instant::now())?;
+        let record = self
+            .live
+            .snapshot
+            .extensions
+            .get(&extension)
+            .ok_or(ExtensionError::MissingExtension { extension })?;
+        let Some(declaration) = record
+            .capabilities
+            .iter()
+            .find(|capability| capability.local_key() == local_key)
+            .copied()
+        else {
+            return Err(ExtensionError::CapabilityNotDeclared {
+                extension,
+                local_key,
+                kind: super::ExtensionContributionKind::Handler,
+            });
+        };
+        let Some(declared_category) = declaration.handler_category() else {
+            return Err(ExtensionError::CapabilityNotDeclared {
+                extension,
+                local_key,
+                kind: super::ExtensionContributionKind::Handler,
+            });
+        };
+        if declared_category != category {
+            return Err(ExtensionError::HandlerCategoryMismatch {
+                extension,
+                local_key,
+                declared: declared_category,
+                requested: category,
+            });
+        }
+        self.reserve_capability(
+            extension,
+            origin,
+            local_key,
+            super::ExtensionContributionKind::Handler,
+        )
+    }
+
+    fn reserve_capability(
+        &mut self,
+        extension: ExtensionId,
+        origin: crate::owner::CodeOrigin,
+        local_key: LocalContributionKey,
+        kind: super::ExtensionContributionKind,
+    ) -> Result<(), ExtensionError> {
         let owner = origin.owner();
         let activated = self
             .live
@@ -837,6 +896,56 @@ impl ExtensionLedger {
             .bindings
             .insert(local_key, CapabilityBinding::Reserved(kind));
         Ok(())
+    }
+
+    pub(crate) fn resolve_active_handler(
+        &self,
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+    ) -> Result<(HandlerId, HandlerCategory), ExtensionError> {
+        let record = self
+            .live
+            .snapshot
+            .extensions
+            .get(&extension)
+            .ok_or(ExtensionError::MissingExtension { extension })?;
+        let Some(category) = record
+            .capabilities
+            .iter()
+            .find(|capability| capability.local_key() == local_key)
+            .and_then(|capability| capability.handler_category())
+        else {
+            return Err(ExtensionError::CapabilityNotDeclared {
+                extension,
+                local_key,
+                kind: super::ExtensionContributionKind::Handler,
+            });
+        };
+        let owner = self.owner(extension)?;
+        let session = self
+            .sessions
+            .get(&extension)
+            .ok_or(ExtensionError::StaleActivation { extension })?;
+        if !matches!(session.state, ExtensionSessionState::Active)
+            || session.origin.owner() != owner
+        {
+            return Err(ExtensionError::StaleActivation { extension });
+        }
+        let activated = self
+            .live
+            .activated_capabilities
+            .get(&extension)
+            .ok_or(ExtensionError::StaleActivation { extension })?;
+        if activated.owner != owner {
+            return Err(ExtensionError::StaleActivation { extension });
+        }
+        let handler = match activated.bindings.get(&local_key) {
+            Some(CapabilityBinding::Handler(handler)) if handler.origin().owner() == owner => {
+                *handler
+            }
+            _ => return Err(ExtensionError::StaleActivation { extension }),
+        };
+        Ok((handler, category))
     }
 
     pub(crate) fn bind_handler_capability(
@@ -1147,6 +1256,10 @@ pub enum ExtensionRestartReason {
     ActivationPanic {
         extension: ExtensionId,
     },
+    HandlerPanicked {
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+    },
     ActivationDeadlineExceeded {
         extensions: Vec<ExtensionId>,
     },
@@ -1319,6 +1432,15 @@ pub enum ExtensionError {
         extension: ExtensionId,
         local_key: LocalContributionKey,
         kind: super::ExtensionContributionKind,
+    },
+    #[error(
+        "Extension {extension} Handler {local_key} declared category {declared:?}, not {requested:?}"
+    )]
+    HandlerCategoryMismatch {
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+        declared: HandlerCategory,
+        requested: HandlerCategory,
     },
     #[error("Extension {extension} capability {local_key} is already active")]
     CapabilityAlreadyActivated {

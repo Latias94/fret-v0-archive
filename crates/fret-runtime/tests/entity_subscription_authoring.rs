@@ -310,7 +310,7 @@ fn extension_handler_entity_subscriptions_keep_execution_origin_and_both_close_f
     ))
     .unwrap();
     registrar
-        .declare_owned_capability(contribution, ExtensionContributionKind::Handler)
+        .declare_owned_handler(contribution, HandlerCategory::Event)
         .unwrap();
     let mut commit = app.install_extension(registrar.finish()).unwrap();
     let activation = commit.take_activation(extension).unwrap();
@@ -473,7 +473,7 @@ fn unrelated_extension_domains_reject_entity_subscription_before_source_publicat
     ))
     .unwrap();
     target_registrar
-        .declare_owned_capability(target_local_key, ExtensionContributionKind::Handler)
+        .declare_owned_handler(target_local_key, HandlerCategory::Event)
         .unwrap();
     let mut target_commit = app.install_extension(target_registrar.finish()).unwrap();
     let target_activation = target_commit.take_activation(target_extension).unwrap();
@@ -501,7 +501,7 @@ fn unrelated_extension_domains_reject_entity_subscription_before_source_publicat
     ))
     .unwrap();
     execution_registrar
-        .declare_owned_capability(execution_local_key, ExtensionContributionKind::Handler)
+        .declare_owned_handler(execution_local_key, HandlerCategory::Event)
         .unwrap();
     let mut execution_commit = app.install_extension(execution_registrar.finish()).unwrap();
     let execution_activation = execution_commit

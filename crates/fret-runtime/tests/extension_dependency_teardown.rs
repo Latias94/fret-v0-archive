@@ -5,8 +5,8 @@ mod support;
 
 use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
 use fret_runtime::{
-    Application, Cascade, ContributionMode, Extension, ExtensionContributionKind, ExtensionError,
-    ExtensionId, ExtensionManifest, ExtensionPoint, ExtensionPointCardinality, ExtensionPointId,
+    Application, Cascade, ContributionMode, Extension, ExtensionError, ExtensionId,
+    ExtensionManifest, ExtensionPoint, ExtensionPointCardinality, ExtensionPointId,
     ExtensionRegistrar, ExtensionScopeTarget, ExtensionVersion, LocalContributionKey, Resource,
     ResourceId, ResourceRetention, ResourceSchema, ResourceScopes,
 };
@@ -198,9 +198,9 @@ fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
                 )
                 .unwrap();
             registrar
-                .declare_owned_capability(
+                .declare_owned_handler(
                     LocalContributionKey::from_u128(0x513),
-                    ExtensionContributionKind::Handler,
+                    HandlerCategory::Event,
                 )
                 .unwrap();
         },
@@ -249,9 +249,9 @@ fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
         manifest(EXTENSION_B, "extension-b-v2", 0).required_dependency(EXTENSION_A),
         |registrar| {
             registrar
-                .declare_owned_capability(
+                .declare_owned_handler(
                     LocalContributionKey::from_u128(0x513),
-                    ExtensionContributionKind::Handler,
+                    HandlerCategory::Event,
                 )
                 .unwrap();
         },

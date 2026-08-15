@@ -4,7 +4,7 @@ use fret::authoring::{
 };
 use fret::sources::{ByteChannelSender, byte_channel};
 use fret::extension::{
-    ExtensionId, LocalContributionKey, ReplacementPolicy, Version, subscription, task,
+    ExtensionId, LocalContributionKey, ReplacementPolicy, Version, handler, subscription, task,
 };
 use fret::resource::{ResourceId, ResourceScopes};
 use fret::{
@@ -116,6 +116,8 @@ const FIXTURE_RESOURCE_KEY: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0003);
 const FIXTURE_TASK: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0005);
+const FIXTURE_HANDLER: LocalContributionKey =
+    LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0006);
 const FIXTURE_RESOURCE: Resource<String> = Resource::transient(
     ResourceId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0004),
     "facade-managed-resource",
@@ -161,6 +163,14 @@ pub fn managed_extension_definition(
             |_cancellation| async move {},
         ))
         .expect("the Task slot belongs to this open builder");
+    builder
+        .handler(FIXTURE_HANDLER, handler::command())
+        .expect("the facade fixture declares one code-free Handler slot")
+        .bind(handler::handle(|cx| {
+            cx.update_resource(FIXTURE_RESOURCE, |state| state.push('?'))?;
+            Ok(())
+        }))
+        .expect("the Handler slot belongs to this open builder");
     let extension = builder
         .finish()
         .expect("every executable declaration has one activation recipe");

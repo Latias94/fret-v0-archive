@@ -190,10 +190,7 @@ fn duplicate_local_contribution_key_is_rejected_with_exact_provider() {
         .unwrap();
 
     assert_eq!(
-        registrar.declare_owned_capability(
-            shared_local_key,
-            fret_runtime::ExtensionContributionKind::Handler,
-        ),
+        registrar.declare_owned_handler(shared_local_key, HandlerCategory::Event),
         Err(ExtensionStageError::DuplicateLocalContributionKey {
             extension: EXTENSION_A,
             local_key: shared_local_key,
@@ -207,18 +204,12 @@ fn same_local_capability_key_activates_independently_per_extension() {
     let shared_local_key = LocalContributionKey::from_u128(0x108);
     let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
-            .declare_owned_capability(
-                shared_local_key,
-                fret_runtime::ExtensionContributionKind::Handler,
-            )
+            .declare_owned_handler(shared_local_key, HandlerCategory::Event)
             .unwrap();
     });
     let extension_b = finish(manifest(EXTENSION_B, "extension-b", 0), |registrar| {
         registrar
-            .declare_owned_capability(
-                shared_local_key,
-                fret_runtime::ExtensionContributionKind::Handler,
-            )
+            .declare_owned_handler(shared_local_key, HandlerCategory::Event)
             .unwrap();
     });
     let mut commit = app
@@ -1587,10 +1578,7 @@ fn extension_handler_activation_requires_a_declared_single_use_capability() {
     let handler_contribution = LocalContributionKey::from_u128(0x230);
     let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
-            .declare_owned_capability(
-                handler_contribution,
-                fret_runtime::ExtensionContributionKind::Handler,
-            )
+            .declare_owned_handler(handler_contribution, HandlerCategory::Event)
             .unwrap();
     });
     let mut commit = app.install_extension(extension).unwrap();
@@ -1624,10 +1612,7 @@ fn activation_requires_every_declared_runtime_capability() {
     let task_contribution = LocalContributionKey::from_u128(0x233);
     let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
-            .declare_owned_capability(
-                handler_contribution,
-                fret_runtime::ExtensionContributionKind::Handler,
-            )
+            .declare_owned_handler(handler_contribution, HandlerCategory::Event)
             .unwrap();
         registrar
             .declare_owned_capability(
@@ -1670,10 +1655,7 @@ fn activation_error_removes_partial_handlers_and_closes_user_dispatch() {
     let undeclared_contribution = LocalContributionKey::from_u128(0x239);
     let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
-            .declare_owned_capability(
-                handler_contribution,
-                fret_runtime::ExtensionContributionKind::Handler,
-            )
+            .declare_owned_handler(handler_contribution, HandlerCategory::Event)
             .unwrap();
     });
     let mut commit = app.install_extension(extension).unwrap();
@@ -1718,10 +1700,7 @@ fn activation_panic_removes_partial_handlers_before_resuming_unwind() {
     let handler_contribution = LocalContributionKey::from_u128(0x23a);
     let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
-            .declare_owned_capability(
-                handler_contribution,
-                fret_runtime::ExtensionContributionKind::Handler,
-            )
+            .declare_owned_handler(handler_contribution, HandlerCategory::Event)
             .unwrap();
     });
     let mut commit = app.install_extension(extension).unwrap();
@@ -1764,10 +1743,7 @@ fn activation_cleanup_panic_cannot_replace_the_first_restart_reason() {
     let undeclared_contribution = LocalContributionKey::from_u128(0x23c);
     let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
-            .declare_owned_capability(
-                handler_contribution,
-                fret_runtime::ExtensionContributionKind::Handler,
-            )
+            .declare_owned_handler(handler_contribution, HandlerCategory::Event)
             .unwrap();
     });
     let mut commit = app.install_extension(extension).unwrap();
@@ -1871,10 +1847,7 @@ fn public_unregister_cannot_reopen_an_extension_generation_capability() {
     let handler_contribution = LocalContributionKey::from_u128(0x240);
     let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
         registrar
-            .declare_owned_capability(
-                handler_contribution,
-                fret_runtime::ExtensionContributionKind::Handler,
-            )
+            .declare_owned_handler(handler_contribution, HandlerCategory::Event)
             .unwrap();
     });
     let mut commit = app.install_extension(extension).unwrap();

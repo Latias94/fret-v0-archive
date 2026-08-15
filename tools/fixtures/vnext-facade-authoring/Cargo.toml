@@ -13,6 +13,7 @@ default = []
 case-root-leaks = []
 case-declared-slot-clone = []
 case-declared-slot-reuse = []
+case-managed-handler-context-task = []
 
 [[bin]]
 name = "root_leaks"
@@ -28,6 +29,11 @@ required-features = ["case-declared-slot-clone"]
 name = "declared_slot_reuse"
 path = "cases/declared_slot_reuse.rs"
 required-features = ["case-declared-slot-reuse"]
+
+[[bin]]
+name = "managed_handler_context_task"
+path = "cases/managed_handler_context_task.rs"
+required-features = ["case-managed-handler-context-task"]
 
 [workspace]
 resolver = "3"

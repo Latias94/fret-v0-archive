@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use crate::application::{Application, PanicPayload};
 use crate::census::TransferableCodeCarrier;
+use crate::handler::HandlerCategory;
 use crate::owner::CodeOrigin;
 use crate::resource::{Resource, ResourceError, ResourceProviderAuthority};
 use crate::subscription::source::Source;
@@ -26,6 +27,9 @@ pub enum SubscriptionSlot {}
 /// Capability marker for one root-session Task declaration.
 pub enum TaskSlot {}
 
+/// Capability marker for one Application-targeted root-session Handler declaration.
+pub enum HandlerSlot {}
+
 /// A move-only declaration receipt bound to one exact Extension builder.
 ///
 /// The receipt carries no live runtime authority. Activating it only stores an inert recipe in the
@@ -35,6 +39,7 @@ pub enum TaskSlot {}
 pub struct DeclaredSlot<K> {
     extension: ExtensionId,
     local_key: LocalContributionKey,
+    declaration: ManagedCapabilityDeclaration,
     builder: Weak<RefCell<BuilderActivationState>>,
     _kind: PhantomData<fn(K) -> K>,
 }
@@ -144,8 +149,9 @@ impl ExtensionFailure {
 /// Capabilities available during one exact runtime-managed root Extension session callback.
 ///
 /// This callback context permits only provider-bound App Resource access. A managed Task receives
-/// its separate cancellation-only factory input; Handler, child-scope, ExtensionPoint, host, and
-/// publication capabilities remain unavailable until their own typed session contracts land.
+/// its separate cancellation-only factory input; nested Handler registration, child-scope,
+/// ExtensionPoint, host, and publication capabilities remain unavailable until their own typed
+/// session contracts land.
 pub struct ExtensionSessionCx<'a> {
     app: &'a mut Application,
     extension: ExtensionId,
@@ -459,6 +465,121 @@ pub mod task {
     }
 }
 
+/// Focused constructors for Application-targeted, unit-protocol root-session Handlers.
+pub mod handler {
+    use crate::handler::HandlerCategory;
+
+    /// Code-free Handler route declaration captured in the committed Extension graph.
+    ///
+    /// V1 fixes the target to the Application root and the payload/response protocol to unit. The
+    /// private category is the only route coordinate ordinary Extension authors can choose.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Declaration {
+        pub(super) category: HandlerCategory,
+    }
+
+    /// An inert root-session Handler recipe captured by an [`Extension`](super::Extension)
+    /// builder.
+    pub struct Recipe<C> {
+        pub(super) callback: C,
+    }
+
+    impl<C> std::fmt::Debug for Recipe<C> {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter
+                .debug_struct("HandlerRecipe")
+                .field("callback_type", &std::any::type_name::<C>())
+                .finish_non_exhaustive()
+        }
+    }
+
+    pub const fn event() -> Declaration {
+        Declaration {
+            category: HandlerCategory::Event,
+        }
+    }
+
+    pub const fn action() -> Declaration {
+        Declaration {
+            category: HandlerCategory::Action,
+        }
+    }
+
+    pub const fn command() -> Declaration {
+        Declaration {
+            category: HandlerCategory::Command,
+        }
+    }
+
+    pub fn handle<C>(callback: C) -> Recipe<C>
+    where
+        C: FnMut(&mut super::ExtensionSessionCx<'_>) -> Result<(), super::ExtensionFailure>
+            + 'static,
+    {
+        Recipe { callback }
+    }
+}
+
+impl DeclaredSlot<HandlerSlot> {
+    /// Bind this declaration to one runtime-managed root-session Handler recipe.
+    pub fn bind<C>(
+        self,
+        recipe: handler::Recipe<C>,
+    ) -> Result<(), Box<RejectedActivation<handler::Recipe<C>>>>
+    where
+        C: FnMut(&mut ExtensionSessionCx<'_>) -> Result<(), ExtensionFailure> + 'static,
+    {
+        let Some(builder) = self.builder.upgrade() else {
+            return Err(Box::new(RejectedActivation::new(
+                ExtensionBuildError::BuilderDropped {
+                    extension: self.extension,
+                },
+                recipe,
+            )));
+        };
+        let mut builder = builder.borrow_mut();
+        if builder.finished {
+            return Err(Box::new(RejectedActivation::new(
+                ExtensionBuildError::BuilderFinished {
+                    extension: self.extension,
+                },
+                recipe,
+            )));
+        }
+        match builder.pending.remove(&self.local_key) {
+            Some(declaration) if declaration == self.declaration => {}
+            Some(declaration) => {
+                builder.pending.insert(self.local_key, declaration);
+                return Err(Box::new(RejectedActivation::new(
+                    ExtensionBuildError::StaleDeclaredSlot {
+                        extension: self.extension,
+                        local_key: self.local_key,
+                    },
+                    recipe,
+                )));
+            }
+            None => {
+                return Err(Box::new(RejectedActivation::new(
+                    ExtensionBuildError::StaleDeclaredSlot {
+                        extension: self.extension,
+                        local_key: self.local_key,
+                    },
+                    recipe,
+                )));
+            }
+        }
+        let ManagedCapabilityDeclaration::Handler(category) = self.declaration else {
+            unreachable!("a Handler slot carries one Handler declaration")
+        };
+        builder.steps.push_back(Box::new(ManagedHandlerStep {
+            local_key: self.local_key,
+            category,
+            recipe: Some(ManagedHandlerRecipe::new(recipe.callback)),
+        }));
+        Ok(())
+    }
+}
+
 impl DeclaredSlot<TaskSlot> {
     /// Bind this declaration to one runtime-managed root-session Task recipe.
     ///
@@ -491,9 +612,9 @@ impl DeclaredSlot<TaskSlot> {
             )));
         }
         match builder.pending.remove(&self.local_key) {
-            Some(ExtensionContributionKind::Task) => {}
-            Some(kind) => {
-                builder.pending.insert(self.local_key, kind);
+            Some(ManagedCapabilityDeclaration::Task) => {}
+            Some(declaration) => {
+                builder.pending.insert(self.local_key, declaration);
                 return Err(Box::new(RejectedActivation::new(
                     ExtensionBuildError::StaleDeclaredSlot {
                         extension: self.extension,
@@ -552,9 +673,9 @@ impl DeclaredSlot<SubscriptionSlot> {
             )));
         }
         match builder.pending.remove(&self.local_key) {
-            Some(ExtensionContributionKind::Subscription) => {}
-            Some(kind) => {
-                builder.pending.insert(self.local_key, kind);
+            Some(ManagedCapabilityDeclaration::Subscription) => {}
+            Some(declaration) => {
+                builder.pending.insert(self.local_key, declaration);
                 return Err(Box::new(RejectedActivation::new(
                     ExtensionBuildError::StaleDeclaredSlot {
                         extension: self.extension,
@@ -700,10 +821,11 @@ impl ExtensionBuilder {
         self.activation
             .borrow_mut()
             .pending
-            .insert(local_key, ExtensionContributionKind::Subscription);
+            .insert(local_key, ManagedCapabilityDeclaration::Subscription);
         Ok(DeclaredSlot {
             extension: self.extension,
             local_key,
+            declaration: ManagedCapabilityDeclaration::Subscription,
             builder: Rc::downgrade(&self.activation),
             _kind: PhantomData,
         })
@@ -725,10 +847,39 @@ impl ExtensionBuilder {
         self.activation
             .borrow_mut()
             .pending
-            .insert(local_key, ExtensionContributionKind::Task);
+            .insert(local_key, ManagedCapabilityDeclaration::Task);
         Ok(DeclaredSlot {
             extension: self.extension,
             local_key,
+            declaration: ManagedCapabilityDeclaration::Task,
+            builder: Rc::downgrade(&self.activation),
+            _kind: PhantomData,
+        })
+    }
+
+    pub fn handler(
+        &mut self,
+        local_key: LocalContributionKey,
+        declaration: handler::Declaration,
+    ) -> Result<DeclaredSlot<HandlerSlot>, ExtensionBuildError> {
+        let registrar = self
+            .registrar
+            .as_mut()
+            .ok_or(ExtensionBuildError::BuilderFinished {
+                extension: self.extension,
+            })?;
+        registrar
+            .declare_owned_handler(local_key, declaration.category)
+            .map_err(|error| ExtensionBuildError::stage(self.extension, local_key, error))?;
+        let declaration = ManagedCapabilityDeclaration::Handler(declaration.category);
+        self.activation
+            .borrow_mut()
+            .pending
+            .insert(local_key, declaration);
+        Ok(DeclaredSlot {
+            extension: self.extension,
+            local_key,
+            declaration,
             builder: Rc::downgrade(&self.activation),
             _kind: PhantomData,
         })
@@ -785,9 +936,16 @@ impl std::fmt::Debug for ExtensionBuilder {
 }
 
 struct BuilderActivationState {
-    pending: BTreeMap<LocalContributionKey, ExtensionContributionKind>,
+    pending: BTreeMap<LocalContributionKey, ManagedCapabilityDeclaration>,
     steps: VecDeque<Box<dyn ManagedActivationStep>>,
     finished: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ManagedCapabilityDeclaration {
+    Handler(HandlerCategory),
+    Task,
+    Subscription,
 }
 
 impl BuilderActivationState {
@@ -873,6 +1031,41 @@ struct ManagedTaskStep<F> {
     local_key: LocalContributionKey,
     label: &'static str,
     recipe: Option<ManagedTaskRecipe<F>>,
+}
+
+struct ManagedHandlerStep<C> {
+    local_key: LocalContributionKey,
+    category: HandlerCategory,
+    recipe: Option<ManagedHandlerRecipe<C>>,
+}
+
+pub(crate) struct ManagedHandlerRecipe<C> {
+    callback: Option<C>,
+}
+
+impl<C> ManagedHandlerRecipe<C> {
+    fn new(callback: C) -> Self {
+        Self {
+            callback: Some(callback),
+        }
+    }
+
+    pub(crate) fn into_callback(mut self) -> C {
+        self.callback
+            .take()
+            .expect("a prepared managed Handler recipe transfers its callback once")
+    }
+}
+
+impl<C> Drop for ManagedHandlerRecipe<C> {
+    fn drop(&mut self) {
+        let Some(callback) = self.callback.take() else {
+            return;
+        };
+        let mut first_panic = None;
+        drop_managed_value(callback, &mut first_panic);
+        resume_managed_drop_panic(first_panic);
+    }
 }
 
 pub(crate) struct ManagedTaskRecipe<F> {
@@ -1013,6 +1206,27 @@ where
         let subscription = cx.start_prepared_subscription_slot(prepared, recipe)?;
         drop(subscription);
         Ok(())
+    }
+}
+
+impl<C> ManagedActivationStep for ManagedHandlerStep<C>
+where
+    C: FnMut(&mut ExtensionSessionCx<'_>) -> Result<(), ExtensionFailure> + 'static,
+{
+    fn activate(
+        &mut self,
+        extension: ExtensionId,
+        revision: u64,
+        origin: CodeOrigin,
+        cx: &mut ExtensionActivationCx<'_>,
+    ) -> Result<(), ExtensionActivationError> {
+        let slot = ActivationSlot::<HandlerSlot>::new(extension, self.local_key, revision, origin);
+        let prepared = cx.prepare_handler_slot(slot, self.category)?;
+        let recipe = self
+            .recipe
+            .take()
+            .expect("a prepared managed Handler recipe transfers once");
+        cx.start_prepared_handler_slot(prepared, recipe)
     }
 }
 
@@ -1354,6 +1568,14 @@ mod tests {
         }
     }
 
+    struct HandlerDropProbe(Rc<Cell<usize>>);
+
+    impl Drop for HandlerDropProbe {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
     fn managed_task_counts(app: &Application) -> (usize, usize) {
         let state = app
             .try_lifecycle_runtime_shutdown_state(
@@ -1525,6 +1747,428 @@ mod tests {
                 .replacement_policy_value(),
             crate::extension::ExtensionReplacementPolicy::Reset
         );
+    }
+
+    #[test]
+    fn managed_handler_activates_under_commit_gate_and_resolves_the_current_generation() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0001);
+        let local_key = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0002);
+        let calls = Rc::new(Cell::new(0));
+        let observed_identity = Rc::new(Cell::new(false));
+        let calls_by_handler = Rc::clone(&calls);
+        let identity_by_handler = Rc::clone(&observed_identity);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-handler-commit-gate",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .handler(local_key, handler::event())
+            .unwrap()
+            .bind(handler::handle(move |cx| {
+                identity_by_handler.set(cx.extension() == extension && cx.local_key() == local_key);
+                calls_by_handler.set(calls_by_handler.get() + 1);
+                Ok(())
+            }))
+            .unwrap();
+
+        let mut app = Application::new();
+        let mut commit = app.install_extension(builder.finish().unwrap()).unwrap();
+
+        assert!(commit.take_activation(extension).is_none());
+        assert!(app.user_dispatch_open());
+        app.invoke_extension_root_handler(extension, local_key)
+            .unwrap();
+        app.invoke_extension_root_handler(extension, local_key)
+            .unwrap();
+        assert_eq!(calls.get(), 2);
+        assert!(observed_identity.get());
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn managed_handler_descriptor_changes_the_graph_fingerprint_but_callback_code_does_not() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0003);
+        let local_key = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0004);
+        let fingerprint = |declaration: handler::Declaration, callback_value: usize| {
+            let mut builder = Extension::builder(
+                extension,
+                "managed-handler-fingerprint",
+                ExtensionVersion::new(1, 0, 0),
+            )
+            .unwrap();
+            builder
+                .handler(local_key, declaration)
+                .unwrap()
+                .bind(handler::handle(move |_cx| {
+                    let _ = callback_value;
+                    Ok(())
+                }))
+                .unwrap();
+            let mut app = Application::new();
+            let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+            app.extension_graph_fingerprint()
+        };
+
+        assert_eq!(
+            fingerprint(handler::event(), 1),
+            fingerprint(handler::event(), 2)
+        );
+        assert_ne!(
+            fingerprint(handler::event(), 1),
+            fingerprint(handler::command(), 1)
+        );
+    }
+
+    #[test]
+    fn managed_handler_failure_is_owned_author_data_and_does_not_disable_the_handler() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0005);
+        let local_key = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0006);
+        let fail_next = Rc::new(Cell::new(true));
+        let fail_by_handler = Rc::clone(&fail_next);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-handler-author-failure",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .handler(local_key, handler::action())
+            .unwrap()
+            .bind(handler::handle(move |_cx| {
+                if fail_by_handler.replace(false) {
+                    Err(ExtensionFailure::new("expected", "ordinary author failure"))
+                } else {
+                    Ok(())
+                }
+            }))
+            .unwrap();
+        let mut app = Application::new();
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+
+        assert!(matches!(
+            app.invoke_extension_root_handler(extension, local_key),
+            Err(ExtensionActivationError::Handler(
+                crate::handler::HandlerError::ExtensionCallbackFailed {
+                    extension: failed_extension,
+                    local_key: failed_key,
+                    ref code,
+                    ref message,
+                }
+            )) if failed_extension == extension
+                && failed_key == local_key
+                && code.as_ref() == "expected"
+                && message.as_ref() == "ordinary author failure"
+        ));
+        assert_eq!(app.restart_reason(), None);
+        app.invoke_extension_root_handler(extension, local_key)
+            .unwrap();
+    }
+
+    #[test]
+    fn managed_handler_panic_commits_the_exact_extension_first_fault() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0007);
+        let local_key = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0008);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-handler-panic",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .handler(local_key, handler::command())
+            .unwrap()
+            .bind(handler::handle(|_cx| -> Result<(), ExtensionFailure> {
+                panic!("managed Handler panic")
+            }))
+            .unwrap();
+        let mut app = Application::new();
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = app.invoke_extension_root_handler(extension, local_key);
+        }));
+
+        assert!(panic.is_err());
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::HandlerPanicked {
+                extension,
+                local_key,
+            })
+        );
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn managed_handler_keys_are_provider_local() {
+        let first_extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0009);
+        let second_extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_000a);
+        let local_key = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_000b);
+        let first_calls = Rc::new(Cell::new(0));
+        let second_calls = Rc::new(Cell::new(0));
+        let mut app = Application::new();
+
+        for (extension, calls) in [
+            (first_extension, Rc::clone(&first_calls)),
+            (second_extension, Rc::clone(&second_calls)),
+        ] {
+            let mut builder = Extension::builder(
+                extension,
+                "provider-local-managed-handler",
+                ExtensionVersion::new(1, 0, 0),
+            )
+            .unwrap();
+            builder
+                .handler(local_key, handler::event())
+                .unwrap()
+                .bind(handler::handle(move |_cx| {
+                    calls.set(calls.get() + 1);
+                    Ok(())
+                }))
+                .unwrap();
+            let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+        }
+
+        app.invoke_extension_root_handler(first_extension, local_key)
+            .unwrap();
+        app.invoke_extension_root_handler(second_extension, local_key)
+            .unwrap();
+        assert_eq!(first_calls.get(), 1);
+        assert_eq!(second_calls.get(), 1);
+    }
+
+    #[test]
+    fn handler_activation_rejects_a_route_that_differs_from_the_committed_descriptor() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_000f);
+        let local_key = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0010);
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            extension,
+            "managed-handler-descriptor-mismatch",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        registrar
+            .declare_owned_handler(local_key, HandlerCategory::Event)
+            .unwrap();
+        let mut app = Application::new();
+        let mut commit = app.install_extension(registrar.finish()).unwrap();
+        let activation = commit.take_activation(extension).unwrap();
+
+        let error = app
+            .activate_extension(activation, |cx| {
+                cx.register_handler(
+                    local_key,
+                    crate::handler::HandlerRoute::new(
+                        HandlerCategory::Command,
+                        crate::handler::HandlerTarget::Application,
+                    ),
+                    |_| {},
+                )
+                .map(|_| ())
+            })
+            .unwrap_err();
+
+        assert!(matches!(
+            error,
+            ExtensionActivationError::Extension(
+                super::super::ExtensionError::HandlerCategoryMismatch {
+                    extension: failed_extension,
+                    local_key: failed_key,
+                    declared: HandlerCategory::Event,
+                    requested: HandlerCategory::Command,
+                }
+            ) if failed_extension == extension && failed_key == local_key
+        ));
+        assert_eq!(app.runtime().handlers.borrow().entry_count_for_test(), 0);
+        assert_eq!(managed_task_counts(&app).1, 0);
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationFailed { extension })
+        );
+    }
+
+    #[test]
+    fn handler_activation_rejects_an_entity_target_for_the_root_descriptor() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0013);
+        let local_key = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0014);
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            extension,
+            "managed-handler-target-mismatch",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        registrar
+            .declare_owned_handler(local_key, HandlerCategory::Event)
+            .unwrap();
+        let mut app = Application::new();
+        let target = app
+            .new_entity(())
+            .expect("the target mismatch test creates one live Entity target");
+        let mut commit = app.install_extension(registrar.finish()).unwrap();
+        let activation = commit.take_activation(extension).unwrap();
+
+        let error = app
+            .activate_extension(activation, |cx| {
+                cx.register_handler(
+                    local_key,
+                    crate::handler::HandlerRoute::new(
+                        HandlerCategory::Event,
+                        crate::handler::HandlerTarget::Entity(target.id()),
+                    ),
+                    |_| {},
+                )
+                .map(|_| ())
+            })
+            .unwrap_err();
+
+        assert!(matches!(
+            error,
+            ExtensionActivationError::Handler(crate::handler::HandlerError::TargetMismatch)
+        ));
+        assert_eq!(app.runtime().handlers.borrow().entry_count_for_test(), 0);
+        assert_eq!(managed_task_counts(&app).1, 0);
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationFailed { extension })
+        );
+    }
+
+    #[test]
+    fn managed_handler_replacement_and_uninstall_resolve_only_the_current_generation() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0011);
+        let local_key = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0012);
+        let first_calls = Rc::new(Cell::new(0));
+        let second_calls = Rc::new(Cell::new(0));
+        let first_drops = Rc::new(Cell::new(0));
+        let second_drops = Rc::new(Cell::new(0));
+
+        let build = |version: ExtensionVersion, calls: Rc<Cell<usize>>, drops: Rc<Cell<usize>>| {
+            let mut builder =
+                Extension::builder(extension, "managed-handler-generation", version).unwrap();
+            builder
+                .replacement_policy(ExtensionBuilderReplacementPolicy::Reset)
+                .unwrap();
+            let probe = HandlerDropProbe(drops);
+            builder
+                .handler(local_key, handler::event())
+                .unwrap()
+                .bind(handler::handle(move |_cx| {
+                    let _ = &probe;
+                    calls.set(calls.get() + 1);
+                    Ok(())
+                }))
+                .unwrap();
+            builder.finish().unwrap()
+        };
+
+        let mut app = Application::new();
+        let _ = app
+            .install_extension(build(
+                ExtensionVersion::new(1, 0, 0),
+                Rc::clone(&first_calls),
+                Rc::clone(&first_drops),
+            ))
+            .unwrap();
+        let (stale_handler, category) = app
+            .runtime()
+            .extensions
+            .borrow()
+            .resolve_active_handler(extension, local_key)
+            .unwrap();
+        app.invoke_extension_root_handler(extension, local_key)
+            .unwrap();
+
+        let mut replacement = app
+            .begin_replace_extension(build(
+                ExtensionVersion::new(1, 1, 0),
+                Rc::clone(&second_calls),
+                Rc::clone(&second_drops),
+            ))
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut replacement),
+            Poll::Ready(Ok(_))
+        ));
+
+        assert_eq!(first_drops.get(), 1);
+        assert!(matches!(
+            app.invoke_handler(
+                stale_handler,
+                crate::handler::HandlerRoute::new(
+                    category,
+                    crate::handler::HandlerTarget::Application,
+                ),
+            ),
+            Err(crate::handler::HandlerError::Stale { .. })
+        ));
+        app.invoke_extension_root_handler(extension, local_key)
+            .unwrap();
+        assert_eq!(first_calls.get(), 1);
+        assert_eq!(second_calls.get(), 1);
+
+        let mut uninstall = app.begin_uninstall_extension(extension).unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut uninstall),
+            Poll::Ready(Ok(_))
+        ));
+        assert_eq!(second_drops.get(), 1);
+        assert!(matches!(
+            app.invoke_extension_root_handler(extension, local_key),
+            Err(ExtensionActivationError::Extension(
+                super::super::ExtensionError::MissingExtension { .. }
+            ))
+        ));
+        assert_eq!(app.runtime().handlers.borrow().entry_count_for_test(), 0);
+        assert_eq!(managed_task_counts(&app).1, 0);
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn later_managed_recipe_failure_removes_an_earlier_handler_before_dispatch_reopens() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_000c);
+        let handler_key =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_000d);
+        let task_key = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_000e);
+        let drops = Rc::new(Cell::new(0));
+        let probe = HandlerDropProbe(Rc::clone(&drops));
+        let mut builder = Extension::builder(
+            extension,
+            "managed-handler-later-failure",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .handler(handler_key, handler::event())
+            .unwrap()
+            .bind(handler::handle(move |_cx| {
+                let _ = &probe;
+                Ok(())
+            }))
+            .unwrap();
+        builder
+            .task(task_key)
+            .unwrap()
+            .bind(task::run("rejected later managed Task", |_cancel| async {}))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(RejectingSpawner),
+        );
+
+        let rejected = app
+            .install_extension(builder.finish().unwrap())
+            .unwrap_err();
+
+        assert!(matches!(
+            rejected.reason(),
+            super::super::ExtensionError::RestartRequired { .. }
+        ));
+        assert_eq!(drops.get(), 1);
+        assert_eq!(app.runtime().handlers.borrow().entry_count_for_test(), 0);
+        assert_eq!(managed_task_counts(&app).1, 0);
+        assert!(!app.user_dispatch_open());
     }
 
     #[test]

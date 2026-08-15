@@ -167,7 +167,7 @@ pub use extension::{
     ExtensionPointDecodeError, ExtensionPointEntry, ExtensionPointError, ExtensionPointId,
     ExtensionPointOrdering, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason,
     ExtensionScopeTarget, ExtensionSessionCx, ExtensionStageError, ExtensionTransaction,
-    ExtensionVersion, ExtensionVersionReq, LocalContributionKey, RejectedActivation,
+    ExtensionVersion, ExtensionVersionReq, HandlerSlot, LocalContributionKey, RejectedActivation,
     RejectedExtensionResource, RejectedExtensions, RejectedResourceContribution, SubscriptionSlot,
     TaskSlot,
 };

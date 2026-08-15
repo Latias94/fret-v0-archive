@@ -3,15 +3,16 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
+use fret_runtime::handler::HandlerCategory;
 use fret_runtime::resource::{
     Resource, ResourceError, ResourceId, ResourceScopes, ScopeError, ScopeKey, WorkspaceClosePolicy,
 };
 use fret_runtime::restart::{RuntimeEntryError, RuntimeRestartReason};
 use fret_runtime::window_publication::WindowPublicationError;
 use fret_runtime::{
-    Application, ExtensionActivationError, ExtensionContributionKind, ExtensionError, ExtensionId,
-    ExtensionManifest, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason,
-    ExtensionScopeTarget, ExtensionVersion, LocalContributionKey,
+    Application, ExtensionActivationError, ExtensionError, ExtensionId, ExtensionManifest,
+    ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason, ExtensionScopeTarget,
+    ExtensionVersion, LocalContributionKey,
 };
 use fret_runtime::{census::CodeCarrierKind, owner::OwnerState};
 use fret_ui::authoring::{Element, ElementLoweringCx, ElementNode, ElementOutput};
@@ -83,10 +84,7 @@ fn trigger_restart(app: &mut Application) -> RuntimeRestartReason {
     );
     let mut registrar = ExtensionRegistrar::new(manifest).unwrap();
     registrar
-        .declare_owned_capability(
-            RESTART_TRIGGER_CONTRIBUTION,
-            ExtensionContributionKind::Handler,
-        )
+        .declare_owned_handler(RESTART_TRIGGER_CONTRIBUTION, HandlerCategory::Event)
         .unwrap();
     let mut commit = app.install_extension(registrar.finish()).unwrap();
     let activation = commit.take_activation(RESTART_TRIGGER_EXTENSION).unwrap();

@@ -8,16 +8,16 @@ mod registrar;
 mod scope;
 mod transaction;
 
-pub(crate) use activation::ExtensionSessionBinding;
 pub use activation::{ExtensionActivation, ExtensionActivationCx, ExtensionActivationError};
+pub(crate) use activation::{ExtensionActivationEntry, ExtensionSessionBinding};
 pub(crate) use authoring::{
-    ActivationSlot, ManagedActivationProgram, ManagedSubscriptionRecipe, ManagedTaskRecipe,
-    StagedManagedActivationProgram,
+    ActivationSlot, ManagedActivationProgram, ManagedHandlerRecipe, ManagedSubscriptionRecipe,
+    ManagedTaskRecipe, StagedManagedActivationProgram,
 };
 pub use authoring::{
     DeclaredSlot, ExtensionBuildError, ExtensionBuilder, ExtensionBuilderReplacementPolicy,
-    ExtensionFailure, ExtensionSessionCx, RejectedActivation, RejectedExtensionResource,
-    SubscriptionSlot, TaskSlot, subscription, task,
+    ExtensionFailure, ExtensionSessionCx, HandlerSlot, RejectedActivation,
+    RejectedExtensionResource, SubscriptionSlot, TaskSlot, handler, subscription, task,
 };
 pub(crate) use id::ExtensionContributionIdentity;
 pub use id::{ExtensionId, ExtensionPointId, LocalContributionKey};

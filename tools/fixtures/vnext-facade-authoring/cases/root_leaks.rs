@@ -7,7 +7,8 @@ use fret::sources::{
 use fret::extension::{DispatcherHandle, SendDriverPermit, TaskTicket};
 use fret::{
     Element, ExtensionActivation, ExtensionActivationCx, ExtensionCommit, ExtensionManifest,
-    ExtensionRegistrar, ExtensionTransaction, WeakEntity, WindowUiRuntime,
+    ExtensionRegistrar, ExtensionTransaction, HandlerCx, HandlerId, HandlerRoute, WeakEntity,
+    WindowUiRuntime,
 };
 
 fn main() {}

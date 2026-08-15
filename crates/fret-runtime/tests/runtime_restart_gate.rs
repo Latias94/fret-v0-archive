@@ -57,10 +57,7 @@ fn trigger_restart(app: &mut Application) {
         ))
         .expect("restart trigger manifest is valid");
         registrar
-            .declare_owned_capability(
-                RESTART_HANDLER,
-                fret_runtime::ExtensionContributionKind::Handler,
-            )
+            .declare_owned_handler(RESTART_HANDLER, HandlerCategory::Event)
             .unwrap();
         registrar.finish()
     };

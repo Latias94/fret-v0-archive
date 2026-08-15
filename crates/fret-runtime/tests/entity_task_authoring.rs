@@ -19,8 +19,8 @@ use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
 use fret_runtime::restart::RuntimeRestartReason;
 use fret_runtime::task::{Task, TaskError, TaskStatus};
 use fret_runtime::{
-    Application, Dispatcher, Entity, ExecCapabilities, ExtensionContributionKind, ExtensionId,
-    ExtensionManifest, ExtensionRegistrar, ExtensionVersion, LocalContributionKey,
+    Application, Dispatcher, Entity, ExecCapabilities, ExtensionId, ExtensionManifest,
+    ExtensionRegistrar, ExtensionVersion, LocalContributionKey,
 };
 
 #[derive(Clone, Default)]
@@ -418,7 +418,7 @@ fn extension_handler_entity_task_queued_completion_cannot_cross_uninstall() {
     ))
     .unwrap();
     registrar
-        .declare_owned_capability(contribution, ExtensionContributionKind::Handler)
+        .declare_owned_handler(contribution, HandlerCategory::Event)
         .unwrap();
     let mut commit = app.install_extension(registrar.finish()).unwrap();
     let activation = commit.take_activation(extension).unwrap();
@@ -504,7 +504,7 @@ fn extension_handler_entity_local_task_completion_keeps_execution_domain() {
     ))
     .unwrap();
     registrar
-        .declare_owned_capability(contribution, ExtensionContributionKind::Handler)
+        .declare_owned_handler(contribution, HandlerCategory::Event)
         .unwrap();
     let mut commit = app.install_extension(registrar.finish()).unwrap();
     let activation = commit.take_activation(extension).unwrap();

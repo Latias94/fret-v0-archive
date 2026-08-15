@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-11
+Last updated: 2026-08-15
 
 The authoritative unit contract is the vNext plan. This file is only a compact phase view; current
 work belongs in `TODO.md` and observed results belong in `EVIDENCE_AND_GATES.md`.
@@ -33,19 +33,18 @@ canonical fixed/keyed/conditional child composition. The fourth slice landed on 
 binds each Resource declaration to the exact Runtime root or stable Extension identity across
 provision, restore, snapshot, migration, and transaction admission. Restore repeats the full
 publication preflight after author decode so reentrant provider, scope, declaration, or duplicate
-drift returns an exact failure before value transfer. The fifth slice adds the first focused
-Extension builder/root-Subscription session. The first lifecycle substrate keeps pre-head Window
-management provisional; the 2026-08-11 slice adds one hidden runtime-owned lifecycle transaction
-that owns a fake-port target, scope/platform enrollment, value-preserving root intake, a sealed
-initial-root placement proof plus linear commit receipt, one move-only pending retirement token,
-exact retirement validation,
-root-owner quiescence before target release, first-fault-preserving target retry, and
-outcome-unknown release quarantine for one Window. Pending port state is now restricted to
-runtime-defined code-free tokens/failure data; allocation and reclaim preserve the value or exact
-owned Entity across the tested admission/ledger/preflight boundaries, and recovery distinguishes
-exact present, exact absent, and unknown publication coordinates.
-Multi-Window startup/shutdown, final exit, lifecycle-owned Extension install/uninstall, and
-Test/native/web adapters remain open. The
+drift returns an exact failure before value transfer. The fifth slice establishes the focused
+Extension builder and root-session Resource, Subscription, Task, and Application-targeted unit
+Handler recipes. The hidden lifecycle now owns pre-UI fresh Extension install, one managed
+install/replace/uninstall operation, homogeneous atomic multi-Window UI/source startup, exact
+pending Window retirement, deterministic consuming final exit, and the terminal runtime proof.
+Initial roots and host targets remain under fail-closed custody across reversible rejection,
+committed recovery, delayed source acknowledgement, and outcome-unknown target release. Managed
+Handler activation keeps ordinary dispatch closed, commits its code-free category in the graph
+fingerprint, resolves only the current provider-local generation, and exposes only the narrow
+`ExtensionSessionCx` callback context. Heterogeneous application/root specifications, the focused
+public lifecycle/Extension controller, typed migration authoring, exact child sessions and
+observation, renderer/host integration, and Test/native/web adapters remain open. The
 activation path canonicalizes receiving-control and returned requests against the exact target,
 routes pointer and accessibility focus requests through the same active focus-layer policy,
 binds runtime recovery to the actual Entity/Resource/Task/Subscription operation and admitted
