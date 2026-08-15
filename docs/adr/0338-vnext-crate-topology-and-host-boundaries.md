@@ -163,6 +163,15 @@ allocation or Window preparation is rejected with no owner/census residue. After
 `UpdateCx::try_new_entity` remains the sole ordinary dynamic Entity allocator. A stateless Window
 spec may carry another accepted owned `IntoElement` root through the same publication path.
 
+A finite startup set may contain different concrete `View` types, but heterogeneity does not create
+another runtime, a universal erased root Entity, or one committing batch per type. Each `V` is
+allocated and lowered through its real `Entity<V>` first. Only after typed initial-root lowering may
+the owner integration flatten the sealed handle family into the existing root-neutral atomic batch.
+The complete set still consumes one lifecycle authorization, one source admission set, and one
+zero-or-all head commit; clean rejection reclaims every exact typed value in input order. Runtime/UI
+may use a sealed recursive family internally, but ADR 0338 does not freeze that representation as
+ordinary author syntax. U15a owns the sole public application-spec and tuple/arity spelling.
+
 The initial stateful root commit consumes a runtime-issued, move-only proof minted only by the
 dedicated initial-root lowering path. The proof binds the exact Application, logical Window, first
 publication, root Entity, and designated root placement. A raw placement ID, a sibling placement,

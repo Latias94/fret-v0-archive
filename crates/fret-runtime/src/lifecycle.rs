@@ -263,183 +263,398 @@ impl<R: 'static> LifecycleInitialWindowRootAdapter<R> for LifecycleTypedInitialW
     }
 }
 
-/// Startup-only value family for two different concrete initial root types.
+/// Startup-only sum used by the sealed heterogeneous initial-Window family.
+///
+/// The value exists only on the synchronous lifecycle intake stack. Each branch is still
+/// allocated as its real typed Entity by [`LifecycleInitialWindowChoiceRootAdapter`].
 #[doc(hidden)]
-pub enum LifecycleInitialWindowPairValue<A, B> {
-    First(A),
-    Second(B),
+pub enum LifecycleInitialWindowChoiceValue<H, T> {
+    Head(H),
+    Tail(T),
 }
 
-/// Startup-only typed handle family for two different concrete initial root Entities.
+/// Startup-only typed handle sum paired with [`LifecycleInitialWindowChoiceValue`].
 #[doc(hidden)]
-pub enum LifecycleInitialWindowPairRoot<A, B> {
-    First(Entity<A>),
-    Second(Entity<B>),
+pub enum LifecycleInitialWindowChoiceRoot<H, T> {
+    Head(Entity<H>),
+    Tail(T),
 }
 
-fn take_initial_window_pair_values<A, B>(
-    values: Vec<LifecycleInitialWindowPairValue<A, B>>,
-) -> Option<(A, B)> {
-    match <Vec<_> as TryInto<[_; 2]>>::try_into(values) {
-        Ok(
-            [
-                LifecycleInitialWindowPairValue::First(first),
-                LifecycleInitialWindowPairValue::Second(second),
-            ],
-        ) => Some((first, second)),
-        Ok(values) => {
-            for value in values {
-                std::mem::forget(value);
-            }
-            None
-        }
-        Err(values) => {
-            for value in values {
-                std::mem::forget(value);
-            }
-            None
-        }
-    }
-}
+/// Recursive root adapter for one heterogeneous head followed by another sealed root family.
+type LifecycleInitialWindowChoiceAdapterMarker<H, T, A> = fn() -> (H, T, A);
 
-fn take_optional_initial_window_pair_values<A, B>(
-    values: Vec<Option<LifecycleInitialWindowPairValue<A, B>>>,
-) -> Option<(Option<A>, Option<B>)> {
-    let values = match <Vec<_> as TryInto<[_; 2]>>::try_into(values) {
-        Ok(values) => values,
-        Err(values) => {
-            for value in values.into_iter().flatten() {
-                std::mem::forget(value);
-            }
-            return None;
-        }
-    };
-    match values {
-        [first, second] => {
-            let first = match first {
-                Some(LifecycleInitialWindowPairValue::First(value)) => Some(value),
-                None => None,
-                Some(value) => {
-                    std::mem::forget(value);
-                    if let Some(value) = second {
-                        std::mem::forget(value);
-                    }
-                    return None;
-                }
-            };
-            let second = match second {
-                Some(LifecycleInitialWindowPairValue::Second(value)) => Some(value),
-                None => None,
-                Some(value) => {
-                    if let Some(first) = first {
-                        std::mem::forget(first);
-                    }
-                    std::mem::forget(value);
-                    return None;
-                }
-            };
-            Some((first, second))
-        }
-    }
-}
-
-/// Adapter that keeps both heterogeneous roots as their real typed Entities.
 #[doc(hidden)]
-pub struct LifecycleInitialWindowPairRootAdapter<A, B>(std::marker::PhantomData<fn() -> (A, B)>);
+pub struct LifecycleInitialWindowChoiceRootAdapter<H, T, A>(
+    std::marker::PhantomData<LifecycleInitialWindowChoiceAdapterMarker<H, T, A>>,
+);
 
-impl<A, B> initial_window_root_adapter_sealed::Sealed
-    for LifecycleInitialWindowPairRootAdapter<A, B>
+impl<H, T, A> initial_window_root_adapter_sealed::Sealed
+    for LifecycleInitialWindowChoiceRootAdapter<H, T, A>
 {
 }
 
-impl<A: 'static, B: 'static>
-    LifecycleInitialWindowRootAdapter<LifecycleInitialWindowPairValue<A, B>>
-    for LifecycleInitialWindowPairRootAdapter<A, B>
+impl<H, T, A> LifecycleInitialWindowRootAdapter<LifecycleInitialWindowChoiceValue<H, T>>
+    for LifecycleInitialWindowChoiceRootAdapter<H, T, A>
+where
+    H: 'static,
+    T: 'static,
+    A: LifecycleInitialWindowRootAdapter<T>,
 {
-    type Root = LifecycleInitialWindowPairRoot<A, B>;
+    type Root = LifecycleInitialWindowChoiceRoot<H, A::Root>;
 
     fn allocate(
         app: &mut Application,
-        value: LifecycleInitialWindowPairValue<A, B>,
-    ) -> Result<(Self::Root, OwnerId), (EntityError, LifecycleInitialWindowPairValue<A, B>)> {
+        value: LifecycleInitialWindowChoiceValue<H, T>,
+    ) -> Result<(Self::Root, OwnerId), (EntityError, LifecycleInitialWindowChoiceValue<H, T>)> {
         match value {
-            LifecycleInitialWindowPairValue::First(value) => app
+            LifecycleInitialWindowChoiceValue::Head(value) => app
                 .new_lifecycle_root_entity(value)
-                .map(|(root, owner)| (LifecycleInitialWindowPairRoot::First(root), owner))
+                .map(|(root, owner)| (LifecycleInitialWindowChoiceRoot::Head(root), owner))
                 .map_err(|rejected| {
                     let (error, value) = rejected.into_parts();
-                    (error, LifecycleInitialWindowPairValue::First(value))
+                    (error, LifecycleInitialWindowChoiceValue::Head(value))
                 }),
-            LifecycleInitialWindowPairValue::Second(value) => app
-                .new_lifecycle_root_entity(value)
-                .map(|(root, owner)| (LifecycleInitialWindowPairRoot::Second(root), owner))
-                .map_err(|rejected| {
-                    let (error, value) = rejected.into_parts();
-                    (error, LifecycleInitialWindowPairValue::Second(value))
-                }),
+            LifecycleInitialWindowChoiceValue::Tail(value) => A::allocate(app, value)
+                .map(|(root, owner)| (LifecycleInitialWindowChoiceRoot::Tail(root), owner))
+                .map_err(|(error, value)| (error, LifecycleInitialWindowChoiceValue::Tail(value))),
         }
     }
 
     fn id(root: &Self::Root) -> EntityId {
         match root {
-            LifecycleInitialWindowPairRoot::First(root) => root.id(),
-            LifecycleInitialWindowPairRoot::Second(root) => root.id(),
+            LifecycleInitialWindowChoiceRoot::Head(root) => root.id(),
+            LifecycleInitialWindowChoiceRoot::Tail(root) => A::id(root),
         }
     }
 
     fn erase(root: Self::Root) -> Entity<()> {
         match root {
-            LifecycleInitialWindowPairRoot::First(root) => root.erase(),
-            LifecycleInitialWindowPairRoot::Second(root) => root.erase(),
+            LifecycleInitialWindowChoiceRoot::Head(root) => root.erase(),
+            LifecycleInitialWindowChoiceRoot::Tail(root) => A::erase(root),
         }
     }
 
     fn reclaim(
         app: &mut Application,
         root: Self::Root,
-    ) -> LifecycleInitialWindowRootReclaim<LifecycleInitialWindowPairValue<A, B>, Self::Root> {
+    ) -> LifecycleInitialWindowRootReclaim<LifecycleInitialWindowChoiceValue<H, T>, Self::Root>
+    {
         match root {
-            LifecycleInitialWindowPairRoot::First(root) => match app.reclaim_initial_entity(root) {
-                EntityReclaim::Returned(value) => LifecycleInitialWindowRootReclaim::Returned(
-                    LifecycleInitialWindowPairValue::First(value),
-                ),
-                EntityReclaim::RecoveryRequired {
-                    value,
-                    owner,
-                    reason,
-                } => LifecycleInitialWindowRootReclaim::RecoveryRequired {
-                    value: LifecycleInitialWindowPairValue::First(value),
-                    owner,
-                    reason,
-                },
-                EntityReclaim::StillOwned { entity, error } => {
-                    LifecycleInitialWindowRootReclaim::StillOwned {
-                        root: LifecycleInitialWindowPairRoot::First(entity),
-                        error: error.into(),
-                    }
-                }
-            },
-            LifecycleInitialWindowPairRoot::Second(root) => {
+            LifecycleInitialWindowChoiceRoot::Head(root) => {
                 match app.reclaim_initial_entity(root) {
                     EntityReclaim::Returned(value) => LifecycleInitialWindowRootReclaim::Returned(
-                        LifecycleInitialWindowPairValue::Second(value),
+                        LifecycleInitialWindowChoiceValue::Head(value),
                     ),
                     EntityReclaim::RecoveryRequired {
                         value,
                         owner,
                         reason,
                     } => LifecycleInitialWindowRootReclaim::RecoveryRequired {
-                        value: LifecycleInitialWindowPairValue::Second(value),
+                        value: LifecycleInitialWindowChoiceValue::Head(value),
                         owner,
                         reason,
                     },
                     EntityReclaim::StillOwned { entity, error } => {
                         LifecycleInitialWindowRootReclaim::StillOwned {
-                            root: LifecycleInitialWindowPairRoot::Second(entity),
+                            root: LifecycleInitialWindowChoiceRoot::Head(entity),
                             error: error.into(),
                         }
                     }
                 }
+            }
+            LifecycleInitialWindowChoiceRoot::Tail(root) => match A::reclaim(app, root) {
+                LifecycleInitialWindowRootReclaim::Returned(value) => {
+                    LifecycleInitialWindowRootReclaim::Returned(
+                        LifecycleInitialWindowChoiceValue::Tail(value),
+                    )
+                }
+                LifecycleInitialWindowRootReclaim::RecoveryRequired {
+                    value,
+                    owner,
+                    reason,
+                } => LifecycleInitialWindowRootReclaim::RecoveryRequired {
+                    value: LifecycleInitialWindowChoiceValue::Tail(value),
+                    owner,
+                    reason,
+                },
+                LifecycleInitialWindowRootReclaim::StillOwned { root, error } => {
+                    LifecycleInitialWindowRootReclaim::StillOwned {
+                        root: LifecycleInitialWindowChoiceRoot::Tail(root),
+                        error,
+                    }
+                }
+            },
+        }
+    }
+}
+
+mod initial_window_static_batch_sealed {
+    pub trait Sealed {}
+}
+
+/// Sealed recursive family for a non-empty heterogeneous initial-Window batch.
+///
+/// A single [`LifecycleInitialWindowRequest`] is the terminal member. A heterogeneous prefix is
+/// represented as `(head, tail)`, where `tail` is another sealed family. This is owner-crate
+/// startup machinery, not the final ordinary facade spelling.
+#[doc(hidden)]
+pub trait LifecycleInitialWindowStaticBatch: initial_window_static_batch_sealed::Sealed {
+    type Value: 'static;
+    type Adapter: LifecycleInitialWindowRootAdapter<Self::Value>;
+    type Values;
+    type RecoveryValues;
+    type Roots;
+
+    const LEN: usize;
+
+    fn into_requests(self) -> Vec<LifecycleInitialWindowRequest<Self::Value>>;
+
+    fn decode_values(values: Vec<Self::Value>) -> Option<Self::Values>;
+
+    fn decode_recovery_values(values: Vec<Option<Self::Value>>) -> Option<Self::RecoveryValues>;
+
+    fn empty_recovery_values() -> Self::RecoveryValues;
+
+    fn encode_roots(
+        roots: Self::Roots,
+    ) -> Vec<<Self::Adapter as LifecycleInitialWindowRootAdapter<Self::Value>>::Root>;
+
+    fn decode_roots(
+        roots: Vec<<Self::Adapter as LifecycleInitialWindowRootAdapter<Self::Value>>::Root>,
+    ) -> Option<Self::Roots>;
+}
+
+fn take_single_fail_closed<T>(values: Vec<T>) -> Option<T> {
+    match <Vec<T> as TryInto<[T; 1]>>::try_into(values) {
+        Ok([value]) => Some(value),
+        Err(values) => {
+            for value in values {
+                std::mem::forget(value);
+            }
+            None
+        }
+    }
+}
+
+impl<R> initial_window_static_batch_sealed::Sealed for LifecycleInitialWindowRequest<R> {}
+
+impl<R: 'static> LifecycleInitialWindowStaticBatch for LifecycleInitialWindowRequest<R> {
+    type Value = R;
+    type Adapter = LifecycleTypedInitialWindowRoot<R>;
+    type Values = R;
+    type RecoveryValues = Option<R>;
+    type Roots = Entity<R>;
+
+    const LEN: usize = 1;
+
+    fn into_requests(self) -> Vec<LifecycleInitialWindowRequest<Self::Value>> {
+        vec![self]
+    }
+
+    fn decode_values(values: Vec<Self::Value>) -> Option<Self::Values> {
+        take_single_fail_closed(values)
+    }
+
+    fn decode_recovery_values(values: Vec<Option<Self::Value>>) -> Option<Self::RecoveryValues> {
+        take_single_fail_closed(values)
+    }
+
+    fn empty_recovery_values() -> Self::RecoveryValues {
+        None
+    }
+
+    fn encode_roots(
+        roots: Self::Roots,
+    ) -> Vec<<Self::Adapter as LifecycleInitialWindowRootAdapter<Self::Value>>::Root> {
+        vec![roots]
+    }
+
+    fn decode_roots(
+        roots: Vec<<Self::Adapter as LifecycleInitialWindowRootAdapter<Self::Value>>::Root>,
+    ) -> Option<Self::Roots> {
+        take_single_fail_closed(roots)
+    }
+}
+
+impl<H, T> initial_window_static_batch_sealed::Sealed for (LifecycleInitialWindowRequest<H>, T) where
+    T: LifecycleInitialWindowStaticBatch
+{
+}
+
+impl<H, T> LifecycleInitialWindowStaticBatch for (LifecycleInitialWindowRequest<H>, T)
+where
+    H: 'static,
+    T: LifecycleInitialWindowStaticBatch,
+{
+    type Value = LifecycleInitialWindowChoiceValue<H, T::Value>;
+    type Adapter = LifecycleInitialWindowChoiceRootAdapter<H, T::Value, T::Adapter>;
+    type Values = (H, T::Values);
+    type RecoveryValues = (Option<H>, T::RecoveryValues);
+    type Roots = (Entity<H>, T::Roots);
+
+    const LEN: usize = 1 + T::LEN;
+
+    fn into_requests(self) -> Vec<LifecycleInitialWindowRequest<Self::Value>> {
+        let (head, tail) = self;
+        let LifecycleInitialWindowRequest { request, root } = head;
+        let mut requests = Vec::with_capacity(Self::LEN);
+        requests.push(LifecycleInitialWindowRequest::new(
+            request,
+            LifecycleInitialWindowChoiceValue::Head(
+                root.expect("an unstaged initial Window head retains its root"),
+            ),
+        ));
+        requests.extend(T::into_requests(tail).into_iter().map(|request| {
+            let LifecycleInitialWindowRequest { request, root } = request;
+            LifecycleInitialWindowRequest::new(
+                request,
+                LifecycleInitialWindowChoiceValue::Tail(
+                    root.expect("an unstaged initial Window tail retains its root"),
+                ),
+            )
+        }));
+        requests
+    }
+
+    fn decode_values(values: Vec<Self::Value>) -> Option<Self::Values> {
+        let mut values = values.into_iter();
+        let head = match values.next() {
+            Some(LifecycleInitialWindowChoiceValue::Head(value)) => value,
+            Some(value) => {
+                std::mem::forget(value);
+                for value in values {
+                    std::mem::forget(value);
+                }
+                return None;
+            }
+            None => return None,
+        };
+        let mut tail = Vec::with_capacity(T::LEN);
+        while let Some(value) = values.next() {
+            match value {
+                LifecycleInitialWindowChoiceValue::Tail(value) => tail.push(value),
+                value => {
+                    std::mem::forget(head);
+                    std::mem::forget(value);
+                    for value in tail {
+                        std::mem::forget(value);
+                    }
+                    for value in values {
+                        std::mem::forget(value);
+                    }
+                    return None;
+                }
+            }
+        }
+        match T::decode_values(tail) {
+            Some(tail) => Some((head, tail)),
+            None => {
+                std::mem::forget(head);
+                None
+            }
+        }
+    }
+
+    fn decode_recovery_values(values: Vec<Option<Self::Value>>) -> Option<Self::RecoveryValues> {
+        let mut values = values.into_iter();
+        let head = match values.next() {
+            Some(Some(LifecycleInitialWindowChoiceValue::Head(value))) => Some(value),
+            Some(None) => None,
+            Some(Some(value)) => {
+                std::mem::forget(value);
+                for value in values.flatten() {
+                    std::mem::forget(value);
+                }
+                return None;
+            }
+            None => return None,
+        };
+        let mut tail = Vec::with_capacity(T::LEN);
+        while let Some(value) = values.next() {
+            match value {
+                Some(LifecycleInitialWindowChoiceValue::Tail(value)) => tail.push(Some(value)),
+                None => tail.push(None),
+                Some(value) => {
+                    if let Some(head) = head {
+                        std::mem::forget(head);
+                    }
+                    std::mem::forget(value);
+                    for value in tail.into_iter().flatten() {
+                        std::mem::forget(value);
+                    }
+                    for value in values.flatten() {
+                        std::mem::forget(value);
+                    }
+                    return None;
+                }
+            }
+        }
+        match T::decode_recovery_values(tail) {
+            Some(tail) => Some((head, tail)),
+            None => {
+                if let Some(head) = head {
+                    std::mem::forget(head);
+                }
+                None
+            }
+        }
+    }
+
+    fn empty_recovery_values() -> Self::RecoveryValues {
+        (None, T::empty_recovery_values())
+    }
+
+    fn encode_roots(
+        roots: Self::Roots,
+    ) -> Vec<<Self::Adapter as LifecycleInitialWindowRootAdapter<Self::Value>>::Root> {
+        let (head, tail) = roots;
+        let mut roots = Vec::with_capacity(Self::LEN);
+        roots.push(LifecycleInitialWindowChoiceRoot::Head(head));
+        roots.extend(
+            T::encode_roots(tail)
+                .into_iter()
+                .map(LifecycleInitialWindowChoiceRoot::Tail),
+        );
+        roots
+    }
+
+    fn decode_roots(
+        roots: Vec<<Self::Adapter as LifecycleInitialWindowRootAdapter<Self::Value>>::Root>,
+    ) -> Option<Self::Roots> {
+        let mut roots = roots.into_iter();
+        let head = match roots.next() {
+            Some(LifecycleInitialWindowChoiceRoot::Head(root)) => root,
+            Some(root) => {
+                std::mem::forget(root);
+                for root in roots {
+                    std::mem::forget(root);
+                }
+                return None;
+            }
+            None => return None,
+        };
+        let mut tail = Vec::with_capacity(T::LEN);
+        while let Some(root) = roots.next() {
+            match root {
+                LifecycleInitialWindowChoiceRoot::Tail(root) => tail.push(root),
+                root => {
+                    std::mem::forget(head);
+                    std::mem::forget(root);
+                    for root in tail {
+                        std::mem::forget(root);
+                    }
+                    for root in roots {
+                        std::mem::forget(root);
+                    }
+                    return None;
+                }
+            }
+        }
+        match T::decode_roots(tail) {
+            Some(tail) => Some((head, tail)),
+            None => {
+                std::mem::forget(head);
+                None
             }
         }
     }
@@ -703,12 +918,12 @@ pub enum LifecycleInitialWindowBatchOpenOutcome<R, E> {
     },
 }
 
-/// Complete author-value disposition for one two-type initial-Window proof batch.
+/// Complete author-value disposition for one sealed static heterogeneous initial-Window batch.
 #[doc(hidden)]
-#[must_use = "an initial Window pair retains both values or lifecycle-owned Windows"]
-pub enum LifecycleInitialWindowPairOpenOutcome<A, B, E> {
+#[must_use = "a static initial Window batch retains every value or lifecycle-owned Window"]
+pub enum LifecycleInitialWindowStaticOpenOutcome<V, RV, E> {
     Rejected {
-        values: (A, B),
+        values: V,
         error: LifecycleInitialWindowBatchOpenError<E>,
     },
     Committed {
@@ -716,10 +931,19 @@ pub enum LifecycleInitialWindowPairOpenOutcome<A, B, E> {
     },
     RecoveryRequired {
         windows: Vec<LifecycleWindowId>,
-        values: (Option<A>, Option<B>),
+        values: RV,
         error: LifecycleInitialWindowBatchOpenError<E>,
     },
 }
+
+/// Static heterogeneous startup disposition for one exact sealed batch family.
+#[doc(hidden)]
+pub type LifecycleInitialWindowStaticBatchOpenOutcome<S, E> =
+    LifecycleInitialWindowStaticOpenOutcome<
+        <S as LifecycleInitialWindowStaticBatch>::Values,
+        <S as LifecycleInitialWindowStaticBatch>::RecoveryValues,
+        E,
+    >;
 
 /// Failure category and optional input member for one initial-Window batch.
 #[doc(hidden)]
@@ -743,20 +967,20 @@ pub struct LifecycleInitialWindowBatchPublishOutcome<
     disposition: Option<LifecycleInitialWindowBatchPublishDisposition<R, A>>,
 }
 
-/// Owner-crate context for one two-type initial Window proof batch.
+/// Owner-crate context for one sealed static heterogeneous initial Window batch.
 #[doc(hidden)]
-pub type LifecycleInitialWindowPairPublishCx<'a, P, A, B> = LifecycleInitialWindowBatchPublishCx<
+pub type LifecycleInitialWindowStaticPublishCx<'a, P, S> = LifecycleInitialWindowBatchPublishCx<
     'a,
     P,
-    LifecycleInitialWindowPairValue<A, B>,
-    LifecycleInitialWindowPairRootAdapter<A, B>,
+    <S as LifecycleInitialWindowStaticBatch>::Value,
+    <S as LifecycleInitialWindowStaticBatch>::Adapter,
 >;
 
-/// UI/host disposition for one two-type initial Window proof batch.
+/// UI/host disposition for one sealed static heterogeneous initial Window batch.
 #[doc(hidden)]
-pub type LifecycleInitialWindowPairPublishOutcome<A, B> = LifecycleInitialWindowBatchPublishOutcome<
-    LifecycleInitialWindowPairValue<A, B>,
-    LifecycleInitialWindowPairRootAdapter<A, B>,
+pub type LifecycleInitialWindowStaticPublishOutcome<S> = LifecycleInitialWindowBatchPublishOutcome<
+    <S as LifecycleInitialWindowStaticBatch>::Value,
+    <S as LifecycleInitialWindowStaticBatch>::Adapter,
 >;
 
 enum LifecycleInitialWindowBatchPublishDisposition<R, A: LifecycleInitialWindowRootAdapter<R>> {
@@ -1175,6 +1399,28 @@ where
 
     pub fn take_root(&mut self, index: usize) -> Option<A::Root> {
         self.members.get_mut(index)?.root.take()
+    }
+
+    /// Takes every root in one sealed static heterogeneous batch and restores its typed family.
+    ///
+    /// A missing or mismatched member is forgotten fail closed; the armed authorization records
+    /// recovery when the owner-crate publisher cannot return a matching disposition.
+    #[doc(hidden)]
+    pub fn take_static_roots<S>(&mut self) -> Option<S::Roots>
+    where
+        S: LifecycleInitialWindowStaticBatch<Value = R, Adapter = A>,
+    {
+        let mut roots = Vec::with_capacity(S::LEN);
+        for index in 0..S::LEN {
+            let Some(root) = self.take_root(index) else {
+                for root in roots {
+                    std::mem::forget(root);
+                }
+                return None;
+            };
+            roots.push(root);
+        }
+        S::decode_roots(roots)
     }
 }
 
@@ -3014,17 +3260,20 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             .request_restart_no_unwind(ExtensionRestartReason::CommitPanic.into())
     }
 
-    fn initial_window_pair_protocol_recovery<A, B>(
+    fn initial_window_static_protocol_recovery<S>(
         &self,
         windows: Vec<LifecycleWindowId>,
-    ) -> LifecycleInitialWindowPairOpenOutcome<A, B, LifecyclePortError> {
+    ) -> LifecycleInitialWindowStaticBatchOpenOutcome<S, LifecyclePortError>
+    where
+        S: LifecycleInitialWindowStaticBatch,
+    {
         self.app
             .as_ref()
             .expect("an active lifecycle retains its Application")
             .request_ui_placement_work_restart_no_unwind();
-        LifecycleInitialWindowPairOpenOutcome::RecoveryRequired {
+        LifecycleInitialWindowStaticOpenOutcome::RecoveryRequired {
             windows,
-            values: (None, None),
+            values: S::empty_recovery_values(),
             error: LifecycleInitialWindowBatchOpenError::new(
                 None,
                 LifecycleWindowOpenError::Protocol(
@@ -3034,77 +3283,49 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         }
     }
 
-    /// Atomically stages two different concrete initial root types through the same lifecycle and
-    /// fresh-head commit boundary used by homogeneous startup.
+    /// Atomically stages one non-empty sealed static heterogeneous initial-Window family.
     ///
-    /// This owner-crate proof seam intentionally supports only a fixed pair. The final public
-    /// tuple spelling and arity family remain U15 facade work; this method freezes the shared
-    /// lifecycle semantics without introducing a public erased-root doctrine.
+    /// Each concrete value is allocated as its real typed Entity. The family is flattened only
+    /// into the existing root-neutral lifecycle batch, so every member still shares one UI
+    /// authorization, one source admission set, and one fresh-head visibility boundary.
     #[doc(hidden)]
-    pub fn open_initial_window_pair<A, B, F>(
+    pub fn open_initial_window_static_batch<S, F>(
         &mut self,
-        first: LifecycleInitialWindowRequest<A>,
-        second: LifecycleInitialWindowRequest<B>,
+        requests: S,
         publish: F,
-    ) -> LifecycleInitialWindowPairOpenOutcome<A, B, LifecyclePortError>
+    ) -> LifecycleInitialWindowStaticBatchOpenOutcome<S, LifecyclePortError>
     where
-        A: 'static,
-        B: 'static,
+        S: LifecycleInitialWindowStaticBatch,
         F: FnOnce(
-            &mut LifecycleInitialWindowPairPublishCx<'_, P, A, B>,
-        ) -> LifecycleInitialWindowPairPublishOutcome<A, B>,
+            &mut LifecycleInitialWindowStaticPublishCx<'_, P, S>,
+        ) -> LifecycleInitialWindowStaticPublishOutcome<S>,
     {
-        let LifecycleInitialWindowRequest {
-            request: first_request,
-            root: first_root,
-        } = first;
-        let LifecycleInitialWindowRequest {
-            request: second_request,
-            root: second_root,
-        } = second;
-        let requests = vec![
-            LifecycleInitialWindowRequest::new(
-                first_request,
-                LifecycleInitialWindowPairValue::First(
-                    first_root.expect("an unstaged first Window request retains its root"),
-                ),
-            ),
-            LifecycleInitialWindowRequest::new(
-                second_request,
-                LifecycleInitialWindowPairValue::Second(
-                    second_root.expect("an unstaged second Window request retains its root"),
-                ),
-            ),
-        ];
-        match self.open_initial_window_batch_with_adapter::<
-            LifecycleInitialWindowPairValue<A, B>,
-            LifecycleInitialWindowPairRootAdapter<A, B>,
-            F,
-        >(requests, publish)
-        {
+        match self.open_initial_window_batch_with_adapter::<S::Value, S::Adapter, F>(
+            S::into_requests(requests),
+            publish,
+        ) {
             LifecycleInitialWindowBatchOpenOutcome::Rejected { values, error } => {
-                match take_initial_window_pair_values(values) {
-                    Some((first, second)) => LifecycleInitialWindowPairOpenOutcome::Rejected {
-                        values: (first, second),
-                        error,
-                    },
-                    None => self.initial_window_pair_protocol_recovery(Vec::new()),
+                match S::decode_values(values) {
+                    Some(values) => {
+                        LifecycleInitialWindowStaticOpenOutcome::Rejected { values, error }
+                    }
+                    None => self.initial_window_static_protocol_recovery::<S>(Vec::new()),
                 }
             }
             LifecycleInitialWindowBatchOpenOutcome::Committed { windows } => {
-                LifecycleInitialWindowPairOpenOutcome::Committed { windows }
+                LifecycleInitialWindowStaticOpenOutcome::Committed { windows }
             }
             LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
                 windows,
                 values,
                 error,
-            } => match take_optional_initial_window_pair_values(values) {
-                Some(values) => LifecycleInitialWindowPairOpenOutcome::RecoveryRequired {
+            } => match S::decode_recovery_values(values) {
+                Some(values) => LifecycleInitialWindowStaticOpenOutcome::RecoveryRequired {
                     windows,
                     values,
                     error,
                 },
-                None => self.initial_window_pair_protocol_recovery(windows),
+                None => self.initial_window_static_protocol_recovery::<S>(windows),
             },
         }
     }
@@ -7066,6 +7287,15 @@ mod tests {
         panic_on_drop: bool,
     }
 
+    #[derive(Debug)]
+    struct StaticBatchDecodeDropProbe(Rc<Cell<usize>>);
+
+    impl Drop for StaticBatchDecodeDropProbe {
+        fn drop(&mut self) {
+            self.0.set(self.0.get().saturating_add(1));
+        }
+    }
+
     impl PortDropProbe {
         fn new(drops: Rc<Cell<usize>>) -> Self {
             Self {
@@ -7579,6 +7809,63 @@ mod tests {
         assert!(lifecycle.windows.contains_key(&platform_window(802)));
         assert_eq!(lifecycle.port_mut().prepared, 2);
         assert_eq!(lifecycle.port_mut().released, 0);
+    }
+
+    #[test]
+    fn static_initial_window_batch_protocol_mismatch_forgets_every_unconsumed_transfer() {
+        type StaticBatch = (
+            LifecycleInitialWindowRequest<StaticBatchDecodeDropProbe>,
+            LifecycleInitialWindowRequest<StaticBatchDecodeDropProbe>,
+        );
+
+        let drops = Rc::new(Cell::new(0));
+        let values = vec![
+            LifecycleInitialWindowChoiceValue::Head(StaticBatchDecodeDropProbe(Rc::clone(&drops))),
+            LifecycleInitialWindowChoiceValue::Head(StaticBatchDecodeDropProbe(Rc::clone(&drops))),
+            LifecycleInitialWindowChoiceValue::Tail(StaticBatchDecodeDropProbe(Rc::clone(&drops))),
+        ];
+        assert!(
+            <StaticBatch as LifecycleInitialWindowStaticBatch>::decode_values(values).is_none()
+        );
+        assert_eq!(drops.get(), 0);
+
+        let recovery_values = vec![
+            Some(LifecycleInitialWindowChoiceValue::Head(
+                StaticBatchDecodeDropProbe(Rc::clone(&drops)),
+            )),
+            Some(LifecycleInitialWindowChoiceValue::Head(
+                StaticBatchDecodeDropProbe(Rc::clone(&drops)),
+            )),
+            Some(LifecycleInitialWindowChoiceValue::Tail(
+                StaticBatchDecodeDropProbe(Rc::clone(&drops)),
+            )),
+        ];
+        assert!(
+            <StaticBatch as LifecycleInitialWindowStaticBatch>::decode_recovery_values(
+                recovery_values,
+            )
+            .is_none()
+        );
+        assert_eq!(drops.get(), 0);
+
+        let mut app = Application::new();
+        let first = app
+            .new_entity(StaticBatchDecodeDropProbe(Rc::clone(&drops)))
+            .unwrap();
+        let mismatched = app
+            .new_entity(StaticBatchDecodeDropProbe(Rc::clone(&drops)))
+            .unwrap();
+        let remaining = app
+            .new_entity(StaticBatchDecodeDropProbe(Rc::clone(&drops)))
+            .unwrap();
+        let roots = vec![
+            LifecycleInitialWindowChoiceRoot::Head(first),
+            LifecycleInitialWindowChoiceRoot::Head(mismatched),
+            LifecycleInitialWindowChoiceRoot::Tail(remaining),
+        ];
+        assert!(<StaticBatch as LifecycleInitialWindowStaticBatch>::decode_roots(roots).is_none());
+        assert_eq!(drops.get(), 0);
+        std::mem::forget(app);
     }
 
     #[test]

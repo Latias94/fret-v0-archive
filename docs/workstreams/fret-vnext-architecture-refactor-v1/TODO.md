@@ -285,9 +285,10 @@ final-exit typestate still requests recovery and forgets the connected state rat
 release order.
 
 This remains fake-port lifecycle evidence, not the public startup product. The atomic multi-Window
-startup transaction now consumes this owner, and a private fixed-pair proof drives two different
-concrete root types through that same transaction. The general heterogeneous application spec,
-controller acquisition from that final spec, exact child sessions and observation, renderer release
+startup transaction now consumes this owner, and one sealed recursive static family drives an
+arbitrary finite set of concrete root types through that same transaction. The public heterogeneous
+application spec and its U15a tuple/arity spelling, controller acquisition from that final spec,
+Extension-owned startup roots, exact child sessions and observation, renderer release
 acknowledgement, host scheduler integration, and Test/native/web adapters remain open.
 
 The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
@@ -322,15 +323,17 @@ cleanup failure preserves every head, product, target, and lifecycle record unde
 driver acknowledges unregister; only then are UI products retired before root and target release.
 
 The sixth U8a lifecycle slice proves that heterogeneous roots do not require another runtime or a
-universal root Entity. A sealed fixed-pair adapter allocates the two values as their real
-`Entity<A>` and `Entity<B>`. `fret-ui` lowers each typed root through the ordinary initial-root path
-before erasing only the Entity handle family handed to the existing root-neutral batch kernel. Both
-members still share one lifecycle authorization, one source admission set, and one zero-or-all head
-commit. Clean failure while lowering the second root destroys the first unpublished sibling and
-returns both exact typed values in input order; an error-mapper panic first records recovery and
-forgets both roots rather than running author destructors. This proof intentionally does not freeze
-the public application-spec name, arbitrary tuple arities, Extension-owned startup roots, or the
-Test/native/web adapter surface. Those remain the startup gap, not another lifecycle state machine.
+universal root Entity. A sealed recursive static family allocates every value as its real typed
+Entity, and `fret-ui` completes each typed initial-root lowering before flattening only the Entity
+handle family into the existing root-neutral batch kernel. A three-View proof shares one lifecycle
+authorization, one source admission set, and one zero-or-all head commit. Clean failure while
+lowering the third root destroys every earlier unpublished sibling and returns all exact typed
+values in input order; wrong Window/root coordinates reject before lowering; post-commit UI-store
+loss retains every lifecycle record and the exact failing publication; and an error-mapper panic
+records recovery before any author destructor can run. The former fixed-pair runtime/UI state
+machine was deleted. This proof intentionally does not freeze the public application-spec name or
+tuple spelling, Extension-owned startup roots, or the Test/native/web adapter surface. Those remain
+the startup gap, not another lifecycle state machine.
 
 The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
@@ -658,10 +661,11 @@ into the U14a/U14b owners.
    rollback, explicit Window teardown recovery status, hidden pre-UI atomic startup Extension batch, the
    lifecycle transaction, its deterministic consuming multi-Window final-exit driver, one exact
    lifecycle-owned managed Extension operation, and explicit focused `Reject | Reset` replacement
-   policy, atomic multi-Window UI/source startup with homogeneous and private fixed-pair root proof,
+   policy, atomic multi-Window UI/source startup with homogeneous and sealed recursive static root
+   families,
    and the focused borrowed Extension controller with exact move-only pending identities are now
    landed. Typed migration authoring remains open. Next add exact child-session/observation paths
-   and the general heterogeneous application/root specification before
+   and the public heterogeneous application/root specification before
    connecting the real scheduler, renderer, Test, native, or web adapters. Do not build a second
    lifecycle in those adapters.
    U8a must teach the

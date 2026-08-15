@@ -5,8 +5,9 @@ use std::sync::Arc;
 use fret_core::{AppWindowId, Event, FrameId, NodeId, Rect, UiServices};
 use fret_runtime::lifecycle::{
     LifecycleInitialWindowBatchPublishAuthorization, LifecycleInitialWindowBatchPublishOutcome,
-    LifecycleInitialWindowBatchPublishReceipt, LifecycleInitialWindowPairPublishOutcome,
-    LifecycleInitialWindowPairRoot, LifecyclePortError,
+    LifecycleInitialWindowBatchPublishReceipt, LifecycleInitialWindowRequest,
+    LifecycleInitialWindowStaticBatch, LifecycleInitialWindowStaticPublishOutcome,
+    LifecyclePortError,
 };
 use fret_runtime::restart::UiWindowExecutionPhase;
 use fret_runtime::window_publication::{
@@ -998,6 +999,214 @@ impl<V: View> InitialWindowUiBatchMember<V> {
     }
 }
 
+mod initial_window_ui_static_batch_sealed {
+    pub trait Sealed {}
+}
+
+/// Sealed static family accepted by the owner-crate heterogeneous startup publisher.
+///
+/// A single [`InitialWindowUiBatchMember`] is the terminal member. A heterogeneous prefix is
+/// represented as `(head, tail)`, matching the runtime startup family without exposing dynamic
+/// View erasure or another public root trait.
+#[doc(hidden)]
+pub trait InitialWindowUiStaticBatch: initial_window_ui_static_batch_sealed::Sealed {
+    type RuntimeBatch: LifecycleInitialWindowStaticBatch;
+    type Roots;
+}
+
+trait InitialWindowUiStaticBatchImplementation: initial_window_ui_static_batch_sealed::Sealed {
+    type Roots;
+    type Prepared: PreparedInitialWindowUiStaticBatch<Roots = Self::Roots>;
+
+    const LEN: usize;
+
+    fn matches(
+        &self,
+        authorization: &LifecycleInitialWindowBatchPublishAuthorization<'_>,
+        offset: usize,
+    ) -> bool;
+
+    fn into_roots(self) -> Self::Roots;
+
+    fn prepare(
+        self,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        products: &mut InitialWindowUiProductLedger,
+        offset: usize,
+    ) -> InitialWindowUiStaticPrepareOutcome<Self::Prepared, Self::Roots>;
+}
+
+impl<V: View> initial_window_ui_static_batch_sealed::Sealed for InitialWindowUiBatchMember<V> {}
+
+impl<V: View> InitialWindowUiStaticBatch for InitialWindowUiBatchMember<V> {
+    type RuntimeBatch = LifecycleInitialWindowRequest<V>;
+    type Roots = Entity<V>;
+}
+
+impl<H, T> initial_window_ui_static_batch_sealed::Sealed for (InitialWindowUiBatchMember<H>, T)
+where
+    H: View,
+    T: InitialWindowUiStaticBatch,
+{
+}
+
+impl<H, T> InitialWindowUiStaticBatch for (InitialWindowUiBatchMember<H>, T)
+where
+    H: View,
+    T: InitialWindowUiStaticBatch,
+{
+    type RuntimeBatch = (LifecycleInitialWindowRequest<H>, T::RuntimeBatch);
+    type Roots = (Entity<H>, T::Roots);
+}
+
+enum InitialWindowUiStaticBatchOutcome<R> {
+    Rejected {
+        roots: R,
+        error: AuthoringError,
+    },
+    PrecommitRecoveryRequired {
+        member: Option<usize>,
+        error: AuthoringError,
+    },
+    Accepted(AcceptedInitialWindowPublicationBatch),
+    RecoveryRequired(CommittedInitialWindowPublicationBatch),
+}
+
+/// Exact lifecycle receipt and UI-owned result for one sealed static heterogeneous batch.
+#[doc(hidden)]
+#[must_use = "the lifecycle must consume this exact static initial Window UI outcome"]
+pub struct LifecycleInitialWindowUiStaticBatchOutcome<S>
+where
+    S: InitialWindowUiStaticBatch,
+    S::RuntimeBatch: LifecycleInitialWindowStaticBatch<Roots = S::Roots>,
+{
+    receipt: Option<LifecycleInitialWindowBatchPublishReceipt>,
+    outcome: Option<InitialWindowUiStaticBatchOutcome<S::Roots>>,
+}
+
+struct FailClosedInitialWindowUiStaticRoots<S>
+where
+    S: InitialWindowUiStaticBatch,
+    S::RuntimeBatch: LifecycleInitialWindowStaticBatch<Roots = S::Roots>,
+{
+    roots: Option<S::Roots>,
+}
+
+impl<S> FailClosedInitialWindowUiStaticRoots<S>
+where
+    S: InitialWindowUiStaticBatch,
+    S::RuntimeBatch: LifecycleInitialWindowStaticBatch<Roots = S::Roots>,
+{
+    fn new(roots: S::Roots) -> Self {
+        Self { roots: Some(roots) }
+    }
+
+    fn take(&mut self) -> S::Roots {
+        self.roots
+            .take()
+            .expect("an active static initial Window transfer retains every typed root")
+    }
+}
+
+impl<S> Drop for FailClosedInitialWindowUiStaticRoots<S>
+where
+    S: InitialWindowUiStaticBatch,
+    S::RuntimeBatch: LifecycleInitialWindowStaticBatch<Roots = S::Roots>,
+{
+    fn drop(&mut self) {
+        let Some(roots) = self.roots.take() else {
+            return;
+        };
+        for root in S::RuntimeBatch::encode_roots(roots) {
+            std::mem::forget(root);
+        }
+    }
+}
+
+impl<S> LifecycleInitialWindowUiStaticBatchOutcome<S>
+where
+    S: InitialWindowUiStaticBatch,
+    S::RuntimeBatch: LifecycleInitialWindowStaticBatch<Roots = S::Roots>,
+{
+    pub fn into_lifecycle_outcome(
+        mut self,
+        mut map_error: impl FnMut(AuthoringError) -> LifecyclePortError,
+    ) -> LifecycleInitialWindowStaticPublishOutcome<S::RuntimeBatch> {
+        let receipt = self
+            .receipt
+            .take()
+            .expect("an active static initial Window UI outcome retains its lifecycle receipt");
+        let outcome = self
+            .outcome
+            .take()
+            .expect("an active static initial Window UI outcome retains its disposition");
+        match outcome {
+            InitialWindowUiStaticBatchOutcome::Rejected { roots, error } => {
+                let mut roots = FailClosedInitialWindowUiStaticRoots::<S>::new(roots);
+                let error = map_error(error);
+                let roots = S::RuntimeBatch::encode_roots(roots.take());
+                // SAFETY: the sealed family encodes only the exact typed roots authenticated by
+                // this receipt and preserves their original input order.
+                unsafe {
+                    LifecycleInitialWindowStaticPublishOutcome::<S::RuntimeBatch>::precommit_rejected_unchecked(
+                        receipt, roots, error,
+                    )
+                }
+            }
+            InitialWindowUiStaticBatchOutcome::PrecommitRecoveryRequired { member, error } => {
+                let error = map_error(error);
+                // SAFETY: this wrapper keeps the exact receipt paired with the recovery
+                // disposition from the same owner-crate publication attempt.
+                unsafe {
+                    LifecycleInitialWindowStaticPublishOutcome::<S::RuntimeBatch>::precommit_recovery_required_unchecked(
+                        receipt, member, error,
+                    )
+                }
+            }
+            InitialWindowUiStaticBatchOutcome::Accepted(batch) => {
+                // SAFETY: the accepted batch and receipt were produced by one indivisible static
+                // UI publication wrapper.
+                unsafe {
+                    LifecycleInitialWindowStaticPublishOutcome::<S::RuntimeBatch>::accepted_unchecked(
+                        receipt, batch,
+                    )
+                }
+            }
+            InitialWindowUiStaticBatchOutcome::RecoveryRequired(batch) => {
+                // SAFETY: the committed batch and receipt were produced by one indivisible static
+                // UI publication wrapper.
+                unsafe {
+                    LifecycleInitialWindowStaticPublishOutcome::<S::RuntimeBatch>::recovery_required_unchecked(
+                        receipt, batch,
+                    )
+                }
+            }
+        }
+    }
+}
+
+impl<S> Drop for LifecycleInitialWindowUiStaticBatchOutcome<S>
+where
+    S: InitialWindowUiStaticBatch,
+    S::RuntimeBatch: LifecycleInitialWindowStaticBatch<Roots = S::Roots>,
+{
+    fn drop(&mut self) {
+        drop(self.receipt.take());
+        let Some(outcome) = self.outcome.take() else {
+            return;
+        };
+        match outcome {
+            InitialWindowUiStaticBatchOutcome::Rejected { roots, .. } => {
+                for root in S::RuntimeBatch::encode_roots(roots) {
+                    std::mem::forget(root);
+                }
+            }
+            outcome => drop(outcome),
+        }
+    }
+}
+
 /// UI-owned result of preparing and atomically publishing one initial Window batch.
 ///
 /// Clean precommit rejection returns every exact root. Accepted and recovery states stay opaque
@@ -1015,113 +1224,6 @@ pub enum InitialWindowUiBatchOutcome<V: View> {
     },
     Accepted(AcceptedInitialWindowPublicationBatch),
     RecoveryRequired(CommittedInitialWindowPublicationBatch),
-}
-
-/// UI-owned result for one two-type initial Window proof batch.
-#[doc(hidden)]
-#[must_use = "the initial Window UI pair must enter lifecycle custody or return both roots"]
-pub enum InitialWindowUiPairOutcome<A: View, B: View> {
-    Rejected {
-        roots: (Entity<A>, Entity<B>),
-        error: AuthoringError,
-    },
-    PrecommitRecoveryRequired {
-        member: Option<usize>,
-        error: AuthoringError,
-    },
-    Accepted(AcceptedInitialWindowPublicationBatch),
-    RecoveryRequired(CommittedInitialWindowPublicationBatch),
-}
-
-/// Exact lifecycle receipt and UI-owned result for one two-type initial Window proof batch.
-#[doc(hidden)]
-#[must_use = "the lifecycle must consume this exact initial Window UI pair outcome"]
-pub struct LifecycleInitialWindowUiPairOutcome<A: View, B: View> {
-    receipt: Option<LifecycleInitialWindowBatchPublishReceipt>,
-    outcome: Option<InitialWindowUiPairOutcome<A, B>>,
-}
-
-impl<A: View, B: View> LifecycleInitialWindowUiPairOutcome<A, B> {
-    pub fn into_lifecycle_outcome(
-        mut self,
-        mut map_error: impl FnMut(AuthoringError) -> LifecyclePortError,
-    ) -> LifecycleInitialWindowPairPublishOutcome<A, B> {
-        let receipt = self
-            .receipt
-            .take()
-            .expect("an active initial Window UI pair retains its lifecycle receipt");
-        let outcome = self
-            .outcome
-            .take()
-            .expect("an active initial Window UI pair retains its publication disposition");
-        match outcome {
-            InitialWindowUiPairOutcome::Rejected {
-                roots: (first, second),
-                error,
-            } => {
-                let mut roots = FailClosedInitialWindowUiPairRoots::new(first, second);
-                let error = map_error(error);
-                let (first, second) = roots.take();
-                // SAFETY: both typed handles and the receipt originate from the same ordered
-                // lifecycle-authorized UI pair.
-                unsafe {
-                    LifecycleInitialWindowPairPublishOutcome::precommit_rejected_unchecked(
-                        receipt,
-                        vec![
-                            LifecycleInitialWindowPairRoot::First(first),
-                            LifecycleInitialWindowPairRoot::Second(second),
-                        ],
-                        error,
-                    )
-                }
-            }
-            InitialWindowUiPairOutcome::PrecommitRecoveryRequired { member, error } => {
-                let error = map_error(error);
-                // SAFETY: the receipt and member coordinate originate from the same owner-crate
-                // publication attempt.
-                unsafe {
-                    LifecycleInitialWindowPairPublishOutcome::precommit_recovery_required_unchecked(
-                        receipt, member, error,
-                    )
-                }
-            }
-            InitialWindowUiPairOutcome::Accepted(batch) => {
-                // SAFETY: the accepted batch and receipt were produced by one indivisible UI
-                // publication pair.
-                unsafe {
-                    LifecycleInitialWindowPairPublishOutcome::accepted_unchecked(receipt, batch)
-                }
-            }
-            InitialWindowUiPairOutcome::RecoveryRequired(batch) => {
-                // SAFETY: the committed recovery batch and receipt were produced by one
-                // indivisible UI publication pair.
-                unsafe {
-                    LifecycleInitialWindowPairPublishOutcome::recovery_required_unchecked(
-                        receipt, batch,
-                    )
-                }
-            }
-        }
-    }
-}
-
-impl<A: View, B: View> Drop for LifecycleInitialWindowUiPairOutcome<A, B> {
-    fn drop(&mut self) {
-        drop(self.receipt.take());
-        let Some(outcome) = self.outcome.take() else {
-            return;
-        };
-        match outcome {
-            InitialWindowUiPairOutcome::Rejected {
-                roots: (first, second),
-                ..
-            } => {
-                std::mem::forget(first);
-                std::mem::forget(second);
-            }
-            outcome => drop(outcome),
-        }
-    }
 }
 
 /// Exact lifecycle receipt and UI-owned outcome for one initial Window batch.
@@ -1236,33 +1338,6 @@ impl<V: View> Drop for FailClosedInitialWindowUiRoots<V> {
     }
 }
 
-struct FailClosedInitialWindowUiPairRoots<A: View, B: View> {
-    roots: Option<(Entity<A>, Entity<B>)>,
-}
-
-impl<A: View, B: View> FailClosedInitialWindowUiPairRoots<A, B> {
-    fn new(first: Entity<A>, second: Entity<B>) -> Self {
-        Self {
-            roots: Some((first, second)),
-        }
-    }
-
-    fn take(&mut self) -> (Entity<A>, Entity<B>) {
-        self.roots
-            .take()
-            .expect("an active initial Window pair transfer retains both roots")
-    }
-}
-
-impl<A: View, B: View> Drop for FailClosedInitialWindowUiPairRoots<A, B> {
-    fn drop(&mut self) {
-        if let Some((first, second)) = self.roots.take() {
-            std::mem::forget(first);
-            std::mem::forget(second);
-        }
-    }
-}
-
 struct PreparedInitialWindowUiMember<V: View> {
     runtime: Option<PreparedInitialWindowPublication>,
     root_reifier: Option<InitialWindowRootReifier<V>>,
@@ -1326,6 +1401,252 @@ impl<V: View> Drop for PreparedInitialWindowUiMember<V> {
         }
         if let Some(reporter) = reporter {
             reporter.request_sibling_cleanup_restart_no_unwind();
+        }
+    }
+}
+
+enum InitialWindowUiStaticPrepareOutcome<P, R> {
+    Prepared(P),
+    Rejected {
+        roots: R,
+        error: AuthoringError,
+    },
+    RecoveryRequired {
+        member: Option<usize>,
+        error: AuthoringError,
+    },
+}
+
+trait PreparedInitialWindowUiStaticBatch {
+    type Roots;
+    type Restorer: InitialWindowUiRootRestorer<Roots = Self::Roots>;
+
+    const LEN: usize;
+
+    fn finish_frames(&mut self, first_error: &mut Option<WindowPublicationError>);
+
+    fn into_runtime_parts(
+        self,
+        runtime_members: &mut Vec<PreparedInitialWindowPublication>,
+        products: &mut InitialWindowUiProductLedger,
+    ) -> Self::Restorer;
+}
+
+impl<V: View> PreparedInitialWindowUiStaticBatch for PreparedInitialWindowUiMember<V> {
+    type Roots = Entity<V>;
+    type Restorer = InitialWindowRootReifier<V>;
+
+    const LEN: usize = 1;
+
+    fn finish_frames(&mut self, first_error: &mut Option<WindowPublicationError>) {
+        if let Err(error) = self.finish_frame()
+            && first_error.is_none()
+        {
+            *first_error = Some(error);
+        }
+    }
+
+    fn into_runtime_parts(
+        self,
+        runtime_members: &mut Vec<PreparedInitialWindowPublication>,
+        products: &mut InitialWindowUiProductLedger,
+    ) -> Self::Restorer {
+        let publication = self.publication();
+        let (runtime, reifier, product, reporter) = self.into_parts();
+        runtime_members.push(runtime);
+        products.insert(publication, product, reporter);
+        reifier
+    }
+}
+
+impl<V, T> PreparedInitialWindowUiStaticBatch for (PreparedInitialWindowUiMember<V>, T)
+where
+    V: View,
+    T: PreparedInitialWindowUiStaticBatch,
+{
+    type Roots = (Entity<V>, T::Roots);
+    type Restorer = (InitialWindowRootReifier<V>, T::Restorer);
+
+    const LEN: usize = 1 + T::LEN;
+
+    fn finish_frames(&mut self, first_error: &mut Option<WindowPublicationError>) {
+        self.0.finish_frames(first_error);
+        self.1.finish_frames(first_error);
+    }
+
+    fn into_runtime_parts(
+        self,
+        runtime_members: &mut Vec<PreparedInitialWindowPublication>,
+        products: &mut InitialWindowUiProductLedger,
+    ) -> Self::Restorer {
+        let (head, tail) = self;
+        (
+            head.into_runtime_parts(runtime_members, products),
+            tail.into_runtime_parts(runtime_members, products),
+        )
+    }
+}
+
+fn forget_initial_window_ui_static_roots<S>(roots: S::Roots)
+where
+    S: InitialWindowUiStaticBatch,
+    S::RuntimeBatch: LifecycleInitialWindowStaticBatch<Roots = S::Roots>,
+{
+    for root in S::RuntimeBatch::encode_roots(roots) {
+        std::mem::forget(root);
+    }
+}
+
+impl<V: View> InitialWindowUiStaticBatchImplementation for InitialWindowUiBatchMember<V> {
+    type Roots = Entity<V>;
+    type Prepared = PreparedInitialWindowUiMember<V>;
+
+    const LEN: usize = 1;
+
+    fn matches(
+        &self,
+        authorization: &LifecycleInitialWindowBatchPublishAuthorization<'_>,
+        offset: usize,
+    ) -> bool {
+        authorization.matches_member(offset, self.window, self.root.id())
+    }
+
+    fn into_roots(self) -> Self::Roots {
+        self.root
+    }
+
+    fn prepare(
+        self,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        _products: &mut InitialWindowUiProductLedger,
+        _offset: usize,
+    ) -> InitialWindowUiStaticPrepareOutcome<Self::Prepared, Self::Roots> {
+        let InitialWindowUiBatchMember {
+            window,
+            bounds,
+            root_name,
+            root,
+        } = self;
+        let mut root = Some(root);
+        match prepare_initial_window_ui_member(app, authority, window, bounds, root_name, &mut root)
+        {
+            Ok(prepared) => InitialWindowUiStaticPrepareOutcome::Prepared(prepared),
+            Err(error) => InitialWindowUiStaticPrepareOutcome::Rejected {
+                roots: root.expect("a rejected static initial Window member returns its root"),
+                error,
+            },
+        }
+    }
+}
+
+impl<H, T> InitialWindowUiStaticBatchImplementation for (InitialWindowUiBatchMember<H>, T)
+where
+    H: View,
+    T: InitialWindowUiStaticBatch<Roots = <T as InitialWindowUiStaticBatchImplementation>::Roots>
+        + InitialWindowUiStaticBatchImplementation,
+    T::RuntimeBatch:
+        LifecycleInitialWindowStaticBatch<Roots = <T as InitialWindowUiStaticBatch>::Roots>,
+{
+    type Roots = (Entity<H>, <T as InitialWindowUiStaticBatch>::Roots);
+    type Prepared = (
+        PreparedInitialWindowUiMember<H>,
+        <T as InitialWindowUiStaticBatchImplementation>::Prepared,
+    );
+
+    const LEN: usize = 1 + <T as InitialWindowUiStaticBatchImplementation>::LEN;
+
+    fn matches(
+        &self,
+        authorization: &LifecycleInitialWindowBatchPublishAuthorization<'_>,
+        offset: usize,
+    ) -> bool {
+        authorization.matches_member(offset, self.0.window, self.0.root.id())
+            && <T as InitialWindowUiStaticBatchImplementation>::matches(
+                &self.1,
+                authorization,
+                offset + 1,
+            )
+    }
+
+    fn into_roots(self) -> Self::Roots {
+        (
+            self.0.root,
+            <T as InitialWindowUiStaticBatchImplementation>::into_roots(self.1),
+        )
+    }
+
+    fn prepare(
+        self,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        products: &mut InitialWindowUiProductLedger,
+        offset: usize,
+    ) -> InitialWindowUiStaticPrepareOutcome<Self::Prepared, Self::Roots> {
+        let (head, tail) = self;
+        let head = match <InitialWindowUiBatchMember<H> as InitialWindowUiStaticBatchImplementation>::prepare(
+            head,
+            app,
+            authority,
+            products,
+            offset,
+        ) {
+            InitialWindowUiStaticPrepareOutcome::Prepared(head) => head,
+            InitialWindowUiStaticPrepareOutcome::Rejected { roots, error } => {
+                return InitialWindowUiStaticPrepareOutcome::Rejected {
+                    roots: (
+                        roots,
+                        <T as InitialWindowUiStaticBatchImplementation>::into_roots(
+                            tail,
+                        ),
+                    ),
+                    error,
+                };
+            }
+            InitialWindowUiStaticPrepareOutcome::RecoveryRequired { member, error } => {
+                forget_initial_window_ui_static_roots::<T>(
+                    <T as InitialWindowUiStaticBatchImplementation>::into_roots(tail),
+                );
+                return InitialWindowUiStaticPrepareOutcome::RecoveryRequired { member, error };
+            }
+        };
+
+        match <T as InitialWindowUiStaticBatchImplementation>::prepare(
+            tail,
+            app,
+            authority,
+            products,
+            offset + 1,
+        ) {
+            InitialWindowUiStaticPrepareOutcome::Prepared(tail) => {
+                InitialWindowUiStaticPrepareOutcome::Prepared((head, tail))
+            }
+            InitialWindowUiStaticPrepareOutcome::Rejected { roots, error } => {
+                match abort_prepared_initial_window_ui_static_batch(head, products) {
+                    Ok(head) => InitialWindowUiStaticPrepareOutcome::Rejected {
+                        roots: (head, roots),
+                        error,
+                    },
+                    Err(cleanup_error) => {
+                        forget_initial_window_ui_static_roots::<T>(roots);
+                        InitialWindowUiStaticPrepareOutcome::RecoveryRequired {
+                            member: Some(offset),
+                            error: cleanup_error.into(),
+                        }
+                    }
+                }
+            }
+            InitialWindowUiStaticPrepareOutcome::RecoveryRequired { member, error } => {
+                match abort_prepared_initial_window_ui_static_batch(head, products) {
+                    Ok(head) => {
+                        std::mem::forget(head);
+                    }
+                    Err(_cleanup_error) => {}
+                }
+                // The tail crossed recovery first. Aborting an earlier prepared head is secondary
+                // cleanup and must not replace that exact disposition.
+                InitialWindowUiStaticPrepareOutcome::RecoveryRequired { member, error }
+            }
         }
     }
 }
@@ -1528,54 +1849,74 @@ where
         .collect())
 }
 
-fn restore_initial_window_ui_pair<A, B>(
-    roots: Vec<Entity<()>>,
-    first_reifier: InitialWindowRootReifier<A>,
-    second_reifier: InitialWindowRootReifier<B>,
-) -> Result<(Entity<A>, Entity<B>), WindowPublicationError>
-where
-    A: View,
-    B: View,
-{
-    let exact = roots.len() == 2
-        && roots[0].id() == first_reifier.id()
-        && roots[1].id() == second_reifier.id();
-    if !exact {
-        for root in roots {
-            std::mem::forget(root);
-        }
-        return Err(WindowPublicationError::FreshWindowPublicationBatchMismatch);
-    }
-    let [first, second]: [Entity<()>; 2] =
-        roots.try_into().unwrap_or_else(|roots: Vec<Entity<()>>| {
-            for root in roots {
-                std::mem::forget(root);
-            }
-            unreachable!("the initial Window pair length was prevalidated")
-        });
-    let first = match first_reifier.restore(first) {
-        Ok(first) => first,
-        Err(root) => {
-            std::mem::forget(root);
-            std::mem::forget(second);
-            unreachable!("the first initial Window root identity was prevalidated")
-        }
-    };
-    let second = match second_reifier.restore(second) {
-        Ok(second) => second,
-        Err(root) => {
-            std::mem::forget(root);
-            std::mem::forget(first);
-            unreachable!("the second initial Window root identity was prevalidated")
-        }
-    };
-    Ok((first, second))
-}
-
 trait InitialWindowUiRootRestorer {
     type Roots;
 
     fn restore(self, roots: Vec<Entity<()>>) -> Result<Self::Roots, WindowPublicationError>;
+}
+
+impl<V: View> InitialWindowUiRootRestorer for InitialWindowRootReifier<V> {
+    type Roots = Entity<V>;
+
+    fn restore(self, roots: Vec<Entity<()>>) -> Result<Self::Roots, WindowPublicationError> {
+        let [root]: [Entity<()>; 1] = match roots.try_into() {
+            Ok(roots) => roots,
+            Err(roots) => {
+                for root in roots {
+                    std::mem::forget(root);
+                }
+                return Err(WindowPublicationError::FreshWindowPublicationBatchMismatch);
+            }
+        };
+        if root.id() != self.id() {
+            std::mem::forget(root);
+            return Err(WindowPublicationError::FreshWindowPublicationBatchMismatch);
+        }
+        self.restore(root).map_err(|root| {
+            std::mem::forget(root);
+            WindowPublicationError::FreshWindowPublicationBatchMismatch
+        })
+    }
+}
+
+impl<V, T> InitialWindowUiRootRestorer for (InitialWindowRootReifier<V>, T)
+where
+    V: View,
+    T: InitialWindowUiRootRestorer,
+{
+    type Roots = (Entity<V>, T::Roots);
+
+    fn restore(self, roots: Vec<Entity<()>>) -> Result<Self::Roots, WindowPublicationError> {
+        let (head_reifier, tail_reifier) = self;
+        let mut roots = roots.into_iter();
+        let Some(head) = roots.next() else {
+            return Err(WindowPublicationError::FreshWindowPublicationBatchMismatch);
+        };
+        if head.id() != head_reifier.id() {
+            std::mem::forget(head);
+            for root in roots {
+                std::mem::forget(root);
+            }
+            return Err(WindowPublicationError::FreshWindowPublicationBatchMismatch);
+        }
+        let head = match head_reifier.restore(head) {
+            Ok(head) => head,
+            Err(head) => {
+                std::mem::forget(head);
+                for root in roots {
+                    std::mem::forget(root);
+                }
+                return Err(WindowPublicationError::FreshWindowPublicationBatchMismatch);
+            }
+        };
+        match tail_reifier.restore(roots.collect()) {
+            Ok(tail) => Ok((head, tail)),
+            Err(error) => {
+                std::mem::forget(head);
+                Err(error)
+            }
+        }
+    }
 }
 
 struct HomogeneousInitialWindowUiRootRestorer<V: View> {
@@ -1587,19 +1928,6 @@ impl<V: View> InitialWindowUiRootRestorer for HomogeneousInitialWindowUiRootRest
 
     fn restore(self, roots: Vec<Entity<()>>) -> Result<Self::Roots, WindowPublicationError> {
         restore_initial_window_ui_roots(roots, self.reifiers)
-    }
-}
-
-struct PairInitialWindowUiRootRestorer<A: View, B: View> {
-    first: InitialWindowRootReifier<A>,
-    second: InitialWindowRootReifier<B>,
-}
-
-impl<A: View, B: View> InitialWindowUiRootRestorer for PairInitialWindowUiRootRestorer<A, B> {
-    type Roots = (Entity<A>, Entity<B>);
-
-    fn restore(self, roots: Vec<Entity<()>>) -> Result<Self::Roots, WindowPublicationError> {
-        restore_initial_window_ui_pair(roots, self.first, self.second)
     }
 }
 
@@ -1681,43 +2009,29 @@ where
     }
 }
 
-fn abort_prepared_initial_window_ui_pair<A, B>(
-    mut first: PreparedInitialWindowUiMember<A>,
-    mut second: PreparedInitialWindowUiMember<B>,
+fn abort_prepared_initial_window_ui_static_batch<S>(
+    mut prepared: S,
     products: &mut InitialWindowUiProductLedger,
-) -> Result<(Entity<A>, Entity<B>), WindowPublicationError>
+) -> Result<S::Roots, WindowPublicationError>
 where
-    A: View,
-    B: View,
+    S: PreparedInitialWindowUiStaticBatch,
 {
-    let first_frame = first.finish_frame();
-    let second_frame = second.finish_frame();
-    if let Err(error) = first_frame {
-        return Err(error);
-    }
-    if let Err(error) = second_frame {
+    let mut first_error = None;
+    prepared.finish_frames(&mut first_error);
+    if let Some(error) = first_error {
         return Err(error);
     }
 
-    let first_publication = first.publication();
-    let (first, first_reifier, first_product, first_reporter) = first.into_parts();
-    products.insert(first_publication, first_product, first_reporter);
-    let second_publication = second.publication();
-    let (second, second_reifier, second_product, second_reporter) = second.into_parts();
-    products.insert(second_publication, second_product, second_reporter);
-
-    let batch = match PreparedInitialWindowPublicationBatch::new(first, vec![second]) {
-        Ok(batch) => batch,
-        Err(rejected) => {
-            let (_, roots) =
-                abort_rejected_initial_window_ui_batch_erased(rejected, products, None)?;
-            return restore_initial_window_ui_pair(roots, first_reifier, second_reifier);
-        }
-    };
-    let roots = batch.abort_after_unpublished_ui_cleanup(|publication, request| {
-        products.cleanup_unpublished(None, publication, request)
-    })?;
-    restore_initial_window_ui_pair(roots, first_reifier, second_reifier)
+    let mut runtime_members = Vec::with_capacity(S::LEN);
+    let restorer = prepared.into_runtime_parts(&mut runtime_members, products);
+    let first = runtime_members.remove(0);
+    match PreparedInitialWindowPublicationBatch::new(first, runtime_members) {
+        Ok(batch) => restorer.restore(batch.abort_after_unpublished_ui_cleanup(
+            |publication, request| products.cleanup_unpublished(None, publication, request),
+        )?),
+        Err(rejected) => abort_rejected_initial_window_ui_batch(rejected, restorer, products, None)
+            .map(|(_, roots)| roots),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2343,44 +2657,49 @@ impl LifecycleWindowUiStore {
         }
     }
 
-    /// Publishes two different concrete initial root types through one lifecycle authorization and
-    /// one atomic fresh-head commit.
+    /// Publishes one sealed static heterogeneous initial Window family through one lifecycle
+    /// authorization and one atomic fresh-head commit.
     #[doc(hidden)]
-    pub fn publish_initial_window_pair<A, B>(
+    #[allow(private_bounds)]
+    pub fn publish_initial_window_static_batch<S>(
         &mut self,
         authorization: LifecycleInitialWindowBatchPublishAuthorization<'_>,
-        first: InitialWindowUiBatchMember<A>,
-        second: InitialWindowUiBatchMember<B>,
-    ) -> LifecycleInitialWindowUiPairOutcome<A, B>
+        members: S,
+    ) -> LifecycleInitialWindowUiStaticBatchOutcome<S>
     where
-        A: View,
-        B: View,
+        S: InitialWindowUiStaticBatch<
+                Roots = <S as InitialWindowUiStaticBatchImplementation>::Roots,
+            > + InitialWindowUiStaticBatchImplementation,
+        S::RuntimeBatch:
+            LifecycleInitialWindowStaticBatch<Roots = <S as InitialWindowUiStaticBatch>::Roots>,
     {
-        if authorization.len() != 2
-            || !authorization.matches_member(0, first.window, first.root.id())
-            || !authorization.matches_member(1, second.window, second.root.id())
+        if authorization.len() != <S as InitialWindowUiStaticBatchImplementation>::LEN
+            || !<S as InitialWindowUiStaticBatchImplementation>::matches(
+                &members,
+                &authorization,
+                0,
+            )
         {
-            return LifecycleInitialWindowUiPairOutcome {
+            return LifecycleInitialWindowUiStaticBatchOutcome {
                 receipt: Some(authorization.into_receipt()),
-                outcome: Some(InitialWindowUiPairOutcome::Rejected {
-                    roots: (first.root, second.root),
+                outcome: Some(InitialWindowUiStaticBatchOutcome::Rejected {
+                    roots: <S as InitialWindowUiStaticBatchImplementation>::into_roots(members),
                     error: WindowPublicationError::FreshWindowPublicationBatchMismatch.into(),
                 }),
             };
         }
-        // SAFETY: both ordered members were authenticated above. The raw runtime parts remain in
-        // this owner-crate call and feed the same atomic publication kernel as homogeneous startup.
+        // SAFETY: the complete ordered static family was authenticated above. The raw runtime
+        // parts remain inside this owner-crate call and feed the existing root-neutral kernel.
         let (app, authority, receipt) =
             unsafe { authorization.into_application_authority_and_receipt() };
-        LifecycleInitialWindowUiPairOutcome {
+        LifecycleInitialWindowUiStaticBatchOutcome {
             receipt: Some(receipt),
-            outcome: Some(publish_initial_window_pair_into(
+            outcome: Some(publish_initial_window_static_batch_into::<S>(
                 &mut self.publications,
                 Some(&mut self.recovery_reporters),
                 app,
                 authority,
-                first,
-                second,
+                members,
             )),
         }
     }
@@ -2560,172 +2879,102 @@ impl LifecycleWindowUiStore {
     }
 }
 
-fn publish_initial_window_pair_into<A, B>(
+fn publish_initial_window_static_batch_into<S>(
     publications: &mut HashMap<WindowPublicationId, WindowUiPublication>,
     mut installed_reporters: Option<
         &mut Vec<(WindowPublicationId, WindowPublicationSiblingCleanupReporter)>,
     >,
     app: &mut Application,
     authority: &WindowUiAuthority,
-    first: InitialWindowUiBatchMember<A>,
-    second: InitialWindowUiBatchMember<B>,
-) -> InitialWindowUiPairOutcome<A, B>
+    members: S,
+) -> InitialWindowUiStaticBatchOutcome<<S as InitialWindowUiStaticBatch>::Roots>
 where
-    A: View,
-    B: View,
+    S: InitialWindowUiStaticBatch<Roots = <S as InitialWindowUiStaticBatchImplementation>::Roots>
+        + InitialWindowUiStaticBatchImplementation,
+    S::RuntimeBatch:
+        LifecycleInitialWindowStaticBatch<Roots = <S as InitialWindowUiStaticBatch>::Roots>,
 {
-    let mut products = match InitialWindowUiProductLedger::with_capacity(2) {
+    let count = <S as InitialWindowUiStaticBatchImplementation>::LEN;
+    let mut products = match InitialWindowUiProductLedger::with_capacity(count) {
         Ok(products) => products,
         Err(error) => {
-            return InitialWindowUiPairOutcome::Rejected {
-                roots: (first.root, second.root),
+            return InitialWindowUiStaticBatchOutcome::Rejected {
+                roots: <S as InitialWindowUiStaticBatchImplementation>::into_roots(members),
                 error,
             };
         }
     };
-    if publications.try_reserve(2).is_err()
+    if publications.try_reserve(count).is_err()
         || installed_reporters
             .as_deref_mut()
-            .is_some_and(|reporters| reporters.try_reserve_exact(2).is_err())
+            .is_some_and(|reporters| reporters.try_reserve_exact(count).is_err())
     {
-        return InitialWindowUiPairOutcome::Rejected {
-            roots: (first.root, second.root),
+        return InitialWindowUiStaticBatchOutcome::Rejected {
+            roots: <S as InitialWindowUiStaticBatchImplementation>::into_roots(members),
+            error: AuthoringError::PublicationCapacity,
+        };
+    }
+    let mut runtime_members = Vec::new();
+    if runtime_members.try_reserve_exact(count).is_err() {
+        return InitialWindowUiStaticBatchOutcome::Rejected {
+            roots: <S as InitialWindowUiStaticBatchImplementation>::into_roots(members),
             error: AuthoringError::PublicationCapacity,
         };
     }
 
-    let InitialWindowUiBatchMember {
-        window: first_window,
-        bounds: first_bounds,
-        root_name: first_name,
-        root: first_root,
-    } = first;
-    let InitialWindowUiBatchMember {
-        window: second_window,
-        bounds: second_bounds,
-        root_name: second_name,
-        root: second_root,
-    } = second;
-    let mut first_root = Some(first_root);
-    let first = match prepare_initial_window_ui_member(
+    let mut prepared = match <S as InitialWindowUiStaticBatchImplementation>::prepare(
+        members,
         app,
         authority,
-        first_window,
-        first_bounds,
-        first_name,
-        &mut first_root,
+        &mut products,
+        0,
     ) {
-        Ok(first) => first,
-        Err(error) => {
-            return InitialWindowUiPairOutcome::Rejected {
-                roots: (
-                    first_root.expect("a rejected first initial Window returns its root"),
-                    second_root,
-                ),
-                error,
-            };
+        InitialWindowUiStaticPrepareOutcome::Prepared(prepared) => prepared,
+        InitialWindowUiStaticPrepareOutcome::Rejected { roots, error } => {
+            return InitialWindowUiStaticBatchOutcome::Rejected { roots, error };
+        }
+        InitialWindowUiStaticPrepareOutcome::RecoveryRequired { member, error } => {
+            return InitialWindowUiStaticBatchOutcome::PrecommitRecoveryRequired { member, error };
         }
     };
 
-    let mut second_root = Some(second_root);
-    let second = match prepare_initial_window_ui_member(
-        app,
-        authority,
-        second_window,
-        second_bounds,
-        second_name,
-        &mut second_root,
-    ) {
-        Ok(second) => second,
-        Err(error) => {
-            let first_root =
-                match abort_prepared_initial_window_ui_members(vec![first], &mut products) {
-                    Ok(mut roots) if roots.len() == 1 => roots.remove(0),
-                    Ok(roots) => {
-                        for root in roots {
-                            std::mem::forget(root);
-                        }
-                        if let Some(second_root) = second_root.take() {
-                            std::mem::forget(second_root);
-                        }
-                        return InitialWindowUiPairOutcome::PrecommitRecoveryRequired {
-                            member: Some(0),
-                            error: WindowPublicationError::FreshWindowPublicationBatchMismatch
-                                .into(),
-                        };
-                    }
-                    Err(cleanup_error) => {
-                        if let Some(second_root) = second_root.take() {
-                            std::mem::forget(second_root);
-                        }
-                        return InitialWindowUiPairOutcome::PrecommitRecoveryRequired {
-                            member: Some(0),
-                            error: cleanup_error.into(),
-                        };
-                    }
-                };
-            return InitialWindowUiPairOutcome::Rejected {
-                roots: (
-                    first_root,
-                    second_root.expect("a rejected second initial Window returns its root"),
-                ),
-                error,
-            };
-        }
-    };
-
-    let mut first = first;
-    let mut second = second;
-    let first_frame = first.finish_frame();
-    let second_frame = second.finish_frame();
-    if first_frame.is_err() || second_frame.is_err() {
-        let error = first_frame
-            .err()
-            .or_else(|| second_frame.err())
-            .expect("one initial Window frame settlement failed");
-        return match abort_prepared_initial_window_ui_pair(first, second, &mut products) {
-            Ok(roots) => InitialWindowUiPairOutcome::Rejected {
+    let mut first_error = None;
+    prepared.finish_frames(&mut first_error);
+    if let Some(error) = first_error {
+        return match abort_prepared_initial_window_ui_static_batch(prepared, &mut products) {
+            Ok(roots) => InitialWindowUiStaticBatchOutcome::Rejected {
                 roots,
                 error: error.into(),
             },
-            Err(cleanup_error) => InitialWindowUiPairOutcome::PrecommitRecoveryRequired {
+            Err(cleanup_error) => InitialWindowUiStaticBatchOutcome::PrecommitRecoveryRequired {
                 member: None,
                 error: cleanup_error.into(),
             },
         };
     }
 
-    let first_publication = first.publication();
-    let (first, first_reifier, first_product, first_reporter) = first.into_parts();
-    products.insert(first_publication, first_product, first_reporter);
-    let second_publication = second.publication();
-    let (second, second_reifier, second_product, second_reporter) = second.into_parts();
-    products.insert(second_publication, second_product, second_reporter);
-
+    let restorer = prepared.into_runtime_parts(&mut runtime_members, &mut products);
     match publish_prepared_initial_window_ui_batch(
         publications,
         installed_reporters,
         app,
         authority,
-        vec![first, second],
-        PairInitialWindowUiRootRestorer {
-            first: first_reifier,
-            second: second_reifier,
-        },
+        runtime_members,
+        restorer,
         products,
         |_, _| {},
     ) {
         PreparedInitialWindowUiBatchOutcome::Rejected { roots, error } => {
-            InitialWindowUiPairOutcome::Rejected { roots, error }
+            InitialWindowUiStaticBatchOutcome::Rejected { roots, error }
         }
         PreparedInitialWindowUiBatchOutcome::PrecommitRecoveryRequired { member, error } => {
-            InitialWindowUiPairOutcome::PrecommitRecoveryRequired { member, error }
+            InitialWindowUiStaticBatchOutcome::PrecommitRecoveryRequired { member, error }
         }
         PreparedInitialWindowUiBatchOutcome::Accepted(batch) => {
-            InitialWindowUiPairOutcome::Accepted(batch)
+            InitialWindowUiStaticBatchOutcome::Accepted(batch)
         }
         PreparedInitialWindowUiBatchOutcome::RecoveryRequired(batch) => {
-            InitialWindowUiPairOutcome::RecoveryRequired(batch)
+            InitialWindowUiStaticBatchOutcome::RecoveryRequired(batch)
         }
     }
 }
@@ -3792,10 +4041,10 @@ mod tests {
     use fret_runtime::lifecycle::{
         ApplicationLifecycle, ApplicationLifecycleBootstrap, ApplicationLifecyclePort,
         LifecycleFinalExitOutcome, LifecycleInitialWindowBatchOpenOutcome,
-        LifecycleInitialWindowPairOpenOutcome, LifecycleInitialWindowPairRoot,
-        LifecycleInitialWindowRequest, LifecyclePortError, LifecycleWindowCloseOutcome,
-        LifecycleWindowId, LifecycleWindowOpenError, LifecycleWindowPublication,
-        LifecycleWindowRequest, LifecycleWindowRetirement, LifecycleWindowRetirementToken,
+        LifecycleInitialWindowRequest, LifecycleInitialWindowStaticOpenOutcome, LifecyclePortError,
+        LifecycleWindowCloseOutcome, LifecycleWindowId, LifecycleWindowOpenError,
+        LifecycleWindowPublication, LifecycleWindowRequest, LifecycleWindowRetirement,
+        LifecycleWindowRetirementToken,
     };
     use fret_runtime::owner::{OwnerError, OwnerState};
     use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeKey};
@@ -4613,6 +4862,25 @@ mod tests {
         }
     }
 
+    struct InitialStaticThirdView {
+        label: &'static str,
+        renders: Rc<Cell<usize>>,
+        fail: bool,
+    }
+
+    impl View for InitialStaticThirdView {
+        fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            self.renders.set(self.renders.get().saturating_add(1));
+            if self.fail {
+                Err(AuthoringError::MissingElementOutput {
+                    element: GlobalElementId(0x3444_73f4),
+                })
+            } else {
+                Ok(TextProps::new(self.label))
+            }
+        }
+    }
+
     struct InitialPairFirstDropProbeView {
         drops: Rc<Cell<usize>>,
     }
@@ -5209,12 +5477,13 @@ mod tests {
     }
 
     #[test]
-    fn lifecycle_initial_window_ui_pair_commits_two_different_view_types_in_one_batch() {
+    fn lifecycle_initial_window_ui_static_batch_commits_three_view_types_in_one_batch() {
         let prepared_targets = Rc::new(Cell::new(0));
         let released_targets = Rc::new(Cell::new(0));
         let retired_products = Rc::new(Cell::new(0));
         let first_renders = Rc::new(Cell::new(0));
         let second_renders = Rc::new(Cell::new(0));
+        let third_renders = Rc::new(Cell::new(0));
         let port = LifecycleUiPort::new(
             Rc::clone(&prepared_targets),
             Rc::clone(&released_targets),
@@ -5228,73 +5497,94 @@ mod tests {
             Size::new(Px(320.0), Px(180.0)),
         );
 
-        let outcome = lifecycle.open_initial_window_pair(
-            LifecycleInitialWindowRequest::new(
-                lifecycle_ui_request(0x3444_7301),
-                InitialPairFirstView {
-                    label: "heterogeneous-first",
-                    renders: Rc::clone(&first_renders),
-                },
+        type StaticBatch = (
+            LifecycleInitialWindowRequest<InitialPairFirstView>,
+            (
+                LifecycleInitialWindowRequest<InitialPairSecondView>,
+                LifecycleInitialWindowRequest<InitialStaticThirdView>,
             ),
-            LifecycleInitialWindowRequest::new(
-                lifecycle_ui_request(0x3444_7302),
-                InitialPairSecondView {
-                    label: "heterogeneous-second",
-                    renders: Rc::clone(&second_renders),
-                    fail: false,
-                },
+        );
+        let outcome = lifecycle.open_initial_window_static_batch(
+            (
+                LifecycleInitialWindowRequest::new(
+                    lifecycle_ui_request(0x3444_7301),
+                    InitialPairFirstView {
+                        label: "heterogeneous-first",
+                        renders: Rc::clone(&first_renders),
+                    },
+                ),
+                (
+                    LifecycleInitialWindowRequest::new(
+                        lifecycle_ui_request(0x3444_7302),
+                        InitialPairSecondView {
+                            label: "heterogeneous-second",
+                            renders: Rc::clone(&second_renders),
+                            fail: false,
+                        },
+                    ),
+                    LifecycleInitialWindowRequest::new(
+                        lifecycle_ui_request(0x3444_7303),
+                        InitialStaticThirdView {
+                            label: "heterogeneous-third",
+                            renders: Rc::clone(&third_renders),
+                            fail: false,
+                        },
+                    ),
+                ),
             ),
             |cx| {
                 let first_window = cx.window(0).expect("the first Window is staged");
                 let second_window = cx.window(1).expect("the second Window is staged");
-                let first_root = match cx.take_root(0).expect("the first root is staged") {
-                    LifecycleInitialWindowPairRoot::First(root) => root,
-                    LifecycleInitialWindowPairRoot::Second(_) => {
-                        panic!("the first pair member must retain its exact root type")
-                    }
-                };
-                let second_root = match cx.take_root(1).expect("the second root is staged") {
-                    LifecycleInitialWindowPairRoot::Second(root) => root,
-                    LifecycleInitialWindowPairRoot::First(_) => {
-                        panic!("the second pair member must retain its exact root type")
-                    }
-                };
+                let third_window = cx.window(2).expect("the third Window is staged");
+                let (first_root, (second_root, third_root)) = cx
+                    .take_static_roots::<StaticBatch>()
+                    .expect("the static family returns every exact typed root once");
                 let (port, authorization) = cx
                     .take_port_and_ui_authorization()
-                    .expect("one pair callback issues one UI authorization");
+                    .expect("one static callback issues one UI authorization");
                 port.ui
-                    .publish_initial_window_pair(
+                    .publish_initial_window_static_batch(
                         authorization,
-                        InitialWindowUiBatchMember::new(
-                            first_window.platform_window(),
-                            bounds,
-                            "heterogeneous-first-root",
-                            first_root,
-                        ),
-                        InitialWindowUiBatchMember::new(
-                            second_window.platform_window(),
-                            bounds,
-                            "heterogeneous-second-root",
-                            second_root,
+                        (
+                            InitialWindowUiBatchMember::new(
+                                first_window.platform_window(),
+                                bounds,
+                                "heterogeneous-first-root",
+                                first_root,
+                            ),
+                            (
+                                InitialWindowUiBatchMember::new(
+                                    second_window.platform_window(),
+                                    bounds,
+                                    "heterogeneous-second-root",
+                                    second_root,
+                                ),
+                                InitialWindowUiBatchMember::new(
+                                    third_window.platform_window(),
+                                    bounds,
+                                    "heterogeneous-third-root",
+                                    third_root,
+                                ),
+                            ),
                         ),
                     )
                     .into_lifecycle_outcome(|error| port.record_authoring_error(error))
             },
         );
         let windows = match outcome {
-            LifecycleInitialWindowPairOpenOutcome::Committed { windows } => windows,
-            LifecycleInitialWindowPairOpenOutcome::Rejected { error, .. } => {
-                panic!("the heterogeneous pair was rejected: {:?}", error.cause())
+            LifecycleInitialWindowStaticOpenOutcome::Committed { windows } => windows,
+            LifecycleInitialWindowStaticOpenOutcome::Rejected { error, .. } => {
+                panic!("the heterogeneous batch was rejected: {:?}", error.cause())
             }
-            LifecycleInitialWindowPairOpenOutcome::RecoveryRequired { error, .. } => {
+            LifecycleInitialWindowStaticOpenOutcome::RecoveryRequired { error, .. } => {
                 panic!(
-                    "the heterogeneous pair required recovery: {:?}",
+                    "the heterogeneous batch required recovery: {:?}",
                     error.cause()
                 )
             }
         };
 
-        assert_eq!(windows.len(), 2);
+        assert_eq!(windows.len(), 3);
         assert_eq!(
             windows[0].platform_window(),
             AppWindowId::from(KeyData::from_ffi(0x3444_7301))
@@ -5303,20 +5593,25 @@ mod tests {
             windows[1].platform_window(),
             AppWindowId::from(KeyData::from_ffi(0x3444_7302))
         );
+        assert_eq!(
+            windows[2].platform_window(),
+            AppWindowId::from(KeyData::from_ffi(0x3444_7303))
+        );
         assert_eq!(first_renders.get(), 1);
         assert_eq!(second_renders.get(), 1);
-        assert_eq!(prepared_targets.get(), 2);
+        assert_eq!(third_renders.get(), 1);
+        assert_eq!(prepared_targets.get(), 3);
         assert_eq!(released_targets.get(), 0);
         assert_eq!(retired_products.get(), 0);
 
         let mut exit = lifecycle.begin_final_exit();
         assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
-        assert_eq!(released_targets.get(), 2);
-        assert_eq!(retired_products.get(), 2);
+        assert_eq!(released_targets.get(), 3);
+        assert_eq!(retired_products.get(), 3);
     }
 
     #[test]
-    fn lifecycle_initial_window_ui_pair_second_lowering_failure_returns_both_typed_values() {
+    fn lifecycle_initial_window_ui_static_batch_rejects_foreign_member_coordinates_cleanly() {
         let prepared_targets = Rc::new(Cell::new(0));
         let released_targets = Rc::new(Cell::new(0));
         let retired_products = Rc::new(Cell::new(0));
@@ -5335,84 +5630,81 @@ mod tests {
             Size::new(Px(320.0), Px(180.0)),
         );
 
-        let outcome = lifecycle.open_initial_window_pair(
-            LifecycleInitialWindowRequest::new(
-                lifecycle_ui_request(0x3444_7311),
-                InitialPairFirstView {
-                    label: "rollback-first",
-                    renders: Rc::clone(&first_renders),
-                },
-            ),
-            LifecycleInitialWindowRequest::new(
-                lifecycle_ui_request(0x3444_7312),
-                InitialPairSecondView {
-                    label: "rollback-second",
-                    renders: Rc::clone(&second_renders),
-                    fail: true,
-                },
+        type StaticBatch = (
+            LifecycleInitialWindowRequest<InitialPairFirstView>,
+            LifecycleInitialWindowRequest<InitialPairSecondView>,
+        );
+        let outcome = lifecycle.open_initial_window_static_batch(
+            (
+                LifecycleInitialWindowRequest::new(
+                    lifecycle_ui_request(0x3444_7304),
+                    InitialPairFirstView {
+                        label: "mismatch-first",
+                        renders: Rc::clone(&first_renders),
+                    },
+                ),
+                LifecycleInitialWindowRequest::new(
+                    lifecycle_ui_request(0x3444_7305),
+                    InitialPairSecondView {
+                        label: "mismatch-second",
+                        renders: Rc::clone(&second_renders),
+                        fail: false,
+                    },
+                ),
             ),
             |cx| {
                 let first_window = cx.window(0).expect("the first Window is staged");
                 let second_window = cx.window(1).expect("the second Window is staged");
-                let first_root = match cx.take_root(0).expect("the first root is staged") {
-                    LifecycleInitialWindowPairRoot::First(root) => root,
-                    LifecycleInitialWindowPairRoot::Second(_) => {
-                        panic!("the first pair member must retain its exact root type")
-                    }
-                };
-                let second_root = match cx.take_root(1).expect("the second root is staged") {
-                    LifecycleInitialWindowPairRoot::Second(root) => root,
-                    LifecycleInitialWindowPairRoot::First(_) => {
-                        panic!("the second pair member must retain its exact root type")
-                    }
-                };
+                let (first_root, second_root) = cx
+                    .take_static_roots::<StaticBatch>()
+                    .expect("the static family returns both exact typed roots once");
                 let (port, authorization) = cx
                     .take_port_and_ui_authorization()
-                    .expect("one pair callback issues one UI authorization");
+                    .expect("one static callback issues one UI authorization");
                 port.ui
-                    .publish_initial_window_pair(
+                    .publish_initial_window_static_batch(
                         authorization,
-                        InitialWindowUiBatchMember::new(
-                            first_window.platform_window(),
-                            bounds,
-                            "rollback-first-root",
-                            first_root,
-                        ),
-                        InitialWindowUiBatchMember::new(
-                            second_window.platform_window(),
-                            bounds,
-                            "rollback-second-root",
-                            second_root,
+                        (
+                            InitialWindowUiBatchMember::new(
+                                second_window.platform_window(),
+                                bounds,
+                                "mismatch-first-root",
+                                first_root,
+                            ),
+                            InitialWindowUiBatchMember::new(
+                                first_window.platform_window(),
+                                bounds,
+                                "mismatch-second-root",
+                                second_root,
+                            ),
                         ),
                     )
-                    .into_lifecycle_outcome(|error| {
-                        assert!(matches!(
-                            &error,
-                            AuthoringError::MissingElementOutput { element }
-                                if *element == GlobalElementId(0x3444_73f2)
-                        ));
-                        port.record_authoring_error(error)
-                    })
+                    .into_lifecycle_outcome(|error| port.record_authoring_error(error))
             },
         );
-        let (first, second) = match outcome {
-            LifecycleInitialWindowPairOpenOutcome::Rejected { values, .. } => values,
-            LifecycleInitialWindowPairOpenOutcome::Committed { .. } => {
-                panic!("the failing second root must reject the whole pair")
+        let (first, second, error) = match outcome {
+            LifecycleInitialWindowStaticOpenOutcome::Rejected { values, error } => {
+                (values.0, values.1, error)
             }
-            LifecycleInitialWindowPairOpenOutcome::RecoveryRequired { error, .. } => {
+            LifecycleInitialWindowStaticOpenOutcome::Committed { .. } => {
+                panic!("foreign static member coordinates must not commit")
+            }
+            LifecycleInitialWindowStaticOpenOutcome::RecoveryRequired { error, .. } => {
                 panic!(
-                    "the clean second-root failure unexpectedly required recovery: {:?}",
+                    "a precommit coordinate mismatch must reject cleanly: {:?}",
                     error.cause()
                 )
             }
         };
 
-        assert_eq!(first.label, "rollback-first");
-        assert_eq!(second.label, "rollback-second");
-        assert!(second.fail);
-        assert_eq!(first_renders.get(), 1);
-        assert_eq!(second_renders.get(), 1);
+        assert_eq!(first.label, "mismatch-first");
+        assert_eq!(second.label, "mismatch-second");
+        assert!(matches!(
+            error.cause(),
+            LifecycleWindowOpenError::Publication(_)
+        ));
+        assert_eq!(first_renders.get(), 0);
+        assert_eq!(second_renders.get(), 0);
         assert_eq!(prepared_targets.get(), 2);
         assert_eq!(released_targets.get(), 2);
         assert_eq!(retired_products.get(), 0);
@@ -5422,7 +5714,247 @@ mod tests {
     }
 
     #[test]
-    fn lifecycle_initial_window_ui_pair_mapper_panic_retains_both_roots_fail_closed() {
+    fn lifecycle_initial_window_ui_static_batch_postcommit_store_loss_retains_all_records() {
+        let prepared_targets = Rc::new(Cell::new(0));
+        let released_targets = Rc::new(Cell::new(0));
+        let retired_products = Rc::new(Cell::new(0));
+        let first_renders = Rc::new(Cell::new(0));
+        let second_renders = Rc::new(Cell::new(0));
+        let port = LifecycleUiPort::new(
+            Rc::clone(&prepared_targets),
+            Rc::clone(&released_targets),
+            Rc::clone(&retired_products),
+        );
+        let mut lifecycle = ApplicationLifecycleBootstrap::new(port)
+            .attach_ui()
+            .unwrap_or_else(|_| panic!("the lifecycle must acquire its sole UI authority"));
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let observation = Rc::new(RefCell::new(None));
+        let observed = Rc::clone(&observation);
+
+        type StaticBatch = (
+            LifecycleInitialWindowRequest<InitialPairFirstView>,
+            LifecycleInitialWindowRequest<InitialPairSecondView>,
+        );
+        let outcome = lifecycle.open_initial_window_static_batch(
+            (
+                LifecycleInitialWindowRequest::new(
+                    lifecycle_ui_request(0x3444_7306),
+                    InitialPairFirstView {
+                        label: "recovery-first",
+                        renders: Rc::clone(&first_renders),
+                    },
+                ),
+                LifecycleInitialWindowRequest::new(
+                    lifecycle_ui_request(0x3444_7307),
+                    InitialPairSecondView {
+                        label: "recovery-second",
+                        renders: Rc::clone(&second_renders),
+                        fail: false,
+                    },
+                ),
+            ),
+            |cx| {
+                let first_window = cx.window(0).expect("the first Window is staged");
+                let second_window = cx.window(1).expect("the second Window is staged");
+                let (first_root, second_root) = cx
+                    .take_static_roots::<StaticBatch>()
+                    .expect("the static family returns both exact typed roots once");
+                let (port, authorization) = cx
+                    .take_port_and_ui_authorization()
+                    .expect("one static callback issues one UI authorization");
+                let published = port.ui.publish_initial_window_static_batch(
+                    authorization,
+                    (
+                        InitialWindowUiBatchMember::new(
+                            first_window.platform_window(),
+                            bounds,
+                            "recovery-first-root",
+                            first_root,
+                        ),
+                        InitialWindowUiBatchMember::new(
+                            second_window.platform_window(),
+                            bounds,
+                            "recovery-second-root",
+                            second_root,
+                        ),
+                    ),
+                );
+                observed.borrow_mut().replace(
+                    port.ui
+                        .recovery_reporters
+                        .first()
+                        .expect("the first static sibling retains an exact recovery reporter")
+                        .0,
+                );
+                drop(std::mem::take(&mut port.ui));
+                published.into_lifecycle_outcome(|error| port.record_authoring_error(error))
+            },
+        );
+
+        let error = match outcome {
+            LifecycleInitialWindowStaticOpenOutcome::RecoveryRequired {
+                windows,
+                values: (None, None),
+                error,
+            } if windows.len() == 2 => error,
+            _ => panic!("postcommit store loss must retain both lifecycle records"),
+        };
+        let first_publication = observation
+            .borrow_mut()
+            .take()
+            .expect("the static callback observes exact store-loss recovery");
+        assert_eq!(error.member(), Some(0));
+        assert!(matches!(
+            error.cause(),
+            LifecycleWindowOpenError::Window(
+                WindowPublicationError::SubscriptionSourceAccounting { publication }
+            ) if *publication == first_publication
+        ));
+        assert_eq!(first_renders.get(), 1);
+        assert_eq!(second_renders.get(), 1);
+        assert_eq!(prepared_targets.get(), 2);
+        assert_eq!(released_targets.get(), 0);
+        assert_eq!(retired_products.get(), 0);
+        std::mem::forget(lifecycle);
+    }
+
+    #[test]
+    fn lifecycle_initial_window_ui_static_batch_third_lowering_failure_returns_every_typed_value() {
+        let prepared_targets = Rc::new(Cell::new(0));
+        let released_targets = Rc::new(Cell::new(0));
+        let retired_products = Rc::new(Cell::new(0));
+        let first_renders = Rc::new(Cell::new(0));
+        let second_renders = Rc::new(Cell::new(0));
+        let third_renders = Rc::new(Cell::new(0));
+        let port = LifecycleUiPort::new(
+            Rc::clone(&prepared_targets),
+            Rc::clone(&released_targets),
+            Rc::clone(&retired_products),
+        );
+        let mut lifecycle = ApplicationLifecycleBootstrap::new(port)
+            .attach_ui()
+            .unwrap_or_else(|_| panic!("the lifecycle must acquire its sole UI authority"));
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+
+        type StaticBatch = (
+            LifecycleInitialWindowRequest<InitialPairFirstView>,
+            (
+                LifecycleInitialWindowRequest<InitialPairSecondView>,
+                LifecycleInitialWindowRequest<InitialStaticThirdView>,
+            ),
+        );
+        let outcome = lifecycle.open_initial_window_static_batch(
+            (
+                LifecycleInitialWindowRequest::new(
+                    lifecycle_ui_request(0x3444_7311),
+                    InitialPairFirstView {
+                        label: "rollback-first",
+                        renders: Rc::clone(&first_renders),
+                    },
+                ),
+                (
+                    LifecycleInitialWindowRequest::new(
+                        lifecycle_ui_request(0x3444_7312),
+                        InitialPairSecondView {
+                            label: "rollback-second",
+                            renders: Rc::clone(&second_renders),
+                            fail: false,
+                        },
+                    ),
+                    LifecycleInitialWindowRequest::new(
+                        lifecycle_ui_request(0x3444_7313),
+                        InitialStaticThirdView {
+                            label: "rollback-third",
+                            renders: Rc::clone(&third_renders),
+                            fail: true,
+                        },
+                    ),
+                ),
+            ),
+            |cx| {
+                let first_window = cx.window(0).expect("the first Window is staged");
+                let second_window = cx.window(1).expect("the second Window is staged");
+                let third_window = cx.window(2).expect("the third Window is staged");
+                let (first_root, (second_root, third_root)) = cx
+                    .take_static_roots::<StaticBatch>()
+                    .expect("the static family returns every exact typed root once");
+                let (port, authorization) = cx
+                    .take_port_and_ui_authorization()
+                    .expect("one static callback issues one UI authorization");
+                port.ui
+                    .publish_initial_window_static_batch(
+                        authorization,
+                        (
+                            InitialWindowUiBatchMember::new(
+                                first_window.platform_window(),
+                                bounds,
+                                "rollback-first-root",
+                                first_root,
+                            ),
+                            (
+                                InitialWindowUiBatchMember::new(
+                                    second_window.platform_window(),
+                                    bounds,
+                                    "rollback-second-root",
+                                    second_root,
+                                ),
+                                InitialWindowUiBatchMember::new(
+                                    third_window.platform_window(),
+                                    bounds,
+                                    "rollback-third-root",
+                                    third_root,
+                                ),
+                            ),
+                        ),
+                    )
+                    .into_lifecycle_outcome(|error| {
+                        assert!(matches!(
+                            &error,
+                            AuthoringError::MissingElementOutput { element }
+                                if *element == GlobalElementId(0x3444_73f4)
+                        ));
+                        port.record_authoring_error(error)
+                    })
+            },
+        );
+        let (first, (second, third)) = match outcome {
+            LifecycleInitialWindowStaticOpenOutcome::Rejected { values, .. } => values,
+            LifecycleInitialWindowStaticOpenOutcome::Committed { .. } => {
+                panic!("the failing third root must reject the whole static batch")
+            }
+            LifecycleInitialWindowStaticOpenOutcome::RecoveryRequired { error, .. } => {
+                panic!(
+                    "the clean third-root failure unexpectedly required recovery: {:?}",
+                    error.cause()
+                )
+            }
+        };
+
+        assert_eq!(first.label, "rollback-first");
+        assert_eq!(second.label, "rollback-second");
+        assert!(!second.fail);
+        assert_eq!(third.label, "rollback-third");
+        assert!(third.fail);
+        assert_eq!(first_renders.get(), 1);
+        assert_eq!(second_renders.get(), 1);
+        assert_eq!(third_renders.get(), 1);
+        assert_eq!(prepared_targets.get(), 3);
+        assert_eq!(released_targets.get(), 3);
+        assert_eq!(retired_products.get(), 0);
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn lifecycle_initial_window_ui_static_batch_mapper_panic_retains_all_roots_fail_closed() {
         let prepared_targets = Rc::new(Cell::new(0));
         let released_targets = Rc::new(Cell::new(0));
         let retired_products = Rc::new(Cell::new(0));
@@ -5440,60 +5972,61 @@ mod tests {
             Size::new(Px(320.0), Px(180.0)),
         );
 
-        let outcome = lifecycle.open_initial_window_pair(
-            LifecycleInitialWindowRequest::new(
-                lifecycle_ui_request(0x3444_7321),
-                InitialPairFirstDropProbeView {
-                    drops: Rc::clone(&drops),
-                },
-            ),
-            LifecycleInitialWindowRequest::new(
-                lifecycle_ui_request(0x3444_7322),
-                InitialPairSecondDropProbeView {
-                    drops: Rc::clone(&drops),
-                },
+        type StaticBatch = (
+            LifecycleInitialWindowRequest<InitialPairFirstDropProbeView>,
+            LifecycleInitialWindowRequest<InitialPairSecondDropProbeView>,
+        );
+        let outcome = lifecycle.open_initial_window_static_batch(
+            (
+                LifecycleInitialWindowRequest::new(
+                    lifecycle_ui_request(0x3444_7321),
+                    InitialPairFirstDropProbeView {
+                        drops: Rc::clone(&drops),
+                    },
+                ),
+                LifecycleInitialWindowRequest::new(
+                    lifecycle_ui_request(0x3444_7322),
+                    InitialPairSecondDropProbeView {
+                        drops: Rc::clone(&drops),
+                    },
+                ),
             ),
             |cx| {
                 let first_window = cx.window(0).expect("the first Window is staged");
                 let second_window = cx.window(1).expect("the second Window is staged");
-                let first_root = match cx.take_root(0).expect("the first root is staged") {
-                    LifecycleInitialWindowPairRoot::First(root) => root,
-                    LifecycleInitialWindowPairRoot::Second(_) => {
-                        panic!("the first pair member must retain its exact root type")
-                    }
-                };
-                let second_root = match cx.take_root(1).expect("the second root is staged") {
-                    LifecycleInitialWindowPairRoot::Second(root) => root,
-                    LifecycleInitialWindowPairRoot::First(_) => {
-                        panic!("the second pair member must retain its exact root type")
-                    }
-                };
+                let (first_root, second_root) = cx
+                    .take_static_roots::<StaticBatch>()
+                    .expect("the static family returns both exact typed roots once");
                 let (port, authorization) = cx
                     .take_port_and_ui_authorization()
-                    .expect("one pair callback issues one UI authorization");
+                    .expect("one static callback issues one UI authorization");
                 port.ui
-                    .publish_initial_window_pair(
+                    .publish_initial_window_static_batch(
                         authorization,
-                        InitialWindowUiBatchMember::new(
-                            first_window.platform_window(),
-                            bounds,
-                            "pair-mapper-panic-first",
-                            first_root,
-                        ),
-                        InitialWindowUiBatchMember::new(
-                            second_window.platform_window(),
-                            bounds,
-                            "pair-mapper-panic-second",
-                            second_root,
+                        (
+                            InitialWindowUiBatchMember::new(
+                                first_window.platform_window(),
+                                bounds,
+                                "static-mapper-panic-first",
+                                first_root,
+                            ),
+                            InitialWindowUiBatchMember::new(
+                                second_window.platform_window(),
+                                bounds,
+                                "static-mapper-panic-second",
+                                second_root,
+                            ),
                         ),
                     )
-                    .into_lifecycle_outcome(|_| panic!("initial Window pair error mapper panic"))
+                    .into_lifecycle_outcome(|_| {
+                        panic!("initial Window static batch error mapper panic")
+                    })
             },
         );
 
         assert!(matches!(
             outcome,
-            LifecycleInitialWindowPairOpenOutcome::RecoveryRequired {
+            LifecycleInitialWindowStaticOpenOutcome::RecoveryRequired {
                 windows,
                 values: (None, None),
                 error,
