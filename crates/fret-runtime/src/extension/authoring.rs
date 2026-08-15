@@ -6,6 +6,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
+use serde::Serialize;
+
 use crate::application::{Application, PanicPayload};
 use crate::census::TransferableCodeCarrier;
 use crate::handler::HandlerCategory;
@@ -15,10 +17,10 @@ use crate::subscription::source::Source;
 use crate::task::TaskCancellation;
 
 use super::{
-    Extension, ExtensionActivationCx, ExtensionActivationError, ExtensionContributionKind,
-    ExtensionId, ExtensionManifest, ExtensionManifestError, ExtensionRegistrar,
-    ExtensionScopeTarget, ExtensionStageError, ExtensionVersion, LocalContributionKey,
-    RejectedResourceContribution,
+    ContributionMode, Extension, ExtensionActivationCx, ExtensionActivationError,
+    ExtensionContributionKind, ExtensionId, ExtensionManifest, ExtensionManifestError,
+    ExtensionPoint, ExtensionRegistrar, ExtensionScopeTarget, ExtensionStageError,
+    ExtensionVersion, LocalContributionKey, RejectedResourceContribution,
 };
 
 /// Capability marker for one root-session Subscription declaration.
@@ -803,6 +805,53 @@ impl ExtensionBuilder {
                     value,
                 ))
             })
+    }
+
+    /// Declare one typed, code-free ExtensionPoint contract.
+    pub fn extension_point<T>(
+        &mut self,
+        local_key: LocalContributionKey,
+        point: ExtensionPoint<T>,
+    ) -> Result<(), ExtensionBuildError> {
+        let registrar = self
+            .registrar
+            .as_mut()
+            .ok_or(ExtensionBuildError::BuilderFinished {
+                extension: self.extension,
+            })?;
+        registrar
+            .extension_point(local_key, point)
+            .map_err(|error| ExtensionBuildError::stage(self.extension, local_key, error))
+    }
+
+    /// Contribute one App-scoped, serialized value to a declared ExtensionPoint.
+    ///
+    /// Workspace- and Window-scoped factories remain unavailable until their exact child-session
+    /// contract lands; this method cannot manufacture a raw scope target.
+    pub fn contribute_app<T: Serialize>(
+        &mut self,
+        local_key: LocalContributionKey,
+        point: ExtensionPoint<T>,
+        priority: i32,
+        mode: ContributionMode,
+        value: &T,
+    ) -> Result<(), ExtensionBuildError> {
+        let registrar = self
+            .registrar
+            .as_mut()
+            .ok_or(ExtensionBuildError::BuilderFinished {
+                extension: self.extension,
+            })?;
+        registrar
+            .contribute(
+                local_key,
+                ExtensionScopeTarget::App,
+                point,
+                priority,
+                mode,
+                value,
+            )
+            .map_err(|error| ExtensionBuildError::stage(self.extension, local_key, error))
     }
 
     pub fn subscription(

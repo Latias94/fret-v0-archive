@@ -2,12 +2,16 @@ use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use serde::de::DeserializeOwned;
+
 use fret_runtime::entity::{Entity, UpdateCx};
+use fret_runtime::extension::{ExtensionId, ExtensionPoint, LocalContributionKey};
 use fret_runtime::handler::HandlerCx;
 use fret_runtime::resource::Resource;
 use fret_runtime::window_publication::{
     PendingWindowRootHandler, PendingWindowSubscription, RenderAttemptId, SealedViewRenderAttempt,
-    ViewRenderAttempt, ViewRenderOwnerReader, WindowPublicationDraft,
+    ViewExtensionPointObservation, ViewRenderAttempt, ViewRenderOwnerReader,
+    WindowPublicationDraft,
 };
 
 use crate::authoring::{
@@ -104,6 +108,90 @@ impl ViewRenderCore {
             .read_optional_resource(resource, read)
             .map_err(Into::into)
     }
+
+    pub(crate) fn observe_extension_point<T, E>(
+        &mut self,
+        point: ExtensionPoint<T>,
+        render: impl for<'a> FnOnce(&'a [ExtensionPointValue<'a, T>]) -> E,
+    ) -> Result<ExtensionPointElement<E, T>, AuthoringError>
+    where
+        T: DeserializeOwned + 'static,
+        E: IntoElement,
+    {
+        let observations = self.attempt.observe_extension_point(point)?;
+        let values: Vec<_> = observations
+            .iter()
+            .map(ExtensionPointValue::from_observation)
+            .collect();
+        let element = render(&values);
+        Ok(ExtensionPointElement {
+            element,
+            observations,
+        })
+    }
+}
+
+/// Shared access to one decoded ExtensionPoint value during the current placement render.
+///
+/// The framework retains the exact provider lease until the element returned by the observation
+/// closure finishes synchronous lowering. This view cannot be retained beyond that closure.
+pub struct ExtensionPointValue<'a, T> {
+    provider: ExtensionId,
+    local_key: LocalContributionKey,
+    value: &'a T,
+}
+
+impl<'a, T> ExtensionPointValue<'a, T> {
+    fn from_observation(observation: &'a ViewExtensionPointObservation<T>) -> Self {
+        Self {
+            provider: observation.provider(),
+            local_key: observation.local_key(),
+            value: observation.value(),
+        }
+    }
+
+    pub const fn provider(&self) -> ExtensionId {
+        self.provider
+    }
+
+    pub const fn local_key(&self) -> LocalContributionKey {
+        self.local_key
+    }
+
+    pub const fn value(&self) -> &'a T {
+        self.value
+    }
+}
+
+#[doc(hidden)]
+pub struct ExtensionPointElement<E, T> {
+    element: E,
+    observations: Vec<ViewExtensionPointObservation<T>>,
+}
+
+impl<E, T> IntoElement for ExtensionPointElement<E, T>
+where
+    E: IntoElement,
+{
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl<E, T> Element for ExtensionPointElement<E, T>
+where
+    E: IntoElement,
+{
+    fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, output: &mut ElementOutput<'_>) {
+        let Self {
+            element,
+            observations,
+        } = self;
+        cx.lower_forward(element, output);
+        drop(observations);
+    }
 }
 
 /// Capability-scoped render context for one Entity placement attempt.
@@ -163,6 +251,24 @@ impl<V: ?Sized> ViewCx<V> {
         read: impl FnOnce(&T) -> R,
     ) -> Result<Option<R>, AuthoringError> {
         self.core.read_optional_resource(resource, read)
+    }
+
+    /// Observe one typed ExtensionPoint through the current Window placement scope.
+    ///
+    /// Values are decoded under exact provider-generation leases and are available only while the
+    /// closure constructs one frame-local element. The returned element is lowered synchronously;
+    /// no owning decoded value or provider lease enters the retained publication product.
+    pub fn observe_extension_point<T, E, F>(
+        &mut self,
+        point: ExtensionPoint<T>,
+        render: F,
+    ) -> Result<ExtensionPointElement<E, T>, AuthoringError>
+    where
+        T: DeserializeOwned + 'static,
+        E: IntoElement,
+        F: for<'a> FnOnce(&'a [ExtensionPointValue<'a, T>]) -> E,
+    {
+        self.core.observe_extension_point(point, render)
     }
 }
 

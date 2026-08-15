@@ -612,7 +612,7 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
         }
     }
 
-    fn lower_forward<T>(&mut self, value: T, output: &mut ElementOutput<'_>)
+    pub(crate) fn lower_forward<T>(&mut self, value: T, output: &mut ElementOutput<'_>)
     where
         T: IntoElement,
     {

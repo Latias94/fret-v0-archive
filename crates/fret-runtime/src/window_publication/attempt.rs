@@ -2,9 +2,18 @@ use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
+use serde::de::DeserializeOwned;
+
 use crate::application::RuntimeInner;
+use crate::census::CodeLease;
 use crate::entity::{Entity, EntityId, EntityRenderPin, ViewRenderEntityReadAdmission};
+use crate::extension::{
+    ExtensionId, ExtensionPoint, ExtensionPointDependency, ExtensionPointViewDecodeError,
+    LocalContributionKey,
+};
+use crate::owner::CodeOrigin;
 use crate::resource::{Resource, ResourceDependency, ResourceError, ScopeId};
+use crate::restart::RuntimeRestartReason;
 use crate::task::dispose_panic_payload;
 
 use super::transaction::{WindowPublicationAdmission, WindowPublicationCleanupBarrier};
@@ -21,6 +30,7 @@ pub struct ViewRenderAttempt {
     pub(super) owner_revision: u64,
     pub(super) scope_stamp: u64,
     pub(super) resource_dependencies: Vec<ResourceDependency>,
+    pub(super) extension_point_dependencies: Vec<ExtensionPointDependency>,
     pub(super) entity_dependencies: Vec<(EntityId, u64)>,
     pub(super) pins: RenderPinBatch,
     pub(super) handler_site_sequence: Rc<Cell<u32>>,
@@ -138,6 +148,73 @@ impl ViewRenderAttempt {
         Ok(result)
     }
 
+    /// Decode one placement-scoped ExtensionPoint for synchronous frame-local lowering.
+    ///
+    /// Each returned value retains the exact provider generation until the UI layer finishes
+    /// lowering the element built from this observation. Only the code-free dependency stamp is
+    /// retained by the publication candidate.
+    #[doc(hidden)]
+    pub fn observe_extension_point<T>(
+        &mut self,
+        point: ExtensionPoint<T>,
+    ) -> Result<Vec<ViewExtensionPointObservation<T>>, WindowPublicationError>
+    where
+        T: DeserializeOwned + 'static,
+    {
+        let runtime = self.runtime()?;
+        self.cleanup_barrier.require_open(self.publication)?;
+        runtime.validate_view_render_attempt_admission(
+            &self.admission,
+            self.window,
+            self.publication,
+            self.id,
+        )?;
+        let (dependency, entries) = runtime
+            .observe_extension_point(self.window, point)?
+            .into_parts();
+        let mut observed = Vec::new();
+        observed.try_reserve(entries.len()).map_err(|_| {
+            WindowPublicationError::PublicationCapacity {
+                publication: self.publication,
+            }
+        })?;
+        for entry in entries {
+            let provider = entry.provider();
+            let local_key = entry.local_key();
+            let value =
+                runtime
+                    .decode_extension_point_for_view(&entry)
+                    .map_err(|error| match error {
+                        ExtensionPointViewDecodeError::Point(error) => error.into(),
+                        ExtensionPointViewDecodeError::Payload {
+                            point,
+                            provider,
+                            local_key,
+                        } => WindowPublicationError::ExtensionPointPayloadInvalid {
+                            point,
+                            provider,
+                            local_key,
+                        },
+                    })?;
+            let (value, lease) = value.into_parts();
+            observed.push(ViewExtensionPointObservation {
+                runtime: self.runtime.clone(),
+                provider,
+                origin: entry.origin(),
+                local_key,
+                value: Some(value),
+                lease: Some(lease),
+            });
+        }
+        if !runtime.extension_point_dependency_is_current(&dependency) {
+            return Err(WindowPublicationError::ExtensionPointDependencyChanged {
+                placement: self.id.placement,
+            });
+        }
+        self.track_extension_point_dependency(dependency);
+        Ok(observed)
+    }
+
     /// Create a one-shot reader for the Entity that owns this render attempt.
     ///
     /// The reader carries the exact publication admission so the UI layer can invoke `View::render`
@@ -166,6 +243,7 @@ impl ViewRenderAttempt {
             owner_revision: self.owner_revision,
             scope_stamp: self.scope_stamp,
             resource_dependencies: self.resource_dependencies,
+            extension_point_dependencies: self.extension_point_dependencies,
             entity_dependencies: self.entity_dependencies,
             pins: self.pins,
             admission: self.admission,
@@ -187,6 +265,82 @@ impl ViewRenderAttempt {
                 || current.resource_id() != dependency.resource_id()
         });
         self.resource_dependencies.push(dependency);
+    }
+
+    fn track_extension_point_dependency(&mut self, dependency: ExtensionPointDependency) {
+        self.extension_point_dependencies.retain(|current| {
+            current.request_scope() != dependency.request_scope()
+                || current.point_id() != dependency.point_id()
+        });
+        self.extension_point_dependencies.push(dependency);
+    }
+}
+
+/// One decoded ExtensionPoint contribution admitted for the current View frame.
+///
+/// UI authors receive only shared access to the decoded value. The owning provider lease remains
+/// private and cannot escape the synchronous lowering carrier.
+#[doc(hidden)]
+pub struct ViewExtensionPointObservation<T> {
+    runtime: Weak<RuntimeInner>,
+    provider: ExtensionId,
+    origin: CodeOrigin,
+    local_key: LocalContributionKey,
+    value: Option<T>,
+    lease: Option<CodeLease>,
+}
+
+impl<T> ViewExtensionPointObservation<T> {
+    pub const fn provider(&self) -> ExtensionId {
+        self.provider
+    }
+
+    pub const fn local_key(&self) -> LocalContributionKey {
+        self.local_key
+    }
+
+    pub fn value(&self) -> &T {
+        self.value
+            .as_ref()
+            .expect("a live View ExtensionPoint observation retains one decoded value")
+    }
+}
+
+impl<T> Drop for ViewExtensionPointObservation<T> {
+    fn drop(&mut self) {
+        let value_panic = self
+            .value
+            .take()
+            .and_then(|value| catch_unwind(AssertUnwindSafe(|| drop(value))).err());
+        if let Some(runtime) = self.runtime.upgrade() {
+            if value_panic.is_some() {
+                runtime.request_restart_no_unwind(
+                    RuntimeRestartReason::UiFrameCarrierDropPanicked {
+                        owner: self.origin.owner(),
+                    },
+                );
+                if let Err(poison_panic) = catch_unwind(AssertUnwindSafe(|| {
+                    runtime.poison_owner(self.origin.owner())
+                })) {
+                    let _ = dispose_panic_payload(poison_panic);
+                }
+            }
+            if let Some(lease) = self.lease.take()
+                && let Err(lease_panic) = catch_unwind(AssertUnwindSafe(|| drop(lease)))
+            {
+                runtime.request_restart_no_unwind(RuntimeRestartReason::AsyncWorkAccounting {
+                    owner: self.origin.owner(),
+                });
+                let _ = dispose_panic_payload(lease_panic);
+            }
+        } else if let Some(lease) = self.lease.take()
+            && let Err(lease_panic) = catch_unwind(AssertUnwindSafe(|| drop(lease)))
+        {
+            let _ = dispose_panic_payload(lease_panic);
+        }
+        if let Some(panic) = value_panic {
+            let _ = dispose_panic_payload(panic);
+        }
     }
 }
 
@@ -261,6 +415,7 @@ pub struct SealedViewRenderAttempt {
     pub(super) owner_revision: u64,
     pub(super) scope_stamp: u64,
     pub(super) resource_dependencies: Vec<ResourceDependency>,
+    pub(super) extension_point_dependencies: Vec<ExtensionPointDependency>,
     pub(super) entity_dependencies: Vec<(EntityId, u64)>,
     pub(super) pins: RenderPinBatch,
     pub(super) admission: WindowPublicationAdmission,

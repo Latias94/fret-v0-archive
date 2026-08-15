@@ -161,6 +161,7 @@ impl Application {
         if changed {
             self.runtime()
                 .invalidate_resource_dependencies_for_scopes([window]);
+            self.runtime().invalidate_extension_point_dependencies();
         }
         Ok(())
     }
@@ -473,6 +474,7 @@ impl Application {
         self.runtime().close_window_publication_state(window);
         self.runtime()
             .invalidate_resource_dependencies_for_scopes(plan.resolution_changed().iter().copied());
+        self.runtime().invalidate_extension_point_dependencies();
         self.finish_resource_scope_close(plan)
     }
 
@@ -518,6 +520,7 @@ impl Application {
         }
         self.runtime()
             .invalidate_resource_dependencies_for_scopes(plan.resolution_changed().iter().copied());
+        self.runtime().invalidate_extension_point_dependencies();
         self.finish_resource_scope_close(plan)
     }
 

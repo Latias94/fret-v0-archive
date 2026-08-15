@@ -637,6 +637,7 @@ impl WindowPublicationPreparation {
                 attempt: attempt.id,
                 scope_stamp: attempt.scope_stamp,
                 resource_dependencies: attempt.resource_dependencies,
+                extension_point_dependencies: attempt.extension_point_dependencies,
                 entity_dependencies: attempt.entity_dependencies,
             });
             pins.push(attempt.pins);
@@ -3285,6 +3286,15 @@ fn validate_initial_window_freshness(
             })
         {
             return Err(WindowPublicationError::ResourceDependencyChanged {
+                placement: product.placement,
+            });
+        }
+        if product
+            .extension_point_dependencies
+            .iter()
+            .any(|dependency| !runtime.extension_point_dependency_is_current(dependency))
+        {
+            return Err(WindowPublicationError::ExtensionPointDependencyChanged {
                 placement: product.placement,
             });
         }

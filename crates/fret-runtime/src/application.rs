@@ -2993,6 +2993,10 @@ impl RuntimeInner {
             .expect("the runtime root owner must remain live")
     }
 
+    pub(crate) fn code_epoch(&self) -> CodeEpoch {
+        self.epoch.get()
+    }
+
     pub(crate) fn validate_origin(&self, origin: CodeOrigin) -> Result<(), OwnerError> {
         self.owners
             .borrow()
@@ -5210,6 +5214,24 @@ impl RuntimeInner {
         self.invalidate_resource_dependency_candidates(candidates);
     }
 
+    pub(crate) fn invalidate_extension_point_dependencies(&self) {
+        let candidates = self
+            .window_publications
+            .borrow()
+            .extension_point_dependency_candidates();
+        for (publication, placement, dependencies) in candidates {
+            if dependencies
+                .iter()
+                .all(|dependency| self.extension_point_dependency_is_current(dependency))
+            {
+                continue;
+            }
+            self.window_publications
+                .borrow_mut()
+                .invalidate_view_placement(publication, placement);
+        }
+    }
+
     fn invalidate_resource_dependency_candidates(
         &self,
         candidates: Vec<(ResourceDependencyConsumer, Vec<ResourceDependency>)>,
@@ -5247,7 +5269,7 @@ impl RuntimeInner {
                 } => self
                     .window_publications
                     .borrow_mut()
-                    .invalidate_resource_consumer(publication, placement),
+                    .invalidate_view_placement(publication, placement),
             }
         }
     }

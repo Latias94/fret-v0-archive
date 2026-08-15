@@ -8,7 +8,10 @@ mod subscription_binding;
 mod transaction;
 
 #[doc(hidden)]
-pub use attempt::{SealedViewRenderAttempt, ViewRenderAttempt, ViewRenderOwnerReader};
+pub use attempt::{
+    SealedViewRenderAttempt, ViewExtensionPointObservation, ViewRenderAttempt,
+    ViewRenderOwnerReader,
+};
 #[doc(hidden)]
 pub use authority::{
     ExtensionWindowUiParticipantPreparation, ExtensionWindowUiParticipantWindow,

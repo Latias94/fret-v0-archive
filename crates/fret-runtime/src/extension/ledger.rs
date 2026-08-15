@@ -137,18 +137,38 @@ impl ExtensionSnapshot {
         epoch: CodeEpoch,
     ) -> Result<Vec<ExtensionPointEntry<T>>, ExtensionPointError> {
         let expected = point.descriptor();
+        self.point_entries_for_descriptor(scope, scope_kind, scope_key, &expected, owners, epoch)
+    }
+
+    pub(crate) fn validate_point_descriptor(
+        &self,
+        expected: &super::ExtensionPointDescriptor,
+    ) -> Result<(), ExtensionPointError> {
         let declaration = self.extensions.values().find_map(|record| {
             record
                 .point_declarations
                 .iter()
-                .find(|declaration| declaration.descriptor.id == point.id())
+                .find(|declaration| declaration.descriptor.id == expected.id)
         });
         let Some(declaration) = declaration else {
-            return Err(ExtensionPointError::Missing { point: point.id() });
+            return Err(ExtensionPointError::Missing { point: expected.id });
         };
-        if declaration.descriptor != expected {
-            return Err(ExtensionPointError::DeclarationConflict { point: point.id() });
+        if declaration.descriptor != *expected {
+            return Err(ExtensionPointError::DeclarationConflict { point: expected.id });
         }
+        Ok(())
+    }
+
+    pub(crate) fn point_entries_for_descriptor<T>(
+        &self,
+        scope: ScopeId,
+        scope_kind: crate::resource::ScopeKind,
+        scope_key: crate::resource::ScopeKey,
+        expected: &super::ExtensionPointDescriptor,
+        owners: &BTreeMap<ExtensionId, Option<OwnerId>>,
+        epoch: CodeEpoch,
+    ) -> Result<Vec<ExtensionPointEntry<T>>, ExtensionPointError> {
+        self.validate_point_descriptor(expected)?;
         let mut entries = Vec::new();
         for provider in &self.topology {
             let Some(record) = self.extensions.get(provider) else {
@@ -158,7 +178,7 @@ impl ExtensionSnapshot {
                 .point_entries
                 .iter()
                 .filter(|entry| {
-                    entry.point.id == point.id()
+                    entry.point.id == expected.id
                         && entry.target.kind() == scope_kind
                         && entry.target.key() == scope_key
                 })

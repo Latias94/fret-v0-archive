@@ -1,8 +1,11 @@
 use std::marker::PhantomData;
 use std::rc::Rc;
 
+use serde::de::DeserializeOwned;
+
 use fret_runtime::CommandId;
 use fret_runtime::entity::Entity;
+use fret_runtime::extension::ExtensionPoint;
 use fret_runtime::resource::Resource;
 use fret_runtime::ui_integration::HandlerInvocationContext;
 use fret_runtime::window_publication::WindowPublicationDraft;
@@ -12,7 +15,7 @@ use crate::authoring::{
     ActionFailure, ActivateOutcome, AuthoringError, Element, ElementLoweringCx, ElementOutput,
     IntoElement, Listener, StatelessActionInvocation,
 };
-use crate::view::ViewRenderCore;
+use crate::view::{ExtensionPointElement, ExtensionPointValue, ViewRenderCore};
 
 /// Narrow event-scoped authority for a stateless component activation.
 ///
@@ -157,6 +160,23 @@ impl<'a> ComponentCx<'a> {
         read: impl FnOnce(&T) -> R,
     ) -> Result<Option<R>, AuthoringError> {
         self.core()?.read_optional_resource(resource, read)
+    }
+
+    /// Observe one typed ExtensionPoint against the enclosing View placement.
+    ///
+    /// A stateless component outside a View has no persistent observation identity and therefore
+    /// fails instead of falling back to an Application-global read.
+    pub fn observe_extension_point<T, E, F>(
+        &mut self,
+        point: ExtensionPoint<T>,
+        render: F,
+    ) -> Result<ExtensionPointElement<E, T>, AuthoringError>
+    where
+        T: DeserializeOwned + 'static,
+        E: IntoElement,
+        F: for<'value> FnOnce(&'value [ExtensionPointValue<'value, T>]) -> E,
+    {
+        self.core()?.observe_extension_point(point, render)
     }
 
     /// Create a typed stateless activation listener owned by the current Window publication.

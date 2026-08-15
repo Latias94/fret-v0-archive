@@ -1,5 +1,13 @@
 use super::*;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
 use crate::entity::EntityReclaim;
+use crate::extension::{
+    ContributionMode, Extension, ExtensionId, ExtensionManifest, ExtensionPoint,
+    ExtensionPointCardinality, ExtensionPointId, ExtensionRegistrar, ExtensionReplacementPolicy,
+    ExtensionScopeTarget, ExtensionVersion, LocalContributionKey,
+};
+use crate::resource::ResourceScopes;
 use crate::window_publication::transaction::{
     InitialWindowPublicationBatchCommitOutcome, PreparedInitialWindowPublication,
     PreparedInitialWindowPublicationBatch,
@@ -9,6 +17,67 @@ use crate::window_publication::{
     WindowPublicationFrameScope, WindowPublicationPostCommit, WindowUiAuthority, WindowUiRetention,
     WindowUiRetirementFinish,
 };
+use serde::{Deserialize, Serialize};
+
+const INITIAL_BATCH_POINT_EXTENSION: ExtensionId = ExtensionId::from_u128(0x3444_01a0);
+const INITIAL_BATCH_POINT: ExtensionPoint<InitialBatchPointPayload> = ExtensionPoint::new(
+    ExtensionPointId::from_u128(0x3444_01a1),
+    "tests.initial-batch-point",
+    1,
+    ResourceScopes::APP,
+    ExtensionPointCardinality::Multiple,
+);
+const PANICKING_INITIAL_BATCH_POINT: ExtensionPoint<PanickingInitialBatchPointPayload> =
+    ExtensionPoint::new(
+        ExtensionPointId::from_u128(0x3444_01a1),
+        "tests.initial-batch-point",
+        1,
+        ResourceScopes::APP,
+        ExtensionPointCardinality::Multiple,
+    );
+
+#[derive(Debug, Serialize, Deserialize)]
+struct InitialBatchPointPayload {
+    value: u64,
+}
+
+struct PanickingInitialBatchPointPayload;
+
+impl<'de> Deserialize<'de> for PanickingInitialBatchPointPayload {
+    fn deserialize<D>(_deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        panic!("intentional View ExtensionPoint decoder panic")
+    }
+}
+
+fn initial_batch_point_extension(version: u16, value: u64) -> Extension {
+    let manifest = ExtensionManifest::new(
+        INITIAL_BATCH_POINT_EXTENSION,
+        "initial-batch-point",
+        ExtensionVersion::new(version, 0, 0),
+    )
+    .replacement_policy(ExtensionReplacementPolicy::Reset);
+    let mut registrar = ExtensionRegistrar::new(manifest).unwrap();
+    registrar
+        .extension_point(
+            LocalContributionKey::from_u128(0x3444_01a2),
+            INITIAL_BATCH_POINT,
+        )
+        .unwrap();
+    registrar
+        .contribute(
+            LocalContributionKey::from_u128(0x3444_01a3),
+            ExtensionScopeTarget::App,
+            INITIAL_BATCH_POINT,
+            0,
+            ContributionMode::Multiple,
+            &InitialBatchPointPayload { value },
+        )
+        .unwrap();
+    registrar.finish()
+}
 
 fn bound_publication_frame(
     app: &Application,
@@ -120,6 +189,36 @@ fn prepared_initial_window_candidate_with_resource_dependency(
             .unwrap(),
         1
     );
+    let prepared = app
+        .prepare_window_publication(authority, draft, vec![attempt.seal()])
+        .unwrap();
+    // SAFETY: these runtime-only tests retain no sibling UI product or source activator.
+    unsafe {
+        prepared
+            .into_initial_window_batch_candidate(root, root_placement)
+            .unwrap_or_else(|_| panic!("the runtime-only candidate must enter its initial batch"))
+    }
+}
+
+fn prepared_initial_window_candidate_with_extension_point_dependency(
+    app: &mut Application,
+    authority: &WindowUiAuthority,
+    window: ScopeId,
+    value: u64,
+) -> (
+    PreparedInitialWindowPublication,
+    InitialWindowRootReifier<u64>,
+) {
+    let (root, _) = app.new_lifecycle_root_entity(value).unwrap();
+    let draft = app.begin_window_publication(authority, window).unwrap();
+    let (root_placement, mut attempt) =
+        app.begin_initial_window_root_render(&draft, &root).unwrap();
+    let observed = attempt
+        .observe_extension_point(INITIAL_BATCH_POINT)
+        .unwrap();
+    assert_eq!(observed.len(), 1);
+    assert_eq!(observed[0].value().value, 1);
+    drop(observed);
     let prepared = app
         .prepare_window_publication(authority, draft, vec![attempt.seal()])
         .unwrap();
@@ -579,6 +678,126 @@ fn initial_window_batch_revalidates_resource_dependencies_before_reserving_heads
         vec![101, 102]
     );
     assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn initial_window_batch_revalidates_extension_point_dependencies_before_reserving_heads() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let first_window = window_with_raw(&mut app, 0x3444_01a4);
+    let second_window = window_with_raw(&mut app, 0x3444_01a5);
+    let _ = app
+        .install_extension(initial_batch_point_extension(0, 1))
+        .unwrap();
+    let (first, first_reifier) = prepared_initial_window_candidate_with_extension_point_dependency(
+        &mut app,
+        &authority,
+        first_window,
+        121,
+    );
+    let mut replacement = app
+        .begin_replace_extension(initial_batch_point_extension(1, 2))
+        .unwrap();
+    assert!(matches!(
+        app.poll_extension_transaction(&mut replacement),
+        Poll::Ready(Ok(_))
+    ));
+    let (second, second_reifier) =
+        prepared_initial_window_candidate(&mut app, &authority, second_window, 122_u64);
+    let batch = PreparedInitialWindowPublicationBatch::new(first, vec![second])
+        .unwrap_or_else(|rejected| panic!("initial batch rejected: {}", rejected.reason()));
+    let rejected = match batch.reserve_head_commit(&app, &authority) {
+        Ok(_) => panic!("a stale ExtensionPoint dependency must reject the complete batch"),
+        Err(rejected) => rejected,
+    };
+
+    assert!(matches!(
+        rejected.reason(),
+        WindowPublicationError::ExtensionPointDependencyChanged { .. }
+    ));
+    assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+    assert_eq!(app.window_publication_head(second_window).unwrap(), None);
+    let (_, roots) = rejected.abort().unwrap();
+    assert_eq!(
+        reclaim_initial_roots(&mut app, roots, vec![first_reifier, second_reifier]),
+        vec![121, 122]
+    );
+    assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn extension_point_decode_panic_without_frame_reservation_requests_runtime_recovery() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window_with_raw(&mut app, 0x3444_01a6);
+    let _ = app
+        .install_extension(initial_batch_point_extension(0, 1))
+        .unwrap();
+    let entity = app.new_entity(123_u64).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+    let mut attempt = app.begin_view_render(&draft, placement).unwrap();
+    let provider_owner = app
+        .runtime()
+        .extensions
+        .borrow()
+        .live
+        .owners
+        .get(&INITIAL_BATCH_POINT_EXTENSION)
+        .copied()
+        .flatten()
+        .unwrap();
+    let baseline = app.census().owner_total(provider_owner);
+
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        let _ = attempt.observe_extension_point(PANICKING_INITIAL_BATCH_POINT);
+    }));
+
+    assert!(panic.is_err());
+    assert_eq!(
+        app.restart_reason(),
+        Some(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+    assert_eq!(app.census().owner_total(provider_owner), baseline);
+}
+
+#[test]
+fn extension_point_decode_panic_preserves_an_outer_first_fault_reservation() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window_with_raw(&mut app, 0x3444_01a7);
+    let _ = app
+        .install_extension(initial_batch_point_extension(0, 1))
+        .unwrap();
+    let entity = app.new_entity(124_u64).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+    let mut attempt = app.begin_view_render(&draft, placement).unwrap();
+    let provider_owner = app
+        .runtime()
+        .extensions
+        .borrow()
+        .live
+        .owners
+        .get(&INITIAL_BATCH_POINT_EXTENSION)
+        .copied()
+        .flatten()
+        .unwrap();
+    let baseline = app.census().owner_total(provider_owner);
+    let _reservation = app.begin_unwind_first_fault_reservation(
+        crate::restart::RuntimeRestartReason::UiRuntimeAbandoned,
+    );
+
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        let _ = attempt.observe_extension_point(PANICKING_INITIAL_BATCH_POINT);
+    }));
+
+    assert!(panic.is_err());
+    assert_eq!(
+        app.restart_reason(),
+        Some(crate::restart::RuntimeRestartReason::UiRuntimeAbandoned)
+    );
+    assert_eq!(app.census().owner_total(provider_owner), baseline);
 }
 
 #[test]

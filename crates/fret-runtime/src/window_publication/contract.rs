@@ -188,6 +188,8 @@ pub enum WindowPublicationError {
     #[error(transparent)]
     Resource(#[from] ResourceError),
     #[error(transparent)]
+    ExtensionPoint(#[from] crate::extension::ExtensionPointError),
+    #[error(transparent)]
     Subscription(#[from] SubscriptionError),
     #[error(transparent)]
     Handler(#[from] HandlerError),
@@ -304,6 +306,16 @@ pub enum WindowPublicationError {
     ScopeResolutionChanged { placement: ViewPlacementId },
     #[error("a Resource dependency changed while placement {placement:?} was rendering")]
     ResourceDependencyChanged { placement: ViewPlacementId },
+    #[error("an ExtensionPoint dependency changed while placement {placement:?} was rendering")]
+    ExtensionPointDependencyChanged { placement: ViewPlacementId },
+    #[error(
+        "ExtensionPoint {point} payload from provider {provider} contribution {local_key} could not be decoded"
+    )]
+    ExtensionPointPayloadInvalid {
+        point: crate::extension::ExtensionPointId,
+        provider: crate::extension::ExtensionId,
+        local_key: crate::extension::LocalContributionKey,
+    },
     #[error("render-attempt sequence overflow for placement {placement:?}")]
     AttemptSequenceOverflow { placement: ViewPlacementId },
     #[error("placement {placement:?} cannot observe its owner Entity as a source dependency")]

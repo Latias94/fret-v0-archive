@@ -2903,6 +2903,7 @@ impl Application {
             };
             ledger.revision = prepared.revision;
         }
+        self.runtime().invalidate_extension_point_dependencies();
         let pending_commit = PendingExtensionCommit {
             revision: prepared.revision,
             installed: prepared.installed,

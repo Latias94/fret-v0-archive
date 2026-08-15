@@ -45,9 +45,12 @@ Handler activation keeps ordinary dispatch closed, commits its code-free categor
 fingerprint, resolves only the current provider-local generation, and exposes only the narrow
 `ExtensionSessionCx` callback context. A focused, borrowed `fret::extension::Controller<'_>` now
 projects synchronous install plus exact move-only replace/uninstall operations without exposing the
-host type, raw lifecycle, deadline, transaction, or recovery reason. Heterogeneous application/root
-specifications and controller acquisition from them, typed migration authoring, exact child
-sessions and observation, renderer/host integration, and Test/native/web adapters remain open. The
+host type, raw lifecycle, deadline, transaction, or recovery reason. Placement-scoped typed
+ExtensionPoint observation now resolves Window -> attached Workspace -> App, retains exact provider
+leases through synchronous lowering, records code-free ordered dependency stamps, and invalidates
+current heads on exact graph or attachment drift. Heterogeneous application/root specifications and
+controller acquisition from them, typed migration authoring, exact child sessions/factories,
+renderer/host integration, and Test/native/web adapters remain open. The
 activation path canonicalizes receiving-control and returned requests against the exact target,
 routes pointer and accessibility focus requests through the same active focus-layer policy,
 binds runtime recovery to the actual Entity/Resource/Task/Subscription operation and admitted

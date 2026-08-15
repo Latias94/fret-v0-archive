@@ -209,8 +209,15 @@ also prevents an unexpected install/replace preflight panic or uncertain cleanup
 dropping uncounted author values after transfer. Authenticated deadline/shutdown teardown removes
 every carrier before destroying the settled code-free Extension shells. This is not yet a complete
 third-party product path: dependency authoring, exact child sessions and
-`EachWorkspace`/`EachWindow` factories,
-ExtensionPoint observation, and Test/native/web startup adapters remain open.
+`EachWorkspace`/`EachWindow` factories, and Test/native/web startup adapters remain open.
+
+View and View-nested Component authoring now observe typed ExtensionPoints through the exact
+placement scope. Resolution is Window -> attached Workspace -> App; known-empty visibility is a
+dependency, graph or attachment changes invalidate only current heads whose exact ordered stamp
+changed, and initial multi-Window publication revalidates every stamp before reserving heads. The
+ordinary facade exposes only shared closure-scoped values, while the runtime retains exact provider
+leases through synchronous lowering and isolates decoded-value destructor panic under supervised
+recovery. Root stateless components cannot manufacture placement observation identity.
 
 The first U8a lifecycle-substrate correction makes first-publication UI management provisional.
 Every ordinary candidate created before the first committed head participates in the same
@@ -288,7 +295,7 @@ This remains fake-port lifecycle evidence, not the public startup product. The a
 startup transaction now consumes this owner, and one sealed recursive static family drives an
 arbitrary finite set of concrete root types through that same transaction. The public heterogeneous
 application spec and its U15a tuple/arity spelling, controller acquisition from that final spec,
-Extension-owned startup roots, exact child sessions and observation, renderer release
+Extension-owned startup roots, exact child sessions/factories, renderer release
 acknowledgement, host scheduler integration, and Test/native/web adapters remain open.
 
 The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
@@ -544,7 +551,7 @@ and the final kernel-ready reaper. Attachment ABA fails closed without reattachm
 preedit is now an explicit restart-only blocker before an exact retirement target can be consumed;
 this does not claim host-mediated text-state transfer.
 U8a still owns the remainder of the third-party Extension product path: dependency authoring, exact
-child sessions/factories, observation, and per-scope authoring. The focused builder, provider-local
+child sessions/factories, and per-scope factory authoring. The focused builder, provider-local
 keys, explicit replacement policy, runtime-private activation slots, managed root
 Handler/Task/Subscription sessions, lifecycle-owned install/replace/uninstall path, and focused
 facade controller are landed. Controller acquisition still belongs to the final heterogeneous

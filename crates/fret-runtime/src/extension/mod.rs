@@ -39,10 +39,12 @@ pub use manifest::{
     ExtensionContributionKind, ExtensionDependency, ExtensionManifest, ExtensionManifestError,
     ExtensionReplacementPolicy, ExtensionVersion, ExtensionVersionReq,
 };
-pub(crate) use point::ExtensionPointDescriptor;
 pub use point::{
     ContributionMode, DecodedExtensionPoint, ExtensionPoint, ExtensionPointCardinality,
     ExtensionPointDecodeError, ExtensionPointEntry, ExtensionPointError, ExtensionPointOrdering,
+};
+pub(crate) use point::{
+    ExtensionPointDependency, ExtensionPointDescriptor, ExtensionPointViewDecodeError,
 };
 pub use registrar::{
     Extension, ExtensionRegistrar, ExtensionStageError, RejectedResourceContribution,

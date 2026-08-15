@@ -96,7 +96,9 @@ pub use tree::{
     OverlayRootOptions, PaintCachePolicy, UiDebugFrameStats, UiDebugHitTest,
     UiDebugHoverDeclarativeInvalidationHotspot, UiDebugLayerInfo, UiLayerId, UiTree,
 };
-pub use view::{View, ViewCx};
+#[doc(hidden)]
+pub use view::ExtensionPointElement;
+pub use view::{ExtensionPointValue, View, ViewCx};
 pub use widget::{CommandAvailability, Invalidation};
 
 #[cfg(test)]

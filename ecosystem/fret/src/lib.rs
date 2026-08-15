@@ -50,6 +50,13 @@ pub mod extension {
         };
     }
 
+    pub mod point {
+        pub use fret_runtime::{
+            ContributionMode, ExtensionPointCardinality as Cardinality, ExtensionPointId as Id,
+        };
+        pub use fret_ui::ExtensionPointValue as Value;
+    }
+
     pub mod subscription {
         pub use fret_runtime::extension::subscription::{Recipe, listen};
     }

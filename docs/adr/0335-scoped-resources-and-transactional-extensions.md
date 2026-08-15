@@ -300,12 +300,21 @@ carrier. The ordinary facade cannot return a raw decoded `T` or an owning
 side effects violates the same Extension contract as staging-time process side effects and is never
 accepted as safe-point evidence.
 
+Placement observation uses the same exact resolution chain as Resources. A Window checks its own
+scope, then its currently attached Workspace when present, then App; a detached Window skips the
+Workspace; Workspace checks itself then App; App checks only itself. Disallowed scope kinds are
+skipped. A multi-provider point concatenates visible entries from nearer to farther scopes while
+preserving the point's deterministic provider/priority/local-key order inside each scope. An
+exclusive point selects the visible provider from the first scope in that chain that has one.
+
 The observed contribution stamp includes provider origin/generation, local key, payload/schema
 revision or stable digest, deterministic order, exact Scope generation, and resolution stamp.
 Install, replacement, uninstall, payload change, order change, and scope change invalidate only
 placements whose visible stamp changed. A known point with no visible providers is an observed empty
 set and invalidates when a provider appears; an unknown or schema-conflicting point is a structured
-author error, not an empty set.
+author error, not an empty set. Synchronous lowering destroys decoded values while their exact
+provider lease is still active; destructor panic is isolated, poisons the attributed owner, and
+enters supervised recovery instead of becoming a second panic during frame unwind.
 
 `EachWorkspace` and `EachWindow` provider declarations mean one runtime-managed child session for
 every current and future matching scope generation. They do not clone one staged typed value. The

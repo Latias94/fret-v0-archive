@@ -8,6 +8,7 @@ use fret::extension::{
     ApplicationLifecycle, DispatcherHandle, ExtensionTransaction as FocusedExtensionTransaction,
     RuntimeRestartReason, SendDriverPermit, TaskTicket,
 };
+use fret::extension::point::DecodedExtensionPoint;
 use fret::{
     ApplicationLifecycle as RootApplicationLifecycle, Change, Controller, Element,
     ExtensionActivation,

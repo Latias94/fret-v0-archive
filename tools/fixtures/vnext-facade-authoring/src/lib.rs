@@ -6,7 +6,7 @@ use fret::sources::{ByteChannelSender, byte_channel};
 use fret::extension::{
     Controller, ExtensionId, InstallOutcome, LocalContributionKey, Operation, OperationKind,
     PollOutcome, RecoveryRequired, RejectedChange, ReplaceOutcome, ReplacementPolicy,
-    UninstallOutcome, Version, handler, subscription, task,
+    UninstallOutcome, Version, handler, point, subscription, task,
 };
 use fret::resource::{ResourceId, ResourceScopes};
 use fret::{
@@ -47,6 +47,19 @@ impl View for ParentView {
 
 pub struct ResourceView {
     resource: Resource<String>,
+}
+
+pub struct ExtensionPointView;
+
+impl View for ExtensionPointView {
+    fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        cx.observe_extension_point(FIXTURE_POINT, |entries| {
+            entries
+                .first()
+                .map(|entry| entry.value().clone())
+                .unwrap_or_else(|| "empty point".to_owned())
+        })
+    }
 }
 
 impl View for ResourceView {
@@ -120,12 +133,23 @@ const FIXTURE_TASK: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0005);
 const FIXTURE_HANDLER: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0006);
+const FIXTURE_POINT_OWNER: LocalContributionKey =
+    LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0007);
+const FIXTURE_POINT_ENTRY: LocalContributionKey =
+    LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0008);
 const FIXTURE_RESOURCE: Resource<String> = Resource::transient(
     ResourceId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0004),
     "facade-managed-resource",
     ResourceScopes::APP,
 )
 .provided_by_extension(FIXTURE_EXTENSION);
+const FIXTURE_POINT: ExtensionPoint<String> = ExtensionPoint::new(
+    point::Id::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0009),
+    "facade-managed-point",
+    1,
+    ResourceScopes::APP,
+    point::Cardinality::Multiple,
+);
 
 pub fn managed_extension_definition(
     observed: std::sync::Arc<std::sync::atomic::AtomicUsize>,
@@ -142,6 +166,18 @@ pub fn managed_extension_definition(
     builder
         .provide_app_resource(FIXTURE_RESOURCE_KEY, FIXTURE_RESOURCE, "ready".to_owned())
         .expect("the facade fixture Resource names the exact Extension provider");
+    builder
+        .extension_point(FIXTURE_POINT_OWNER, FIXTURE_POINT)
+        .expect("the facade fixture declares one typed ExtensionPoint");
+    builder
+        .contribute_app(
+            FIXTURE_POINT_ENTRY,
+            FIXTURE_POINT,
+            0,
+            point::ContributionMode::Multiple,
+            &"panel".to_owned(),
+        )
+        .expect("the facade fixture contributes one code-free App-scoped point value");
     let events = builder
         .subscription(FIXTURE_SUBSCRIPTION)
         .expect("the facade fixture declares one unique Subscription slot");

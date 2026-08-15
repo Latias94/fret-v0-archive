@@ -43,6 +43,7 @@ FORBIDDEN_IMPORTS = (
     "fret::extension::ApplicationLifecycle",
     "fret::extension::ExtensionTransaction",
     "fret::extension::RuntimeRestartReason",
+    "fret::extension::point::DecodedExtensionPoint",
     "fret::ApplicationLifecycle",
     "fret::Change",
     "fret::Controller",

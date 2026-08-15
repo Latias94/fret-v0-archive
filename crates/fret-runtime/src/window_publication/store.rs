@@ -7,6 +7,7 @@ use slotmap::SlotMap;
 use fret_core::AppWindowId;
 
 use crate::entity::EntityId;
+use crate::extension::ExtensionPointDependency;
 use crate::owner::{OwnerId, RuntimeId};
 use crate::resource::{ResourceDependency, ResourceId, ScopeId};
 
@@ -63,6 +64,7 @@ pub(super) struct PreparedPlacementProduct {
     pub(super) attempt: RenderAttemptId,
     pub(super) scope_stamp: u64,
     pub(super) resource_dependencies: Vec<ResourceDependency>,
+    pub(super) extension_point_dependencies: Vec<ExtensionPointDependency>,
     pub(super) entity_dependencies: Vec<(EntityId, u64)>,
 }
 
@@ -73,6 +75,7 @@ pub(super) struct PublishedPlacementProduct {
     attempt: RenderAttemptId,
     scope_stamp: u64,
     resource_dependencies: Vec<ResourceDependency>,
+    extension_point_dependencies: Vec<ExtensionPointDependency>,
     entity_dependencies: Vec<(EntityId, u64)>,
 }
 
@@ -83,6 +86,7 @@ pub(super) struct PreparedPlacementFreshness {
     pub(super) lifetime_owner: OwnerId,
     pub(super) scope_stamp: u64,
     pub(super) resource_dependencies: Vec<ResourceDependency>,
+    pub(super) extension_point_dependencies: Vec<ExtensionPointDependency>,
     pub(super) entity_dependencies: Vec<(EntityId, u64)>,
 }
 
@@ -670,6 +674,7 @@ impl WindowPublicationStore {
                     lifetime_owner: placement.lifetime_owner,
                     scope_stamp: product.scope_stamp,
                     resource_dependencies: product.resource_dependencies.clone(),
+                    extension_point_dependencies: product.extension_point_dependencies.clone(),
                     entity_dependencies: product.entity_dependencies.clone(),
                 },
             ));
@@ -1002,6 +1007,7 @@ impl WindowPublicationStore {
                         attempt: product.attempt,
                         scope_stamp: product.scope_stamp,
                         resource_dependencies: dependencies,
+                        extension_point_dependencies: product.extension_point_dependencies,
                         entity_dependencies: product.entity_dependencies,
                     },
                 )
@@ -1373,6 +1379,40 @@ impl WindowPublicationStore {
         })
     }
 
+    pub(crate) fn extension_point_dependency_candidates(
+        &self,
+    ) -> Vec<(
+        WindowPublicationId,
+        ViewPlacementId,
+        Vec<ExtensionPointDependency>,
+    )> {
+        let mut candidates = Vec::new();
+        for publication in self.heads.values().copied().flatten() {
+            let Ok(record) = self.publication(publication) else {
+                continue;
+            };
+            for product in record.placements.values() {
+                if product.extension_point_dependencies.is_empty() {
+                    continue;
+                }
+                let Ok(placement) = self.placement(product.placement) else {
+                    continue;
+                };
+                candidates.push((
+                    placement.rank,
+                    publication,
+                    product.placement,
+                    product.extension_point_dependencies.clone(),
+                ));
+            }
+        }
+        candidates.sort_unstable_by_key(|(rank, _, _, _)| *rank);
+        candidates
+            .into_iter()
+            .map(|(_, publication, placement, dependencies)| (publication, placement, dependencies))
+            .collect()
+    }
+
     pub(super) fn invalidate_entity(&mut self, entity: EntityId) {
         let heads: Vec<_> = self.heads.values().copied().flatten().collect();
         for publication in heads {
@@ -1395,7 +1435,7 @@ impl WindowPublicationStore {
         }
     }
 
-    pub(crate) fn invalidate_resource_consumer(
+    pub(crate) fn invalidate_view_placement(
         &mut self,
         publication: WindowPublicationId,
         placement: ViewPlacementId,

@@ -840,6 +840,7 @@ impl Application {
             owner_revision,
             scope_stamp,
             resource_dependencies: Vec::new(),
+            extension_point_dependencies: Vec::new(),
             entity_dependencies: Vec::new(),
             pins,
             handler_site_sequence: Rc::clone(&draft.handler_site_sequence),
@@ -1202,6 +1203,19 @@ impl Application {
                 })
             {
                 return Err(WindowPublicationError::ResourceDependencyChanged {
+                    placement: attempt.id.placement,
+                });
+            }
+            if attempt
+                .extension_point_dependencies
+                .iter()
+                .any(|dependency| {
+                    !self
+                        .runtime()
+                        .extension_point_dependency_is_current(dependency)
+                })
+            {
+                return Err(WindowPublicationError::ExtensionPointDependencyChanged {
                     placement: attempt.id.placement,
                 });
             }
