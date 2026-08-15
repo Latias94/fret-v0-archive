@@ -188,8 +188,11 @@ local key before resuming. `ExtensionSessionCx` exposes only exact-provider App 
 updates; the Task factory receives only `TaskCancellation`. The defaults-disabled facade can define
 this Extension without manifest, registrar, commit, transaction, ticket, dispatcher, spawner, raw
 Source/codec, owner, or epoch access; compiler fixtures reject slot cloning and reuse. The hidden
-pre-UI lifecycle bootstrap owns fresh installation and exact builder-artifact rejection. The
-running lifecycle now owns one exact
+pre-UI lifecycle bootstrap now preflights the complete ordered builder-artifact set before graph
+mutation and submits it through one atomic runtime install transaction. Reversible rejection
+returns every exact artifact in input order; committed activation failure retains the complete
+graph under recovery and returns no false rollback values. The one-Extension entry point is only a
+one-member adapter over that batch. The running lifecycle now owns one exact
 managed install/replace/uninstall operation, retains its opaque transaction across `Pending`,
 returns the exact replacement artifact only after reversible carrier and opening-owner cleanup is
 fully authenticated, surfaces retained-UI departure as `RecoveryRequired` before owner `Closing`,
@@ -652,7 +655,7 @@ into the U14a/U14b owners.
    Resource provider authority, provider-local contribution identity, View-nested stateless handler
    origin, dual-axis Entity Task/TaskLocal/Subscription execution-origin fencing, and the first
    managed Extension builder/root Handler/Task/Subscription session, provisional first-publication enrollment
-   rollback, explicit Window teardown recovery status, hidden pre-UI fresh Extension install, the
+   rollback, explicit Window teardown recovery status, hidden pre-UI atomic startup Extension batch, the
    lifecycle transaction, its deterministic consuming multi-Window final-exit driver, one exact
    lifecycle-owned managed Extension operation, and explicit focused `Reject | Reset` replacement
    policy, atomic multi-Window UI/source startup with homogeneous and private fixed-pair root proof,

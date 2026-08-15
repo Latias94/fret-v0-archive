@@ -1570,6 +1570,10 @@ impl ExtensionCommit {
         self.activations.len()
     }
 
+    pub(crate) fn first_pending_activation_extension(&self) -> Option<ExtensionId> {
+        self.activations.keys().next().copied()
+    }
+
     pub fn take_activation(
         &mut self,
         extension: ExtensionId,

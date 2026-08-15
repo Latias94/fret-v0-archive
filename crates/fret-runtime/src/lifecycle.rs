@@ -1278,6 +1278,93 @@ pub enum LifecycleExtensionInstallOutcome {
     },
 }
 
+/// Failure to install one complete startup Extension batch through the lifecycle bootstrap.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LifecycleExtensionBatchInstallError {
+    UnmanagedAuthoring {
+        member: usize,
+        extension: ExtensionId,
+    },
+    Extension(ExtensionError),
+    PendingActivationEscaped {
+        extension: ExtensionId,
+        pending: usize,
+    },
+    RejectedBatchMismatch {
+        member: usize,
+        expected: Option<ExtensionId>,
+        returned: Option<ExtensionId>,
+        expected_count: usize,
+        returned_count: usize,
+    },
+}
+
+/// Complete value and recovery disposition for one lifecycle-owned startup Extension batch.
+///
+/// A reversible rejection returns the complete ordered batch. Recovery returns the complete batch
+/// only when the runtime authenticated that none of its members crossed the commit boundary;
+/// otherwise `extensions` is empty and the lifecycle retains the committed graph.
+#[doc(hidden)]
+#[must_use = "an Extension batch retains either every original Extension or lifecycle ownership"]
+pub enum LifecycleExtensionBatchInstallOutcome {
+    Rejected {
+        extensions: Vec<Extension>,
+        error: LifecycleExtensionBatchInstallError,
+    },
+    Installed {
+        change: LifecycleExtensionChange,
+    },
+    RecoveryRequired {
+        extensions: Vec<Extension>,
+        error: LifecycleExtensionBatchInstallError,
+    },
+}
+
+fn extension_batch_identity_mismatch(
+    expected: &[ExtensionId],
+    returned: &[Extension],
+) -> Option<LifecycleExtensionBatchInstallError> {
+    let member = expected
+        .iter()
+        .copied()
+        .zip(returned.iter().map(Extension::id))
+        .position(|(expected, returned)| expected != returned)
+        .or_else(|| {
+            (expected.len() != returned.len()).then(|| expected.len().min(returned.len()))
+        })?;
+    Some(LifecycleExtensionBatchInstallError::RejectedBatchMismatch {
+        member,
+        expected: expected.get(member).copied(),
+        returned: returned.get(member).map(Extension::id),
+        expected_count: expected.len(),
+        returned_count: returned.len(),
+    })
+}
+
+fn single_extension_install_error(
+    extension: ExtensionId,
+    error: LifecycleExtensionBatchInstallError,
+) -> LifecycleExtensionInstallError {
+    match error {
+        LifecycleExtensionBatchInstallError::UnmanagedAuthoring { extension, .. } => {
+            LifecycleExtensionInstallError::UnmanagedAuthoring { extension }
+        }
+        LifecycleExtensionBatchInstallError::Extension(error) => {
+            LifecycleExtensionInstallError::Extension(error)
+        }
+        LifecycleExtensionBatchInstallError::PendingActivationEscaped { extension, pending } => {
+            LifecycleExtensionInstallError::PendingActivationEscaped { extension, pending }
+        }
+        LifecycleExtensionBatchInstallError::RejectedBatchMismatch { returned_count, .. } => {
+            LifecycleExtensionInstallError::RejectedBatchMismatch {
+                extension,
+                returned: returned_count,
+            }
+        }
+    }
+}
+
 /// Kind of one lifecycle-owned Extension graph operation.
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1718,24 +1805,40 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleBootstrap<P> {
         Self::from_application(app, port)
     }
 
-    /// Install one builder-complete Extension before Window startup consumes the bootstrap.
-    pub fn install_extension(&mut self, extension: Extension) -> LifecycleExtensionInstallOutcome {
-        let extension_id = extension.id();
-        if !extension.is_managed_builder_artifact() {
-            return LifecycleExtensionInstallOutcome::Rejected {
-                extension,
-                error: LifecycleExtensionInstallError::UnmanagedAuthoring {
-                    extension: extension_id,
+    /// Install one complete builder-owned Extension set before Window startup consumes the
+    /// bootstrap.
+    ///
+    /// The complete set is validated before graph mutation and enters one runtime transaction.
+    /// Reversible rejection returns every Extension in input order; a committed activation failure
+    /// retains the graph and returns no false rollback values.
+    pub fn install_extensions(
+        &mut self,
+        extensions: Vec<Extension>,
+    ) -> LifecycleExtensionBatchInstallOutcome {
+        let expected = extensions.iter().map(Extension::id).collect::<Vec<_>>();
+        if let Some((member, extension)) =
+            extensions
+                .iter()
+                .enumerate()
+                .find_map(|(member, extension)| {
+                    (!extension.is_managed_builder_artifact()).then_some((member, extension.id()))
+                })
+        {
+            return LifecycleExtensionBatchInstallOutcome::Rejected {
+                extensions,
+                error: LifecycleExtensionBatchInstallError::UnmanagedAuthoring {
+                    member,
+                    extension,
                 },
             };
         }
 
-        let mut extension = FailClosedTransfer::new(extension);
+        let mut extensions = FailClosedTransfer::new(extensions);
         let installed = catch_unwind(AssertUnwindSafe(|| {
             self.app
                 .as_mut()
                 .expect("an active lifecycle bootstrap retains its Application")
-                .install_extension(extension.take())
+                .install_extensions(extensions.take())
         }));
         let installed = match installed {
             Ok(installed) => installed,
@@ -1754,75 +1857,73 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleBootstrap<P> {
             Ok(commit) => {
                 let pending = commit.pending_activation_count();
                 if pending != 0 {
+                    let extension = commit.first_pending_activation_extension().expect(
+                        "a non-empty pending activation set retains one Extension identity",
+                    );
                     self.app
                         .as_ref()
                         .expect("an active lifecycle bootstrap retains its Application")
                         .runtime()
                         .request_restart_no_unwind(
-                            ExtensionRestartReason::ActivationFailed {
-                                extension: extension_id,
-                            }
-                            .into(),
+                            ExtensionRestartReason::ActivationFailed { extension }.into(),
                         );
                     self.recovery_required = true;
-                    return LifecycleExtensionInstallOutcome::RecoveryRequired {
-                        extension: extension_id,
-                        value: None,
-                        error: LifecycleExtensionInstallError::PendingActivationEscaped {
-                            extension: extension_id,
+                    return LifecycleExtensionBatchInstallOutcome::RecoveryRequired {
+                        extensions: Vec::new(),
+                        error: LifecycleExtensionBatchInstallError::PendingActivationEscaped {
+                            extension,
                             pending,
                         },
                     };
                 }
-                LifecycleExtensionInstallOutcome::Installed {
-                    change: LifecycleExtensionChange {
-                        revision: commit.revision(),
-                        installed: commit.installed().to_vec(),
-                        replaced: commit.replaced().to_vec(),
-                        removed: commit.removed().to_vec(),
-                    },
+                LifecycleExtensionBatchInstallOutcome::Installed {
+                    change: LifecycleExtensionChange::from_commit(&commit),
                 }
             }
             Err(rejected) => {
                 let error = rejected.reason().clone();
-                let mut returned = rejected.into_extensions();
-                let exact_return = returned.len() == 1 && returned[0].id() == extension_id;
+                let returned = rejected.into_extensions();
+                let mismatch = extension_batch_identity_mismatch(&expected, &returned);
                 let recovery = self
                     .app
                     .as_ref()
                     .expect("an active lifecycle bootstrap retains its Application")
                     .runtime()
                     .current_first_restart_reason();
-                if exact_return && recovery.is_none() {
-                    return LifecycleExtensionInstallOutcome::Rejected {
-                        extension: returned
-                            .pop()
-                            .expect("one rejected Extension remains available"),
-                        error: LifecycleExtensionInstallError::Extension(error),
+
+                if mismatch.is_none() && recovery.is_none() {
+                    return LifecycleExtensionBatchInstallOutcome::Rejected {
+                        extensions: returned,
+                        error: LifecycleExtensionBatchInstallError::Extension(error),
                     };
                 }
-
-                if exact_return {
+                if mismatch.is_none() {
                     self.recovery_required = true;
-                    return LifecycleExtensionInstallOutcome::RecoveryRequired {
-                        extension: extension_id,
-                        value: returned.pop(),
-                        error: LifecycleExtensionInstallError::Extension(error),
+                    return LifecycleExtensionBatchInstallOutcome::RecoveryRequired {
+                        extensions: returned,
+                        error: LifecycleExtensionBatchInstallError::Extension(error),
                     };
                 }
 
-                let returned_count = returned.len();
+                if returned.is_empty() {
+                    if recovery.is_none() {
+                        self.app
+                            .as_ref()
+                            .expect("an active lifecycle bootstrap retains its Application")
+                            .runtime()
+                            .request_restart_no_unwind(ExtensionRestartReason::CommitPanic.into());
+                    }
+                    self.recovery_required = true;
+                    return LifecycleExtensionBatchInstallOutcome::RecoveryRequired {
+                        extensions: Vec::new(),
+                        error: LifecycleExtensionBatchInstallError::Extension(error),
+                    };
+                }
+
                 for extension in returned {
                     std::mem::forget(extension);
                 }
-                if self
-                    .app
-                    .as_ref()
-                    .expect("an active lifecycle bootstrap retains its Application")
-                    .runtime()
-                    .current_first_restart_reason()
-                    .is_none()
-                {
+                if recovery.is_none() {
                     self.app
                         .as_ref()
                         .expect("an active lifecycle bootstrap retains its Application")
@@ -1830,18 +1931,95 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleBootstrap<P> {
                         .request_restart_no_unwind(ExtensionRestartReason::CommitPanic.into());
                 }
                 self.recovery_required = true;
-                let error = if returned_count == 0 {
-                    LifecycleExtensionInstallError::Extension(error)
-                } else {
-                    LifecycleExtensionInstallError::RejectedBatchMismatch {
-                        extension: extension_id,
-                        returned: returned_count,
-                    }
-                };
+                LifecycleExtensionBatchInstallOutcome::RecoveryRequired {
+                    extensions: Vec::new(),
+                    error: mismatch.expect("an inexact returned batch retains its mismatch"),
+                }
+            }
+        }
+    }
+
+    /// Install one builder-complete Extension before Window startup consumes the bootstrap.
+    pub fn install_extension(&mut self, extension: Extension) -> LifecycleExtensionInstallOutcome {
+        let extension_id = extension.id();
+        match self.install_extensions(vec![extension]) {
+            LifecycleExtensionBatchInstallOutcome::Rejected {
+                mut extensions,
+                error,
+            } if extensions.len() == 1 && extensions[0].id() == extension_id => {
+                LifecycleExtensionInstallOutcome::Rejected {
+                    extension: extensions
+                        .pop()
+                        .expect("one rejected Extension remains available"),
+                    error: single_extension_install_error(extension_id, error),
+                }
+            }
+            LifecycleExtensionBatchInstallOutcome::Rejected {
+                extensions,
+                error: _,
+            } => {
+                let returned = extensions.len();
+                for extension in extensions {
+                    std::mem::forget(extension);
+                }
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle bootstrap retains its Application")
+                    .runtime()
+                    .request_restart_no_unwind(ExtensionRestartReason::CommitPanic.into());
+                self.recovery_required = true;
                 LifecycleExtensionInstallOutcome::RecoveryRequired {
                     extension: extension_id,
                     value: None,
-                    error,
+                    error: LifecycleExtensionInstallError::RejectedBatchMismatch {
+                        extension: extension_id,
+                        returned,
+                    },
+                }
+            }
+            LifecycleExtensionBatchInstallOutcome::Installed { change } => {
+                LifecycleExtensionInstallOutcome::Installed { change }
+            }
+            LifecycleExtensionBatchInstallOutcome::RecoveryRequired { extensions, error }
+                if extensions.is_empty() =>
+            {
+                LifecycleExtensionInstallOutcome::RecoveryRequired {
+                    extension: extension_id,
+                    value: None,
+                    error: single_extension_install_error(extension_id, error),
+                }
+            }
+            LifecycleExtensionBatchInstallOutcome::RecoveryRequired {
+                mut extensions,
+                error,
+            } if extensions.len() == 1 && extensions[0].id() == extension_id => {
+                LifecycleExtensionInstallOutcome::RecoveryRequired {
+                    extension: extension_id,
+                    value: extensions.pop(),
+                    error: single_extension_install_error(extension_id, error),
+                }
+            }
+            LifecycleExtensionBatchInstallOutcome::RecoveryRequired {
+                extensions,
+                error: _,
+            } => {
+                let returned = extensions.len();
+                for extension in extensions {
+                    std::mem::forget(extension);
+                }
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle bootstrap retains its Application")
+                    .runtime()
+                    .request_restart_no_unwind(ExtensionRestartReason::CommitPanic.into());
+                self.recovery_required = true;
+                LifecycleExtensionInstallOutcome::RecoveryRequired {
+                    extension: extension_id,
+                    value: None,
+                    error: LifecycleExtensionInstallError::RejectedBatchMismatch {
+                        extension: extension_id,
+                        returned,
+                    },
                 }
             }
         }
@@ -7764,6 +7942,24 @@ mod tests {
         builder.finish().unwrap()
     }
 
+    fn managed_extension_with_resource(
+        id: ExtensionId,
+        local_key: LocalContributionKey,
+        resource: Resource<u32>,
+        value: u32,
+    ) -> Extension {
+        let mut builder = Extension::builder(
+            id,
+            "lifecycle-managed-resource-extension",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .provide_app_resource(local_key, resource, value)
+            .unwrap();
+        builder.finish().unwrap()
+    }
+
     fn managed_counted_extension_version(
         version: ExtensionVersion,
         replacement_policy: ExtensionBuilderReplacementPolicy,
@@ -7863,6 +8059,77 @@ mod tests {
         ) {
             LifecycleWindowOpenOutcome::Committed { window } => window,
             _ => panic!("root startup must observe the already active Extension Resource"),
+        };
+        assert!(matches!(
+            lifecycle.close_window(window),
+            LifecycleWindowCloseOutcome::Closed { window: closed } if closed == window
+        ));
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn bootstrap_installs_complete_managed_extension_batch_before_root_startup() {
+        let mut bootstrap = ApplicationLifecycleBootstrap::new(FakePort::default());
+
+        let change = match bootstrap.install_extensions(vec![
+            managed_extension(SECOND_MANAGED_EXTENSION, None),
+            managed_extension(MANAGED_EXTENSION, Some(73)),
+        ]) {
+            LifecycleExtensionBatchInstallOutcome::Installed { change } => change,
+            _ => panic!("one complete managed Extension batch must install atomically"),
+        };
+
+        assert_eq!(change.revision(), 1);
+        assert_eq!(
+            change.installed(),
+            &[MANAGED_EXTENSION, SECOND_MANAGED_EXTENSION]
+        );
+        assert!(change.replaced().is_empty());
+        assert!(change.removed().is_empty());
+        assert_eq!(
+            bootstrap
+                .port
+                .as_ref()
+                .expect("bootstrap retains its port")
+                .prepared,
+            0
+        );
+
+        let mut lifecycle = attach_bootstrap(bootstrap);
+        let app_scope = lifecycle.app().app_scope();
+        assert_eq!(
+            lifecycle
+                .app()
+                .read_resource(app_scope, MANAGED_RESOURCE, |value| *value)
+                .unwrap(),
+            73
+        );
+        {
+            let ledger = lifecycle.app().runtime().extensions.borrow();
+            assert!(ledger.owner(MANAGED_EXTENSION).is_ok());
+            assert!(ledger.owner(SECOND_MANAGED_EXTENSION).is_ok());
+        }
+
+        let window = match lifecycle.open_initial_window(
+            request(71),
+            (),
+            |_, app, authority, _, id, entity| {
+                assert_eq!(app.extension_graph_revision(), 1);
+                assert_eq!(
+                    app.read_resource(app.app_scope(), MANAGED_RESOURCE, |value| *value)
+                        .unwrap(),
+                    73
+                );
+                let ledger = app.runtime().extensions.borrow();
+                assert!(ledger.owner(MANAGED_EXTENSION).is_ok());
+                assert!(ledger.owner(SECOND_MANAGED_EXTENSION).is_ok());
+                drop(ledger);
+                commit_initial_root(app, authority, id, entity)
+            },
+        ) {
+            LifecycleWindowOpenOutcome::Committed { window } => window,
+            _ => panic!("root startup must observe the complete active Extension batch"),
         };
         assert!(matches!(
             lifecycle.close_window(window),
@@ -8971,6 +9238,177 @@ mod tests {
     }
 
     #[test]
+    fn bootstrap_rejects_one_unmanaged_batch_member_before_any_graph_mutation() {
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            SECOND_MANAGED_EXTENSION,
+            "raw-maintainer-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        registrar
+            .declare_owned_capability(RAW_CAPABILITY_KEY, ExtensionContributionKind::Subscription)
+            .unwrap();
+        let mut bootstrap = ApplicationLifecycleBootstrap::new(FakePort::default());
+        let graph = bootstrap
+            .app
+            .as_ref()
+            .expect("bootstrap retains its Application")
+            .extension_graph_fingerprint();
+
+        let returned = match bootstrap.install_extensions(vec![
+            managed_extension(MANAGED_EXTENSION, Some(73)),
+            registrar.finish(),
+        ]) {
+            LifecycleExtensionBatchInstallOutcome::Rejected { extensions, error } => {
+                assert!(matches!(
+                    error,
+                    LifecycleExtensionBatchInstallError::UnmanagedAuthoring {
+                        member: 1,
+                        extension: SECOND_MANAGED_EXTENSION
+                    }
+                ));
+                extensions
+            }
+            _ => panic!("one unmanaged member must reject the complete startup batch"),
+        };
+        assert_eq!(
+            returned.iter().map(Extension::id).collect::<Vec<_>>(),
+            vec![MANAGED_EXTENSION, SECOND_MANAGED_EXTENSION]
+        );
+        drop(returned);
+        assert_eq!(
+            bootstrap
+                .app
+                .as_ref()
+                .expect("bootstrap retains its Application")
+                .extension_graph_revision(),
+            0
+        );
+        assert_eq!(
+            bootstrap
+                .app
+                .as_ref()
+                .expect("bootstrap retains its Application")
+                .extension_graph_fingerprint(),
+            graph
+        );
+        assert!(
+            bootstrap
+                .app
+                .as_ref()
+                .expect("bootstrap retains its Application")
+                .restart_reason()
+                .is_none()
+        );
+        assert_eq!(
+            bootstrap
+                .port
+                .as_ref()
+                .expect("bootstrap retains its port")
+                .prepared,
+            0
+        );
+
+        let lifecycle = attach_bootstrap(bootstrap);
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn bootstrap_runtime_rejection_returns_the_complete_managed_batch_atomically() {
+        let resource_id = ResourceId::from_u128(0x1a18);
+        let first_resource = Resource::new(
+            resource_id,
+            "lifecycle-conflicting-resource",
+            ResourceSchema::new("lifecycle-conflicting-resource", 1),
+            ResourceScopes::APP,
+            ResourceRetention::Transient,
+        )
+        .provided_by_extension(MANAGED_EXTENSION);
+        let second_resource = Resource::new(
+            resource_id,
+            "lifecycle-conflicting-resource",
+            ResourceSchema::new("lifecycle-conflicting-resource", 1),
+            ResourceScopes::APP,
+            ResourceRetention::Transient,
+        )
+        .provided_by_extension(SECOND_MANAGED_EXTENSION);
+        let mut bootstrap = ApplicationLifecycleBootstrap::new(FakePort::default());
+        let graph = bootstrap
+            .app
+            .as_ref()
+            .expect("bootstrap retains its Application")
+            .extension_graph_fingerprint();
+
+        let returned = match bootstrap.install_extensions(vec![
+            managed_extension_with_resource(
+                SECOND_MANAGED_EXTENSION,
+                LocalContributionKey::from_u128(0x1a19),
+                second_resource,
+                2,
+            ),
+            managed_extension_with_resource(
+                MANAGED_EXTENSION,
+                LocalContributionKey::from_u128(0x1a1a),
+                first_resource,
+                1,
+            ),
+        ]) {
+            LifecycleExtensionBatchInstallOutcome::Rejected { extensions, error } => {
+                assert!(matches!(
+                    error,
+                    LifecycleExtensionBatchInstallError::Extension(
+                        ExtensionError::ExclusiveConflict { .. }
+                    )
+                ));
+                extensions
+            }
+            _ => panic!("a conflicting managed batch must reject without a prefix commit"),
+        };
+        assert_eq!(
+            returned.iter().map(Extension::id).collect::<Vec<_>>(),
+            vec![SECOND_MANAGED_EXTENSION, MANAGED_EXTENSION]
+        );
+        drop(returned);
+        assert_eq!(
+            bootstrap
+                .app
+                .as_ref()
+                .expect("bootstrap retains its Application")
+                .extension_graph_revision(),
+            0
+        );
+        assert_eq!(
+            bootstrap
+                .app
+                .as_ref()
+                .expect("bootstrap retains its Application")
+                .extension_graph_fingerprint(),
+            graph
+        );
+        assert!(
+            bootstrap
+                .app
+                .as_ref()
+                .expect("bootstrap retains its Application")
+                .restart_reason()
+                .is_none()
+        );
+        assert_eq!(
+            bootstrap
+                .port
+                .as_ref()
+                .expect("bootstrap retains its port")
+                .prepared,
+            0
+        );
+
+        let lifecycle = attach_bootstrap(bootstrap);
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
     fn bootstrap_duplicate_install_returns_the_exact_builder_artifact() {
         let mut bootstrap = ApplicationLifecycleBootstrap::new(FakePort::default());
         assert!(matches!(
@@ -9073,6 +9511,67 @@ mod tests {
                 "unexpected retained final exit: blocked_windows={blocked_windows}, runtime_blocker={runtime_blocker:?}"
             ),
         }
+    }
+
+    #[test]
+    fn bootstrap_batch_activation_failure_keeps_the_complete_committed_graph_for_recovery() {
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(RetainedSpawner::default()),
+        );
+
+        let outcome = bootstrap.install_extensions(vec![
+            managed_extension(MANAGED_EXTENSION, Some(73)),
+            managed_subscription_extension(SECOND_MANAGED_EXTENSION, FailingBootstrapSource),
+        ]);
+
+        assert!(matches!(
+            outcome,
+            LifecycleExtensionBatchInstallOutcome::RecoveryRequired {
+                ref extensions,
+                error: LifecycleExtensionBatchInstallError::Extension(
+                    ExtensionError::RestartRequired {
+                        reason: ExtensionRestartReason::ActivationFailed {
+                            extension: SECOND_MANAGED_EXTENSION
+                        }
+                    }
+                )
+            } if extensions.is_empty()
+        ));
+        let app = bootstrap
+            .app
+            .as_ref()
+            .expect("bootstrap retains its Application");
+        assert_eq!(app.extension_graph_revision(), 1);
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationFailed {
+                extension: SECOND_MANAGED_EXTENSION,
+            })
+        );
+        {
+            let ledger = app.runtime().extensions.borrow();
+            assert!(ledger.owner(MANAGED_EXTENSION).is_ok());
+            assert!(ledger.owner(SECOND_MANAGED_EXTENSION).is_ok());
+        }
+        assert_eq!(
+            bootstrap
+                .port
+                .as_ref()
+                .expect("bootstrap retains its port")
+                .prepared,
+            0
+        );
+
+        let mut exit = match bootstrap.begin_final_exit() {
+            Ok(exit) => exit,
+            Err(_) => panic!("a recovery bootstrap must enter pre-UI final exit"),
+        };
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure { .. }
+        ));
     }
 
     #[test]

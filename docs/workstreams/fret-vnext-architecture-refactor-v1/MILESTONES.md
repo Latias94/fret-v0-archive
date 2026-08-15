@@ -35,7 +35,7 @@ provision, restore, snapshot, migration, and transaction admission. Restore repe
 publication preflight after author decode so reentrant provider, scope, declaration, or duplicate
 drift returns an exact failure before value transfer. The fifth slice establishes the focused
 Extension builder and root-session Resource, Subscription, Task, and Application-targeted unit
-Handler recipes. The hidden lifecycle now owns pre-UI fresh Extension install, one managed
+Handler recipes. The hidden lifecycle now owns one pre-UI atomic complete Extension batch, one managed
 install/replace/uninstall operation, homogeneous atomic multi-Window UI/source startup, exact
 pending Window retirement, deterministic consuming final exit, and the terminal runtime proof.
 Initial roots and host targets remain under fail-closed custody across reversible rejection,
