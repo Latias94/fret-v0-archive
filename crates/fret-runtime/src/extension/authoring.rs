@@ -21,10 +21,10 @@ use crate::task::TaskCancellation;
 
 use super::{
     ContributionMode, Extension, ExtensionActivationCx, ExtensionActivationError,
-    ExtensionContributionKind, ExtensionId, ExtensionManifest, ExtensionManifestError,
-    ExtensionPoint, ExtensionRegistrar, ExtensionScopeTarget, ExtensionStageError,
-    ExtensionVersion, LocalContributionKey, ManagedScopeFactory, RejectedResourceContribution,
-    ScopeFactoryCx, ScopeFactorySelector,
+    ExtensionContributionKind, ExtensionDependency, ExtensionId, ExtensionManifest,
+    ExtensionManifestError, ExtensionPoint, ExtensionRegistrar, ExtensionScopeTarget,
+    ExtensionStageError, ExtensionVersion, ExtensionVersionReq, LocalContributionKey,
+    ManagedScopeFactory, RejectedResourceContribution, ScopeFactoryCx, ScopeFactorySelector,
 };
 
 /// Capability marker for one root-session Subscription declaration.
@@ -292,6 +292,16 @@ pub enum ExtensionBuildError {
         extension: ExtensionId,
         message: Arc<str>,
     },
+    #[error("Extension {extension} declared invalid dependency {dependency}")]
+    InvalidDependency {
+        extension: ExtensionId,
+        dependency: ExtensionId,
+    },
+    #[error("Extension {extension} declared duplicate dependency {dependency}")]
+    DuplicateDependency {
+        extension: ExtensionId,
+        dependency: ExtensionId,
+    },
     #[error("Extension {extension} declared the nil local contribution key {local_key}")]
     InvalidLocalContributionKey {
         extension: ExtensionId,
@@ -330,9 +340,21 @@ pub enum ExtensionBuildError {
 
 impl ExtensionBuildError {
     fn manifest(extension: ExtensionId, error: ExtensionManifestError) -> Self {
-        Self::InvalidManifest {
-            extension,
-            message: error.to_string().into(),
+        match error {
+            ExtensionManifestError::InvalidDependency { dependency } => Self::InvalidDependency {
+                extension,
+                dependency,
+            },
+            ExtensionManifestError::DuplicateDependency { dependency } => {
+                Self::DuplicateDependency {
+                    extension,
+                    dependency,
+                }
+            }
+            error => Self::InvalidManifest {
+                extension,
+                message: error.to_string().into(),
+            },
         }
     }
 
@@ -1192,6 +1214,61 @@ impl ExtensionBuilder {
         }
         self.replacement_policy = policy;
         Ok(())
+    }
+
+    /// Require another Extension at any version before this definition can enter the graph.
+    pub fn required_dependency(
+        &mut self,
+        extension: ExtensionId,
+    ) -> Result<(), ExtensionBuildError> {
+        self.required_dependency_version(extension, ExtensionVersionReq::Any)
+    }
+
+    /// Require another Extension under one explicit code-free version requirement.
+    pub fn required_dependency_version(
+        &mut self,
+        extension: ExtensionId,
+        requirement: ExtensionVersionReq,
+    ) -> Result<(), ExtensionBuildError> {
+        self.declare_dependency(ExtensionDependency::required(extension, requirement))
+    }
+
+    /// Declare an optional graph edge without making the provider's absence an error.
+    ///
+    /// This edge affects topology only. It does not grant Resource, contribution, or execution
+    /// authority over the provider.
+    pub fn optional_dependency(
+        &mut self,
+        extension: ExtensionId,
+    ) -> Result<(), ExtensionBuildError> {
+        self.optional_dependency_version(extension, ExtensionVersionReq::Any)
+    }
+
+    /// Declare an optional graph edge with one explicit code-free version requirement.
+    ///
+    /// A present provider must satisfy the requirement. An absent provider is accepted, and the
+    /// edge still grants no Resource, contribution, or execution authority.
+    pub fn optional_dependency_version(
+        &mut self,
+        extension: ExtensionId,
+        requirement: ExtensionVersionReq,
+    ) -> Result<(), ExtensionBuildError> {
+        self.declare_dependency(ExtensionDependency::optional(extension, requirement))
+    }
+
+    fn declare_dependency(
+        &mut self,
+        dependency: ExtensionDependency,
+    ) -> Result<(), ExtensionBuildError> {
+        let registrar = self
+            .registrar
+            .as_mut()
+            .ok_or(ExtensionBuildError::BuilderFinished {
+                extension: self.extension,
+            })?;
+        registrar
+            .declare_dependency(dependency)
+            .map_err(|error| ExtensionBuildError::manifest(self.extension, error))
     }
 
     pub fn provide_app_resource<T: 'static>(
@@ -2858,6 +2935,302 @@ mod tests {
                 .manifest
                 .replacement_policy_value(),
             crate::extension::ExtensionReplacementPolicy::Reset
+        );
+    }
+
+    #[test]
+    fn managed_builder_freezes_focused_dependencies_in_canonical_order() {
+        let extension = ExtensionId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_0060);
+        let required = ExtensionId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_0061);
+        let optional = ExtensionId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_0062);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-focused-dependencies",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .optional_dependency_version(
+                optional,
+                ExtensionVersionReq::AtLeast(ExtensionVersion::new(3, 0, 0)),
+            )
+            .unwrap();
+        builder
+            .required_dependency_version(
+                required,
+                ExtensionVersionReq::Compatible(ExtensionVersion::new(2, 1, 0)),
+            )
+            .unwrap();
+
+        let extension = builder.finish().unwrap();
+        assert_eq!(
+            extension.manifest.dependencies(),
+            &[
+                ExtensionDependency::required(
+                    required,
+                    ExtensionVersionReq::Compatible(ExtensionVersion::new(2, 1, 0)),
+                ),
+                ExtensionDependency::optional(
+                    optional,
+                    ExtensionVersionReq::AtLeast(ExtensionVersion::new(3, 0, 0)),
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn managed_builder_rejects_invalid_dependencies_without_poisoning_the_definition() {
+        let extension = ExtensionId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_0063);
+        let dependency = ExtensionId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_0064);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-invalid-dependencies",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        let task = builder
+            .task(LocalContributionKey::from_u128(
+                0x0a71_10a0_0000_0000_0000_0000_0000_0065,
+            ))
+            .unwrap();
+
+        assert!(matches!(
+            builder.required_dependency(ExtensionId::from_u128(0)),
+            Err(ExtensionBuildError::InvalidDependency {
+                extension: actual,
+                dependency: invalid,
+            }) if actual == extension && invalid == ExtensionId::from_u128(0)
+        ));
+        assert!(matches!(
+            builder.optional_dependency(extension),
+            Err(ExtensionBuildError::InvalidDependency {
+                extension: actual,
+                dependency: invalid,
+            }) if actual == extension && invalid == extension
+        ));
+        builder.required_dependency(dependency).unwrap();
+        assert!(matches!(
+            builder.optional_dependency(dependency),
+            Err(ExtensionBuildError::DuplicateDependency {
+                extension: actual,
+                dependency: duplicate,
+            }) if actual == extension && duplicate == dependency
+        ));
+        task.bind(task::run("dependency rejection survivor", |_cancel| {
+            std::future::ready(())
+        }))
+        .unwrap();
+
+        let artifact = builder.finish().unwrap();
+        assert_eq!(
+            artifact.manifest.dependencies(),
+            &[ExtensionDependency::required(
+                dependency,
+                ExtensionVersionReq::Any,
+            )]
+        );
+        assert!(matches!(
+            builder.required_dependency(dependency),
+            Err(ExtensionBuildError::BuilderFinished { extension: actual })
+                if actual == extension
+        ));
+    }
+
+    #[test]
+    fn managed_builder_dependencies_enter_atomic_graph_validation() {
+        let provider = ExtensionId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_0066);
+        let dependent = ExtensionId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_0067);
+        let dependent_artifact = || {
+            let mut builder = Extension::builder(
+                dependent,
+                "managed-dependent",
+                ExtensionVersion::new(1, 0, 0),
+            )
+            .unwrap();
+            builder
+                .required_dependency_version(
+                    provider,
+                    ExtensionVersionReq::AtLeast(ExtensionVersion::new(2, 0, 0)),
+                )
+                .unwrap();
+            builder.finish().unwrap()
+        };
+        let provider_artifact = |version| {
+            let mut builder = Extension::builder(provider, "managed-provider", version).unwrap();
+            builder.finish().unwrap()
+        };
+        let mut app = Application::new();
+        let fingerprint = app.extension_graph_fingerprint();
+        let revision = app.extension_graph_revision();
+
+        let rejected = app.install_extension(dependent_artifact()).unwrap_err();
+        assert_eq!(
+            rejected.reason(),
+            &crate::extension::ExtensionError::MissingDependency {
+                extension: dependent,
+                dependency: provider,
+            }
+        );
+        assert_eq!(rejected.into_extensions()[0].id(), dependent);
+        assert_eq!(app.extension_graph_fingerprint(), fingerprint);
+        assert_eq!(app.extension_graph_revision(), revision);
+
+        let rejected = app
+            .install_extensions(vec![
+                dependent_artifact(),
+                provider_artifact(ExtensionVersion::new(1, 9, 0)),
+            ])
+            .unwrap_err();
+        assert_eq!(
+            rejected.reason(),
+            &crate::extension::ExtensionError::DependencyVersionMismatch {
+                extension: dependent,
+                dependency: provider,
+            }
+        );
+        assert_eq!(rejected.into_extensions().len(), 2);
+        assert_eq!(app.extension_graph_fingerprint(), fingerprint);
+        assert_eq!(app.extension_graph_revision(), revision);
+
+        let _ = app
+            .install_extensions(vec![
+                dependent_artifact(),
+                provider_artifact(ExtensionVersion::new(2, 0, 0)),
+            ])
+            .unwrap();
+        assert_eq!(app.extension_graph_revision(), revision + 1);
+        assert_ne!(app.extension_graph_fingerprint(), fingerprint);
+    }
+
+    #[test]
+    fn managed_builder_optional_dependency_allows_absence_but_validates_a_present_provider() {
+        let provider = ExtensionId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_0068);
+        let consumer = ExtensionId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_0069);
+        let consumer_artifact = || {
+            let mut builder = Extension::builder(
+                consumer,
+                "managed-optional-consumer",
+                ExtensionVersion::new(1, 0, 0),
+            )
+            .unwrap();
+            builder
+                .optional_dependency_version(
+                    provider,
+                    ExtensionVersionReq::AtLeast(ExtensionVersion::new(2, 0, 0)),
+                )
+                .unwrap();
+            builder.finish().unwrap()
+        };
+        let provider_artifact = |version| {
+            let mut builder =
+                Extension::builder(provider, "managed-optional-provider", version).unwrap();
+            builder.finish().unwrap()
+        };
+
+        let mut absent = Application::new();
+        let _ = absent.install_extension(consumer_artifact()).unwrap();
+
+        let mut incompatible = Application::new();
+        let fingerprint = incompatible.extension_graph_fingerprint();
+        let revision = incompatible.extension_graph_revision();
+        let rejected = incompatible
+            .install_extensions(vec![
+                consumer_artifact(),
+                provider_artifact(ExtensionVersion::new(1, 9, 0)),
+            ])
+            .unwrap_err();
+        assert_eq!(
+            rejected.reason(),
+            &crate::extension::ExtensionError::DependencyVersionMismatch {
+                extension: consumer,
+                dependency: provider,
+            }
+        );
+        assert_eq!(rejected.into_extensions().len(), 2);
+        assert_eq!(incompatible.extension_graph_fingerprint(), fingerprint);
+        assert_eq!(incompatible.extension_graph_revision(), revision);
+
+        let mut compatible = Application::new();
+        let _ = compatible
+            .install_extensions(vec![
+                consumer_artifact(),
+                provider_artifact(ExtensionVersion::new(2, 0, 0)),
+            ])
+            .unwrap();
+    }
+
+    #[test]
+    fn managed_builder_dependency_descriptor_is_canonical_graph_identity() {
+        let provider_a = ExtensionId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_006a);
+        let provider_b = ExtensionId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_006b);
+        let consumer = ExtensionId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_006c);
+        let fingerprint = |dependencies: &[(ExtensionId, bool, ExtensionVersionReq)]| {
+            let mut consumer_builder = Extension::builder(
+                consumer,
+                "managed-dependency-fingerprint-consumer",
+                ExtensionVersion::new(1, 0, 0),
+            )
+            .unwrap();
+            for (provider, optional, requirement) in dependencies.iter().copied() {
+                if optional {
+                    consumer_builder
+                        .optional_dependency_version(provider, requirement)
+                        .unwrap();
+                } else {
+                    consumer_builder
+                        .required_dependency_version(provider, requirement)
+                        .unwrap();
+                }
+            }
+            let consumer_artifact = consumer_builder.finish().unwrap();
+            let provider_artifact = |extension, name| {
+                let mut builder =
+                    Extension::builder(extension, name, ExtensionVersion::new(2, 0, 0)).unwrap();
+                builder.finish().unwrap()
+            };
+            let mut app = Application::new();
+            let _ = app
+                .install_extensions(vec![
+                    consumer_artifact,
+                    provider_artifact(provider_a, "managed-dependency-provider-a"),
+                    provider_artifact(provider_b, "managed-dependency-provider-b"),
+                ])
+                .unwrap();
+            app.extension_graph_fingerprint()
+        };
+        let first_order = fingerprint(&[
+            (
+                provider_b,
+                false,
+                ExtensionVersionReq::Exact(ExtensionVersion::new(2, 0, 0)),
+            ),
+            (provider_a, true, ExtensionVersionReq::Any),
+        ]);
+        let second_order = fingerprint(&[
+            (provider_a, true, ExtensionVersionReq::Any),
+            (
+                provider_b,
+                false,
+                ExtensionVersionReq::Exact(ExtensionVersion::new(2, 0, 0)),
+            ),
+        ]);
+
+        assert_eq!(first_order, second_order);
+        assert_ne!(
+            fingerprint(&[(provider_a, false, ExtensionVersionReq::Any)]),
+            fingerprint(&[(provider_a, true, ExtensionVersionReq::Any)])
+        );
+        assert_ne!(
+            fingerprint(&[(provider_a, true, ExtensionVersionReq::Any)]),
+            fingerprint(&[(
+                provider_a,
+                true,
+                ExtensionVersionReq::AtLeast(ExtensionVersion::new(2, 0, 0)),
+            )])
+        );
+        assert_ne!(
+            fingerprint(&[(provider_a, true, ExtensionVersionReq::Any)]),
+            fingerprint(&[(provider_b, true, ExtensionVersionReq::Any)])
         );
     }
 

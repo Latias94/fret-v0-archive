@@ -5,8 +5,8 @@ use fret::authoring::{
 use fret::extension::{
     Controller, ExtensionId, InstallOutcome, LocalContributionKey, Operation, OperationKind,
     PollOutcome, RecoveryRequired, RejectedChange, ReplaceOutcome, ReplacementPolicy,
-    UninstallOutcome, Version, handler, point, scoped_resource, scoped_subscription, scoped_task,
-    subscription, task,
+    UninstallOutcome, Version, VersionRequirement, handler, point, scoped_resource,
+    scoped_subscription, scoped_task, subscription, task,
 };
 use fret::resource::{ResourceId, ResourceScopes};
 use fret::sources::{ByteChannelSender, byte_channel};
@@ -126,6 +126,10 @@ fn typed_activation_outcome_is_available_from_the_focused_facade_support()
 
 const FIXTURE_EXTENSION: ExtensionId =
     ExtensionId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0001);
+const FIXTURE_REQUIRED_EXTENSION: ExtensionId =
+    ExtensionId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0101);
+const FIXTURE_OPTIONAL_EXTENSION: ExtensionId =
+    ExtensionId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0102);
 const FIXTURE_SUBSCRIPTION: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0002);
 const FIXTURE_RESOURCE_KEY: LocalContributionKey =
@@ -188,6 +192,15 @@ pub fn managed_extension_definition(
     builder
         .replacement_policy(ReplacementPolicy::Reset)
         .expect("the facade fixture explicitly selects its in-process replacement disposition");
+    builder
+        .required_dependency_version(
+            FIXTURE_REQUIRED_EXTENSION,
+            VersionRequirement::Compatible(Version::new(2, 1, 0)),
+        )
+        .expect("the facade fixture declares one required compatible dependency");
+    builder
+        .optional_dependency(FIXTURE_OPTIONAL_EXTENSION)
+        .expect("the facade fixture declares one optional dependency");
     builder
         .provide_app_resource(FIXTURE_RESOURCE_KEY, FIXTURE_RESOURCE, "ready".to_owned())
         .expect("the facade fixture Resource names the exact Extension provider");

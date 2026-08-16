@@ -19,9 +19,10 @@ use crate::resource::{
 
 use super::{
     ContributionMode, ExtensionContributionDeclaration, ExtensionContributionKind,
-    ExtensionManifest, ExtensionManifestError, ExtensionPoint, ExtensionPointCardinality,
-    ExtensionPointDescriptor, ExtensionPointError, ExtensionScopeTarget, LocalContributionKey,
-    ManagedActivationProgram, ScopeFactoryDescriptor, StagedManagedActivationProgram,
+    ExtensionDependency, ExtensionManifest, ExtensionManifestError, ExtensionPoint,
+    ExtensionPointCardinality, ExtensionPointDescriptor, ExtensionPointError, ExtensionScopeTarget,
+    LocalContributionKey, ManagedActivationProgram, ScopeFactoryDescriptor,
+    StagedManagedActivationProgram,
 };
 
 /// A frozen Extension is an inert manifest plus staged data. It has no live Application handle.
@@ -247,6 +248,13 @@ impl ExtensionRegistrar {
             contributions: Vec::new(),
             local_keys: HashSet::new(),
         })
+    }
+
+    pub(crate) fn declare_dependency(
+        &mut self,
+        dependency: ExtensionDependency,
+    ) -> Result<(), ExtensionManifestError> {
+        self.manifest.declare_dependency(dependency)
     }
 
     pub fn provide_resource<T: 'static>(

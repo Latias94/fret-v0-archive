@@ -261,8 +261,15 @@ retry with no source, Subscription, carrier, or child residue. Activation error 
 identify the exact child owner and scope. Closing one scope leaves sibling/root sources live, while
 replacement, uninstall, and FinalExit wait for every exact unregister acknowledgement.
 
-This is still not a complete third-party product path: dependency authoring, any narrower scoped
-context justified by the remaining products, typed migration authoring, the final
+Focused dependency authoring now exposes required and optional graph edges through the inert
+builder, including `Any`, `Exact`, `AtLeast`, and caret-compatible version requirements. Each
+declaration validates nil, self, and duplicate targets against a candidate manifest before
+mutation; failure preserves the builder and previously declared slots. Canonical dependency order
+and target/mode/requirement all feed the existing graph fingerprint and atomic transaction
+validation, while raw manifests and dependency descriptors remain outside the facade.
+
+This is still not a complete third-party product path: any narrower scoped context justified by
+the remaining products, typed migration authoring, the final
 application-spec controller acquisition, and Test/native/web startup adapters remain open.
 
 View and View-nested Component authoring now observe typed ExtensionPoints through the exact
@@ -622,7 +629,9 @@ both child-session maps and the factory registry. Focused public Resource, Task,
 declarations now spell the two selectors without exposing them directly: typed recipes create exact
 child-owned values, Tasks, or Subscriptions while raw scope, factory, Task ticket, source permits,
 dispatcher, executor, and owner authority remain hidden. Any narrowly justified scoped context,
-dependency authoring, and typed migration authoring remain open. Future matching scopes
+and typed migration authoring remain open. Focused required/optional dependency declarations now
+reuse the existing future-graph topology, version, cycle, and teardown validation without exposing
+the raw manifest or querying the live graph during builder construction. Future matching scopes
 now stay `Opening` until the full graph-ordered factory cohort succeeds; clean author rejection
 aborts the unpublished scope and permits exact stable-key reuse, while panic or uncertain cleanup
 enters recovery. Ordinary and UI-managed scope close share one Application-owned move-only claim
@@ -754,8 +763,10 @@ into the U14a/U14b owners.
    typed per-scope Resource, Task, and Subscription declarations are also landed, including exact
    child retention, all-before-submit/activate cohort staging, clean unpublished rollback,
    replacement/uninstall, FinalExit acknowledgement, and prepare-before-claim Workspace detach.
-   Next add dependency authoring, typed
-   migration, and only the narrow scoped context those products require. After those gates,
+   Focused required/optional dependency authoring is also landed, including canonical versioned
+   graph identity, value-level rejection without builder poisoning, and atomic missing/version
+   validation. Next add typed migration and only the narrow scoped context those products require.
+   After those gates,
    add the public heterogeneous application/root specification before connecting the real
    scheduler, renderer, Test, native, or web adapters. Do not build a second lifecycle in those
    adapters.

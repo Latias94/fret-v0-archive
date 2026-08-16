@@ -42,9 +42,16 @@ impl ExtensionVersion {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum ExtensionVersionReq {
+    /// Accept any installed version.
     Any,
+    /// Accept only this exact version.
     Exact(ExtensionVersion),
+    /// Accept this version or a later version.
     AtLeast(ExtensionVersion),
+    /// Apply caret-compatible semantics.
+    ///
+    /// Versions at `1.2.3` stay within major version `1`; versions at `0.2.3` stay within minor
+    /// version `0.2`; and versions at `0.0.3` match only `0.0.3`.
     Compatible(ExtensionVersion),
 }
 
@@ -273,6 +280,17 @@ impl ExtensionManifest {
     ) {
         contributions.sort_by_key(|contribution| contribution.local_key());
         self.contributions = contributions;
+    }
+
+    pub(crate) fn declare_dependency(
+        &mut self,
+        dependency: ExtensionDependency,
+    ) -> Result<(), ExtensionManifestError> {
+        let mut candidate = self.clone();
+        candidate.dependencies.push(dependency);
+        candidate.validate()?;
+        *self = candidate;
+        Ok(())
     }
 
     pub(crate) fn validate(&mut self) -> Result<(), ExtensionManifestError> {
