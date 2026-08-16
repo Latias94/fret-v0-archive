@@ -4,7 +4,7 @@ use std::rc::Rc;
 mod support;
 
 use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
-use fret_runtime::resource::ResourceMigrationError;
+use fret_runtime::resource::{ResourceError, ResourceMigrationError};
 use fret_runtime::{
     Application, Extension, ExtensionError, ExtensionId, ExtensionManifest, ExtensionRegistrar,
     ExtensionReplacementPolicy, ExtensionRestartReason, ExtensionScopeTarget, ExtensionVersion,
@@ -278,7 +278,7 @@ fn successful_replacement_closes_v1_then_publishes_v2_once() {
 }
 
 #[test]
-fn replacement_can_redeclare_an_exclusively_departing_resource_id() {
+fn replacement_rejects_schema_incompatible_reuse_of_a_departing_resource_id() {
     let mut app = Application::new();
     let scope = app.app_scope();
     let v1 = finish(manifest(0), |registrar| {
@@ -292,6 +292,8 @@ fn replacement_can_redeclare_an_exclusively_departing_resource_id() {
             .unwrap();
     });
     let _ = app.install_extension(v1).unwrap();
+    let before = app.extension_graph_fingerprint();
+    let revision = app.extension_graph_revision();
 
     let v2 = finish(manifest(1), |registrar| {
         registrar
@@ -303,14 +305,23 @@ fn replacement_can_redeclare_an_exclusively_departing_resource_id() {
             )
             .unwrap();
     });
-    let _ = support::replace(&mut app, v2).unwrap();
+    let rejected = support::replace(&mut app, v2).unwrap_err();
 
     assert_eq!(
-        app.read_resource(scope, COUNTER_V2, |counter| counter.0.clone())
-            .unwrap(),
-        "two"
+        rejected.reason(),
+        &ExtensionError::Resource(ResourceError::DeclarationConflict {
+            resource: COUNTER.id(),
+        })
     );
-    assert!(app.read_resource(scope, COUNTER, |_| ()).is_err());
+    assert_eq!(rejected.into_extensions().len(), 1);
+    assert_eq!(app.extension_graph_fingerprint(), before);
+    assert_eq!(app.extension_graph_revision(), revision);
+    assert_eq!(
+        app.read_resource(scope, COUNTER, |counter| counter.0),
+        Ok(1)
+    );
+    assert!(app.user_dispatch_open());
+    assert_eq!(app.extension_restart_reason(), None);
 }
 
 #[test]

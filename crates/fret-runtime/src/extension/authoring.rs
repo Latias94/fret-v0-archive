@@ -12,7 +12,10 @@ use crate::application::{Application, PanicPayload};
 use crate::census::TransferableCodeCarrier;
 use crate::handler::HandlerCategory;
 use crate::owner::CodeOrigin;
-use crate::resource::{Resource, ResourceError, ResourceProviderAuthority};
+use crate::resource::{
+    Resource, ResourceError, ResourceId, ResourceProviderAuthority, ResourceRetention,
+    ResourceSchema, ResourceScopes,
+};
 use crate::subscription::source::Source;
 use crate::task::TaskCancellation;
 
@@ -35,6 +38,48 @@ pub enum HandlerSlot {}
 
 /// Internal capability marker for one repeatable per-scope factory declaration.
 pub(crate) enum ScopeFactorySlot {}
+
+/// Capability marker for one typed Resource produced for every matching scope generation.
+pub struct ScopeResourceSlot<T>(PhantomData<fn() -> T>);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ScopeResourceAuthoringDescriptor {
+    id: ResourceId,
+    diagnostic_name: &'static str,
+    schema: ResourceSchema,
+    scopes: ResourceScopes,
+    retention: ResourceRetention,
+    provider: ResourceProviderAuthority,
+}
+
+impl ScopeResourceAuthoringDescriptor {
+    const fn from_resource<T>(resource: Resource<T>) -> Self {
+        Self {
+            id: resource.id(),
+            diagnostic_name: resource.diagnostic_name(),
+            schema: resource.schema(),
+            scopes: resource.scopes(),
+            retention: resource.retention(),
+            provider: resource.provider_authority(),
+        }
+    }
+
+    const fn resource<T>(self) -> Resource<T> {
+        let resource = Resource::new(
+            self.id,
+            self.diagnostic_name,
+            self.schema,
+            self.scopes,
+            self.retention,
+        );
+        match self.provider {
+            ResourceProviderAuthority::Runtime => resource,
+            ResourceProviderAuthority::Extension(extension) => {
+                resource.provided_by_extension(extension)
+            }
+        }
+    }
+}
 
 /// A move-only declaration receipt bound to one exact Extension builder.
 ///
@@ -207,7 +252,7 @@ impl<'a> ExtensionSessionCx<'a> {
         self.validate_resource(resource)?;
         let scope = self.app.app_scope();
         self.app
-            .update_resource(scope, resource, |value, _cx| update(value))
+            .update_resource_from_origin(self.origin, scope, resource, |value, _cx| update(value))
             .map_err(ExtensionFailure::resource)
     }
 
@@ -471,6 +516,34 @@ pub mod task {
     }
 }
 
+/// Focused constructors for typed per-scope Resource factories.
+pub mod scoped_resource {
+    /// An inert factory recipe captured by an [`Extension`](super::Extension) builder.
+    ///
+    /// The callback receives no runtime context. It may only produce the value declared by the
+    /// matching `each_workspace_resource` or `each_window_resource` slot. The runtime invokes it
+    /// under exact child-session custody before a future scope becomes visible.
+    pub struct Recipe<F> {
+        pub(super) factory: F,
+    }
+
+    impl<F> std::fmt::Debug for Recipe<F> {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter
+                .debug_struct("ScopedResourceRecipe")
+                .field("factory_type", &std::any::type_name::<F>())
+                .finish_non_exhaustive()
+        }
+    }
+
+    pub fn provide<T, F>(factory: F) -> Recipe<F>
+    where
+        F: FnMut() -> Result<T, super::ExtensionFailure> + 'static,
+    {
+        Recipe { factory }
+    }
+}
+
 /// Focused constructors for Application-targeted, unit-protocol root-session Handlers.
 pub mod handler {
     use crate::handler::HandlerCategory;
@@ -708,6 +781,73 @@ impl DeclaredSlot<SubscriptionSlot> {
                 recipe.callback,
             )),
         }));
+        Ok(())
+    }
+}
+
+impl<T: 'static> DeclaredSlot<ScopeResourceSlot<T>> {
+    /// Bind this declaration to one typed value factory for every matching scope generation.
+    pub fn bind<F>(
+        self,
+        recipe: scoped_resource::Recipe<F>,
+    ) -> Result<(), Box<RejectedActivation<scoped_resource::Recipe<F>>>>
+    where
+        F: FnMut() -> Result<T, ExtensionFailure> + 'static,
+    {
+        let Some(builder) = self.builder.upgrade() else {
+            return Err(Box::new(RejectedActivation::new(
+                ExtensionBuildError::BuilderDropped {
+                    extension: self.extension,
+                },
+                recipe,
+            )));
+        };
+        let mut builder = builder.borrow_mut();
+        if builder.finished {
+            return Err(Box::new(RejectedActivation::new(
+                ExtensionBuildError::BuilderFinished {
+                    extension: self.extension,
+                },
+                recipe,
+            )));
+        }
+        match builder.pending.remove(&self.local_key) {
+            Some(declaration) if declaration == self.declaration => {}
+            Some(declaration) => {
+                builder.pending.insert(self.local_key, declaration);
+                return Err(Box::new(RejectedActivation::new(
+                    ExtensionBuildError::StaleDeclaredSlot {
+                        extension: self.extension,
+                        local_key: self.local_key,
+                    },
+                    recipe,
+                )));
+            }
+            None => {
+                return Err(Box::new(RejectedActivation::new(
+                    ExtensionBuildError::StaleDeclaredSlot {
+                        extension: self.extension,
+                        local_key: self.local_key,
+                    },
+                    recipe,
+                )));
+            }
+        }
+        let ManagedCapabilityDeclaration::ScopeResource {
+            descriptor,
+            authoring,
+        } = self.declaration
+        else {
+            unreachable!("a scoped Resource slot carries one exact Resource declaration")
+        };
+        builder
+            .steps
+            .push_back(Box::new(ManagedScopeResourceFactoryStep {
+                local_key: self.local_key,
+                descriptor,
+                resource: authoring.resource(),
+                factory: Some(recipe.factory),
+            }));
         Ok(())
     }
 }
@@ -970,6 +1110,92 @@ impl ExtensionBuilder {
         })
     }
 
+    /// Declare one transient Extension-owned Resource for every Workspace generation.
+    pub fn each_workspace_resource<T: 'static>(
+        &mut self,
+        local_key: LocalContributionKey,
+        resource: Resource<T>,
+    ) -> Result<DeclaredSlot<ScopeResourceSlot<T>>, ExtensionBuildError> {
+        self.scope_resource(local_key, ScopeFactorySelector::EachWorkspace, resource)
+    }
+
+    /// Declare one transient Extension-owned Resource for every Window generation.
+    pub fn each_window_resource<T: 'static>(
+        &mut self,
+        local_key: LocalContributionKey,
+        resource: Resource<T>,
+    ) -> Result<DeclaredSlot<ScopeResourceSlot<T>>, ExtensionBuildError> {
+        self.scope_resource(local_key, ScopeFactorySelector::EachWindow, resource)
+    }
+
+    fn scope_resource<T: 'static>(
+        &mut self,
+        local_key: LocalContributionKey,
+        selector: ScopeFactorySelector,
+        resource: Resource<T>,
+    ) -> Result<DeclaredSlot<ScopeResourceSlot<T>>, ExtensionBuildError> {
+        resource
+            .validate()
+            .map_err(|error| ExtensionBuildError::InvalidContribution {
+                extension: self.extension,
+                local_key,
+                message: error.to_string().into(),
+            })?;
+        resource
+            .validate_provider_authority(ResourceProviderAuthority::Extension(self.extension))
+            .map_err(|error| ExtensionBuildError::InvalidContribution {
+                extension: self.extension,
+                local_key,
+                message: error.to_string().into(),
+            })?;
+        if resource.retention() != ResourceRetention::Transient {
+            return Err(ExtensionBuildError::InvalidContribution {
+                extension: self.extension,
+                local_key,
+                message: "per-scope Resource factories currently require transient retention"
+                    .into(),
+            });
+        }
+        if !resource.scopes().allows(selector.scope_kind()) {
+            return Err(ExtensionBuildError::InvalidContribution {
+                extension: self.extension,
+                local_key,
+                message: format!(
+                    "Resource {:?} does not allow {:?} scope providers",
+                    resource.id(),
+                    selector.scope_kind()
+                )
+                .into(),
+            });
+        }
+        let descriptor = super::ScopeFactoryDescriptor::resource(selector, resource);
+        let authoring = ScopeResourceAuthoringDescriptor::from_resource(resource);
+        let registrar = self
+            .registrar
+            .as_mut()
+            .ok_or(ExtensionBuildError::BuilderFinished {
+                extension: self.extension,
+            })?;
+        registrar
+            .declare_scope_factory(local_key, descriptor.clone())
+            .map_err(|error| ExtensionBuildError::stage(self.extension, local_key, error))?;
+        let declaration = ManagedCapabilityDeclaration::ScopeResource {
+            descriptor,
+            authoring,
+        };
+        self.activation
+            .borrow_mut()
+            .pending
+            .insert(local_key, declaration.clone());
+        Ok(DeclaredSlot {
+            extension: self.extension,
+            local_key,
+            declaration,
+            builder: Rc::downgrade(&self.activation),
+            _kind: PhantomData,
+        })
+    }
+
     pub fn handler(
         &mut self,
         local_key: LocalContributionKey,
@@ -988,7 +1214,7 @@ impl ExtensionBuilder {
         self.activation
             .borrow_mut()
             .pending
-            .insert(local_key, declaration);
+            .insert(local_key, declaration.clone());
         Ok(DeclaredSlot {
             extension: self.extension,
             local_key,
@@ -1014,13 +1240,13 @@ impl ExtensionBuilder {
                 extension: self.extension,
             })?;
         registrar
-            .declare_scope_factory(local_key, selector)
+            .declare_scope_factory(local_key, super::ScopeFactoryDescriptor::new(selector))
             .map_err(|error| ExtensionBuildError::stage(self.extension, local_key, error))?;
         let declaration = ManagedCapabilityDeclaration::ScopeFactory(selector);
         self.activation
             .borrow_mut()
             .pending
-            .insert(local_key, declaration);
+            .insert(local_key, declaration.clone());
         Ok(DeclaredSlot {
             extension: self.extension,
             local_key,
@@ -1086,7 +1312,7 @@ struct BuilderActivationState {
     finished: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum ManagedCapabilityDeclaration {
     Handler(HandlerCategory),
     Task,
@@ -1096,6 +1322,10 @@ enum ManagedCapabilityDeclaration {
         reason = "U8a focused scope-factory authoring is wired after the private registry substrate"
     )]
     ScopeFactory(ScopeFactorySelector),
+    ScopeResource {
+        descriptor: super::ScopeFactoryDescriptor,
+        authoring: ScopeResourceAuthoringDescriptor,
+    },
 }
 
 impl BuilderActivationState {
@@ -1122,6 +1352,13 @@ pub(crate) struct ManagedActivationProgram {
     steps: VecDeque<Box<dyn ManagedActivationStep>>,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct ScopeResourceFactoryPreflight {
+    pub(crate) local_key: LocalContributionKey,
+    pub(crate) descriptor: super::ScopeFactoryDescriptor,
+    pub(crate) type_id: std::any::TypeId,
+}
+
 impl ManagedActivationProgram {
     pub(crate) fn extension(&self) -> ExtensionId {
         self.extension
@@ -1129,6 +1366,13 @@ impl ManagedActivationProgram {
 
     pub(crate) fn step_count(&self) -> usize {
         self.steps.len()
+    }
+
+    pub(crate) fn scope_resource_preflights(&self) -> Vec<ScopeResourceFactoryPreflight> {
+        self.steps
+            .iter()
+            .filter_map(|step| step.scope_resource_preflight())
+            .collect()
     }
 
     pub(crate) fn run(
@@ -1170,6 +1414,10 @@ trait ManagedActivationStep {
         origin: CodeOrigin,
         cx: &mut ExtensionActivationCx<'_>,
     ) -> Result<(), ExtensionActivationError>;
+
+    fn scope_resource_preflight(&self) -> Option<ScopeResourceFactoryPreflight> {
+        None
+    }
 }
 
 struct ManagedSubscriptionStep<S, C> {
@@ -1197,6 +1445,13 @@ struct ManagedHandlerStep<C> {
 struct ManagedScopeFactoryStep<F> {
     local_key: LocalContributionKey,
     selector: ScopeFactorySelector,
+    factory: Option<F>,
+}
+
+struct ManagedScopeResourceFactoryStep<T, F> {
+    local_key: LocalContributionKey,
+    descriptor: super::ScopeFactoryDescriptor,
+    resource: Resource<T>,
     factory: Option<F>,
 }
 
@@ -1428,12 +1683,59 @@ where
     ) -> Result<(), ExtensionActivationError> {
         let slot =
             ActivationSlot::<ScopeFactorySlot>::new(extension, self.local_key, revision, origin);
-        let prepared = cx.prepare_scope_factory_slot(slot, self.selector)?;
+        let prepared = cx.prepare_scope_factory_slot(
+            slot,
+            super::ScopeFactoryDescriptor::new(self.selector),
+            None,
+        )?;
         let factory = self
             .factory
             .take()
             .expect("a managed scope factory transfers once");
         cx.start_prepared_scope_factory_slot(prepared, ManagedScopeFactory::new(factory))
+    }
+}
+
+impl<T, F> ManagedActivationStep for ManagedScopeResourceFactoryStep<T, F>
+where
+    T: 'static,
+    F: FnMut() -> Result<T, ExtensionFailure> + 'static,
+{
+    fn activate(
+        &mut self,
+        extension: ExtensionId,
+        revision: u64,
+        origin: CodeOrigin,
+        cx: &mut ExtensionActivationCx<'_>,
+    ) -> Result<(), ExtensionActivationError> {
+        let slot =
+            ActivationSlot::<ScopeFactorySlot>::new(extension, self.local_key, revision, origin);
+        let prepared = cx.prepare_scope_factory_slot(
+            slot,
+            self.descriptor.clone(),
+            Some(std::any::TypeId::of::<T>()),
+        )?;
+        let resource = self.resource;
+        let mut factory = self
+            .factory
+            .take()
+            .expect("a managed scoped Resource factory transfers once");
+        cx.start_prepared_scope_factory_slot(
+            prepared,
+            ManagedScopeFactory::new(move |cx| {
+                let value = factory()?;
+                cx.provide_resource(resource, value);
+                Ok(())
+            }),
+        )
+    }
+
+    fn scope_resource_preflight(&self) -> Option<ScopeResourceFactoryPreflight> {
+        Some(ScopeResourceFactoryPreflight {
+            local_key: self.local_key,
+            descriptor: self.descriptor.clone(),
+            type_id: std::any::TypeId::of::<T>(),
+        })
     }
 }
 
@@ -1447,6 +1749,13 @@ impl StagedManagedActivationProgram {
         match self {
             Self::Unadmitted(program) => program.step_count(),
             Self::Admitted(carrier) => carrier.value_ref().step_count(),
+        }
+    }
+
+    pub(crate) fn scope_resource_preflights(&self) -> Vec<ScopeResourceFactoryPreflight> {
+        match self {
+            Self::Unadmitted(program) => program.scope_resource_preflights(),
+            Self::Admitted(carrier) => carrier.value_ref().scope_resource_preflights(),
         }
     }
 }
@@ -1469,7 +1778,7 @@ mod tests {
         DispatchPriority, Dispatcher, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
         FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
     };
-    use crate::extension::ExtensionRestartReason;
+    use crate::extension::{ExtensionError, ExtensionRestartReason};
     use crate::subscription::source::{
         ByteChannelSource, SourceActivation, SourceActivationError, SourceActivationReceipt,
         SourceCodec, SourceDecodeError, SourceDriverKind, SourceKindId, byte_channel,
@@ -1760,6 +2069,17 @@ mod tests {
         }
     }
 
+    struct ScopedDropValue {
+        value: u64,
+        drops: Rc<Cell<usize>>,
+    }
+
+    impl Drop for ScopedDropValue {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+        }
+    }
+
     fn managed_task_counts(app: &Application) -> (usize, usize) {
         let state = app
             .try_lifecycle_runtime_shutdown_state(
@@ -2036,6 +2356,925 @@ mod tests {
         assert_ne!(
             fingerprint(ScopeFactorySelector::EachWorkspace, 1),
             fingerprint(ScopeFactorySelector::EachWindow, 1)
+        );
+    }
+
+    #[test]
+    fn scoped_resource_descriptor_changes_the_graph_fingerprint_but_factory_capture_does_not() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0103);
+        let local_key = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0104);
+        let fingerprint = |resource_id: ResourceId, window: bool, captured: u64| {
+            let scopes = if window {
+                ResourceScopes::WINDOW
+            } else {
+                ResourceScopes::WORKSPACE
+            };
+            let resource = Resource::<u64>::transient(resource_id, "scoped fingerprint", scopes)
+                .provided_by_extension(extension);
+            let mut builder = Extension::builder(
+                extension,
+                "managed-scoped-resource-fingerprint",
+                ExtensionVersion::new(1, 0, 0),
+            )
+            .unwrap();
+            let slot = if window {
+                builder.each_window_resource(local_key, resource).unwrap()
+            } else {
+                builder
+                    .each_workspace_resource(local_key, resource)
+                    .unwrap()
+            };
+            slot.bind(scoped_resource::provide(move || Ok(captured)))
+                .unwrap();
+            let mut app = Application::new();
+            let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+            app.extension_graph_fingerprint()
+        };
+        let first = ResourceId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0105);
+        let second = ResourceId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0106);
+
+        assert_eq!(fingerprint(first, false, 1), fingerprint(first, false, 2));
+        assert_ne!(fingerprint(first, false, 1), fingerprint(second, false, 1));
+        assert_ne!(fingerprint(first, false, 1), fingerprint(first, true, 1));
+    }
+
+    #[test]
+    fn scoped_resource_builder_rejects_invalid_provider_retention_and_scope() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_010c);
+        let other = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_010d);
+        let wrong_provider =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_010e);
+        let snapshot = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_010f);
+        let wrong_scope =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0110);
+        let mut builder = Extension::builder(
+            extension,
+            "invalid-managed-scoped-resources",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+
+        let error = builder
+            .each_workspace_resource(
+                wrong_provider,
+                Resource::<u64>::transient(
+                    ResourceId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0111),
+                    "wrong scoped Resource provider",
+                    ResourceScopes::WORKSPACE,
+                )
+                .provided_by_extension(other),
+            )
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            ExtensionBuildError::InvalidContribution {
+                extension: failed_extension,
+                local_key,
+                ..
+            } if failed_extension == extension && local_key == wrong_provider
+        ));
+
+        let error = builder
+            .each_workspace_resource(
+                snapshot,
+                Resource::<u64>::snapshot_bytes(
+                    ResourceId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0112),
+                    "snapshot scoped Resource",
+                    1,
+                    ResourceScopes::WORKSPACE,
+                )
+                .provided_by_extension(extension),
+            )
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            ExtensionBuildError::InvalidContribution {
+                extension: failed_extension,
+                local_key,
+                ref message,
+            } if failed_extension == extension
+                && local_key == snapshot
+                && message.contains("transient retention")
+        ));
+
+        let error = builder
+            .each_window_resource(
+                wrong_scope,
+                Resource::<u64>::transient(
+                    ResourceId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0113),
+                    "wrong scoped Resource kind",
+                    ResourceScopes::APP,
+                )
+                .provided_by_extension(extension),
+            )
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            ExtensionBuildError::InvalidContribution {
+                extension: failed_extension,
+                local_key,
+                ref message,
+            } if failed_extension == extension
+                && local_key == wrong_scope
+                && message.contains("does not allow")
+        ));
+    }
+
+    #[test]
+    fn scoped_resource_conflicts_reject_before_any_matching_scope_exists() {
+        let first = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0114);
+        let second = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0115);
+        let resource_id = ResourceId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0116);
+        let build = |extension: ExtensionId, local_key: u128, value: u64| {
+            let resource = Resource::<u64>::transient(
+                resource_id,
+                "exclusive future Workspace Resource",
+                ResourceScopes::WORKSPACE,
+            )
+            .provided_by_extension(extension);
+            let mut builder = Extension::builder(
+                extension,
+                "conflicting-managed-scoped-resource",
+                ExtensionVersion::new(1, 0, 0),
+            )
+            .unwrap();
+            builder
+                .each_workspace_resource(LocalContributionKey::from_u128(local_key), resource)
+                .unwrap()
+                .bind(scoped_resource::provide(move || Ok(value)))
+                .unwrap();
+            builder.finish().unwrap()
+        };
+
+        let mut batch_app = Application::new();
+        let rejected = batch_app
+            .install_extensions(vec![build(first, 0x1140, 1), build(second, 0x1150, 2)])
+            .unwrap_err();
+        assert!(matches!(
+            rejected.reason(),
+            ExtensionError::ScopeFactoryResourceConflict { kind, resource }
+                if *kind == crate::resource::ScopeKind::Workspace && *resource == resource_id
+        ));
+        assert_eq!(rejected.extensions().len(), 2);
+        assert_eq!(batch_app.extension_graph_revision(), 0);
+        assert_eq!(batch_app.extension_restart_reason(), None);
+
+        let mut live_app = Application::new();
+        let _ = live_app.install_extension(build(first, 0x1160, 1)).unwrap();
+        let revision = live_app.extension_graph_revision();
+        let rejected = live_app
+            .install_extension(build(second, 0x1170, 2))
+            .unwrap_err();
+        assert!(matches!(
+            rejected.reason(),
+            ExtensionError::ScopeFactoryResourceConflict { kind, resource }
+                if *kind == crate::resource::ScopeKind::Workspace && *resource == resource_id
+        ));
+        assert_eq!(rejected.extensions().len(), 1);
+        assert_eq!(live_app.extension_graph_revision(), revision);
+        assert!(live_app.user_dispatch_open());
+        assert_eq!(live_app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn scoped_and_ordinary_resource_declarations_conflict_before_any_scope_exists() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0183);
+        let resource_id = ResourceId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0184);
+        let ordinary_key =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0185);
+        let factory_key =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0186);
+        let mut builder = Extension::builder(
+            extension,
+            "conflicting-ordinary-and-scoped-resource",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .provide_app_resource(
+                ordinary_key,
+                Resource::<u64>::transient(resource_id, "ordinary App state", ResourceScopes::APP)
+                    .provided_by_extension(extension),
+                1,
+            )
+            .unwrap();
+        builder
+            .each_workspace_resource(
+                factory_key,
+                Resource::<u64>::transient(
+                    resource_id,
+                    "scoped Workspace state",
+                    ResourceScopes::WORKSPACE,
+                )
+                .provided_by_extension(extension),
+            )
+            .unwrap()
+            .bind(scoped_resource::provide(|| Ok(2)))
+            .unwrap();
+
+        let mut batch_app = Application::new();
+        let rejected = batch_app
+            .install_extension(builder.finish().unwrap())
+            .unwrap_err();
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::Resource(ResourceError::DeclarationConflict {
+                resource: resource_id,
+            })
+        );
+        assert_eq!(batch_app.extension_graph_revision(), 0);
+        assert!(batch_app.user_dispatch_open());
+        assert_eq!(batch_app.extension_restart_reason(), None);
+
+        let scoped_extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0187);
+        let mut scoped_builder = Extension::builder(
+            scoped_extension,
+            "live-zero-scope-resource-factory",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        scoped_builder
+            .each_workspace_resource(
+                LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0188),
+                Resource::<u64>::transient(
+                    resource_id,
+                    "live scoped Workspace state",
+                    ResourceScopes::WORKSPACE,
+                )
+                .provided_by_extension(scoped_extension),
+            )
+            .unwrap()
+            .bind(scoped_resource::provide(|| Ok(3)))
+            .unwrap();
+        let mut live_app = Application::new();
+        let _ = live_app
+            .install_extension(scoped_builder.finish().unwrap())
+            .unwrap();
+        let revision = live_app.extension_graph_revision();
+
+        let ordinary_extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0189);
+        let mut ordinary_builder = Extension::builder(
+            ordinary_extension,
+            "late-conflicting-ordinary-resource",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        ordinary_builder
+            .provide_app_resource(
+                LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_018a),
+                Resource::<u64>::transient(
+                    resource_id,
+                    "late ordinary App state",
+                    ResourceScopes::APP,
+                )
+                .provided_by_extension(ordinary_extension),
+                4,
+            )
+            .unwrap();
+        let rejected = live_app
+            .install_extension(ordinary_builder.finish().unwrap())
+            .unwrap_err();
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::Resource(ResourceError::DeclarationConflict {
+                resource: resource_id,
+            })
+        );
+        assert_eq!(live_app.extension_graph_revision(), revision);
+        assert!(live_app.user_dispatch_open());
+        assert_eq!(live_app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn matching_scoped_resource_can_shadow_an_app_resource_for_future_scopes() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_018b);
+        let resource = Resource::<u64>::transient(
+            ResourceId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_018c),
+            "shared App and Workspace state",
+            ResourceScopes::new(true, true, false),
+        )
+        .provided_by_extension(extension);
+        let mut builder = Extension::builder(
+            extension,
+            "matching-ordinary-and-scoped-resource",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .provide_app_resource(
+                LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_018d),
+                resource,
+                7,
+            )
+            .unwrap();
+        builder
+            .each_workspace_resource(
+                LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_018e),
+                resource,
+            )
+            .unwrap()
+            .bind(scoped_resource::provide(|| Ok(11)))
+            .unwrap();
+
+        let mut app = Application::new();
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+        assert_eq!(
+            app.read_resource(app.app_scope(), resource, |value| *value),
+            Ok(7)
+        );
+
+        let workspace = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_018f),
+                "future matching Workspace",
+            )
+            .unwrap();
+        assert_eq!(
+            app.read_resource(workspace, resource, |value| *value),
+            Ok(11)
+        );
+        assert!(app.user_dispatch_open());
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn scoped_resources_install_for_the_complete_current_scope_cohort() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0107);
+        let workspace_factory =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0108);
+        let window_factory =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0109);
+        let workspace_resource = Resource::<u64>::transient(
+            ResourceId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_010a),
+            "current Workspace state",
+            ResourceScopes::WORKSPACE,
+        )
+        .provided_by_extension(extension);
+        let window_resource = Resource::<u64>::transient(
+            ResourceId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_010b),
+            "current Window state",
+            ResourceScopes::WINDOW,
+        )
+        .provided_by_extension(extension);
+        let mut app = Application::new();
+        let workspace_low = app
+            .create_workspace_scope(crate::resource::ScopeKey::from_u128(0x1070), "low")
+            .unwrap();
+        let workspace_high = app
+            .create_workspace_scope(crate::resource::ScopeKey::from_u128(0x1080), "high")
+            .unwrap();
+        let window_low = app
+            .create_window_scope(
+                crate::resource::ScopeKey::from_u128(0x1090),
+                "low window",
+                Some(workspace_low),
+            )
+            .unwrap();
+        let window_high = app
+            .create_window_scope(
+                crate::resource::ScopeKey::from_u128(0x10a0),
+                "high window",
+                Some(workspace_high),
+            )
+            .unwrap();
+        let workspace_sequence = Rc::new(Cell::new(0));
+        let window_sequence = Rc::new(Cell::new(10));
+        let workspace_values = Rc::clone(&workspace_sequence);
+        let window_values = Rc::clone(&window_sequence);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-current-scoped-resources",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_resource(workspace_factory, workspace_resource)
+            .unwrap()
+            .bind(scoped_resource::provide(move || {
+                let next = workspace_values.get() + 1;
+                workspace_values.set(next);
+                Ok(next)
+            }))
+            .unwrap();
+        builder
+            .each_window_resource(window_factory, window_resource)
+            .unwrap()
+            .bind(scoped_resource::provide(move || {
+                let next = window_values.get() + 1;
+                window_values.set(next);
+                Ok(next)
+            }))
+            .unwrap();
+
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+
+        assert_eq!(
+            app.read_resource(workspace_low, workspace_resource, |value| *value),
+            Ok(1)
+        );
+        assert_eq!(
+            app.read_resource(workspace_high, workspace_resource, |value| *value),
+            Ok(2)
+        );
+        assert_eq!(
+            app.read_resource(window_low, window_resource, |value| *value),
+            Ok(11)
+        );
+        assert_eq!(
+            app.read_resource(window_high, window_resource, |value| *value),
+            Ok(12)
+        );
+        assert_eq!(app.take_resource_changes().len(), 4);
+        for scope in [workspace_low, workspace_high, window_low, window_high] {
+            let child = app
+                .runtime()
+                .extensions
+                .borrow()
+                .child_session_owners_for_scope(scope)
+                .unwrap()[0];
+            let origin = app.owner_origin(child).unwrap();
+            assert_eq!(app.census().count(origin, CodeCarrierKind::TypedState), 1);
+        }
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn scoped_resource_mutation_preserves_exact_execution_origin() {
+        let provider = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0177);
+        let foreign = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0178);
+        let app_resource_key =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0179);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_017a);
+        let app_resource = Resource::<u64>::transient(
+            ResourceId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_017b),
+            "provider root state",
+            ResourceScopes::APP,
+        )
+        .provided_by_extension(provider);
+        let scoped_resource = Resource::<u64>::transient(
+            ResourceId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_017c),
+            "provider child state",
+            ResourceScopes::WORKSPACE,
+        )
+        .provided_by_extension(provider);
+        let mut app = Application::new();
+        let first = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x1770),
+                "first provider Workspace",
+            )
+            .unwrap();
+        let second = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x1780),
+                "second provider Workspace",
+            )
+            .unwrap();
+        let mut provider_builder = Extension::builder(
+            provider,
+            "scoped-resource-mutation-provider",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        provider_builder
+            .provide_app_resource(app_resource_key, app_resource, 1)
+            .unwrap();
+        provider_builder
+            .each_workspace_resource(factory, scoped_resource)
+            .unwrap()
+            .bind(scoped_resource::provide(|| Ok(10)))
+            .unwrap();
+        let _ = app
+            .install_extension(provider_builder.finish().unwrap())
+            .unwrap();
+        let foreign_extension = Extension::builder(
+            foreign,
+            "foreign-resource-mutator",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap()
+        .finish()
+        .unwrap();
+        let _ = app.install_extension(foreign_extension).unwrap();
+
+        let (provider_origin, foreign_origin, first_child_origin, second_child_origin) = {
+            let ledger = app.runtime().extensions.borrow();
+            let provider_origin = app.owner_origin(ledger.owner(provider).unwrap()).unwrap();
+            let foreign_origin = app.owner_origin(ledger.owner(foreign).unwrap()).unwrap();
+            let first_child = ledger.child_session_owners_for_scope(first).unwrap()[0];
+            let second_child = ledger.child_session_owners_for_scope(second).unwrap()[0];
+            (
+                provider_origin,
+                foreign_origin,
+                app.owner_origin(first_child).unwrap(),
+                app.owner_origin(second_child).unwrap(),
+            )
+        };
+
+        let direct_callback_ran = Rc::new(Cell::new(false));
+        let callback_probe = Rc::clone(&direct_callback_ran);
+        let direct_result = app.update_resource(first, scoped_resource, move |_, _cx| {
+            callback_probe.set(true);
+        });
+        assert!(matches!(
+            direct_result,
+            Err(ResourceError::ProviderAuthorityMismatch {
+                resource,
+                expected: ResourceProviderAuthority::Extension(expected),
+                actual: ResourceProviderAuthority::Runtime,
+            }) if resource == scoped_resource.id() && expected == provider
+        ));
+        assert!(!direct_callback_ran.get());
+
+        app.update_resource_from_origin(
+            provider_origin,
+            app.app_scope(),
+            app_resource,
+            |root, cx| {
+                *root += 1;
+                cx.update_resource(first, scoped_resource, |child, _cx| *child += 1)
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            app.read_resource(first, scoped_resource, |value| *value),
+            Ok(11)
+        );
+
+        let entity = app.new_entity(()).unwrap();
+        let foreign_result = app
+            .update_entity_by_id_from_origin(
+                entity.id(),
+                foreign_origin,
+                first,
+                "foreign scoped Resource mutation",
+                |_: &mut (), cx| {
+                    cx.update_resource(scoped_resource, |_| {
+                        panic!("a foreign mutation callback must not execute")
+                    })
+                },
+            )
+            .unwrap();
+        assert!(matches!(
+            foreign_result,
+            Err(ResourceError::ProviderAuthorityMismatch {
+                resource,
+                expected: ResourceProviderAuthority::Extension(expected),
+                actual: ResourceProviderAuthority::Extension(actual),
+            }) if resource == scoped_resource.id() && expected == provider && actual == foreign
+        ));
+
+        let sibling_result = app.update_resource_from_origin(
+            first_child_origin,
+            second,
+            scoped_resource,
+            |_, _cx| panic!("a sibling child mutation callback must not execute"),
+        );
+        assert!(matches!(
+            sibling_result,
+            Err(ResourceError::MutationExecutionOriginMismatch {
+                resource,
+                provider: owner,
+                execution,
+            }) if resource == scoped_resource.id()
+                && owner == second_child_origin.owner()
+                && execution == first_child_origin.owner()
+        ));
+        assert_eq!(
+            app.read_resource(second, scoped_resource, |value| *value),
+            Ok(10)
+        );
+        assert_eq!(
+            app.census()
+                .count(foreign_origin, CodeCarrierKind::ActiveExecution),
+            0
+        );
+
+        let mut uninstall = app.begin_uninstall_extension(foreign).unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut uninstall),
+            Poll::Ready(Ok(_))
+        ));
+        assert_eq!(
+            app.read_resource(first, scoped_resource, |value| *value),
+            Ok(11)
+        );
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn scoped_resource_replacement_requires_one_stable_contract() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_017d);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_017e);
+        let resource_id = ResourceId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_017f);
+        let scopes = ResourceScopes::new(false, true, true);
+        let build =
+            |version: u16, selector: ScopeFactorySelector, schema_version: u32, captured: u64| {
+                let resource = Resource::<u64>::new(
+                    resource_id,
+                    "stable scoped replacement state",
+                    crate::resource::ResourceSchema::new(
+                        "stable scoped replacement state",
+                        schema_version,
+                    ),
+                    scopes,
+                    ResourceRetention::Transient,
+                )
+                .provided_by_extension(extension);
+                let mut builder = Extension::builder(
+                    extension,
+                    "stable-scoped-resource-replacement",
+                    ExtensionVersion::new(1, version, 0),
+                )
+                .unwrap();
+                if version > 0 {
+                    builder
+                        .replacement_policy(ExtensionBuilderReplacementPolicy::Reset)
+                        .unwrap();
+                }
+                let slot = match selector {
+                    ScopeFactorySelector::EachWorkspace => {
+                        builder.each_workspace_resource(factory, resource).unwrap()
+                    }
+                    ScopeFactorySelector::EachWindow => {
+                        builder.each_window_resource(factory, resource).unwrap()
+                    }
+                };
+                slot.bind(scoped_resource::provide(move || Ok(captured)))
+                    .unwrap();
+                builder.finish().unwrap()
+            };
+
+        let mut app = Application::new();
+        let _ = app
+            .install_extension(build(0, ScopeFactorySelector::EachWorkspace, 1, 1))
+            .unwrap();
+        let revision = app.extension_graph_revision();
+        let fingerprint = app.extension_graph_fingerprint();
+
+        for incompatible in [
+            build(1, ScopeFactorySelector::EachWorkspace, 2, 2),
+            build(1, ScopeFactorySelector::EachWindow, 1, 2),
+        ] {
+            let rejected = app.begin_replace_extension(incompatible).unwrap_err();
+            assert_eq!(
+                rejected.reason(),
+                &ExtensionError::Resource(ResourceError::DeclarationConflict {
+                    resource: resource_id,
+                })
+            );
+            assert_eq!(rejected.into_extensions().len(), 1);
+            assert_eq!(app.extension_graph_revision(), revision);
+            assert_eq!(app.extension_graph_fingerprint(), fingerprint);
+            assert!(app.user_dispatch_open());
+            assert_eq!(app.extension_restart_reason(), None);
+        }
+
+        let mut replacement = app
+            .begin_replace_extension(build(1, ScopeFactorySelector::EachWorkspace, 1, 99))
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut replacement),
+            Poll::Ready(Ok(_))
+        ));
+        assert_eq!(app.extension_graph_revision(), revision + 1);
+        assert!(app.user_dispatch_open());
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn scoped_resource_replacement_and_uninstall_retire_exact_child_values() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0180);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0181);
+        let resource = Resource::<ScopedDropValue>::transient(
+            ResourceId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0182),
+            "replaceable Workspace state",
+            ResourceScopes::WORKSPACE,
+        )
+        .provided_by_extension(extension);
+        let build = |version: u16, start: u64, drops: Rc<Cell<usize>>| {
+            let sequence = Rc::new(Cell::new(start));
+            let values = Rc::clone(&sequence);
+            let mut builder = Extension::builder(
+                extension,
+                "replaceable-scoped-resource",
+                ExtensionVersion::new(1, version, 0),
+            )
+            .unwrap();
+            builder
+                .replacement_policy(ExtensionBuilderReplacementPolicy::Reset)
+                .unwrap();
+            builder
+                .each_workspace_resource(factory, resource)
+                .unwrap()
+                .bind(scoped_resource::provide(move || {
+                    let value = values.get() + 1;
+                    values.set(value);
+                    Ok(ScopedDropValue {
+                        value,
+                        drops: Rc::clone(&drops),
+                    })
+                }))
+                .unwrap();
+            builder.finish().unwrap()
+        };
+        let first_drops = Rc::new(Cell::new(0));
+        let second_drops = Rc::new(Cell::new(0));
+        let mut app = Application::new();
+        let first = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x1800),
+                "first replaceable Workspace",
+            )
+            .unwrap();
+        let second = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x1810),
+                "second replaceable Workspace",
+            )
+            .unwrap();
+        let _ = app
+            .install_extension(build(0, 10, Rc::clone(&first_drops)))
+            .unwrap();
+        app.take_resource_changes();
+
+        let mut replacement = app
+            .begin_replace_extension(build(1, 20, Rc::clone(&second_drops)))
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut replacement),
+            Poll::Ready(Ok(_))
+        ));
+
+        assert_eq!(first_drops.get(), 2);
+        assert_eq!(second_drops.get(), 0);
+        assert_eq!(
+            app.read_resource(first, resource, |value| value.value),
+            Ok(21)
+        );
+        assert_eq!(
+            app.read_resource(second, resource, |value| value.value),
+            Ok(22)
+        );
+        assert_eq!(app.take_resource_changes().len(), 4);
+        assert_eq!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .lifecycle_shutdown_state()
+                .child_sessions,
+            2
+        );
+
+        let mut uninstall = app.begin_uninstall_extension(extension).unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut uninstall),
+            Poll::Ready(Ok(_))
+        ));
+        assert_eq!(second_drops.get(), 2);
+        assert!(matches!(
+            app.read_resource(first, resource, |_| ()),
+            Err(ResourceError::Missing { .. })
+        ));
+        assert!(matches!(
+            app.read_resource(second, resource, |_| ()),
+            Err(ResourceError::Missing { .. })
+        ));
+        assert_eq!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .lifecycle_shutdown_state()
+                .child_sessions,
+            0
+        );
+        assert_eq!(
+            app.scope_kind(first),
+            Ok(crate::resource::ScopeKind::Workspace)
+        );
+        assert_eq!(
+            app.scope_kind(second),
+            Ok(crate::resource::ScopeKind::Workspace)
+        );
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn current_scoped_resource_schedules_a_previously_missing_window_interest() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0171);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0172);
+        let resource = Resource::<u64>::transient(
+            ResourceId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0173),
+            "late current Window Resource",
+            ResourceScopes::WINDOW,
+        )
+        .provided_by_extension(extension);
+        let mut app = Application::new();
+        let window = app
+            .create_window_scope(
+                crate::resource::ScopeKey::from_u128(0x1710),
+                "Window observing a missing scoped Resource",
+                None,
+            )
+            .unwrap();
+        let entity = app.new_entity(()).unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let initial = app.begin_window_publication(&authority, window).unwrap();
+        let placement = app.create_view_placement(&initial, entity.id()).unwrap();
+        let attempt = app.begin_view_render(&initial, placement).unwrap();
+        let prepared = app
+            .prepare_window_publication(&authority, initial, vec![attempt.seal()])
+            .unwrap();
+        // SAFETY: this runtime-only test retains no sibling UI product.
+        drop(unsafe { prepared.publish_code_free_for_test() });
+
+        let replacement = app.begin_window_publication(&authority, window).unwrap();
+        let mut attempt = app.begin_view_render(&replacement, placement).unwrap();
+        assert!(attempt.read_resource(resource, |value| *value).is_err());
+        drop(attempt);
+        drop(replacement);
+        assert!(app.take_invalidated_view_placements().is_empty());
+
+        let mut builder = Extension::builder(
+            extension,
+            "managed-current-missing-resource",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_window_resource(factory, resource)
+            .unwrap()
+            .bind(scoped_resource::provide(|| Ok(17)))
+            .unwrap();
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+
+        let invalidated = app.take_invalidated_view_placements();
+        assert_eq!(invalidated.len(), 1);
+        assert_eq!(invalidated[0].window_scope(), window);
+        assert_eq!(invalidated[0].placement_id(), placement);
+        assert_eq!(app.read_resource(window, resource, |value| *value), Ok(17));
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn published_future_scope_recovery_finishes_forward_instead_of_rolling_back() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0174);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0175);
+        let resource = Resource::<u64>::transient(
+            ResourceId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0176),
+            "published future Workspace Resource",
+            ResourceScopes::WORKSPACE,
+        )
+        .provided_by_extension(extension);
+        let key = crate::resource::ScopeKey::from_u128(0x1740);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-published-future-resource",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_resource(factory, resource)
+            .unwrap()
+            .bind(scoped_resource::provide(|| Ok(23)))
+            .unwrap();
+        let mut app = Application::new();
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+        let runtime = Rc::clone(app.runtime());
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _dependencies = runtime.resource_dependencies.borrow_mut();
+            let _ = app.create_workspace_scope(key, "published future Workspace");
+        }));
+        assert!(panic.is_err());
+        let scope = app
+            .pending_future_scope_open()
+            .expect("the published scope remains durably pending after invalidation panics");
+        assert_eq!(
+            app.scope_kind(scope),
+            Ok(crate::resource::ScopeKind::Workspace)
+        );
+        assert!(
+            runtime
+                .resources
+                .borrow()
+                .resolve(&[scope], resource)
+                .unwrap()
+                .is_some()
+        );
+
+        app.settle_pending_future_scope_open().unwrap();
+
+        assert_eq!(app.pending_future_scope_open(), None);
+        assert_eq!(
+            app.scope_kind(scope),
+            Ok(crate::resource::ScopeKind::Workspace)
+        );
+        assert_eq!(app.take_resource_changes().len(), 1);
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ScopeFactoryCohortUnavailable { scope })
         );
     }
 
@@ -2482,6 +3721,119 @@ mod tests {
                 .child_sessions,
             1
         );
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn future_scoped_resource_rollback_suppresses_changes_and_preserves_exact_retry() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0143);
+        let resource_factory =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0144);
+        let rejecting_factory =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0145);
+        let resource = Resource::<ScopedDropValue>::transient(
+            ResourceId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0146),
+            "future Workspace state",
+            ResourceScopes::WORKSPACE,
+        )
+        .provided_by_extension(extension);
+        let key = crate::resource::ScopeKey::from_u128(0x1430);
+        let drops = Rc::new(Cell::new(0));
+        let factory_drops = Rc::clone(&drops);
+        let sequence = Rc::new(Cell::new(0));
+        let factory_sequence = Rc::clone(&sequence);
+        let fail_next = Rc::new(Cell::new(true));
+        let fail_by_factory = Rc::clone(&fail_next);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-future-scoped-resource-rollback",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_resource(resource_factory, resource)
+            .unwrap()
+            .bind(scoped_resource::provide(move || {
+                let next = factory_sequence.get() + 1;
+                factory_sequence.set(next);
+                Ok(ScopedDropValue {
+                    value: next,
+                    drops: Rc::clone(&factory_drops),
+                })
+            }))
+            .unwrap();
+        builder
+            .scope_factory(rejecting_factory, ScopeFactorySelector::EachWorkspace)
+            .unwrap()
+            .bind(move |_| {
+                if fail_by_factory.replace(false) {
+                    Err(ExtensionFailure::new(
+                        "future-scope-rejected-after-resource",
+                        "the later factory rejected the provisional scope",
+                    ))
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap();
+
+        let mut app = Application::new();
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+        assert!(app.take_resource_changes().is_empty());
+        let rejected_scope = match app
+            .create_workspace_scope(key, "rejected scoped Resource")
+            .unwrap_err()
+        {
+            crate::resource::ScopeError::ExtensionFactoryRejected { scope, .. } => scope,
+            other => panic!("unexpected scoped Resource rejection: {other:?}"),
+        };
+
+        assert_eq!(drops.get(), 1);
+        assert!(app.take_resource_changes().is_empty());
+        assert!(matches!(
+            app.scope_kind(rejected_scope),
+            Err(crate::resource::ScopeError::Stale { scope }) if scope == rejected_scope
+        ));
+        assert_eq!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .lifecycle_shutdown_state()
+                .child_sessions,
+            0
+        );
+
+        let retried = app
+            .create_workspace_scope(key, "retried scoped Resource")
+            .unwrap();
+        assert_ne!(retried, rejected_scope);
+        assert_eq!(
+            app.read_resource(retried, resource, |value| value.value),
+            Ok(2)
+        );
+        assert_eq!(app.take_resource_changes().len(), 1);
+        let resource_origins = app
+            .runtime()
+            .extensions
+            .borrow()
+            .child_session_owners_for_scope(retried)
+            .unwrap()
+            .into_iter()
+            .map(|owner| app.owner_origin(owner).unwrap())
+            .filter(|origin| app.census().count(*origin, CodeCarrierKind::TypedState) != 0)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            resource_origins
+                .iter()
+                .map(|origin| app.census().count(*origin, CodeCarrierKind::TypedState))
+                .collect::<Vec<_>>(),
+            [1]
+        );
+
+        app.close_workspace_scope(retried, crate::resource::WorkspaceClosePolicy::CloseWindows)
+            .unwrap();
+        assert_eq!(drops.get(), 2);
+        assert_eq!(app.take_resource_changes().len(), 1);
         assert_eq!(app.extension_restart_reason(), None);
     }
 

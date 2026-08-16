@@ -208,23 +208,36 @@ remains low-level until exact codec and route declarations exist. Runtime-owned 
 also prevents an unexpected install/replace preflight panic or uncertain cleanup from exposing or
 dropping uncounted author values after transfer. Authenticated deadline/shutdown teardown removes
 every carrier before destroying the settled code-free Extension shells. The exact child-session
-kernel and the private per-scope factory substrate are landed. Code-free `EachWorkspace` and
-`EachWindow` selectors now participate in the committed graph fingerprint, while each callback
-moves once into a counted root-owned `FnMut` registry. Initial activation enumerates every current
-matching Open scope in factory-local-key then stable `ScopeKey` order, keeps the root pending until
-the entire cohort is active, and treats an empty current cohort as complete. A current-scope author
-failure remains the exact returned error while runtime recovery owns the committed disposition;
-FinalExit retires the partial child cohort and the persistent factory carrier. Future matching
-scopes remain `Opening` while the complete active factory cohort is prepared and invoked; only an
-all-success cohort publishes the scope and activates every exact child session. Clean author
-rejection aborts the unpublished scope and allows the stable key to be reused, while panic or
-uncertain cleanup enters recovery without publishing the scope. Ordinary and UI-managed scope
-close now retain one runtime-owned move-only child-close cohort across `Pending`, exclude competing
-Extension transactions, and consume each exact generation only after owner retirement; Window
-detach closes only the Workspace child and preserves the Window child. This is still not a complete
-third-party product path: the selector/builder vocabulary is private, and dependency authoring,
-exact child managed-work/scoped context, typed migration authoring, and Test/native/web startup
-adapters remain open.
+kernel and per-scope factory substrate are landed. Code-free `EachWorkspace` and `EachWindow`
+selectors participate in the committed graph fingerprint, while each callback moves once into a
+counted root-owned `FnMut` registry. Initial activation enumerates every current matching Open scope
+in factory-local-key then stable `ScopeKey` order, keeps the root pending until the entire cohort is
+active, and treats an empty current cohort as complete. A current-scope author failure remains the
+exact returned error while runtime recovery owns the committed disposition; FinalExit retires the
+partial child cohort and the persistent factory carrier. Future matching scopes remain `Opening`
+while the complete active factory cohort is prepared and invoked; only an all-success cohort
+publishes the scope and activates every exact child session. Clean author rejection aborts the
+unpublished scope and allows the stable key to be reused, while panic or uncertain cleanup enters
+recovery without publishing the scope. Ordinary and UI-managed scope close retain one
+runtime-owned move-only child-close cohort across `Pending`, exclude competing Extension
+transactions, and consume each exact generation only after owner retirement; Window detach closes
+only the Workspace child and preserves the Window child.
+
+The focused facade now exposes the first typed per-scope product through
+`ExtensionBuilder::{each_workspace_resource, each_window_resource}`, move-only
+`ScopeResourceSlot<T>`, and `scoped_resource::provide`. The committed descriptor remains code-free;
+the callback and captured value stay in the counted factory carrier. Current and future instances
+install the Resource under the exact child origin, and future instances remain unannounced until
+the scope publication commits. Announcement then emits the Resource change and invalidates exact
+missing/observed dependencies. Resource mutation preserves the caller's execution origin
+independently of the provider child, so unrelated or sibling Extension code cannot place its
+closure/drop glue into that provider carrier. Transaction preflight compares ordinary and scoped
+declarations even when no matching scope exists, and replacement requires one stable
+descriptor/type/selector/target contract before destructive close. Replacement, uninstall, scope
+close, and FinalExit retire the exact child values and factory carriers. This is still not a
+complete third-party product path: dependency authoring, exact child Task/Subscription recipes and
+their narrow scoped context, typed migration authoring, the final application-spec controller
+acquisition, and Test/native/web startup adapters remain open.
 
 View and View-nested Component authoring now observe typed ExtensionPoints through the exact
 placement scope. Resolution is Window -> attached Workspace -> App; known-empty visibility is a

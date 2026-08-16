@@ -21,8 +21,7 @@ use super::{
     ContributionMode, ExtensionContributionDeclaration, ExtensionContributionKind,
     ExtensionManifest, ExtensionManifestError, ExtensionPoint, ExtensionPointCardinality,
     ExtensionPointDescriptor, ExtensionPointError, ExtensionScopeTarget, LocalContributionKey,
-    ManagedActivationProgram, ScopeFactoryDescriptor, ScopeFactorySelector,
-    StagedManagedActivationProgram,
+    ManagedActivationProgram, ScopeFactoryDescriptor, StagedManagedActivationProgram,
 };
 
 /// A frozen Extension is an inert manifest plus staged data. It has no live Application handle.
@@ -71,6 +70,15 @@ impl Extension {
             "one Extension generation has at most one managed activation program"
         );
         self.managed_activation = Some(StagedManagedActivationProgram::Unadmitted(program));
+    }
+
+    pub(crate) fn scope_resource_factory_preflights(
+        &self,
+    ) -> Vec<super::authoring::ScopeResourceFactoryPreflight> {
+        self.managed_activation
+            .as_ref()
+            .map(StagedManagedActivationProgram::scope_resource_preflights)
+            .unwrap_or_default()
     }
 
     pub(crate) fn take_unadmitted_managed_activation(
@@ -530,14 +538,14 @@ impl ExtensionRegistrar {
     pub(crate) fn declare_scope_factory(
         &mut self,
         local_key: LocalContributionKey,
-        selector: ScopeFactorySelector,
+        descriptor: ScopeFactoryDescriptor,
     ) -> Result<(), ExtensionStageError> {
         self.validate_local_key(local_key)?;
         self.local_keys.insert(local_key);
         self.contributions.push(StagedContribution::Capability(
             CapabilityContribution::ScopeFactory {
                 local_key,
-                descriptor: ScopeFactoryDescriptor::new(selector),
+                descriptor,
             },
         ));
         Ok(())
@@ -904,7 +912,7 @@ pub(crate) struct PointContribution {
     pub(crate) payload: Arc<[u8]>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum CapabilityContribution {
     Handler {
         local_key: LocalContributionKey,
@@ -927,16 +935,16 @@ pub(crate) enum CapabilityContribution {
 }
 
 impl CapabilityContribution {
-    pub(crate) const fn local_key(self) -> LocalContributionKey {
+    pub(crate) const fn local_key(&self) -> LocalContributionKey {
         match self {
             Self::Handler { local_key, .. }
             | Self::Task { local_key }
             | Self::Subscription { local_key }
-            | Self::ScopeFactory { local_key, .. } => local_key,
+            | Self::ScopeFactory { local_key, .. } => *local_key,
         }
     }
 
-    pub(crate) const fn kind(self) -> ExtensionContributionKind {
+    pub(crate) const fn kind(&self) -> ExtensionContributionKind {
         match self {
             Self::Handler { .. } => ExtensionContributionKind::Handler,
             Self::Task { .. } => ExtensionContributionKind::Task,
@@ -945,14 +953,14 @@ impl CapabilityContribution {
         }
     }
 
-    pub(crate) const fn handler_category(self) -> Option<HandlerCategory> {
+    pub(crate) const fn handler_category(&self) -> Option<HandlerCategory> {
         match self {
-            Self::Handler { category, .. } => Some(category),
+            Self::Handler { category, .. } => Some(*category),
             Self::Task { .. } | Self::Subscription { .. } | Self::ScopeFactory { .. } => None,
         }
     }
 
-    pub(crate) const fn scope_factory_descriptor(self) -> Option<ScopeFactoryDescriptor> {
+    pub(crate) const fn scope_factory_descriptor(&self) -> Option<&ScopeFactoryDescriptor> {
         match self {
             Self::ScopeFactory { descriptor, .. } => Some(descriptor),
             Self::Handler { .. } | Self::Task { .. } | Self::Subscription { .. } => None,

@@ -6,7 +6,7 @@ use fret::sources::{ByteChannelSender, byte_channel};
 use fret::extension::{
     Controller, ExtensionId, InstallOutcome, LocalContributionKey, Operation, OperationKind,
     PollOutcome, RecoveryRequired, RejectedChange, ReplaceOutcome, ReplacementPolicy,
-    UninstallOutcome, Version, handler, point, subscription, task,
+    UninstallOutcome, Version, handler, point, scoped_resource, subscription, task,
 };
 use fret::resource::{ResourceId, ResourceScopes};
 use fret::{
@@ -133,6 +133,10 @@ const FIXTURE_TASK: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0005);
 const FIXTURE_HANDLER: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0006);
+const FIXTURE_WORKSPACE_RESOURCE_KEY: LocalContributionKey =
+    LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_000a);
+const FIXTURE_WINDOW_RESOURCE_KEY: LocalContributionKey =
+    LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_000b);
 const FIXTURE_POINT_OWNER: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0007);
 const FIXTURE_POINT_ENTRY: LocalContributionKey =
@@ -141,6 +145,18 @@ const FIXTURE_RESOURCE: Resource<String> = Resource::transient(
     ResourceId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0004),
     "facade-managed-resource",
     ResourceScopes::APP,
+)
+.provided_by_extension(FIXTURE_EXTENSION);
+const FIXTURE_WORKSPACE_RESOURCE: Resource<String> = Resource::transient(
+    ResourceId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_000c),
+    "facade-managed-workspace-resource",
+    ResourceScopes::WORKSPACE,
+)
+.provided_by_extension(FIXTURE_EXTENSION);
+const FIXTURE_WINDOW_RESOURCE: Resource<usize> = Resource::transient(
+    ResourceId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_000d),
+    "facade-managed-window-resource",
+    ResourceScopes::WINDOW,
 )
 .provided_by_extension(FIXTURE_EXTENSION);
 const FIXTURE_POINT: ExtensionPoint<String> = ExtensionPoint::new(
@@ -166,6 +182,16 @@ pub fn managed_extension_definition(
     builder
         .provide_app_resource(FIXTURE_RESOURCE_KEY, FIXTURE_RESOURCE, "ready".to_owned())
         .expect("the facade fixture Resource names the exact Extension provider");
+    builder
+        .each_workspace_resource(FIXTURE_WORKSPACE_RESOURCE_KEY, FIXTURE_WORKSPACE_RESOURCE)
+        .expect("the facade fixture declares one fresh Resource per Workspace")
+        .bind(scoped_resource::provide(|| Ok("workspace".to_owned())))
+        .expect("the Workspace Resource recipe belongs to its declared slot");
+    builder
+        .each_window_resource(FIXTURE_WINDOW_RESOURCE_KEY, FIXTURE_WINDOW_RESOURCE)
+        .expect("the facade fixture declares one fresh Resource per Window")
+        .bind(scoped_resource::provide(|| Ok(0)))
+        .expect("the Window Resource recipe belongs to its declared slot");
     builder
         .extension_point(FIXTURE_POINT_OWNER, FIXTURE_POINT)
         .expect("the facade fixture declares one typed ExtensionPoint");

@@ -21,10 +21,11 @@ use crate::application::{
 use crate::census::{CodeCarrierKind, CodeLease, TransferableCodeCarrier};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind};
 use crate::resource::{
-    CapturingResourceMigrationBatch, ErasedResourceInsert, ErasedResourceMigrationCodec,
-    ResourceError, ResourceMigrationBatchBinding, ResourceMigrationError,
-    ResourceMigrationSourcePlan, ResourceMigrationTarget, ResourceProviderAuthority,
-    ResourceRetention, ResourceSchemaSnapshot, ScopeId, SealedResourceMigrationBatch,
+    CapturingResourceMigrationBatch, ErasedResourceDeclaration, ErasedResourceInsert,
+    ErasedResourceMigrationCodec, OwnedResourceDescriptor, ResourceError,
+    ResourceMigrationBatchBinding, ResourceMigrationError, ResourceMigrationSourcePlan,
+    ResourceMigrationTarget, ResourceProviderAuthority, ResourceRetention, ResourceSchemaSnapshot,
+    ScopeId, SealedResourceMigrationBatch,
 };
 use crate::restart::{RuntimeEntryError, RuntimeRestartReason};
 use crate::task::dispose_panic_payload;
@@ -49,7 +50,7 @@ use super::{
     ExtensionKeymapEntry, ExtensionMenuEntry, ExtensionMigrationFailurePhase, ExtensionPoint,
     ExtensionPointCardinality, ExtensionPointEntry, ExtensionPointError, ExtensionPointId,
     ExtensionReplacementPolicy, ExtensionRestartReason, ManagedActivationProgram,
-    RejectedExtensions,
+    RejectedExtensions, ScopeFactorySelector,
 };
 
 const DEFAULT_EXTENSION_TRANSACTION_TIMEOUT: Duration = Duration::from_secs(1);
@@ -65,6 +66,64 @@ struct PreparedResourceMigration {
     source_owner: OwnerId,
     base_revision: u64,
     routes: Vec<PreparedResourceMigrationRoute>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ReplacementResourceContract {
+    descriptor: OwnedResourceDescriptor,
+    type_id: TypeId,
+    exact_targets: HashSet<super::ExtensionScopeTarget>,
+    selectors: HashSet<ScopeFactorySelector>,
+}
+
+impl ReplacementResourceContract {
+    fn new(descriptor: OwnedResourceDescriptor, type_id: TypeId) -> Self {
+        Self {
+            descriptor,
+            type_id,
+            exact_targets: HashSet::new(),
+            selectors: HashSet::new(),
+        }
+    }
+
+    fn validate_declaration(
+        &self,
+        descriptor: &OwnedResourceDescriptor,
+        type_id: TypeId,
+    ) -> Result<(), ResourceError> {
+        if self.descriptor == *descriptor && self.type_id == type_id {
+            Ok(())
+        } else {
+            Err(ResourceError::DeclarationConflict {
+                resource: descriptor.id,
+            })
+        }
+    }
+}
+
+fn add_replacement_resource_contract(
+    contracts: &mut HashMap<crate::resource::ResourceId, ReplacementResourceContract>,
+    descriptor: &OwnedResourceDescriptor,
+    type_id: TypeId,
+    exact_target: Option<super::ExtensionScopeTarget>,
+    selector: Option<ScopeFactorySelector>,
+) -> Result<(), ResourceError> {
+    let contract = match contracts.entry(descriptor.id) {
+        std::collections::hash_map::Entry::Occupied(entry) => {
+            entry.get().validate_declaration(descriptor, type_id)?;
+            entry.into_mut()
+        }
+        std::collections::hash_map::Entry::Vacant(entry) => entry.insert(
+            ReplacementResourceContract::new(descriptor.clone(), type_id),
+        ),
+    };
+    if let Some(target) = exact_target {
+        contract.exact_targets.insert(target);
+    }
+    if let Some(selector) = selector {
+        contract.selectors.insert(selector);
+    }
+    Ok(())
 }
 
 struct SealedResourceMigration {
@@ -1586,10 +1645,18 @@ impl Application {
             ExtensionReplacementPolicy::Reset => {}
             ExtensionReplacementPolicy::Migrate => {}
         }
+        let incoming_record = ExtensionRecord::from_extension(&extension[0]);
+        if let Err(reason) = self.validate_replacement_resource_contracts(
+            id,
+            current_owner,
+            &current_record,
+            &extension[0],
+            replacement_policy,
+        ) {
+            return Err(Box::new((reason, extension.into_extension())));
+        }
         let mut snapshot = (*self.runtime().extensions.borrow().live.snapshot).clone();
-        snapshot
-            .extensions
-            .insert(id, ExtensionRecord::from_extension(&extension[0]));
+        snapshot.extensions.insert(id, incoming_record);
         let mut prepared = self
             .finish_preparation(
                 snapshot,
@@ -1619,6 +1686,115 @@ impl Application {
             }
         }
         Ok(prepared)
+    }
+
+    fn validate_replacement_resource_contracts(
+        &self,
+        extension: ExtensionId,
+        current_owner: OwnerId,
+        current: &ExtensionRecord,
+        incoming: &Extension,
+        policy: ExtensionReplacementPolicy,
+    ) -> Result<(), ExtensionError> {
+        let mut current_contracts = HashMap::new();
+        {
+            let resources = self.runtime().resources.borrow();
+            for resource in &current.resources {
+                let Some((live_descriptor, type_id)) =
+                    resources.declaration_contract(resource.descriptor.id)
+                else {
+                    return Err(ResourceError::DeclarationConflict {
+                        resource: resource.descriptor.id,
+                    }
+                    .into());
+                };
+                if live_descriptor != &resource.descriptor {
+                    return Err(ResourceError::DeclarationConflict {
+                        resource: resource.descriptor.id,
+                    }
+                    .into());
+                }
+                add_replacement_resource_contract(
+                    &mut current_contracts,
+                    &resource.descriptor,
+                    type_id,
+                    Some(resource.target),
+                    None,
+                )?;
+            }
+        }
+
+        let current_origin = self.owner_origin(current_owner)?;
+        let current_factories = self
+            .runtime()
+            .extensions
+            .borrow()
+            .active_scope_factories(extension, current_origin)?;
+        for factory in current_factories {
+            let Some(descriptor) = factory.descriptor.resource_output() else {
+                continue;
+            };
+            let Some(type_id) = factory.id.output_type() else {
+                return Err(ExtensionError::ScopeFactoryDescriptorMismatch {
+                    extension,
+                    local_key: factory.local_key,
+                });
+            };
+            add_replacement_resource_contract(
+                &mut current_contracts,
+                descriptor,
+                type_id,
+                None,
+                Some(factory.selector()),
+            )?;
+        }
+
+        let mut incoming_contracts = HashMap::new();
+        for contribution in &incoming.contributions {
+            let StagedContribution::Resource(resource) = contribution else {
+                continue;
+            };
+            add_replacement_resource_contract(
+                &mut incoming_contracts,
+                &resource.descriptor,
+                resource.type_id,
+                Some(resource.target),
+                None,
+            )?;
+        }
+        for preflight in incoming.scope_resource_factory_preflights() {
+            let Some(descriptor) = preflight.descriptor.resource_output() else {
+                return Err(ExtensionError::ScopeFactoryDescriptorMismatch {
+                    extension,
+                    local_key: preflight.local_key,
+                });
+            };
+            add_replacement_resource_contract(
+                &mut incoming_contracts,
+                descriptor,
+                preflight.type_id,
+                None,
+                Some(preflight.descriptor.selector()),
+            )?;
+        }
+
+        for (resource, current) in current_contracts {
+            let Some(incoming) = incoming_contracts.get(&resource) else {
+                continue;
+            };
+            let routes_match = current.exact_targets == incoming.exact_targets
+                && current.selectors == incoming.selectors;
+            let scoped = !current.selectors.is_empty() || !incoming.selectors.is_empty();
+            let declaration_matches =
+                current.descriptor == incoming.descriptor && current.type_id == incoming.type_id;
+            if !routes_match
+                || ((policy != ExtensionReplacementPolicy::Migrate || scoped)
+                    && !declaration_matches)
+            {
+                return Err(ResourceError::DeclarationConflict { resource }.into());
+            }
+        }
+        Ok(())
     }
 
     fn prepare_uninstall(
@@ -1678,10 +1854,16 @@ impl Application {
         window_ui_policy: WindowUiDeparturePolicy,
     ) -> Result<PreparedExtensionTransaction, (ExtensionError, Vec<Extension>)> {
         let current_owners = self.runtime().extensions.borrow().live.owners.clone();
-        let departing_owners: HashSet<_> = departing_ids
+        let departing_roots = departing_ids
             .iter()
             .filter_map(|id| current_owners.get(id).copied().flatten())
-            .collect();
+            .collect::<Vec<_>>();
+        let departing_owners = match self.lifecycle_owner_subtrees_postorder(&departing_roots) {
+            Ok(owners) => owners.into_iter().collect::<HashSet<_>>(),
+            Err(error) => {
+                return Err((ExtensionError::Owner(error), staged.into_extensions()));
+            }
+        };
         let resource_scopes =
             match validate_snapshot(self, &mut snapshot, &staged, &departing_owners) {
                 Ok(resource_scopes) => resource_scopes,
@@ -4254,6 +4436,9 @@ fn validate_staged_resources(
     departing_owners: &HashSet<crate::owner::OwnerId>,
 ) -> Result<BTreeMap<ExtensionContributionIdentity, ScopeId>, ExtensionError> {
     let mut inserts = Vec::new();
+    let mut declarations = Vec::new();
+    let mut scoped_preflights = Vec::new();
+    let mut scoped_bindings = HashSet::new();
     let mut scopes = BTreeMap::new();
     for extension in staged {
         for contribution in &extension.contributions {
@@ -4271,16 +4456,119 @@ fn validate_staged_resources(
                 type_id: resource.type_id,
                 actual_provider: ResourceProviderAuthority::Extension(extension.manifest.id()),
             });
+            declarations.push(ErasedResourceDeclaration {
+                descriptor: &resource.descriptor,
+                type_id: resource.type_id,
+                actual_provider: ResourceProviderAuthority::Extension(extension.manifest.id()),
+            });
             scopes.insert(
                 ExtensionContributionIdentity::new(extension.manifest.id(), resource.local_key),
                 scope,
             );
         }
+        for preflight in extension.scope_resource_factory_preflights() {
+            let declared =
+                extension
+                    .contributions
+                    .iter()
+                    .find_map(|contribution| match contribution {
+                        StagedContribution::Capability(capability)
+                            if capability.local_key() == preflight.local_key =>
+                        {
+                            capability.scope_factory_descriptor()
+                        }
+                        _ => None,
+                    });
+            if declared != Some(&preflight.descriptor) {
+                return Err(ExtensionError::ScopeFactoryDescriptorMismatch {
+                    extension: extension.manifest.id(),
+                    local_key: preflight.local_key,
+                });
+            }
+            scoped_preflights.push((extension.manifest.id(), preflight));
+        }
     }
-    app.runtime()
-        .resources
-        .borrow()
-        .validate_extension_batch(departing_owners, &inserts)?;
+    let live_factories = {
+        let ledger = app.runtime().extensions.borrow();
+        let mut factories = ledger.active_scope_factories_for_kind_excluding_owners(
+            crate::resource::ScopeKind::Workspace,
+            departing_owners,
+        )?;
+        factories.extend(ledger.active_scope_factories_for_kind_excluding_owners(
+            crate::resource::ScopeKind::Window,
+            departing_owners,
+        )?);
+        factories
+    };
+    for factory in &live_factories {
+        let Some(descriptor) = factory.descriptor.resource_output() else {
+            continue;
+        };
+        let Some(type_id) = factory.id.output_type() else {
+            return Err(ExtensionError::ScopeFactoryDescriptorMismatch {
+                extension: factory.extension,
+                local_key: factory.local_key,
+            });
+        };
+        let kind = factory.selector().scope_kind();
+        if !scoped_bindings.insert((kind, descriptor.id)) {
+            return Err(ExtensionError::ScopeFactoryResourceConflict {
+                kind,
+                resource: descriptor.id,
+            });
+        }
+        declarations.push(ErasedResourceDeclaration {
+            descriptor,
+            type_id,
+            actual_provider: ResourceProviderAuthority::Extension(factory.extension),
+        });
+    }
+    for (extension, preflight) in &scoped_preflights {
+        let Some(descriptor) = preflight.descriptor.resource_output() else {
+            return Err(ExtensionError::ScopeFactoryDescriptorMismatch {
+                extension: *extension,
+                local_key: preflight.local_key,
+            });
+        };
+        if descriptor.retention != ResourceRetention::Transient {
+            return Err(ResourceError::SnapshotNotAllowed {
+                resource: descriptor.id,
+            }
+            .into());
+        }
+        let provider = ResourceProviderAuthority::Extension(*extension);
+        let kind = preflight.descriptor.selector().scope_kind();
+        if !scoped_bindings.insert((kind, descriptor.id)) {
+            return Err(ExtensionError::ScopeFactoryResourceConflict {
+                kind,
+                resource: descriptor.id,
+            });
+        }
+        declarations.push(ErasedResourceDeclaration {
+            descriptor,
+            type_id: preflight.type_id,
+            actual_provider: provider,
+        });
+        let current_scopes = app
+            .runtime()
+            .resource_scopes
+            .borrow()
+            .open_scopes_of_kind(kind);
+        inserts.extend(
+            current_scopes
+                .into_iter()
+                .map(|(_, scope)| ErasedResourceInsert {
+                    scope,
+                    kind,
+                    descriptor,
+                    type_id: preflight.type_id,
+                    actual_provider: provider,
+                }),
+        );
+    }
+    let resources = app.runtime().resources.borrow();
+    resources.validate_extension_declarations(departing_owners, &declarations)?;
+    resources.validate_extension_batch(departing_owners, &inserts)?;
     Ok(scopes)
 }
 

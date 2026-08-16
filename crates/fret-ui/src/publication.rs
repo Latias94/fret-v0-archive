@@ -4453,9 +4453,15 @@ mod tests {
 
     fn poison_action_failure_probe(app: &mut Application) -> fret_runtime::resource::ResourceError {
         let panic = catch_unwind(AssertUnwindSafe(|| {
-            let _ = app.update_resource(app.app_scope(), ACTION_FAILURE_PROBE, |_, _| -> () {
-                panic!("poison stateless action Resource probe")
-            });
+            // SAFETY: this owner-crate test deliberately synthesizes a provider-owned callback
+            // panic in order to exercise the later recovery-reporting boundary.
+            let _ = unsafe {
+                app.update_resource_as_provider_unchecked(
+                    app.app_scope(),
+                    ACTION_FAILURE_PROBE,
+                    |_, _| -> () { panic!("poison stateless action Resource probe") },
+                )
+            };
         }));
         assert!(panic.is_err());
         assert_eq!(app.restart_reason(), None);

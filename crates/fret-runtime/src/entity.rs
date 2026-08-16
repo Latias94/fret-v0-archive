@@ -1179,9 +1179,12 @@ impl<T> UpdateCx<'_, T> {
         resource: Resource<U>,
         update: impl FnOnce(&mut U) -> R,
     ) -> Result<R, ResourceError> {
-        let result = self
-            .app
-            .update_resource(self.scope, resource, |value, _| update(value));
+        let result = self.app.update_resource_from_origin(
+            self.execution_origin,
+            self.scope,
+            resource,
+            |value, _| update(value),
+        );
         self.report_resource_result(result)
     }
 }

@@ -168,8 +168,8 @@ pub use extension::{
     ExtensionPointOrdering, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason,
     ExtensionScopeTarget, ExtensionSessionCx, ExtensionStageError, ExtensionTransaction,
     ExtensionVersion, ExtensionVersionReq, HandlerSlot, LocalContributionKey, RejectedActivation,
-    RejectedExtensionResource, RejectedExtensions, RejectedResourceContribution, SubscriptionSlot,
-    TaskSlot,
+    RejectedExtensionResource, RejectedExtensions, RejectedResourceContribution, ScopeResourceSlot,
+    SubscriptionSlot, TaskSlot,
 };
 pub use font_bootstrap::{
     FontCatalogUpdate, FontFamilyDefaultsPolicy, apply_font_catalog_update,

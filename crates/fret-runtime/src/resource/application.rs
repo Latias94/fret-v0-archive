@@ -793,6 +793,44 @@ impl Application {
         resource: Resource<T>,
         update: impl FnOnce(&mut T, &mut crate::resource::ResourceUpdateCx<'_>) -> R,
     ) -> Result<R, ResourceError> {
+        self.update_resource_from_origin(self.runtime().root_origin(), scope, resource, update)
+    }
+
+    /// Invoke a Resource mutation as code owned by the Resource's exact provider.
+    ///
+    /// This is an owner-crate escape hatch for low-level recovery tests. Ordinary authoring must
+    /// use an admitted context so the runtime can derive the actual execution origin.
+    ///
+    /// # Safety
+    ///
+    /// The callback, its captures, and all destructor code that can run during the call must belong
+    /// to the Resource provider's current admitted code epoch. Calling this with unrelated code can
+    /// falsely attribute execution and poison the wrong owner.
+    #[doc(hidden)]
+    pub unsafe fn update_resource_as_provider_unchecked<T: 'static, R>(
+        &mut self,
+        scope: ScopeId,
+        resource: Resource<T>,
+        update: impl FnOnce(&mut T, &mut crate::resource::ResourceUpdateCx<'_>) -> R,
+    ) -> Result<R, ResourceError> {
+        self.require_user_dispatch_open()?;
+        let slot = self
+            .resolve_resource_slot(scope, resource)?
+            .ok_or(ResourceError::Missing {
+                resource: resource.id(),
+                scope,
+            })?;
+        let provider_origin = self.validate_resource_slot_origin(slot)?;
+        self.update_resource_from_origin(provider_origin, scope, resource, update)
+    }
+
+    pub(crate) fn update_resource_from_origin<T: 'static, R>(
+        &mut self,
+        execution_origin: CodeOrigin,
+        scope: ScopeId,
+        resource: Resource<T>,
+        update: impl FnOnce(&mut T, &mut crate::resource::ResourceUpdateCx<'_>) -> R,
+    ) -> Result<R, ResourceError> {
         self.require_user_dispatch_open()?;
         let slot = self
             .resolve_resource_slot(scope, resource)?
@@ -801,29 +839,37 @@ impl Application {
                 scope,
             })?;
         let (mut taken, active) =
-            self.take_resource_for_access(slot, resource, "Resource update")?;
-        let origin = taken.origin;
+            self.take_resource_for_access(slot, resource, execution_origin, "Resource update")?;
+        let provider_origin = taken.origin;
         let runtime = Rc::clone(self.runtime());
         let reap_deferral = runtime.defer_owner_reaping();
         let result = catch_unwind(AssertUnwindSafe(|| {
-            let mut cx = crate::resource::ResourceUpdateCx::new(self);
+            let mut cx = crate::resource::ResourceUpdateCx::new(self, execution_origin);
             update(taken.value.as_mut(), &mut cx)
         }));
         match result {
             Ok(value) => {
-                let origin_status = self.validate_origin(origin).map_err(ResourceError::from);
-                let disposition = if origin_status.is_ok() {
+                let provider_status =
+                    self.validate_resource_provider_origin(provider_origin, resource);
+                let execution_status = self
+                    .validate_origin(execution_origin)
+                    .map_err(ResourceError::from);
+                let disposition = if provider_status.is_ok() && execution_status.is_ok() {
                     ResourceRestoreDisposition::Changed
                 } else {
                     ResourceRestoreDisposition::Poisoned
                 };
                 finish_resource_access(&runtime, taken, disposition, active, reap_deferral, None)?;
-                origin_status?;
+                provider_status?;
+                execution_status?;
                 runtime.invalidate_resource_dependencies_for_slots([slot]);
                 Ok(value)
             }
             Err(panic) => {
-                runtime.poison_owner(origin.owner());
+                runtime.poison_owner(execution_origin.owner());
+                if provider_origin.owner() != execution_origin.owner() {
+                    runtime.poison_owner(provider_origin.owner());
+                }
                 let _ = finish_resource_access(
                     &runtime,
                     taken,
@@ -1339,16 +1385,79 @@ impl Application {
         &self,
         slot: ResourceSlotId,
         resource: Resource<T>,
+        execution_origin: CodeOrigin,
         label: &'static str,
     ) -> Result<(TakenResource<T>, CodeLease), ResourceError> {
-        self.validate_resource_slot_origin(slot)?;
+        let provider_origin = self.validate_resource_slot_origin(slot)?;
+        self.validate_resource_mutation_execution_origin(
+            provider_origin,
+            execution_origin,
+            resource,
+        )?;
         let taken = self.runtime().resources.borrow_mut().take(slot, resource)?;
         let active = self.runtime().register_static_code(
-            taken.origin,
+            execution_origin,
             CodeCarrierKind::ActiveExecution,
             label,
         );
         Ok((taken, active))
+    }
+
+    fn validate_resource_mutation_execution_origin<T: 'static>(
+        &self,
+        provider_origin: CodeOrigin,
+        execution_origin: CodeOrigin,
+        resource: Resource<T>,
+    ) -> Result<(), ResourceError> {
+        self.validate_resource_provider_origin(provider_origin, resource)?;
+        self.validate_origin(execution_origin)?;
+
+        let (provider_domain, execution_domain, execution_domain_kind, lifetime_domain) = {
+            let runtime = self.runtime();
+            let provider_domain = runtime.lifetime_domain(provider_origin.owner())?;
+            let execution_domain = runtime.lifetime_domain(execution_origin.owner())?;
+            let execution_domain_kind = runtime.owner_kind(execution_domain)?;
+            let lifetime_domain = runtime.most_restrictive_comparable_lifetime_domain(
+                provider_origin.owner(),
+                execution_origin.owner(),
+            )?;
+            (
+                provider_domain,
+                execution_domain,
+                execution_domain_kind,
+                lifetime_domain,
+            )
+        };
+
+        let execution_authority = match execution_domain_kind {
+            OwnerKind::Runtime => ResourceProviderAuthority::Runtime,
+            OwnerKind::Extension => {
+                let extension = self
+                    .runtime()
+                    .extensions
+                    .borrow()
+                    .extension_for_owner(execution_domain)
+                    .ok_or(ResourceError::UnattributedExtensionProvider {
+                        owner: execution_domain,
+                    })?;
+                ResourceProviderAuthority::Extension(extension)
+            }
+            kind => {
+                return Err(ResourceError::InvalidProviderOwner {
+                    owner: execution_domain,
+                    kind,
+                });
+            }
+        };
+        resource.validate_provider_authority(execution_authority)?;
+        if lifetime_domain != Some(provider_domain) {
+            return Err(ResourceError::MutationExecutionOriginMismatch {
+                resource: resource.id(),
+                provider: provider_origin.owner(),
+                execution: execution_origin.owner(),
+            });
+        }
+        Ok(())
     }
 
     fn take_resource_slot_for_access<T: 'static>(

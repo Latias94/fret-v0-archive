@@ -2,6 +2,7 @@ use crate::application::{
     Application, OwnedOwnerReapDeferralGuard, PreparedExtensionSubscription, PreparedExtensionTask,
 };
 use crate::census::{CodeCarrierKind, CodeLease, TransferableCodeCarrier};
+use std::any::TypeId;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 
@@ -19,11 +20,11 @@ use super::ledger::{
     CurrentExtensionChildSessionRequest, ExtensionChildSessionError, OpeningExtensionChildSession,
 };
 use super::{
-    ActivationSlot, ActiveScopeFactory, ExtensionContributionKind, ExtensionError,
-    ExtensionFailure, ExtensionId, ExtensionSessionCx, HandlerSlot, LocalContributionKey,
-    ManagedHandlerRecipe, ManagedScopeFactory, ManagedSubscriptionRecipe, ManagedTaskRecipe,
-    ScopeFactoryId, ScopeFactoryInvocationError, ScopeFactoryMetadata, ScopeFactorySelector,
-    ScopeFactorySlot, SubscriptionSlot, TaskSlot,
+    ActivationSlot, ExtensionContributionKind, ExtensionError, ExtensionFailure, ExtensionId,
+    ExtensionSessionCx, HandlerSlot, LocalContributionKey, ManagedHandlerRecipe,
+    ManagedScopeFactory, ManagedSubscriptionRecipe, ManagedTaskRecipe, ScopeFactoryId,
+    ScopeFactoryInvocationError, ScopeFactoryMetadata, ScopeFactorySlot, SubscriptionSlot,
+    TaskSlot,
 };
 
 /// A capability for activating one exact committed Extension generation.
@@ -180,7 +181,8 @@ pub(crate) struct PreparedExtensionHandler {
 )]
 pub(crate) struct PreparedExtensionScopeFactory {
     local_key: LocalContributionKey,
-    selector: ScopeFactorySelector,
+    descriptor: super::ScopeFactoryDescriptor,
+    output_type: Option<TypeId>,
 }
 
 impl ExtensionActivationCx<'_> {
@@ -224,11 +226,19 @@ impl ExtensionActivationCx<'_> {
     pub(crate) fn prepare_scope_factory_slot(
         &mut self,
         slot: ActivationSlot<ScopeFactorySlot>,
-        selector: ScopeFactorySelector,
+        descriptor: super::ScopeFactoryDescriptor,
+        output_type: Option<TypeId>,
     ) -> Result<PreparedExtensionScopeFactory, ExtensionActivationError> {
         assert_eq!(slot.extension(), self.extension);
         assert_eq!(slot.revision(), self.revision);
         assert_eq!(slot.origin(), self.origin);
+        if descriptor.resource_output().is_some() != output_type.is_some() {
+            return Err(ExtensionError::ScopeFactoryDescriptorMismatch {
+                extension: self.extension,
+                local_key: slot.local_key(),
+            }
+            .into());
+        }
         self.app
             .runtime()
             .extensions
@@ -237,11 +247,12 @@ impl ExtensionActivationCx<'_> {
                 self.extension,
                 self.origin,
                 slot.local_key(),
-                selector,
+                &descriptor,
             )?;
         Ok(PreparedExtensionScopeFactory {
             local_key: slot.local_key(),
-            selector,
+            descriptor,
+            output_type,
         })
     }
 
@@ -265,13 +276,13 @@ impl ExtensionActivationCx<'_> {
         let metadata = ScopeFactoryMetadata {
             extension: self.extension,
             local_key: prepared.local_key,
-            selector: prepared.selector,
+            selector: prepared.descriptor.selector(),
         };
         let slot = runtime
             .scope_factories
             .borrow_mut()
             .insert(factory, origin, metadata, carrier_id);
-        let factory = ScopeFactoryId::new(origin, slot);
+        let factory = ScopeFactoryId::new(origin, slot, prepared.output_type);
         if let Err(error) = runtime
             .extensions
             .borrow_mut()
@@ -322,11 +333,11 @@ impl ExtensionActivationCx<'_> {
         {
             let scopes = self.app.runtime().resource_scopes.borrow();
             for factory in &factories {
-                for (_, scope) in scopes.open_scopes_of_kind(factory.selector.scope_kind()) {
+                for (_, scope) in scopes.open_scopes_of_kind(factory.selector().scope_kind()) {
                     requests.push(CurrentExtensionChildSessionRequest::new(
                         factory.local_key,
                         scope,
-                        factory.selector.scope_kind(),
+                        factory.selector().scope_kind(),
                     ));
                 }
             }
@@ -336,28 +347,44 @@ impl ExtensionActivationCx<'_> {
                 extension: self.extension,
             }
         })?;
+        let mut changed_resources = Vec::new();
         for child in opening {
             let factory = factories
                 .iter()
-                .copied()
                 .find(|factory| factory.local_key == child.factory_local_key())
+                .cloned()
                 .expect("the exact current-scope cohort references one installed factory");
-            self.invoke_scope_factory(factory, child.scope())?;
-            self.activate_child_session(child).map_err(|_| {
-                ExtensionError::ChildSessionActivationFailed {
-                    extension: self.extension,
-                }
+            let invocation = super::scope_factory::OpeningScopeFactoryInvocation::new(
+                factory, child,
+            )
+            .map_err(|_| ExtensionError::ChildSessionActivationFailed {
+                extension: self.extension,
             })?;
+            let resource = invocation
+                .factory()
+                .descriptor
+                .resource_output()
+                .map(|descriptor| descriptor.id);
+            self.invoke_scope_factory(&invocation)?;
+            self.activate_child_session(invocation.into_opening())
+                .map_err(|_| ExtensionError::ChildSessionActivationFailed {
+                    extension: self.extension,
+                })?;
+            changed_resources.extend(resource);
         }
+        self.app
+            .runtime()
+            .invalidate_resource_dependencies_for_resources(changed_resources);
         Ok(())
     }
 
     fn invoke_scope_factory(
         &mut self,
-        factory: ActiveScopeFactory,
-        scope: crate::resource::ScopeId,
+        invocation: &super::scope_factory::OpeningScopeFactoryInvocation,
     ) -> Result<(), ExtensionActivationError> {
-        match self.app.invoke_active_scope_factory(factory, scope) {
+        let factory = invocation.factory();
+        let scope = invocation.scope();
+        match self.app.invoke_active_scope_factory(invocation, true) {
             Ok(()) => Ok(()),
             Err(ScopeFactoryInvocationError::Author { failure, .. }) => {
                 Err(ExtensionActivationError::ScopeFactory {

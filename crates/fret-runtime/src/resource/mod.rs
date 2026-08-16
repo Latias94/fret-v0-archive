@@ -39,8 +39,8 @@ pub use snapshot::{
 };
 pub use store::ResourceSlotId;
 pub(crate) use store::{
-    ErasedResourceInsert, OwnedResourceDescriptor, RemovedResource, ResourceRestoreDisposition,
-    ResourceStore, RestoreResourceError, TakenResource,
+    ErasedResourceDeclaration, ErasedResourceInsert, OwnedResourceDescriptor, RemovedResource,
+    ResourceRestoreDisposition, ResourceStore, RestoreResourceError, TakenResource,
 };
 
 /// Stable schema metadata for one Resource declaration.
@@ -336,6 +336,14 @@ pub enum ResourceError {
     },
     #[error("Resource {resource:?} conflicts with its active-epoch declaration")]
     DeclarationConflict { resource: ResourceId },
+    #[error(
+        "Resource {resource:?} provider owner {provider:?} cannot be mutated from shorter or unrelated execution owner {execution:?}"
+    )]
+    MutationExecutionOriginMismatch {
+        resource: ResourceId,
+        provider: OwnerId,
+        execution: OwnerId,
+    },
     #[error("Resource {resource:?} was requested through a different Rust type in this epoch")]
     TypeMismatch { resource: ResourceId },
     #[error("Resource slot {slot:?} is already being read, updated, or snapshotted")]
@@ -440,11 +448,18 @@ impl<T> std::error::Error for RejectedResource<T> {}
 /// Capabilities available during one checked Resource update.
 pub struct ResourceUpdateCx<'a> {
     app: &'a mut crate::application::Application,
+    execution_origin: CodeOrigin,
 }
 
 impl<'a> ResourceUpdateCx<'a> {
-    pub(crate) fn new(app: &'a mut crate::application::Application) -> Self {
-        Self { app }
+    pub(crate) fn new(
+        app: &'a mut crate::application::Application,
+        execution_origin: CodeOrigin,
+    ) -> Self {
+        Self {
+            app,
+            execution_origin,
+        }
     }
 
     pub fn read_resource<T: 'static, R>(
@@ -471,6 +486,7 @@ impl<'a> ResourceUpdateCx<'a> {
         resource: Resource<T>,
         update: impl FnOnce(&mut T, &mut ResourceUpdateCx<'_>) -> R,
     ) -> Result<R, ResourceError> {
-        self.app.update_resource(scope, resource, update)
+        self.app
+            .update_resource_from_origin(self.execution_origin, scope, resource, update)
     }
 }

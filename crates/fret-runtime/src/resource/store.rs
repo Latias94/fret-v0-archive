@@ -89,6 +89,21 @@ pub(crate) struct ErasedResourceInsert<'a> {
     pub(crate) actual_provider: ResourceProviderAuthority,
 }
 
+pub(crate) struct ErasedResourceDeclaration<'a> {
+    pub(crate) descriptor: &'a OwnedResourceDescriptor,
+    pub(crate) type_id: TypeId,
+    pub(crate) actual_provider: ResourceProviderAuthority,
+}
+
+struct ErasedResourceInsertion {
+    descriptor: OwnedResourceDescriptor,
+    type_id: TypeId,
+    origin: CodeOrigin,
+    value: Box<dyn Any>,
+    carrier: CarrierId,
+    announced: bool,
+}
+
 struct DeclarationRecord {
     descriptor: OwnedResourceDescriptor,
     type_id: TypeId,
@@ -104,6 +119,7 @@ struct StoredResource {
     value: Option<Box<dyn Any>>,
     carrier: CarrierId,
     poisoned: bool,
+    announced: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -126,6 +142,7 @@ pub(crate) struct RemovedResource {
     pub(crate) origin: CodeOrigin,
     pub(crate) value: Box<dyn Any>,
     pub(crate) carrier: CarrierId,
+    pub(crate) announced: bool,
 }
 
 pub(crate) struct RemovedTakenResource {
@@ -238,6 +255,15 @@ impl ResourceStore {
         }
     }
 
+    pub(crate) fn declaration_contract(
+        &self,
+        resource: ResourceId,
+    ) -> Option<(&OwnedResourceDescriptor, TypeId)> {
+        self.declarations
+            .get(&resource)
+            .map(|declaration| (&declaration.descriptor, declaration.type_id))
+    }
+
     pub(crate) fn validate_insert<T: 'static>(
         &self,
         scope: ScopeId,
@@ -332,6 +358,50 @@ impl ResourceStore {
         Ok(())
     }
 
+    pub(crate) fn validate_extension_declarations(
+        &self,
+        departing_owners: &HashSet<OwnerId>,
+        declarations: &[ErasedResourceDeclaration<'_>],
+    ) -> Result<(), ResourceError> {
+        let mut staged: HashMap<ResourceId, (&OwnedResourceDescriptor, TypeId)> = HashMap::new();
+        for declaration in declarations {
+            let descriptor = declaration.descriptor;
+            if descriptor.id.is_nil()
+                || descriptor.diagnostic_name.trim().is_empty()
+                || descriptor.schema_name.trim().is_empty()
+                || descriptor.schema_version == 0
+                || descriptor.scopes.is_empty()
+                || !descriptor.provider.is_valid()
+            {
+                return Err(ResourceError::InvalidDeclaration {
+                    resource: descriptor.id,
+                });
+            }
+            descriptor.validate_provider_authority(declaration.actual_provider)?;
+            if let Some((existing, existing_type)) =
+                staged.insert(descriptor.id, (descriptor, declaration.type_id))
+                && (existing != descriptor || existing_type != declaration.type_id)
+            {
+                return Err(ResourceError::DeclarationConflict {
+                    resource: descriptor.id,
+                });
+            }
+            let live_outside_departing = self.entries.values().any(|entry| {
+                entry.descriptor.id == descriptor.id
+                    && !departing_owners.contains(&entry.origin.owner())
+            });
+            if live_outside_departing
+                && let Some(existing) = self.declarations.get(&descriptor.id)
+                && (existing.descriptor != *descriptor || existing.type_id != declaration.type_id)
+            {
+                return Err(ResourceError::DeclarationConflict {
+                    resource: descriptor.id,
+                });
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn insert<T: 'static>(
         &mut self,
         scope: ScopeId,
@@ -369,6 +439,7 @@ impl ResourceStore {
             value: Some(Box::new(value)),
             carrier,
             poisoned: false,
+            announced: true,
         });
         self.by_binding.insert((scope, resource.id()), slot);
         self.by_scope.entry(scope).or_default().insert(slot);
@@ -390,6 +461,54 @@ impl ResourceStore {
         value: Box<dyn Any>,
         carrier: CarrierId,
     ) -> ResourceSlotId {
+        self.insert_erased_with_announcement(
+            scope,
+            ErasedResourceInsertion {
+                descriptor,
+                type_id,
+                origin,
+                value,
+                carrier,
+                announced: true,
+            },
+        )
+    }
+
+    pub(crate) fn insert_erased_unannounced(
+        &mut self,
+        scope: ScopeId,
+        descriptor: OwnedResourceDescriptor,
+        type_id: TypeId,
+        origin: CodeOrigin,
+        value: Box<dyn Any>,
+        carrier: CarrierId,
+    ) -> ResourceSlotId {
+        self.insert_erased_with_announcement(
+            scope,
+            ErasedResourceInsertion {
+                descriptor,
+                type_id,
+                origin,
+                value,
+                carrier,
+                announced: false,
+            },
+        )
+    }
+
+    fn insert_erased_with_announcement(
+        &mut self,
+        scope: ScopeId,
+        insertion: ErasedResourceInsertion,
+    ) -> ResourceSlotId {
+        let ErasedResourceInsertion {
+            descriptor,
+            type_id,
+            origin,
+            value,
+            carrier,
+            announced,
+        } = insertion;
         self.assert_insert_compatible(scope, &descriptor, type_id);
         match self.declarations.get_mut(&descriptor.id) {
             Some(declaration) if declaration.providers == 0 => {
@@ -419,6 +538,7 @@ impl ResourceStore {
             value: Some(value),
             carrier,
             poisoned: false,
+            announced,
         });
         self.by_binding.insert((scope, resource), slot);
         self.by_scope.entry(scope).or_default().insert(slot);
@@ -427,8 +547,36 @@ impl ResourceStore {
             .or_default()
             .insert(slot);
         let id = ResourceSlotId::new(self.runtime, slot);
-        self.mark_changed(id, resource, scope, 1);
+        if announced {
+            self.mark_changed(id, resource, scope, 1);
+        }
         id
+    }
+
+    pub(crate) fn announce_scope(&mut self, scope: ScopeId) -> Vec<(ResourceSlotId, ResourceId)> {
+        let slots = self
+            .by_scope
+            .get(&scope)
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect::<Vec<_>>();
+        let mut announced = Vec::new();
+        for slot in slots {
+            let id = ResourceSlotId::new(self.runtime, slot);
+            let Some(entry) = self.entries.get_mut(slot) else {
+                continue;
+            };
+            if entry.announced {
+                continue;
+            }
+            entry.announced = true;
+            let resource = entry.descriptor.id;
+            let revision = entry.revision;
+            self.mark_changed(id, resource, scope, revision);
+            announced.push((id, resource));
+        }
+        announced
     }
 
     pub(crate) fn resolve<T: 'static>(
@@ -938,6 +1086,7 @@ impl ResourceStore {
             origin: entry.origin,
             value,
             carrier: entry.carrier,
+            announced: entry.announced,
         })
     }
 
@@ -955,7 +1104,9 @@ impl ResourceStore {
             return None;
         }
         let entry = self.entries.remove(slot.slot)?;
-        self.mark_changed(slot, entry.descriptor.id, entry.scope, entry.revision);
+        if entry.announced {
+            self.mark_changed(slot, entry.descriptor.id, entry.scope, entry.revision);
+        }
         self.by_binding.remove(&(entry.scope, entry.descriptor.id));
         Self::remove_index_slot(&mut self.by_scope, entry.scope, slot.slot);
         Self::remove_index_slot(&mut self.by_owner, entry.origin.owner(), slot.slot);

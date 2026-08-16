@@ -6,7 +6,8 @@ use fret::sources::{
 };
 use fret::extension::{
     ApplicationLifecycle, DispatcherHandle, ExtensionTransaction as FocusedExtensionTransaction,
-    RuntimeRestartReason, SendDriverPermit, TaskTicket,
+    RuntimeRestartReason, ScopeFactoryCx, ScopeFactoryId, ScopeFactorySelector, ScopeId,
+    SendDriverPermit, TaskTicket,
 };
 use fret::extension::point::DecodedExtensionPoint;
 use fret::{

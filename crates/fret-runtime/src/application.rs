@@ -3105,6 +3105,20 @@ impl RuntimeInner {
         self.owners.borrow().nearest_extension_ancestor(owner)
     }
 
+    pub(crate) fn lifetime_domain(&self, owner: OwnerId) -> Result<OwnerId, OwnerError> {
+        self.owners.borrow().lifetime_domain(owner)
+    }
+
+    pub(crate) fn most_restrictive_comparable_lifetime_domain(
+        &self,
+        first: OwnerId,
+        second: OwnerId,
+    ) -> Result<Option<OwnerId>, OwnerError> {
+        self.owners
+            .borrow()
+            .most_restrictive_comparable_lifetime_domain(first, second)
+    }
+
     pub(crate) fn require_user_dispatch_open(&self) -> Result<(), RuntimeEntryError> {
         if self.lifecycle_final_exit_requested.get() {
             return Err(RuntimeEntryError::FinalExit);
@@ -3684,7 +3698,12 @@ impl RuntimeInner {
             .borrow_mut()
             .remove_owners(owners)
             .map_err(|_| OwnerError::BusyCode { owner })?;
-        self.invalidate_resource_dependencies_for_slots(resources.iter().map(|entry| entry.slot));
+        self.invalidate_resource_dependencies_for_slots(
+            resources
+                .iter()
+                .filter(|entry| entry.announced)
+                .map(|entry| entry.slot),
+        );
         self.drop_owner_entries_in_order(
             owners,
             handlers,
@@ -4641,7 +4660,12 @@ impl RuntimeInner {
             }
             resources
         };
-        self.invalidate_resource_dependencies_for_slots(resources.iter().map(|entry| entry.slot));
+        self.invalidate_resource_dependencies_for_slots(
+            resources
+                .iter()
+                .filter(|entry| entry.announced)
+                .map(|entry| entry.slot),
+        );
         self.drop_scope_entries_in_order(
             owners,
             &scope_owners,

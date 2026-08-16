@@ -28,10 +28,11 @@ use super::registrar::{
     CapabilityContribution, CommandContribution, KeymapContribution, MenuContribution,
     PointContribution, PointDeclaration, StagedContribution,
 };
+use super::scope_factory::OpeningScopeFactoryInvocation;
 use super::{
     ActiveScopeFactory, Extension, ExtensionFailure, ExtensionId, ExtensionManifest,
     ExtensionPoint, ExtensionPointEntry, ExtensionPointError, ExtensionPointId,
-    ExtensionScopeTarget, LocalContributionKey, ScopeFactoryId, ScopeFactorySelector,
+    ExtensionScopeTarget, LocalContributionKey, ScopeFactoryId,
 };
 
 const DEFAULT_EXTENSION_ACTIVATION_TIMEOUT: Duration = Duration::from_secs(1);
@@ -91,7 +92,7 @@ impl ExtensionRecord {
                     record.point_entries.push(entry.clone());
                 }
                 StagedContribution::Capability(capability) => {
-                    record.capabilities.push(*capability);
+                    record.capabilities.push(capability.clone());
                 }
             }
         }
@@ -485,6 +486,10 @@ pub(super) struct OpeningExtensionChildSession {
 }
 
 impl OpeningExtensionChildSession {
+    pub(super) const fn extension(&self) -> ExtensionId {
+        self.key.extension
+    }
+
     #[cfg_attr(
         not(test),
         allow(
@@ -1220,7 +1225,7 @@ impl ExtensionLedger {
         }
         let mut unique = HashSet::with_capacity(factories.len());
         for factory in factories {
-            if factory.selector.scope_kind() != kind
+            if factory.selector().scope_kind() != kind
                 || !unique.insert((factory.extension, factory.local_key))
             {
                 return Err(ExtensionChildSessionError::IndexInvariant);
@@ -1280,7 +1285,7 @@ impl ExtensionLedger {
     ) -> Result<Vec<OpeningExtensionChildSession>, ExtensionChildSessionError> {
         let factories = children
             .iter()
-            .map(|(factory, _)| *factory)
+            .map(|(factory, _)| factory.clone())
             .collect::<Vec<_>>();
         self.validate_future_child_session_cohort(scope, kind, &factories)?;
         if children.iter().any(|(factory, origin)| {
@@ -1424,6 +1429,90 @@ impl ExtensionLedger {
             .as_mut()
             .expect("a current child session belongs to one activation cohort");
         pending.retain(|candidate| *candidate != key);
+        Ok(())
+    }
+
+    pub(super) fn validate_scope_factory_invocation(
+        &self,
+        invocation: &OpeningScopeFactoryInvocation,
+    ) -> Result<(), ExtensionChildSessionError> {
+        if !self.child_session_indexes_are_consistent() {
+            return Err(ExtensionChildSessionError::IndexInvariant);
+        }
+        let factory = invocation.factory();
+        let opening = invocation.opening();
+        let key =
+            ExtensionChildSessionKey::new(factory.extension, factory.local_key, opening.scope());
+        if opening.extension() != factory.extension
+            || opening.factory_local_key() != factory.local_key
+        {
+            return Err(Self::stale_child_session(key));
+        }
+        let Some(child) = self.child_sessions.get(&key) else {
+            return Err(Self::stale_child_session(key));
+        };
+        let Some(root) = self.sessions.get(&factory.extension) else {
+            return Err(ExtensionChildSessionError::RootSessionUnavailable {
+                extension: factory.extension,
+            });
+        };
+        let root_accepts_invocation = match root.state {
+            ExtensionSessionState::Pending { .. } => root
+                .pending_current_children
+                .as_ref()
+                .is_some_and(|pending| pending.contains(&key)),
+            ExtensionSessionState::Active => true,
+            ExtensionSessionState::Failed | ExtensionSessionState::DeadlineExceeded => false,
+        };
+        let descriptor_is_current = self
+            .live
+            .snapshot
+            .extensions
+            .get(&factory.extension)
+            .and_then(|record| {
+                record
+                    .capabilities
+                    .iter()
+                    .find(|capability| capability.local_key() == factory.local_key)
+            })
+            .and_then(|capability| capability.scope_factory_descriptor())
+            == Some(&factory.descriptor);
+        let binding_is_current = self
+            .live
+            .activated_capabilities
+            .get(&factory.extension)
+            .is_some_and(|activated| {
+                activated.owner == root.origin.owner()
+                    && activated.bindings.get(&factory.local_key).copied()
+                        == Some(CapabilityBinding::ScopeFactory(factory.id))
+            });
+        let identity = ExtensionContributionIdentity::new(factory.extension, factory.local_key);
+        if child.state != ExtensionChildSessionState::Opening
+            || child.origin != opening.origin()
+            || child.root_origin != factory.id.origin()
+            || root.origin != factory.id.origin()
+            || !root_accepts_invocation
+            || !descriptor_is_current
+            || !binding_is_current
+            || self
+                .root_extension_by_owner
+                .get(&root.origin.owner())
+                .copied()
+                != Some(factory.extension)
+            || self
+                .child_session_by_owner
+                .get(&opening.origin().owner())
+                .copied()
+                != Some(key)
+            || self
+                .child_sessions_by_scope
+                .get(&opening.scope())
+                .and_then(|children| children.get(&identity))
+                .copied()
+                != Some(opening.origin().owner())
+        {
+            return Err(Self::stale_child_session(key));
+        }
         Ok(())
     }
 
@@ -1889,7 +1978,6 @@ impl ExtensionLedger {
             .capabilities
             .iter()
             .find(|capability| capability.local_key() == local_key)
-            .copied()
         else {
             return Err(ExtensionError::CapabilityNotDeclared {
                 extension,
@@ -1929,7 +2017,7 @@ impl ExtensionLedger {
         extension: ExtensionId,
         origin: CodeOrigin,
         local_key: LocalContributionKey,
-        selector: ScopeFactorySelector,
+        descriptor: &super::ScopeFactoryDescriptor,
     ) -> Result<(), ExtensionError> {
         self.begin_activation(extension, origin, Instant::now())?;
         let record = self
@@ -1950,12 +2038,10 @@ impl ExtensionLedger {
                 kind: super::ExtensionContributionKind::Registry,
             });
         };
-        if declared.selector() != selector {
-            return Err(ExtensionError::ScopeFactorySelectorMismatch {
+        if declared != descriptor {
+            return Err(ExtensionError::ScopeFactoryDescriptorMismatch {
                 extension,
                 local_key,
-                declared: declared.selector().scope_kind(),
-                requested: selector.scope_kind(),
             });
         }
         self.reserve_capability(
@@ -2246,7 +2332,7 @@ impl ExtensionLedger {
             factories.push(ActiveScopeFactory {
                 extension,
                 local_key,
-                selector: descriptor.selector(),
+                descriptor: descriptor.clone(),
                 id,
             });
         }
@@ -2258,8 +2344,24 @@ impl ExtensionLedger {
         &self,
         kind: ScopeKind,
     ) -> Result<Vec<ActiveScopeFactory>, ExtensionError> {
+        self.active_scope_factories_for_kind_excluding_owners(kind, &HashSet::new())
+    }
+
+    pub(crate) fn active_scope_factories_for_kind_excluding_owners(
+        &self,
+        kind: ScopeKind,
+        excluded: &HashSet<OwnerId>,
+    ) -> Result<Vec<ActiveScopeFactory>, ExtensionError> {
         let mut factories = Vec::new();
         for extension in &self.live.snapshot.topology {
+            let Some(owner) = self.live.owners.get(extension).copied().flatten() else {
+                return Err(ExtensionError::StaleActivation {
+                    extension: *extension,
+                });
+            };
+            if excluded.contains(&owner) {
+                continue;
+            }
             let Some(root) = self.sessions.get(extension) else {
                 return Err(ExtensionError::StaleActivation {
                     extension: *extension,
@@ -2271,7 +2373,7 @@ impl ExtensionLedger {
                     .get(&root.origin.owner())
                     .copied()
                     != Some(*extension)
-                || self.live.owners.get(extension).copied().flatten() != Some(root.origin.owner())
+                || owner != root.origin.owner()
             {
                 return Err(ExtensionError::StaleActivation {
                     extension: *extension,
@@ -2280,7 +2382,7 @@ impl ExtensionLedger {
             factories.extend(
                 self.active_scope_factories(*extension, root.origin)?
                     .into_iter()
-                    .filter(|factory| factory.selector.scope_kind() == kind),
+                    .filter(|factory| factory.selector().scope_kind() == kind),
             );
         }
         Ok(factories)
@@ -2480,10 +2582,7 @@ impl Application {
         &mut self,
         prepared: &PreparedScopeOpen,
         expected_kind: ScopeKind,
-    ) -> Result<
-        (Vec<ActiveScopeFactory>, Vec<OpeningExtensionChildSession>),
-        ExtensionChildSessionError,
-    > {
+    ) -> Result<Vec<OpeningScopeFactoryInvocation>, ExtensionChildSessionError> {
         let scope = prepared.scope();
         let (kind, _) = self
             .runtime()
@@ -2510,7 +2609,7 @@ impl Application {
 
         let mut children = Vec::with_capacity(factories.len());
         let mut owners = Vec::with_capacity(factories.len());
-        for factory in factories.iter().copied() {
+        for factory in factories.iter().cloned() {
             let owner = match self
                 .create_owner_internal(OwnerKind::Extension, Some(factory.id.origin().owner()))
             {
@@ -2538,7 +2637,14 @@ impl Application {
             .borrow_mut()
             .begin_future_child_session_cohort(scope, kind, children);
         match admission {
-            Ok(opening) => Ok((factories, opening)),
+            Ok(opening) => Ok(factories
+                .into_iter()
+                .zip(opening)
+                .map(|(factory, opening)| {
+                    OpeningScopeFactoryInvocation::new(factory, opening)
+                        .expect("the admitted future cohort preserves exact factory order")
+                })
+                .collect()),
             Err(error) => {
                 self.discard_unbound_extension_child_owners(&owners)?;
                 Err(error)
@@ -3758,14 +3864,15 @@ pub enum ExtensionError {
         declared: HandlerCategory,
         requested: HandlerCategory,
     },
-    #[error(
-        "Extension {extension} scope factory {local_key} declared selector {declared:?}, not {requested:?}"
-    )]
-    ScopeFactorySelectorMismatch {
+    #[error("Extension {extension} scope factory {local_key} activation descriptor is stale")]
+    ScopeFactoryDescriptorMismatch {
         extension: ExtensionId,
         local_key: LocalContributionKey,
-        declared: ScopeKind,
-        requested: ScopeKind,
+    },
+    #[error("multiple per-scope factories provide Resource {resource:?} for {kind:?} scopes")]
+    ScopeFactoryResourceConflict {
+        kind: ScopeKind,
+        resource: ResourceId,
     },
     #[error("Extension {extension} capability {local_key} is already active")]
     CapabilityAlreadyActivated {

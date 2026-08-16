@@ -3034,7 +3034,8 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             }
             ExtensionError::CapabilityNotDeclared { .. }
             | ExtensionError::HandlerCategoryMismatch { .. }
-            | ExtensionError::ScopeFactorySelectorMismatch { .. }
+            | ExtensionError::ScopeFactoryDescriptorMismatch { .. }
+            | ExtensionError::ScopeFactoryResourceConflict { .. }
             | ExtensionError::RequiredActivationIncomplete { .. }
             | ExtensionError::Resource(_)
             | ExtensionError::Migration(_)
@@ -6313,7 +6314,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
                     .app
                     .as_mut()
                     .expect("an active lifecycle retains its Application")
-                    .rollback_pending_future_scope_open()
+                    .settle_pending_future_scope_open()
             }));
             match cleanup {
                 Ok(Ok(())) => {}
