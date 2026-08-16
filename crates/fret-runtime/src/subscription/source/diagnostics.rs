@@ -110,6 +110,7 @@ pub enum SourceFailureTarget {
     Extension {
         extension: ExtensionId,
         local_key: LocalContributionKey,
+        scope: Option<ScopeId>,
         label: Arc<str>,
     },
 }
@@ -138,6 +139,21 @@ impl SourceFailureTarget {
         Self::Extension {
             extension,
             local_key,
+            scope: None,
+            label: bounded_arc_str(label, SOURCE_FAILURE_LABEL_MAX_BYTES),
+        }
+    }
+
+    pub(crate) fn extension_scope(
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+        scope: ScopeId,
+        label: &str,
+    ) -> Self {
+        Self::Extension {
+            extension,
+            local_key,
+            scope: Some(scope),
             label: bounded_arc_str(label, SOURCE_FAILURE_LABEL_MAX_BYTES),
         }
     }

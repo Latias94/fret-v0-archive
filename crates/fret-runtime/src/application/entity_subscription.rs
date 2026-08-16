@@ -30,12 +30,32 @@ enum EntitySubscriptionDispatchOutcome {
 
 pub(crate) struct PreparedExtensionSubscription<S> {
     binding: ExtensionSessionBinding,
+    prepared: PreparedManagedSubscription<S>,
+}
+
+pub(crate) struct PreparedManagedSubscription<S> {
+    origin: CodeOrigin,
     label: &'static str,
     descriptor: SourceDescriptor,
     dispatcher: DispatcherHandle,
     source_permit: SourceRegistrationPermit,
     driver_permit: SourceDriverPermit,
     _source: PhantomData<fn(S) -> S>,
+}
+
+pub(crate) struct RegisteredManagedSubscription {
+    subscription: Subscription,
+    activation: SourceActivation,
+}
+
+impl RegisteredManagedSubscription {
+    pub(crate) fn subscription(&self) -> &Subscription {
+        &self.subscription
+    }
+
+    fn into_parts(self) -> (Subscription, SourceActivation) {
+        (self.subscription, self.activation)
+    }
 }
 
 impl<S> PreparedExtensionSubscription<S> {
@@ -55,6 +75,23 @@ impl Application {
         S: Source,
     {
         binding.entry.require(self)?;
+        let prepared =
+            self.prepare_managed_subscription_from_origin(binding.origin, label, source)?;
+
+        binding.entry.require(self)?;
+        self.validate_origin_for_activation(binding.origin)?;
+        Ok(PreparedExtensionSubscription { binding, prepared })
+    }
+
+    pub(crate) fn prepare_managed_subscription_from_origin<S>(
+        &mut self,
+        origin: CodeOrigin,
+        label: &'static str,
+        source: &S,
+    ) -> Result<PreparedManagedSubscription<S>, SubscriptionError>
+    where
+        S: Source,
+    {
         let descriptor = descriptor_for(source);
         let (dispatcher, spawner) = self
             .execution_ports()
@@ -67,10 +104,9 @@ impl Application {
         let driver_permit = SourceDriverPermit::reserve(descriptor.driver_kind(), spawner.as_ref())
             .map_err(|reason| SubscriptionError::ExecutionRejected { reason })?;
 
-        binding.entry.require(self)?;
-        self.validate_origin_for_activation(binding.origin)?;
-        Ok(PreparedExtensionSubscription {
-            binding,
+        self.validate_origin_for_activation(origin)?;
+        Ok(PreparedManagedSubscription {
+            origin,
             label,
             descriptor,
             dispatcher,
@@ -89,8 +125,32 @@ impl Application {
         S: Source,
         C: FnMut(S::Event, &mut ExtensionSessionCx<'_>) -> Result<(), ExtensionFailure> + 'static,
     {
-        let PreparedExtensionSubscription {
-            binding,
+        let PreparedExtensionSubscription { binding, prepared } = prepared;
+        let (source, callback) = recipe.into_parts();
+        let registered = self.register_prepared_managed_subscription(
+            prepared,
+            binding.extension,
+            binding.local_key,
+            None,
+            callback,
+        );
+        self.activate_registered_managed_subscription(registered, source)
+    }
+
+    pub(crate) fn register_prepared_managed_subscription<S, C>(
+        &mut self,
+        prepared: PreparedManagedSubscription<S>,
+        extension: crate::extension::ExtensionId,
+        local_key: crate::extension::LocalContributionKey,
+        scope: Option<crate::resource::ScopeId>,
+        callback: C,
+    ) -> RegisteredManagedSubscription
+    where
+        S: Source,
+        C: FnMut(S::Event, &mut ExtensionSessionCx<'_>) -> Result<(), ExtensionFailure> + 'static,
+    {
+        let PreparedManagedSubscription {
+            origin,
             label,
             descriptor,
             dispatcher,
@@ -98,31 +158,29 @@ impl Application {
             driver_permit,
             _source: _,
         } = prepared;
-        let carrier = self.inner.register_carrier(
-            binding.origin,
-            CodeCarrierKind::ExternalRegistration,
-            label,
-        );
-        let (source, callback) = recipe.into_parts();
         let route = ExtensionSubscriptionRoute::new::<S, C>(callback);
+        let carrier =
+            self.inner
+                .register_carrier(origin, CodeCarrierKind::ExternalRegistration, label);
         let (subscription, ticket, inbox) = self
             .inner
             .subscriptions
             .borrow_mut()
             .register_managed_extension_source(
                 ManagedExtensionSourceRegistration {
-                    origin: binding.origin,
+                    origin,
                     carrier,
                     label,
-                    extension: binding.extension,
-                    local_key: binding.local_key,
+                    extension,
+                    local_key,
+                    scope,
                     descriptor,
                     route,
                 },
                 |subscription| {
                     self.inner.entity_source_events.create_inbox(
                         subscription,
-                        binding.origin,
+                        origin,
                         source_permit,
                     )
                 },
@@ -130,6 +188,22 @@ impl Application {
         let ingress = ticket.ingress();
         let receiver = SourceReceiver::application(ingress, inbox, dispatcher.clone());
         let activation = SourceActivation::new(receiver, ticket, driver_permit);
+        RegisteredManagedSubscription {
+            subscription,
+            activation,
+        }
+    }
+
+    pub(crate) fn activate_registered_managed_subscription<S>(
+        &mut self,
+        registered: RegisteredManagedSubscription,
+        source: S,
+    ) -> Result<Subscription, SubscriptionError>
+    where
+        S: Source,
+    {
+        let (subscription, activation) = registered.into_parts();
+        let origin = subscription.origin();
         let activated = catch_unwind(AssertUnwindSafe(|| source.activate(activation)));
         match activated {
             Ok(Ok(receipt)) if receipt.validates(subscription.id()) => Ok(subscription),
@@ -138,7 +212,8 @@ impl Application {
                     SourceFailurePhase::Activation,
                     "the source returned an activation receipt for another Subscription",
                 );
-                self.inner.poison_owner(binding.origin.owner());
+                subscription.cancel();
+                self.inner.poison_owner(origin.owner());
                 // The enclosing Extension activation owns the terminal disposition and its
                 // runtime-clock deadline arbitration. Do not publish a driver-level restart here.
                 Err(SourceActivationError::new(
@@ -149,6 +224,7 @@ impl Application {
             Ok(Err(error)) => {
                 let subscription_id = subscription.id();
                 subscription.record_source_failure(SourceFailurePhase::Activation, error.message());
+                subscription.cancel();
                 if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
                     drop(subscription);
                     self.inner
@@ -166,7 +242,8 @@ impl Application {
                     SourceFailurePhase::Activation,
                     "the source activator panicked",
                 );
-                self.inner.poison_owner(binding.origin.owner());
+                subscription.cancel();
+                self.inner.poison_owner(origin.owner());
                 if let Err(cleanup_panic) = catch_unwind(AssertUnwindSafe(|| {
                     drop(subscription);
                     self.inner
@@ -181,6 +258,52 @@ impl Application {
                 resume_unwind(panic)
             }
         }
+    }
+
+    pub(crate) fn abort_registered_managed_subscription_before_activation(
+        &mut self,
+        registered: RegisteredManagedSubscription,
+    ) -> Result<(), SubscriptionError> {
+        let (subscription, activation) = registered.into_parts();
+        let subscription_id = subscription.id();
+        let origin = subscription.origin();
+        drop(activation);
+        drop(subscription);
+        self.reap_staged_managed_subscription(subscription_id, origin)
+    }
+
+    fn reap_staged_managed_subscription(
+        &mut self,
+        subscription: crate::subscription::SubscriptionId,
+        origin: CodeOrigin,
+    ) -> Result<(), SubscriptionError> {
+        let record = {
+            let subscriptions = self.inner.subscriptions.borrow();
+            let record = subscriptions
+                .get(subscription)
+                .ok_or(SubscriptionError::Stale { subscription })?;
+            if record.origin != origin || !record.is_reapable() || record.is_failed() {
+                return Err(SubscriptionError::Stale { subscription });
+            }
+            drop(subscriptions);
+            self.inner
+                .subscriptions
+                .borrow_mut()
+                .remove(subscription)
+                .ok_or(SubscriptionError::Stale { subscription })?
+        };
+        let outcome = self
+            .inner
+            .drop_subscription_record_with_restart_policy(record, false);
+        if let Some(panic) = outcome {
+            let _ = dispose_panic_payload(panic);
+            return Err(SubscriptionError::Activation(SourceActivationError::new(
+                "the staged Subscription callback could not be released",
+            )));
+        }
+        self.inner
+            .reap_window_subscription_sources_preserving_primary([subscription]);
+        Ok(())
     }
 
     pub(crate) fn start_entity_subscription<V, S, C>(
@@ -337,6 +460,9 @@ impl Application {
                         self.dispatch_extension_subscription_event(
                             subscription,
                             head.origin,
+                            head.extension,
+                            head.local_key,
+                            head.scope,
                             &head.inbox,
                         );
                     }
@@ -468,9 +594,32 @@ impl Application {
         &mut self,
         subscription: crate::subscription::SubscriptionId,
         origin: CodeOrigin,
+        extension: crate::extension::ExtensionId,
+        local_key: crate::extension::LocalContributionKey,
+        scope: Option<crate::resource::ScopeId>,
         inbox: &std::sync::Arc<crate::subscription::EntitySourceInbox>,
     ) {
         if self.validate_origin(origin).is_err() {
+            inbox.close();
+            if let Some(record) = self.inner.subscriptions.borrow().get(subscription) {
+                record.cancel();
+            }
+            return;
+        }
+        if let Some(scope) = scope
+            && self
+                .inner
+                .extensions
+                .borrow()
+                .validate_active_child_subscription(
+                    extension,
+                    local_key,
+                    scope,
+                    subscription,
+                    origin,
+                )
+                .is_err()
+        {
             inbox.close();
             if let Some(record) = self.inner.subscriptions.borrow().get(subscription) {
                 record.cancel();
@@ -500,9 +649,27 @@ impl Application {
             );
             return;
         };
+        if taken.origin != origin
+            || taken.extension != extension
+            || taken.local_key != local_key
+            || taken.scope != scope
+        {
+            self.record_entity_source_failure(
+                subscription,
+                SourceFailurePhase::Accounting,
+                "the Extension source route changed identity while its inbox was ready",
+            );
+            self.fail_entity_subscription(
+                subscription,
+                origin,
+                RuntimeRestartReason::AsyncWorkAccounting {
+                    owner: origin.owner(),
+                },
+            );
+            std::mem::forget(taken.route);
+            return;
+        }
         let payload = payload.into_payload();
-        let extension = taken.extension;
-        let local_key = taken.local_key;
         let route_origin = taken.origin;
         let dispatched = catch_unwind(AssertUnwindSafe(|| {
             self.invoke_managed_subscription_ingress(

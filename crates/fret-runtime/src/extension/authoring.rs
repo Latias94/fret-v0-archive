@@ -45,6 +45,9 @@ pub struct ScopeResourceSlot<T>(PhantomData<fn() -> T>);
 /// Capability marker for one runtime-managed Task created for every matching scope generation.
 pub enum ScopeTaskSlot {}
 
+/// Capability marker for one runtime-managed Subscription created for every matching scope.
+pub enum ScopeSubscriptionSlot {}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ScopeResourceAuthoringDescriptor {
     id: ResourceId,
@@ -584,6 +587,42 @@ pub mod scoped_task {
     }
 }
 
+/// Focused constructors for per-scope managed Subscription factories.
+pub mod scoped_subscription {
+    use crate::subscription::source::Source;
+
+    /// An inert repeatable Subscription recipe captured by an [`Extension`](super::Extension)
+    /// builder.
+    ///
+    /// Each matching scope invocation constructs one fresh source and callback pair. Source
+    /// registration remains private until the complete current cohort is active or the future
+    /// scope has committed. The callback receives only the source event; richer scoped context is
+    /// intentionally not part of this contract.
+    pub struct Recipe<F> {
+        pub(super) label: &'static str,
+        pub(super) factory: F,
+    }
+
+    impl<F> std::fmt::Debug for Recipe<F> {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter
+                .debug_struct("ScopedSubscriptionRecipe")
+                .field("label", &self.label)
+                .field("factory_type", &std::any::type_name::<F>())
+                .finish_non_exhaustive()
+        }
+    }
+
+    pub fn listen<F, S, C>(label: &'static str, factory: F) -> Recipe<F>
+    where
+        F: FnMut() -> Result<(S, C), super::ExtensionFailure> + 'static,
+        S: Source,
+        C: FnMut(S::Event) -> Result<(), super::ExtensionFailure> + 'static,
+    {
+        Recipe { label, factory }
+    }
+}
+
 /// Focused constructors for Application-targeted, unit-protocol root-session Handlers.
 pub mod handler {
     use crate::handler::HandlerCategory;
@@ -958,6 +997,73 @@ impl DeclaredSlot<ScopeTaskSlot> {
     }
 }
 
+impl DeclaredSlot<ScopeSubscriptionSlot> {
+    /// Bind this declaration to one fresh managed Subscription factory per matching scope.
+    pub fn bind<F, S, C>(
+        self,
+        recipe: scoped_subscription::Recipe<F>,
+    ) -> Result<(), Box<RejectedActivation<scoped_subscription::Recipe<F>>>>
+    where
+        F: FnMut() -> Result<(S, C), ExtensionFailure> + 'static,
+        S: Source,
+        C: FnMut(S::Event) -> Result<(), ExtensionFailure> + 'static,
+    {
+        let Some(builder) = self.builder.upgrade() else {
+            return Err(Box::new(RejectedActivation::new(
+                ExtensionBuildError::BuilderDropped {
+                    extension: self.extension,
+                },
+                recipe,
+            )));
+        };
+        let mut builder = builder.borrow_mut();
+        if builder.finished {
+            return Err(Box::new(RejectedActivation::new(
+                ExtensionBuildError::BuilderFinished {
+                    extension: self.extension,
+                },
+                recipe,
+            )));
+        }
+        match builder.pending.remove(&self.local_key) {
+            Some(declaration) if declaration == self.declaration => {}
+            Some(declaration) => {
+                builder.pending.insert(self.local_key, declaration);
+                return Err(Box::new(RejectedActivation::new(
+                    ExtensionBuildError::StaleDeclaredSlot {
+                        extension: self.extension,
+                        local_key: self.local_key,
+                    },
+                    recipe,
+                )));
+            }
+            None => {
+                return Err(Box::new(RejectedActivation::new(
+                    ExtensionBuildError::StaleDeclaredSlot {
+                        extension: self.extension,
+                        local_key: self.local_key,
+                    },
+                    recipe,
+                )));
+            }
+        }
+        let ManagedCapabilityDeclaration::ScopeSubscription { descriptor } = self.declaration
+        else {
+            unreachable!("a scoped Subscription slot carries one exact Subscription declaration")
+        };
+        builder
+            .steps
+            .push_back(Box::new(ManagedScopeSubscriptionFactoryStep::<F, S, C> {
+                local_key: self.local_key,
+                descriptor,
+                label: recipe.label,
+                factory: Some(recipe.factory),
+                _subscription: PhantomData,
+            }));
+        Ok(())
+    }
+}
+
 #[allow(
     dead_code,
     reason = "U8a focused scope-factory authoring is wired after the private registry substrate"
@@ -1250,6 +1356,22 @@ impl ExtensionBuilder {
         self.scope_task(local_key, ScopeFactorySelector::EachWindow)
     }
 
+    /// Declare one managed Subscription for every Workspace generation.
+    pub fn each_workspace_subscription(
+        &mut self,
+        local_key: LocalContributionKey,
+    ) -> Result<DeclaredSlot<ScopeSubscriptionSlot>, ExtensionBuildError> {
+        self.scope_subscription(local_key, ScopeFactorySelector::EachWorkspace)
+    }
+
+    /// Declare one managed Subscription for every Window generation.
+    pub fn each_window_subscription(
+        &mut self,
+        local_key: LocalContributionKey,
+    ) -> Result<DeclaredSlot<ScopeSubscriptionSlot>, ExtensionBuildError> {
+        self.scope_subscription(local_key, ScopeFactorySelector::EachWindow)
+    }
+
     fn scope_task(
         &mut self,
         local_key: LocalContributionKey,
@@ -1266,6 +1388,35 @@ impl ExtensionBuilder {
             .declare_scope_factory(local_key, descriptor.clone())
             .map_err(|error| ExtensionBuildError::stage(self.extension, local_key, error))?;
         let declaration = ManagedCapabilityDeclaration::ScopeTask { descriptor };
+        self.activation
+            .borrow_mut()
+            .pending
+            .insert(local_key, declaration.clone());
+        Ok(DeclaredSlot {
+            extension: self.extension,
+            local_key,
+            declaration,
+            builder: Rc::downgrade(&self.activation),
+            _kind: PhantomData,
+        })
+    }
+
+    fn scope_subscription(
+        &mut self,
+        local_key: LocalContributionKey,
+        selector: ScopeFactorySelector,
+    ) -> Result<DeclaredSlot<ScopeSubscriptionSlot>, ExtensionBuildError> {
+        let descriptor = super::ScopeFactoryDescriptor::subscription(selector);
+        let registrar = self
+            .registrar
+            .as_mut()
+            .ok_or(ExtensionBuildError::BuilderFinished {
+                extension: self.extension,
+            })?;
+        registrar
+            .declare_scope_factory(local_key, descriptor.clone())
+            .map_err(|error| ExtensionBuildError::stage(self.extension, local_key, error))?;
+        let declaration = ManagedCapabilityDeclaration::ScopeSubscription { descriptor };
         self.activation
             .borrow_mut()
             .pending
@@ -1480,6 +1631,9 @@ enum ManagedCapabilityDeclaration {
     ScopeTask {
         descriptor: super::ScopeFactoryDescriptor,
     },
+    ScopeSubscription {
+        descriptor: super::ScopeFactoryDescriptor,
+    },
 }
 
 impl BuilderActivationState {
@@ -1615,6 +1769,14 @@ struct ManagedScopeTaskFactoryStep<F, T, Fut> {
     label: &'static str,
     factory: Option<F>,
     _task: PhantomData<fn() -> (T, Fut)>,
+}
+
+struct ManagedScopeSubscriptionFactoryStep<F, S, C> {
+    local_key: LocalContributionKey,
+    descriptor: super::ScopeFactoryDescriptor,
+    label: &'static str,
+    factory: Option<F>,
+    _subscription: PhantomData<fn() -> (S, C)>,
 }
 
 pub(crate) struct ManagedHandlerRecipe<C> {
@@ -1928,6 +2090,42 @@ where
                 let admission = cx.prepare_task(label)?;
                 let task = factory()?;
                 cx.provide_task(admission, ManagedTaskRecipe::new(task))
+            }),
+        )
+    }
+}
+
+impl<F, S, C> ManagedActivationStep for ManagedScopeSubscriptionFactoryStep<F, S, C>
+where
+    F: FnMut() -> Result<(S, C), ExtensionFailure> + 'static,
+    S: Source,
+    C: FnMut(S::Event) -> Result<(), ExtensionFailure> + 'static,
+{
+    fn activate(
+        &mut self,
+        extension: ExtensionId,
+        revision: u64,
+        origin: CodeOrigin,
+        cx: &mut ExtensionActivationCx<'_>,
+    ) -> Result<(), ExtensionActivationError> {
+        let slot =
+            ActivationSlot::<ScopeFactorySlot>::new(extension, self.local_key, revision, origin);
+        let prepared = cx.prepare_scope_factory_slot(slot, self.descriptor.clone(), None)?;
+        let label = self.label;
+        let mut factory = self
+            .factory
+            .take()
+            .expect("a managed scoped Subscription factory transfers once");
+        cx.start_prepared_scope_factory_slot(
+            prepared,
+            ManagedScopeFactory::new(move |cx| {
+                let (source, mut callback) = factory()?;
+                let recipe = ManagedSubscriptionRecipe::new(
+                    source,
+                    move |event, _: &mut ExtensionSessionCx<'_>| callback(event),
+                );
+                let admission = cx.prepare_subscription(label, recipe.source())?;
+                cx.provide_subscription(admission, recipe)
             }),
         )
     }
@@ -2283,6 +2481,222 @@ mod tests {
         (state.tasks, state.extension_capability_sets)
     }
 
+    fn managed_subscription_counts(app: &Application) -> (usize, usize) {
+        let state = app
+            .try_lifecycle_runtime_shutdown_state(
+                &super::super::LifecycleExtensionShutdownReceipt::empty(),
+            )
+            .expect("managed Subscription tests observe an uncontended runtime state");
+        (state.subscriptions, state.extension_child_sessions)
+    }
+
+    struct ScopedStagingSource {
+        source: ByteChannelSource,
+        staged: Rc<Cell<usize>>,
+        expected_staged: usize,
+        activations: Rc<Cell<usize>>,
+    }
+
+    impl SourceCodec for ScopedStagingSource {
+        type Event = Arc<[u8]>;
+        const KIND: SourceKindId =
+            SourceKindId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0301);
+        const SCHEMA: u32 = 1;
+
+        fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+            Ok(payload)
+        }
+    }
+
+    // SAFETY: this test adapter delegates source installation and unregister acknowledgement to
+    // the runtime-owned byte channel source after checking the current-cohort staging boundary.
+    unsafe impl Source for ScopedStagingSource {
+        fn driver_kind(&self) -> SourceDriverKind {
+            self.source.driver_kind()
+        }
+
+        fn canonical_config(&self) -> Arc<[u8]> {
+            self.source.canonical_config()
+        }
+
+        fn activate(
+            self,
+            activation: SourceActivation,
+        ) -> Result<SourceActivationReceipt, SourceActivationError> {
+            assert_eq!(
+                self.staged.get(),
+                self.expected_staged,
+                "every current scoped Subscription must stage before source activation"
+            );
+            self.activations.set(self.activations.get() + 1);
+            self.source.activate(activation)
+        }
+    }
+
+    struct FailingScopedSource;
+
+    impl SourceCodec for FailingScopedSource {
+        type Event = ();
+        const KIND: SourceKindId =
+            SourceKindId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0302);
+        const SCHEMA: u32 = 1;
+
+        fn decode(_payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+            Ok(())
+        }
+    }
+
+    // SAFETY: the test source has a fixed codec/config identity and deliberately rejects before
+    // publishing a receiver or unregister driver.
+    unsafe impl Source for FailingScopedSource {
+        fn driver_kind(&self) -> SourceDriverKind {
+            SourceDriverKind::Send
+        }
+
+        fn canonical_config(&self) -> Arc<[u8]> {
+            Arc::from([])
+        }
+
+        fn activate(
+            self,
+            _activation: SourceActivation,
+        ) -> Result<SourceActivationReceipt, SourceActivationError> {
+            Err(SourceActivationError::new(
+                "scoped Subscription source activation failed",
+            ))
+        }
+    }
+
+    struct DescriptorPanickingScopedSource {
+        drops: Rc<Cell<usize>>,
+    }
+
+    impl Drop for DescriptorPanickingScopedSource {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+            panic!("scoped Subscription source drop panic");
+        }
+    }
+
+    impl SourceCodec for DescriptorPanickingScopedSource {
+        type Event = ();
+        const KIND: SourceKindId =
+            SourceKindId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0303);
+        const SCHEMA: u32 = 1;
+
+        fn decode(_payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+            Ok(())
+        }
+    }
+
+    // SAFETY: this test adapter never reaches activation. Its descriptor construction panics so
+    // the scoped recipe must retain and isolate both author-owned values during unwinding.
+    unsafe impl Source for DescriptorPanickingScopedSource {
+        fn driver_kind(&self) -> SourceDriverKind {
+            SourceDriverKind::Send
+        }
+
+        fn canonical_config(&self) -> Arc<[u8]> {
+            panic!("scoped Subscription descriptor panic");
+        }
+
+        fn activate(
+            self,
+            _activation: SourceActivation,
+        ) -> Result<SourceActivationReceipt, SourceActivationError> {
+            unreachable!("descriptor panic prevents scoped source activation")
+        }
+    }
+
+    struct PanickingScopedCallbackDrop(Rc<Cell<usize>>);
+
+    impl Drop for PanickingScopedCallbackDrop {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+            panic!("scoped Subscription callback drop panic");
+        }
+    }
+
+    struct FailingScopedSourceWithTailDrop {
+        panic_on_drop: bool,
+        drops: Rc<Cell<usize>>,
+    }
+
+    impl Drop for FailingScopedSourceWithTailDrop {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+            if self.panic_on_drop {
+                panic!("unactivated scoped Subscription source drop panic");
+            }
+        }
+    }
+
+    impl SourceCodec for FailingScopedSourceWithTailDrop {
+        type Event = ();
+        const KIND: SourceKindId =
+            SourceKindId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0304);
+        const SCHEMA: u32 = 1;
+
+        fn decode(_payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+            Ok(())
+        }
+    }
+
+    // SAFETY: the test source has a stable descriptor and rejects before publishing any driver.
+    unsafe impl Source for FailingScopedSourceWithTailDrop {
+        fn driver_kind(&self) -> SourceDriverKind {
+            SourceDriverKind::Send
+        }
+
+        fn canonical_config(&self) -> Arc<[u8]> {
+            Arc::from([])
+        }
+
+        fn activate(
+            self,
+            _activation: SourceActivation,
+        ) -> Result<SourceActivationReceipt, SourceActivationError> {
+            Err(SourceActivationError::new(
+                "the first scoped Subscription source rejected activation",
+            ))
+        }
+    }
+
+    struct LateDroppingScopedSource {
+        source: ByteChannelSource,
+    }
+
+    impl SourceCodec for LateDroppingScopedSource {
+        type Event = Arc<[u8]>;
+        const KIND: SourceKindId =
+            SourceKindId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0305);
+        const SCHEMA: u32 = 1;
+
+        fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+            Ok(payload)
+        }
+    }
+
+    // SAFETY: the test adapter delegates to the runtime-owned byte channel source after crossing
+    // the activation deadline. The configured executor then drops the admitted unregister driver.
+    unsafe impl Source for LateDroppingScopedSource {
+        fn driver_kind(&self) -> SourceDriverKind {
+            self.source.driver_kind()
+        }
+
+        fn canonical_config(&self) -> Arc<[u8]> {
+            self.source.canonical_config()
+        }
+
+        fn activate(
+            self,
+            activation: SourceActivation,
+        ) -> Result<SourceActivationReceipt, SourceActivationError> {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            self.source.activate(activation)
+        }
+    }
+
     struct LateFailingSource;
 
     struct LatePanickingSource;
@@ -2625,6 +3039,43 @@ mod tests {
         assert_ne!(
             fingerprint(false, "first scoped Task recipe", 1),
             fingerprint(true, "first scoped Task recipe", 1)
+        );
+    }
+
+    #[test]
+    fn scoped_subscription_selector_changes_the_graph_fingerprint_but_recipe_code_does_not() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0303);
+        let local_key = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0304);
+        let fingerprint = |window: bool, label: &'static str, captured: u64| {
+            let mut builder = Extension::builder(
+                extension,
+                "managed-scoped-subscription-fingerprint",
+                ExtensionVersion::new(1, 0, 0),
+            )
+            .unwrap();
+            let slot = if window {
+                builder.each_window_subscription(local_key).unwrap()
+            } else {
+                builder.each_workspace_subscription(local_key).unwrap()
+            };
+            slot.bind(scoped_subscription::listen(label, move || {
+                let _ = captured;
+                let (_sender, source) = byte_channel();
+                Ok((source, |_event| Ok(())))
+            }))
+            .unwrap();
+            let mut app = Application::new();
+            let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+            app.extension_graph_fingerprint()
+        };
+
+        assert_eq!(
+            fingerprint(false, "first scoped Subscription recipe", 1),
+            fingerprint(false, "second scoped Subscription recipe", 2)
+        );
+        assert_ne!(
+            fingerprint(false, "first scoped Subscription recipe", 1),
+            fingerprint(true, "first scoped Subscription recipe", 1)
         );
     }
 
@@ -4886,6 +5337,936 @@ mod tests {
             Err(crate::owner::OwnerError::Stale { owner }) if owner == old_child
         ));
         assert_eq!(spawner.driver_count(), 1);
+        assert_eq!(app.extension_restart_reason(), None);
+        assert!(app.user_dispatch_open());
+    }
+
+    #[test]
+    fn managed_scoped_subscription_current_cohort_stages_every_source_before_activation() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0311);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0312);
+        let spawner = RetainedSpawner::default();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let first = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x3110),
+                "first current scoped Subscription",
+            )
+            .unwrap();
+        let second = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x3120),
+                "second current scoped Subscription",
+            )
+            .unwrap();
+        let staged = Rc::new(Cell::new(0));
+        let activations = Rc::new(Cell::new(0));
+        let senders = Rc::new(RefCell::new(Vec::new()));
+        let staged_by_factory = Rc::clone(&staged);
+        let activations_by_factory = Rc::clone(&activations);
+        let senders_by_factory = Rc::clone(&senders);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-current-scoped-subscription-staging",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_subscription(factory)
+            .unwrap()
+            .bind(scoped_subscription::listen(
+                "current scoped Subscription",
+                move || {
+                    let (sender, source) = byte_channel();
+                    senders_by_factory.borrow_mut().push(sender);
+                    staged_by_factory.set(staged_by_factory.get() + 1);
+                    Ok((
+                        ScopedStagingSource {
+                            source,
+                            staged: Rc::clone(&staged_by_factory),
+                            expected_staged: 2,
+                            activations: Rc::clone(&activations_by_factory),
+                        },
+                        |_event| Ok(()),
+                    ))
+                },
+            ))
+            .unwrap();
+
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+
+        assert_eq!(staged.get(), 2);
+        assert_eq!(activations.get(), 2);
+        assert_eq!(spawner.driver_count(), 2);
+        assert_eq!(managed_subscription_counts(&app), (2, 2));
+        for sender in senders.borrow().iter() {
+            sender.try_send(vec![1]).unwrap();
+        }
+        let _ = app.poll_async_work();
+
+        for scope in [first, second] {
+            assert!(
+                app.close_workspace_scope(
+                    scope,
+                    crate::resource::WorkspaceClosePolicy::CloseWindows,
+                )
+                .is_err()
+            );
+            assert_eq!(
+                spawner
+                    .poll_drivers()
+                    .into_iter()
+                    .filter(Poll::is_ready)
+                    .count(),
+                1
+            );
+            let _ = app.poll_async_work();
+            app.close_workspace_scope(scope, crate::resource::WorkspaceClosePolicy::CloseWindows)
+                .unwrap();
+        }
+        assert_eq!(managed_subscription_counts(&app), (0, 0));
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn scoped_subscription_recipe_isolates_hostile_drops_during_descriptor_panic() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0313);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0314);
+        let source_drops = Rc::new(Cell::new(0));
+        let callback_drops = Rc::new(Cell::new(0));
+        let source_drops_by_factory = Rc::clone(&source_drops);
+        let callback_drops_by_factory = Rc::clone(&callback_drops);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-scoped-subscription-descriptor-panic",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_subscription(factory)
+            .unwrap()
+            .bind(scoped_subscription::listen(
+                "descriptor-panicking scoped Subscription",
+                move || {
+                    let callback_drop =
+                        PanickingScopedCallbackDrop(Rc::clone(&callback_drops_by_factory));
+                    Ok((
+                        DescriptorPanickingScopedSource {
+                            drops: Rc::clone(&source_drops_by_factory),
+                        },
+                        move |_event| {
+                            let _ = &callback_drop;
+                            Ok(())
+                        },
+                    ))
+                },
+            ))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(RetainedSpawner::default()),
+        );
+        let _ = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x3140),
+                "descriptor-panicking scoped Subscription",
+            )
+            .unwrap();
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = app.install_extension(builder.finish().unwrap());
+        }));
+
+        assert!(panic.is_err());
+        assert_eq!(source_drops.get(), 1);
+        assert_eq!(callback_drops.get(), 1);
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationPanic { extension })
+        );
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn scoped_subscription_activation_failure_precedes_unactivated_source_drop_panic() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0315);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0316);
+        let factory_calls = Rc::new(Cell::new(0));
+        let source_drops = Rc::new(Cell::new(0));
+        let factory_calls_by_factory = Rc::clone(&factory_calls);
+        let source_drops_by_factory = Rc::clone(&source_drops);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-scoped-subscription-primary-failure",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_subscription(factory)
+            .unwrap()
+            .bind(scoped_subscription::listen(
+                "failing current scoped Subscription",
+                move || {
+                    let invocation = factory_calls_by_factory.get();
+                    factory_calls_by_factory.set(invocation + 1);
+                    Ok((
+                        FailingScopedSourceWithTailDrop {
+                            panic_on_drop: invocation == 1,
+                            drops: Rc::clone(&source_drops_by_factory),
+                        },
+                        |_event| Ok(()),
+                    ))
+                },
+            ))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(RetainedSpawner::default()),
+        );
+        let _ = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x3150),
+                "first failing scoped Subscription",
+            )
+            .unwrap();
+        let _ = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x3160),
+                "second unactivated scoped Subscription",
+            )
+            .unwrap();
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            app.install_extension(builder.finish().unwrap())
+        }))
+        .expect("the unactivated sibling source Drop panic remains secondary");
+        let rejected = match result {
+            Ok(_) => panic!("the first scoped Subscription activation failure must reject install"),
+            Err(rejected) => rejected,
+        };
+
+        assert!(matches!(
+            rejected.reason(),
+            super::super::ExtensionError::RestartRequired {
+                reason: ExtensionRestartReason::ActivationFailed { extension: failed },
+            } if *failed == extension
+        ));
+        assert_eq!(factory_calls.get(), 2);
+        assert_eq!(source_drops.get(), 2);
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationFailed { extension })
+        );
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn current_scope_factory_rejection_precedes_staged_subscription_drop_panic() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0317);
+        let subscription_factory =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0318);
+        let rejecting_factory =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0319);
+        let source_drops = Rc::new(Cell::new(0));
+        let source_drops_by_factory = Rc::clone(&source_drops);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-current-scope-primary-rejection",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_subscription(subscription_factory)
+            .unwrap()
+            .bind(scoped_subscription::listen(
+                "staged current scoped Subscription",
+                move || {
+                    Ok((
+                        FailingScopedSourceWithTailDrop {
+                            panic_on_drop: true,
+                            drops: Rc::clone(&source_drops_by_factory),
+                        },
+                        |_event| Ok(()),
+                    ))
+                },
+            ))
+            .unwrap();
+        builder
+            .scope_factory(rejecting_factory, ScopeFactorySelector::EachWorkspace)
+            .unwrap()
+            .bind(|_cx| {
+                Err(ExtensionFailure::new(
+                    "later-current-factory-rejected",
+                    "a later current-scope factory rejected after Subscription staging",
+                ))
+            })
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(RetainedSpawner::default()),
+        );
+        let scope = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x3190),
+                "current scope with a later rejecting factory",
+            )
+            .unwrap();
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            app.install_extension(builder.finish().unwrap())
+        }))
+        .expect("the staged Subscription Drop panic remains secondary");
+        let rejected = match result {
+            Ok(_) => panic!("the later current-scope factory rejection must reject install"),
+            Err(rejected) => rejected,
+        };
+
+        assert!(matches!(
+            rejected.reason(),
+            super::super::ExtensionError::ScopeFactoryActivationFailed {
+                extension: failed,
+                local_key,
+                scope: failed_scope,
+                failure,
+            } if *failed == extension
+                && *local_key == rejecting_factory
+                && *failed_scope == scope
+                && failure.code() == "later-current-factory-rejected"
+        ));
+        assert_eq!(source_drops.get(), 1);
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationFailed { extension })
+        );
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn future_scoped_subscription_staged_before_later_rejection_rolls_back_cleanly() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0321);
+        let subscription_factory =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0322);
+        let rejecting_factory =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0323);
+        let key = crate::resource::ScopeKey::from_u128(0x3210);
+        let fail_next = Rc::new(Cell::new(true));
+        let reject_once = Rc::clone(&fail_next);
+        let senders = Rc::new(RefCell::new(Vec::new()));
+        let senders_by_factory = Rc::clone(&senders);
+        let spawner = RetainedSpawner::default();
+        let mut builder = Extension::builder(
+            extension,
+            "managed-future-scoped-subscription-later-rejection",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_subscription(subscription_factory)
+            .unwrap()
+            .bind(scoped_subscription::listen(
+                "staged future scoped Subscription",
+                move || {
+                    let (sender, source) = byte_channel();
+                    senders_by_factory.borrow_mut().push(sender);
+                    Ok((source, |_event| Ok(())))
+                },
+            ))
+            .unwrap();
+        builder
+            .scope_factory(rejecting_factory, ScopeFactorySelector::EachWorkspace)
+            .unwrap()
+            .bind(move |_cx| {
+                if reject_once.replace(false) {
+                    Err(ExtensionFailure::new(
+                        "later-factory-rejected",
+                        "a later factory rejected after the scoped Subscription was staged",
+                    ))
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+
+        let rejected_scope = match app
+            .create_workspace_scope(key, "later rejected scoped Subscription")
+            .unwrap_err()
+        {
+            crate::resource::ScopeError::ExtensionFactoryRejected {
+                extension: failed,
+                local_key,
+                scope,
+                failure,
+            } => {
+                assert_eq!(failed, extension);
+                assert_eq!(local_key, rejecting_factory);
+                assert_eq!(failure.code(), "later-factory-rejected");
+                scope
+            }
+            other => panic!("unexpected later factory rejection: {other:?}"),
+        };
+        assert_eq!(spawner.driver_count(), 0);
+        assert_eq!(managed_subscription_counts(&app), (0, 0));
+        assert_eq!(
+            senders.borrow()[0].try_send(vec![1]).unwrap_err().kind(),
+            crate::subscription::source::SourceSubmitErrorKind::Closed
+        );
+        assert!(matches!(
+            app.scope_kind(rejected_scope),
+            Err(crate::resource::ScopeError::Stale { scope }) if scope == rejected_scope
+        ));
+        assert_eq!(app.extension_restart_reason(), None);
+
+        let scope = app
+            .create_workspace_scope(key, "retried later rejected scoped Subscription")
+            .unwrap();
+        assert_ne!(scope, rejected_scope);
+        assert_eq!(spawner.driver_count(), 1);
+        assert_eq!(managed_subscription_counts(&app), (1, 2));
+        senders.borrow()[1].try_send(vec![2]).unwrap();
+        let _ = app.poll_async_work();
+        assert!(
+            app.close_workspace_scope(scope, crate::resource::WorkspaceClosePolicy::CloseWindows)
+                .is_err()
+        );
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        let _ = app.poll_async_work();
+        app.close_workspace_scope(scope, crate::resource::WorkspaceClosePolicy::CloseWindows)
+            .unwrap();
+        assert_eq!(managed_subscription_counts(&app), (0, 0));
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn future_scoped_subscription_activation_failure_names_the_exact_child_owner() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0331);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0332);
+        let key = crate::resource::ScopeKey::from_u128(0x3310);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-future-scoped-subscription-activation-failure",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_subscription(factory)
+            .unwrap()
+            .bind(scoped_subscription::listen(
+                "failing future scoped Subscription",
+                || Ok((FailingScopedSource, |_event| Ok(()))),
+            ))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(RetainedSpawner::default()),
+        );
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+
+        let error = app
+            .create_workspace_scope(key, "activation-failed scoped Subscription")
+            .unwrap_err();
+        let scope = app
+            .runtime()
+            .resource_scopes
+            .borrow()
+            .open_scopes_of_kind(crate::resource::ScopeKind::Workspace)
+            .into_iter()
+            .find_map(|(candidate, scope)| (candidate == key).then_some(scope))
+            .expect("post-commit source failure preserves the published Workspace");
+        let child = app
+            .runtime()
+            .extensions
+            .borrow()
+            .child_session_owners_for_scope(scope)
+            .unwrap()[0];
+        let diagnostics = app.source_failure_diagnostics();
+        let diagnostic = diagnostics
+            .recent()
+            .last()
+            .expect("the failed scoped source retains one bounded diagnostic");
+
+        assert!(matches!(
+            error,
+            crate::resource::ScopeError::Runtime(crate::RuntimeEntryError::RestartPending {
+                reason: crate::RuntimeRestartReason::Extension(
+                    ExtensionRestartReason::ScopeFactoryOpenFailed {
+                        extension: failed,
+                        local_key,
+                        scope: failed_scope,
+                    }
+                )
+            }) if failed == extension && local_key == factory && failed_scope == scope
+        ));
+        assert_eq!(diagnostic.origin().owner(), child);
+        assert!(matches!(
+            diagnostic.target(),
+            crate::subscription::source::SourceFailureTarget::Extension {
+                extension: failed,
+                local_key,
+                scope: Some(failed_scope),
+                ..
+            } if *failed == extension && *local_key == factory && *failed_scope == scope
+        ));
+        assert_eq!(managed_subscription_counts(&app), (0, 1));
+        assert_eq!(
+            app.scope_kind(scope),
+            Ok(crate::resource::ScopeKind::Workspace)
+        );
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn future_scoped_subscription_driver_drop_preserves_exact_scope_failure() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0333);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0334);
+        let key = crate::resource::ScopeKey::from_u128(0x3340);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-future-scoped-subscription-driver-drop",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_subscription(factory)
+            .unwrap()
+            .bind(scoped_subscription::listen(
+                "driver-dropped future scoped Subscription",
+                || {
+                    let (_sender, source) = byte_channel();
+                    Ok((source, |_event| Ok(())))
+                },
+            ))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(DroppingSpawner),
+        );
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+
+        let error = app
+            .create_workspace_scope(key, "driver-dropped scoped Subscription")
+            .unwrap_err();
+        let scope = app
+            .runtime()
+            .resource_scopes
+            .borrow()
+            .open_scopes_of_kind(crate::resource::ScopeKind::Workspace)
+            .into_iter()
+            .find_map(|(candidate, scope)| (candidate == key).then_some(scope))
+            .expect("post-commit source failure preserves the published Workspace");
+
+        assert!(matches!(
+            error,
+            crate::resource::ScopeError::Runtime(crate::RuntimeEntryError::RestartPending {
+                reason: crate::RuntimeRestartReason::Extension(
+                    ExtensionRestartReason::ScopeFactoryOpenFailed {
+                        extension: failed,
+                        local_key,
+                        scope: failed_scope,
+                    }
+                )
+            }) if failed == extension && local_key == factory && failed_scope == scope
+        ));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ScopeFactoryOpenFailed {
+                extension,
+                local_key: factory,
+                scope,
+            })
+        );
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn current_scoped_subscription_driver_drop_after_deadline_preserves_deadline() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0335);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0336);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-current-scoped-subscription-driver-drop-deadline",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_subscription(factory)
+            .unwrap()
+            .bind(scoped_subscription::listen(
+                "late driver-dropped current scoped Subscription",
+                || {
+                    let (_sender, source) = byte_channel();
+                    Ok((LateDroppingScopedSource { source }, |_event| Ok(())))
+                },
+            ))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(DroppingSpawner),
+        );
+        let _ = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x3360),
+                "late driver-dropped scoped Subscription",
+            )
+            .unwrap();
+        app.set_extension_activation_timeout_for_test(std::time::Duration::from_millis(1));
+
+        let rejected = match app.install_extension(builder.finish().unwrap()) {
+            Ok(_) => panic!("the late driver drop must reject managed activation"),
+            Err(rejected) => rejected,
+        };
+
+        assert!(matches!(
+            rejected.reason(),
+            super::super::ExtensionError::RestartRequired {
+                reason: ExtensionRestartReason::ActivationDeadlineExceeded { extensions },
+            } if extensions == &vec![extension]
+        ));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationDeadlineExceeded {
+                extensions: vec![extension],
+            })
+        );
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn closing_one_scope_cancels_only_its_scoped_subscription() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0341);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0342);
+        let spawner = RetainedSpawner::default();
+        let senders = Rc::new(RefCell::new(Vec::new()));
+        let senders_by_factory = Rc::clone(&senders);
+        let callback_counts = Rc::new(RefCell::new(Vec::<Rc<Cell<usize>>>::new()));
+        let callback_counts_by_factory = Rc::clone(&callback_counts);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-exact-scope-subscription-close",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_subscription(factory)
+            .unwrap()
+            .bind(scoped_subscription::listen(
+                "scoped Subscription",
+                move || {
+                    let (sender, source) = byte_channel();
+                    let calls = Rc::new(Cell::new(0));
+                    senders_by_factory.borrow_mut().push(sender);
+                    callback_counts_by_factory
+                        .borrow_mut()
+                        .push(Rc::clone(&calls));
+                    Ok((source, move |_event| {
+                        calls.set(calls.get() + 1);
+                        Ok(())
+                    }))
+                },
+            ))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+        let first = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x3410),
+                "first scoped Subscription",
+            )
+            .unwrap();
+        let second = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x3420),
+                "second scoped Subscription",
+            )
+            .unwrap();
+        assert_eq!(spawner.driver_count(), 2);
+        senders.borrow()[0].try_send(vec![1]).unwrap();
+        senders.borrow()[1].try_send(vec![2]).unwrap();
+        let _ = app.poll_async_work();
+        assert_eq!(callback_counts.borrow()[0].get(), 1);
+        assert_eq!(callback_counts.borrow()[1].get(), 1);
+
+        senders.borrow()[0].try_send(vec![3]).unwrap();
+
+        assert!(
+            app.close_workspace_scope(first, crate::resource::WorkspaceClosePolicy::CloseWindows)
+                .is_err()
+        );
+        let outcomes = spawner.poll_drivers();
+        assert_eq!(
+            outcomes.iter().filter(|outcome| outcome.is_ready()).count(),
+            1
+        );
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|outcome| outcome.is_pending())
+                .count(),
+            1
+        );
+        let _ = app.poll_async_work();
+        assert_eq!(callback_counts.borrow()[0].get(), 1);
+        app.close_workspace_scope(first, crate::resource::WorkspaceClosePolicy::CloseWindows)
+            .unwrap();
+        assert_eq!(spawner.driver_count(), 1);
+        assert_eq!(managed_subscription_counts(&app), (1, 1));
+        assert_eq!(
+            senders.borrow()[0].try_send(vec![4]).unwrap_err().kind(),
+            crate::subscription::source::SourceSubmitErrorKind::Closed
+        );
+        senders.borrow()[1].try_send(vec![5]).unwrap();
+        let _ = app.poll_async_work();
+        assert_eq!(callback_counts.borrow()[0].get(), 1);
+        assert_eq!(callback_counts.borrow()[1].get(), 2);
+        assert_eq!(
+            app.scope_kind(second),
+            Ok(crate::resource::ScopeKind::Workspace)
+        );
+
+        assert!(
+            app.close_workspace_scope(second, crate::resource::WorkspaceClosePolicy::CloseWindows)
+                .is_err()
+        );
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        let _ = app.poll_async_work();
+        app.close_workspace_scope(second, crate::resource::WorkspaceClosePolicy::CloseWindows)
+            .unwrap();
+        assert_eq!(managed_subscription_counts(&app), (0, 0));
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn scoped_subscription_callback_panic_names_the_exact_child_and_scope() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0343);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0344);
+        let sender = Rc::new(RefCell::new(None));
+        let sender_by_factory = Rc::clone(&sender);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-scoped-subscription-callback-panic",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_subscription(factory)
+            .unwrap()
+            .bind(scoped_subscription::listen(
+                "panicking scoped Subscription",
+                move || {
+                    let (created_sender, source) = byte_channel();
+                    *sender_by_factory.borrow_mut() = Some(created_sender);
+                    Ok((source, |_event| -> Result<(), ExtensionFailure> {
+                        panic!("scoped Subscription callback panic")
+                    }))
+                },
+            ))
+            .unwrap();
+        let spawner = RetainedSpawner::default();
+        let mut app =
+            Application::new_with_execution_ports(Arc::new(TestDispatcher), Arc::new(spawner));
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+        let scope = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x3430),
+                "panicking scoped Subscription",
+            )
+            .unwrap();
+        let child = app
+            .runtime()
+            .extensions
+            .borrow()
+            .child_session_owners_for_scope(scope)
+            .unwrap()[0];
+        sender
+            .borrow()
+            .as_ref()
+            .expect("the scoped source activates after publication")
+            .try_send(vec![1])
+            .unwrap();
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = app.poll_async_work();
+        }));
+        let diagnostics = app.source_failure_diagnostics();
+        let diagnostic = diagnostics
+            .live()
+            .last()
+            .expect("the panicking scoped callback remains fenced with one diagnostic");
+
+        assert!(panic.is_err());
+        assert!(matches!(
+            app.restart_reason(),
+            Some(crate::RuntimeRestartReason::SubscriptionCallbackPanicked {
+                owner,
+                ..
+            }) if owner == child
+        ));
+        assert_eq!(diagnostic.origin().owner(), child);
+        assert_eq!(
+            diagnostic.failure().phase(),
+            crate::subscription::source::SourceFailurePhase::Callback
+        );
+        assert!(matches!(
+            diagnostic.target(),
+            crate::subscription::source::SourceFailureTarget::Extension {
+                extension: failed,
+                local_key,
+                scope: Some(failed_scope),
+                ..
+            } if *failed == extension && *local_key == factory && *failed_scope == scope
+        ));
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn scoped_subscription_uninstall_waits_for_every_child_unregister_acknowledgement() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0351);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0352);
+        let spawner = RetainedSpawner::default();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let _ = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x3510),
+                "first uninstall-scoped Subscription",
+            )
+            .unwrap();
+        let _ = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x3520),
+                "second uninstall-scoped Subscription",
+            )
+            .unwrap();
+        let mut builder = Extension::builder(
+            extension,
+            "managed-scoped-subscription-uninstall",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_subscription(factory)
+            .unwrap()
+            .bind(scoped_subscription::listen(
+                "uninstall-scoped Subscription",
+                || {
+                    let (_sender, source) = byte_channel();
+                    Ok((source, |_event| Ok(())))
+                },
+            ))
+            .unwrap();
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+        assert_eq!(spawner.driver_count(), 2);
+        assert_eq!(managed_subscription_counts(&app), (2, 2));
+
+        let mut uninstall = app.begin_uninstall_extension(extension).unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut uninstall),
+            Poll::Pending
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(()), Poll::Ready(())]);
+        assert!(app.poll_async_work().made_progress());
+        let removed = match app.poll_extension_transaction(&mut uninstall) {
+            Poll::Ready(Ok(commit)) => commit,
+            _ => {
+                panic!("scoped Subscription uninstall did not complete after both acknowledgements")
+            }
+        };
+
+        assert_eq!(removed.removed(), [extension]);
+        assert_eq!(spawner.driver_count(), 0);
+        assert_eq!(managed_subscription_counts(&app), (0, 0));
+        assert_eq!(app.runtime().scope_factories.borrow().entry_count(), 0);
+        assert_eq!(app.extension_restart_reason(), None);
+        assert!(app.user_dispatch_open());
+    }
+
+    #[test]
+    fn scoped_subscription_replacement_retires_old_children_before_activating_the_new_generation() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0361);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0362);
+        let build = |version: u16| {
+            let mut builder = Extension::builder(
+                extension,
+                "managed-scoped-subscription-replacement",
+                ExtensionVersion::new(1, version, 0),
+            )
+            .unwrap();
+            builder
+                .replacement_policy(ExtensionBuilderReplacementPolicy::Reset)
+                .unwrap();
+            builder
+                .each_workspace_subscription(factory)
+                .unwrap()
+                .bind(scoped_subscription::listen(
+                    "replaceable scoped Subscription",
+                    || {
+                        let (_sender, source) = byte_channel();
+                        Ok((source, |_event| Ok(())))
+                    },
+                ))
+                .unwrap();
+            builder.finish().unwrap()
+        };
+        let spawner = RetainedSpawner::default();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let scope = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x3610),
+                "replaceable scoped Subscription",
+            )
+            .unwrap();
+        let _ = app.install_extension(build(0)).unwrap();
+        let old_child = app
+            .runtime()
+            .extensions
+            .borrow()
+            .child_session_owners_for_scope(scope)
+            .unwrap()[0];
+        assert_eq!(spawner.driver_count(), 1);
+
+        let mut replacement = app.begin_replace_extension(build(1)).unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut replacement),
+            Poll::Pending
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert!(app.poll_async_work().made_progress());
+        let change = match app.poll_extension_transaction(&mut replacement) {
+            Poll::Ready(Ok(change)) => change,
+            _ => panic!(
+                "scoped Subscription replacement did not continue after old unregister acknowledgement"
+            ),
+        };
+        let new_child = app
+            .runtime()
+            .extensions
+            .borrow()
+            .child_session_owners_for_scope(scope)
+            .unwrap()[0];
+
+        assert_eq!(change.replaced(), [extension]);
+        assert_ne!(new_child, old_child);
+        assert!(matches!(
+            app.owner_state(old_child),
+            Err(crate::owner::OwnerError::Stale { owner }) if owner == old_child
+        ));
+        assert_eq!(spawner.driver_count(), 1);
+        assert_eq!(managed_subscription_counts(&app), (1, 1));
         assert_eq!(app.extension_restart_reason(), None);
         assert!(app.user_dispatch_open());
     }

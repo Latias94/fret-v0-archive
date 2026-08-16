@@ -8,6 +8,7 @@ use crate::census::CarrierId;
 use crate::entity::EntityWorkTarget;
 use crate::extension::{ExtensionId, LocalContributionKey};
 use crate::owner::{CodeOrigin, OwnerId, RuntimeId};
+use crate::resource::ScopeId;
 use crate::task_group::QuiescenceDeadline;
 
 use super::entity_event::{EntitySubscriptionRoute, EntitySubscriptionState};
@@ -36,6 +37,7 @@ pub(crate) struct SubscriptionRecord {
 pub(crate) struct ExtensionSubscriptionState {
     pub(crate) extension: ExtensionId,
     pub(crate) local_key: LocalContributionKey,
+    pub(crate) scope: Option<ScopeId>,
     pub(crate) descriptor: SourceDescriptor,
     pub(crate) inbox: Arc<EntitySourceInbox>,
     pub(crate) route: Option<ExtensionSubscriptionRoute>,
@@ -56,6 +58,9 @@ pub(crate) struct TakenEntitySubscriptionRoute {
 
 pub(crate) struct ExtensionSubscriptionEventHead {
     pub(crate) origin: CodeOrigin,
+    pub(crate) extension: ExtensionId,
+    pub(crate) local_key: LocalContributionKey,
+    pub(crate) scope: Option<ScopeId>,
     pub(crate) inbox: Arc<EntitySourceInbox>,
 }
 
@@ -63,6 +68,7 @@ pub(crate) struct TakenExtensionSubscriptionRoute {
     pub(crate) origin: CodeOrigin,
     pub(crate) extension: ExtensionId,
     pub(crate) local_key: LocalContributionKey,
+    pub(crate) scope: Option<ScopeId>,
     pub(crate) ingress: SubscriptionIngress,
     pub(crate) capability: ManagedSubscriptionCapability,
     pub(crate) route: ExtensionSubscriptionRoute,
@@ -83,6 +89,7 @@ pub(crate) struct ManagedExtensionSourceRegistration {
     pub(crate) label: &'static str,
     pub(crate) extension: ExtensionId,
     pub(crate) local_key: LocalContributionKey,
+    pub(crate) scope: Option<ScopeId>,
     pub(crate) descriptor: SourceDescriptor,
     pub(crate) route: ExtensionSubscriptionRoute,
 }
@@ -131,14 +138,24 @@ impl SubscriptionRecord {
                 &entity.descriptor,
             )
         } else if let Some(extension) = self.extension.as_ref() {
-            (
-                SourceFailureTarget::extension(
-                    extension.extension,
-                    extension.local_key,
-                    self.label,
-                ),
-                &extension.descriptor,
-            )
+            let target = extension.scope.map_or_else(
+                || {
+                    SourceFailureTarget::extension(
+                        extension.extension,
+                        extension.local_key,
+                        self.label,
+                    )
+                },
+                |scope| {
+                    SourceFailureTarget::extension_scope(
+                        extension.extension,
+                        extension.local_key,
+                        scope,
+                        self.label,
+                    )
+                },
+            );
+            (target, &extension.descriptor)
         } else {
             return None;
         };
@@ -277,6 +294,7 @@ impl SubscriptionRegistry {
             label,
             extension,
             local_key,
+            scope,
             descriptor,
             route,
         } = registration;
@@ -290,6 +308,7 @@ impl SubscriptionRegistry {
                     Some(ExtensionSubscriptionState {
                         extension,
                         local_key,
+                        scope,
                         descriptor,
                         inbox,
                         route: Some(route),
@@ -430,6 +449,9 @@ impl SubscriptionRegistry {
         let extension = record.extension.as_ref()?;
         Some(ExtensionSubscriptionEventHead {
             origin: record.origin,
+            extension: extension.extension,
+            local_key: extension.local_key,
+            scope: extension.scope,
             inbox: extension.inbox.clone(),
         })
     }
@@ -484,6 +506,7 @@ impl SubscriptionRegistry {
             origin: record.origin,
             extension: extension.extension,
             local_key: extension.local_key,
+            scope: extension.scope,
             ingress,
             capability,
             route: extension.route.take()?,

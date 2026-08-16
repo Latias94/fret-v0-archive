@@ -5,7 +5,8 @@ use fret::authoring::{
 use fret::extension::{
     Controller, ExtensionId, InstallOutcome, LocalContributionKey, Operation, OperationKind,
     PollOutcome, RecoveryRequired, RejectedChange, ReplaceOutcome, ReplacementPolicy,
-    UninstallOutcome, Version, handler, point, scoped_resource, scoped_task, subscription, task,
+    UninstallOutcome, Version, handler, point, scoped_resource, scoped_subscription, scoped_task,
+    subscription, task,
 };
 use fret::resource::{ResourceId, ResourceScopes};
 use fret::sources::{ByteChannelSender, byte_channel};
@@ -141,6 +142,10 @@ const FIXTURE_WORKSPACE_TASK: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_000e);
 const FIXTURE_WINDOW_TASK: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_000f);
+const FIXTURE_WORKSPACE_SUBSCRIPTION: LocalContributionKey =
+    LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0010);
+const FIXTURE_WINDOW_SUBSCRIPTION: LocalContributionKey =
+    LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0011);
 const FIXTURE_POINT_OWNER: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0007);
 const FIXTURE_POINT_ENTRY: LocalContributionKey =
@@ -210,6 +215,28 @@ pub fn managed_extension_definition(
             Ok(|_cancellation| async move {})
         }))
         .expect("the Window Task recipe belongs to its declared slot");
+    builder
+        .each_workspace_subscription(FIXTURE_WORKSPACE_SUBSCRIPTION)
+        .expect("the facade fixture declares one runtime-owned Subscription per Workspace")
+        .bind(scoped_subscription::listen(
+            "facade Workspace Subscription",
+            || {
+                let (_sender, source) = byte_channel();
+                Ok((source, |_event| Ok(())))
+            },
+        ))
+        .expect("the Workspace Subscription recipe belongs to its declared slot");
+    builder
+        .each_window_subscription(FIXTURE_WINDOW_SUBSCRIPTION)
+        .expect("the facade fixture declares one runtime-owned Subscription per Window")
+        .bind(scoped_subscription::listen(
+            "facade Window Subscription",
+            || {
+                let (_sender, source) = byte_channel();
+                Ok((source, |_event| Ok(())))
+            },
+        ))
+        .expect("the Window Subscription recipe belongs to its declared slot");
     builder
         .extension_point(FIXTURE_POINT_OWNER, FIXTURE_POINT)
         .expect("the facade fixture declares one typed ExtensionPoint");

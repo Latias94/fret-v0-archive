@@ -3,6 +3,7 @@ use crate::application::{
 };
 use crate::census::{CodeCarrierKind, CodeLease, TransferableCodeCarrier};
 use std::any::TypeId;
+use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 
@@ -19,7 +20,7 @@ use crate::task::{Task, TaskError, TaskId, TaskTicket, dispose_panic_payload};
 use super::ledger::{
     CurrentExtensionChildSessionRequest, ExtensionChildSessionError, OpeningExtensionChildSession,
 };
-use super::scope_factory::PreparedScopeFactoryTask;
+use super::scope_factory::{PreparedScopeFactoryWork, ScopeFactoryWorkError};
 use super::{
     ActivationSlot, ExtensionContributionKind, ExtensionError, ExtensionFailure, ExtensionId,
     ExtensionSessionCx, HandlerSlot, LocalContributionKey, ManagedHandlerRecipe,
@@ -88,6 +89,7 @@ pub struct ExtensionActivationCx<'a> {
     revision: u64,
     entry: ExtensionActivationEntry,
     registered: Vec<ActivatedRuntimeCapability>,
+    pending_scope_work: VecDeque<PreparedScopeFactoryWork>,
 }
 
 pub(super) struct CurrentExtensionChildSessionAdmission {
@@ -357,6 +359,7 @@ impl ExtensionActivationCx<'_> {
         })?;
         let mut changed_resources = Vec::new();
         let mut prepared_children = Vec::with_capacity(opening.len());
+        debug_assert!(self.pending_scope_work.is_empty());
         for child in opening {
             let factory = factories
                 .iter()
@@ -374,26 +377,35 @@ impl ExtensionActivationCx<'_> {
                 .descriptor
                 .resource_output()
                 .map(|descriptor| descriptor.id);
-            let task = self.invoke_scope_factory(&invocation)?;
-            prepared_children.push((invocation.into_opening(), task));
+            let work = self.invoke_scope_factory(&invocation)?;
+            prepared_children.push(invocation.into_opening());
+            self.pending_scope_work.extend(work);
             changed_resources.extend(resource);
         }
-        let (opening, tasks): (Vec<_>, Vec<_>) = prepared_children.into_iter().unzip();
-        self.activate_current_child_sessions(opening).map_err(|_| {
-            ExtensionError::ChildSessionActivationFailed {
+        self.activate_current_child_sessions(prepared_children)
+            .map_err(|_| ExtensionError::ChildSessionActivationFailed {
                 extension: self.extension,
-            }
-        })?;
-        for task in tasks.into_iter().flatten() {
-            let local_key = task.local_key();
-            let scope = task.scope();
-            let origin = task.origin();
-            if let Err(error) = task.submit(self.app) {
-                return Err(ExtensionActivationError::ScopedTask {
-                    local_key,
-                    scope,
-                    origin,
-                    error: Box::new(error),
+            })?;
+        while let Some(work) = self.pending_scope_work.pop_front() {
+            let local_key = work.local_key();
+            let scope = work.scope();
+            let origin = work.origin();
+            if let Err(error) = work.activate(self.app) {
+                return Err(match error {
+                    ScopeFactoryWorkError::Task(error) => ExtensionActivationError::ScopedTask {
+                        local_key,
+                        scope,
+                        origin,
+                        error: Box::new(error),
+                    },
+                    ScopeFactoryWorkError::Subscription(error) => {
+                        ExtensionActivationError::ScopedSubscription {
+                            local_key,
+                            scope,
+                            origin,
+                            error: Box::new(error),
+                        }
+                    }
                 });
             }
         }
@@ -406,7 +418,7 @@ impl ExtensionActivationCx<'_> {
     fn invoke_scope_factory(
         &mut self,
         invocation: &super::scope_factory::OpeningScopeFactoryInvocation,
-    ) -> Result<Option<PreparedScopeFactoryTask>, ExtensionActivationError> {
+    ) -> Result<Option<PreparedScopeFactoryWork>, ExtensionActivationError> {
         let factory = invocation.factory();
         let scope = invocation.scope();
         match self.app.invoke_active_scope_factory(invocation, true) {
@@ -1016,10 +1028,12 @@ impl Application {
             revision: activation.revision,
             entry,
             registered: Vec::new(),
+            pending_scope_work: VecDeque::new(),
         };
         let result = catch_unwind(AssertUnwindSafe(|| activate(&mut cx)));
         let finished_at = fret_core::time::Instant::now();
         let registered = std::mem::take(&mut cx.registered);
+        let pending_scope_work = std::mem::take(&mut cx.pending_scope_work);
         drop(cx);
         match result {
             Ok(Ok(value)) => {
@@ -1030,6 +1044,7 @@ impl Application {
                 );
                 match completed {
                     Ok(()) => {
+                        debug_assert!(pending_scope_work.is_empty());
                         self.finish_extension_activation_execution(active, reaper);
                         Ok(value)
                     }
@@ -1043,6 +1058,7 @@ impl Application {
                             activation.extension,
                             deadline_exceeded,
                         );
+                        self.cleanup_failed_scope_work_preserving_primary(pending_scope_work);
                         self.cleanup_failed_extension_activation_preserving_primary(registered);
                         self.finish_extension_activation_execution(active, reaper);
                         Err(error.into())
@@ -1061,6 +1077,7 @@ impl Application {
                     deadline_exceeded,
                     &error,
                 );
+                self.cleanup_failed_scope_work_preserving_primary(pending_scope_work);
                 self.cleanup_failed_extension_activation_preserving_primary(registered);
                 self.finish_extension_activation_execution(active, reaper);
                 Err(error)
@@ -1080,6 +1097,7 @@ impl Application {
                         },
                     );
                 }
+                self.cleanup_failed_scope_work_preserving_primary(pending_scope_work);
                 self.cleanup_failed_extension_activation_preserving_primary(registered);
                 self.finish_extension_activation_execution(active, reaper);
                 resume_unwind(panic)
@@ -1213,6 +1231,21 @@ impl Application {
         }
     }
 
+    fn cleanup_failed_scope_work_preserving_primary(
+        &mut self,
+        pending_scope_work: VecDeque<PreparedScopeFactoryWork>,
+    ) {
+        for work in pending_scope_work.into_iter().rev() {
+            match catch_unwind(AssertUnwindSafe(|| work.abort_before_activation(self))) {
+                Ok(Ok(())) => {}
+                Ok(Err(())) => {}
+                Err(secondary) => {
+                    let _ = dispose_panic_payload(secondary);
+                }
+            }
+        }
+    }
+
     fn cleanup_failed_extension_activation(&mut self, registered: Vec<ActivatedRuntimeCapability>) {
         for capability in registered.into_iter().rev() {
             match capability {
@@ -1328,6 +1361,14 @@ pub enum ExtensionActivationError {
         origin: CodeOrigin,
         #[source]
         error: Box<TaskError>,
+    },
+    #[error("scope factory {local_key} Subscription failed for {scope:?}: {error}")]
+    ScopedSubscription {
+        local_key: LocalContributionKey,
+        scope: crate::resource::ScopeId,
+        origin: CodeOrigin,
+        #[source]
+        error: Box<SubscriptionError>,
     },
     #[error(transparent)]
     Subscription(#[from] SubscriptionError),

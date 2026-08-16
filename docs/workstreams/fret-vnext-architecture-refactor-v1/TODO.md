@@ -247,9 +247,22 @@ clean author rejection intentionally cancels and synchronously acknowledges ever
 unsubmitted Task, reaps its exact record and child retention, then rolls back the unpublished scope
 with zero Task/carrier/child residue and stable-key retry preserved. Natural completion, one-scope
 close, replacement, uninstall, and FinalExit retain their exact acknowledgement requirements;
-driver loss or panic identifies the child owner rather than the Extension root. This is still not a
-complete third-party product path: dependency authoring, exact child Subscription recipes, any
-narrower scoped context justified by those products, typed migration authoring, the final
+driver loss or panic identifies the child owner rather than the Extension root.
+
+The next focused per-scope slice now exposes exact child Subscriptions through
+`ExtensionBuilder::{each_workspace_subscription, each_window_subscription}`, move-only
+`ScopeSubscriptionSlot`, and `scoped_subscription::listen`. The recipe constructs one source and
+event-only callback per exact scope without naming the scope, source/driver permits, dispatcher,
+Application, or owner identity. The complete current or future cohort registers every source,
+route, callback, and child retention before any source activates; each source activator remains a
+counted child carrier until activation. A later clean factory rejection aborts all earlier prepared
+sources and registrations before the unpublished scope rolls back, preserving exact stable-key
+retry with no source, Subscription, carrier, or child residue. Activation error and callback panic
+identify the exact child owner and scope. Closing one scope leaves sibling/root sources live, while
+replacement, uninstall, and FinalExit wait for every exact unregister acknowledgement.
+
+This is still not a complete third-party product path: dependency authoring, any narrower scoped
+context justified by the remaining products, typed migration authoring, the final
 application-spec controller acquisition, and Test/native/web startup adapters remain open.
 
 View and View-nested Component authoring now observe typed ExtensionPoints through the exact
@@ -336,7 +349,7 @@ This remains fake-port lifecycle evidence, not the public startup product. The a
 startup transaction now consumes this owner, and one sealed recursive static family drives an
 arbitrary finite set of concrete root types through that same transaction. The public heterogeneous
 application spec and its U15a tuple/arity spelling, controller acquisition from that final spec,
-Extension-owned startup roots, exact child Subscription authoring and richer scoped context,
+Extension-owned startup roots, richer scoped context, dependency and typed migration authoring,
 renderer release acknowledgement, host scheduler integration, and Test/native/web adapters remain
 open.
 
@@ -605,11 +618,11 @@ and leaves FinalExit to retire the partial cohort. Extension departure claims ch
 deterministic order, retires each owner subtree before consuming its move-only close claim, removes
 every reverse index before graph commit, and removes the persistent factory carrier. FinalExit may
 recover only the exact previously claimed Closing generation, and lifecycle terminal proof counts
-both child-session maps and the factory registry. Focused public Resource and Task declarations now
-spell the two selectors without exposing them directly: typed recipes create exact child-owned
-values or Tasks while raw scope, factory, Task ticket, executor, and owner authority remain hidden.
-Exact child Subscription authoring, any narrowly justified scoped context, dependency authoring,
-and typed migration authoring remain open. Future matching scopes
+both child-session maps and the factory registry. Focused public Resource, Task, and Subscription
+declarations now spell the two selectors without exposing them directly: typed recipes create exact
+child-owned values, Tasks, or Subscriptions while raw scope, factory, Task ticket, source permits,
+dispatcher, executor, and owner authority remain hidden. Any narrowly justified scoped context,
+dependency authoring, and typed migration authoring remain open. Future matching scopes
 now stay `Opening` until the full graph-ordered factory cohort succeeds; clean author rejection
 aborts the unpublished scope and permits exact stable-key reuse, while panic or uncertain cleanup
 enters recovery. Ordinary and UI-managed scope close share one Application-owned move-only claim
@@ -736,10 +749,10 @@ into the U14a/U14b owners.
    code-free `EachWorkspace | EachWindow` descriptors, counted persistent factories, deterministic
    current/future-scope cohort activation, unpublished-scope rollback, exact scope-close claim
    retention, ABA-safe key reuse, and partial-cohort FinalExit recovery are now landed. Focused
-   typed per-scope Resource and Task declarations are also landed, including exact child retention,
-   all-before-submit Task cohort staging, clean unpublished rollback, replacement/uninstall, and
-   FinalExit acknowledgement. Next add exact child Subscription authoring, dependency authoring,
-   typed migration, and only the narrow scoped context those products require. After those gates,
+   typed per-scope Resource, Task, and Subscription declarations are also landed, including exact
+   child retention, all-before-submit/activate cohort staging, clean unpublished rollback,
+   replacement/uninstall, and FinalExit acknowledgement. Next add dependency authoring, typed
+   migration, and only the narrow scoped context those products require. After those gates,
    add the public heterogeneous application/root specification before connecting the real
    scheduler, renderer, Test, native, or web adapters. Do not build a second lifecycle in those
    adapters.

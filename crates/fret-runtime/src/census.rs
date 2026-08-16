@@ -567,6 +567,12 @@ impl<T> TransferableCodeCarrier<T> {
             .expect("a transferable code carrier owns one value")
     }
 
+    pub(crate) fn value_mut(&mut self) -> &mut T {
+        self.value
+            .as_mut()
+            .expect("a transferable code carrier owns one value")
+    }
+
     /// Replace the carried value without changing its owner/epoch registration.
     ///
     /// The caller must keep the returned value inside an active execution boundary until its

@@ -67,7 +67,9 @@ use crate::{CommandId, CommandRegistry};
 #[cfg(test)]
 mod entity_allocation_tests;
 mod entity_subscription;
-pub(crate) use entity_subscription::PreparedExtensionSubscription;
+pub(crate) use entity_subscription::{
+    PreparedExtensionSubscription, PreparedManagedSubscription, RegisteredManagedSubscription,
+};
 mod entity_task;
 pub(crate) use entity_task::{PreparedExtensionTask, PreparedManagedTask};
 mod legacy_element_state;
@@ -3903,7 +3905,7 @@ impl RuntimeInner {
     ) -> Option<PanicPayload> {
         self.extensions
             .borrow_mut()
-            .release_subscription_capability(record.id);
+            .release_subscription_capability(record.id, record.origin);
         if let Some(diagnostic) = record.source_failure_diagnostic() {
             self.source_failure_diagnostics
                 .borrow_mut()
@@ -3949,10 +3951,12 @@ impl RuntimeInner {
             return;
         };
         if failed {
-            self.request_restart(RuntimeRestartReason::SubscriptionDriverFailed {
-                owner: origin.owner(),
-                subscription,
-            });
+            if publish_cleanup_restart {
+                self.request_restart(RuntimeRestartReason::SubscriptionDriverFailed {
+                    owner: origin.owner(),
+                    subscription,
+                });
+            }
             return;
         }
         if !reapable {

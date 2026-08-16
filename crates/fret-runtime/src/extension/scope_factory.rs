@@ -3,7 +3,10 @@
     reason = "U8a scope-factory substrate stays private until focused facade authoring lands"
 )]
 
-use crate::application::{Application, PreparedManagedTask};
+use crate::application::{
+    Application, CarrierTeardownOutcome, OwnerReapPolicy, PreparedManagedSubscription,
+    PreparedManagedTask, RegisteredManagedSubscription,
+};
 use crate::census::{CodeCarrierKind, CodeLease, TransferableCodeCarrier};
 use crate::code_registry::{CodeEntry, CodeRegistry, CodeSlotId, RestoreCodeError};
 use crate::execution::{SendDriver, SendDriverPermit};
@@ -13,6 +16,8 @@ use crate::resource::{
     ResourceSlotId, ScopeError, ScopeId, ScopeKind,
 };
 use crate::restart::{RuntimeEntryError, RuntimeRestartReason};
+use crate::subscription::source::{Source, SourceActivationError};
+use crate::subscription::{Subscription, SubscriptionError};
 use crate::task::{Task, TaskError, dispose_panic_payload};
 use std::any::{Any, TypeId};
 use std::collections::HashSet;
@@ -22,7 +27,8 @@ use super::ledger::{
     ExtensionChildSessionCloseClaim, ExtensionChildSessionError, OpeningExtensionChildSession,
 };
 use super::{
-    ExtensionFailure, ExtensionId, ExtensionRestartReason, LocalContributionKey, ManagedTaskRecipe,
+    ExtensionFailure, ExtensionId, ExtensionRestartReason, LocalContributionKey,
+    ManagedSubscriptionRecipe, ManagedTaskRecipe,
 };
 
 /// Code-free selector committed for one repeatable per-scope factory.
@@ -47,6 +53,7 @@ pub(crate) enum ScopeFactoryOutputDescriptor {
     Empty,
     Resource(OwnedResourceDescriptor),
     Task,
+    Subscription,
 }
 
 /// Exact code-free descriptor stored in the committed Extension graph.
@@ -80,6 +87,13 @@ impl ScopeFactoryDescriptor {
         }
     }
 
+    pub(crate) const fn subscription(selector: ScopeFactorySelector) -> Self {
+        Self {
+            selector,
+            output: ScopeFactoryOutputDescriptor::Subscription,
+        }
+    }
+
     pub(crate) const fn selector(&self) -> ScopeFactorySelector {
         self.selector
     }
@@ -91,12 +105,18 @@ impl ScopeFactoryDescriptor {
     pub(crate) const fn resource_output(&self) -> Option<&OwnedResourceDescriptor> {
         match &self.output {
             ScopeFactoryOutputDescriptor::Resource(resource) => Some(resource),
-            ScopeFactoryOutputDescriptor::Empty | ScopeFactoryOutputDescriptor::Task => None,
+            ScopeFactoryOutputDescriptor::Empty
+            | ScopeFactoryOutputDescriptor::Task
+            | ScopeFactoryOutputDescriptor::Subscription => None,
         }
     }
 
     pub(crate) const fn task_output(&self) -> bool {
         matches!(self.output, ScopeFactoryOutputDescriptor::Task)
+    }
+
+    pub(crate) const fn subscription_output(&self) -> bool {
+        matches!(self.output, ScopeFactoryOutputDescriptor::Subscription)
     }
 }
 
@@ -207,7 +227,7 @@ pub(crate) struct PendingFutureScopeOpenRecovery {
     scope_owner: Option<crate::owner::OwnerId>,
     published: bool,
     announced_resources: Option<Vec<(ResourceSlotId, ResourceId)>>,
-    tasks: Vec<PreparedScopeFactoryTask>,
+    work: Vec<PreparedScopeFactoryWork>,
 }
 
 impl PendingFutureScopeOpenRecovery {
@@ -218,7 +238,7 @@ impl PendingFutureScopeOpenRecovery {
             scope_owner: None,
             published: false,
             announced_resources: None,
-            tasks: Vec::new(),
+            work: Vec::new(),
         }
     }
 
@@ -273,6 +293,7 @@ pub(crate) struct ScopeFactoryCx<'a> {
     output_lease: Option<CodeLease>,
     output: Option<PreparedScopeFactoryResource>,
     task: Option<PreparedScopeFactoryTask>,
+    subscription: Option<PreparedScopeFactorySubscription>,
 }
 
 impl<'a> ScopeFactoryCx<'a> {
@@ -294,6 +315,7 @@ impl<'a> ScopeFactoryCx<'a> {
             output_lease,
             output: None,
             task: None,
+            subscription: None,
         }
     }
 
@@ -421,6 +443,119 @@ impl<'a> ScopeFactoryCx<'a> {
         Ok(())
     }
 
+    pub(crate) fn prepare_subscription<S>(
+        &mut self,
+        label: &'static str,
+        source: &S,
+    ) -> Result<PreparedScopeFactorySubscriptionAdmission<S>, ExtensionFailure>
+    where
+        S: Source,
+    {
+        if !self.invocation.factory().descriptor.subscription_output()
+            || self.subscription.is_some()
+        {
+            return Err(ExtensionFailure::new(
+                "scope-factory-subscription-mismatch",
+                "the scope factory did not declare one available Subscription output",
+            ));
+        }
+        let prepared = self
+            .app
+            .prepare_managed_subscription_from_origin(self.invocation.origin(), label, source)
+            .map_err(|error| ExtensionFailure::new("subscription-admission", error.to_string()))?;
+        self.app
+            .validate_scope_factory_invocation(self.invocation)
+            .map_err(|_| {
+                ExtensionFailure::new(
+                    "scope-factory-stale",
+                    "the exact child session changed during Subscription source admission",
+                )
+            })?;
+        Ok(PreparedScopeFactorySubscriptionAdmission { prepared })
+    }
+
+    pub(crate) fn provide_subscription<S, C>(
+        &mut self,
+        admission: PreparedScopeFactorySubscriptionAdmission<S>,
+        recipe: ManagedSubscriptionRecipe<S, C>,
+    ) -> Result<(), ExtensionFailure>
+    where
+        S: Source,
+        C: FnMut(S::Event, &mut super::ExtensionSessionCx<'_>) -> Result<(), ExtensionFailure>
+            + 'static,
+    {
+        if !self.invocation.factory().descriptor.subscription_output()
+            || self.subscription.is_some()
+        {
+            recipe.discard_preserving_primary();
+            return Err(ExtensionFailure::new(
+                "scope-factory-subscription-mismatch",
+                "the scope factory can provide only its committed Subscription output once",
+            ));
+        }
+        self.app
+            .validate_scope_factory_invocation(self.invocation)
+            .map_err(|_| {
+                ExtensionFailure::new(
+                    "scope-factory-stale",
+                    "the exact child session changed before Subscription registration",
+                )
+            })?;
+        let (source, callback) = recipe.into_parts();
+        let activator = ScopeSubscriptionActivator::new(source);
+        let registered = self.app.register_prepared_managed_subscription(
+            admission.prepared,
+            self.invocation.factory().extension,
+            self.invocation.factory().local_key,
+            Some(self.invocation.scope()),
+            callback,
+        );
+        if registered.subscription().origin() != self.invocation.origin() {
+            let _ = self
+                .app
+                .abort_registered_managed_subscription_before_activation(registered);
+            drop(activator);
+            return Err(ExtensionFailure::new(
+                "scope-factory-stale",
+                "the registered Subscription did not retain the exact child origin",
+            ));
+        }
+
+        let activation_lease = self.app.runtime().register_code_carrier(
+            self.invocation.origin(),
+            CodeCarrierKind::ExternalRegistration,
+            "scoped Subscription source activation",
+        );
+        let activator = TransferableCodeCarrier::new(activation_lease, activator);
+        let subscription = registered.subscription().id();
+        let retention = registered.subscription().retain_for_runtime();
+        let binding = self
+            .app
+            .runtime()
+            .extensions
+            .borrow_mut()
+            .bind_child_subscription(self.invocation, subscription, retention);
+        if binding.is_err() {
+            let _ = self
+                .app
+                .abort_registered_managed_subscription_before_activation(registered);
+            let _ = activator.finish(OwnerReapPolicy::Deferred);
+            return Err(ExtensionFailure::new(
+                "scope-factory-stale",
+                "the Subscription could not bind to the exact opening child session",
+            ));
+        }
+        self.subscription = Some(PreparedScopeFactorySubscription {
+            extension: self.invocation.factory().extension,
+            local_key: self.invocation.factory().local_key,
+            scope: self.invocation.scope(),
+            origin: self.invocation.origin(),
+            registered: Some(registered),
+            activator: Some(activator),
+        });
+        Ok(())
+    }
+
     fn finish(mut self) -> Result<ScopeFactoryInvocationOutput, ExtensionFailure> {
         match self.invocation.factory().descriptor.output() {
             ScopeFactoryOutputDescriptor::Empty => Ok(ScopeFactoryInvocationOutput::Empty),
@@ -442,6 +577,17 @@ impl<'a> ScopeFactoryCx<'a> {
                     ExtensionFailure::new(
                         "scope-factory-output-missing",
                         "the scoped Task factory did not provide its required output",
+                    )
+                }),
+            ScopeFactoryOutputDescriptor::Subscription => self
+                .subscription
+                .take()
+                .map(Box::new)
+                .map(ScopeFactoryInvocationOutput::Subscription)
+                .ok_or_else(|| {
+                    ExtensionFailure::new(
+                        "scope-factory-output-missing",
+                        "the scoped Subscription factory did not provide its required output",
                     )
                 }),
         }
@@ -474,6 +620,10 @@ pub(crate) struct PreparedScopeFactoryResource {
 
 pub(crate) struct PreparedScopeFactoryTaskAdmission {
     prepared: PreparedManagedTask,
+}
+
+pub(crate) struct PreparedScopeFactorySubscriptionAdmission<S> {
+    prepared: PreparedManagedSubscription<S>,
 }
 
 pub(crate) struct PreparedScopeFactoryTask {
@@ -549,10 +699,249 @@ impl PreparedScopeFactoryTask {
     }
 }
 
+type ScopeSubscriptionActivation = Box<
+    dyn FnOnce(
+            &mut Application,
+            RegisteredManagedSubscription,
+        ) -> Result<Subscription, SubscriptionError>
+        + 'static,
+>;
+
+struct ScopeSubscriptionActivator {
+    activation: Option<ScopeSubscriptionActivation>,
+}
+
+impl ScopeSubscriptionActivator {
+    fn new<S>(source: S) -> Self
+    where
+        S: Source,
+    {
+        Self {
+            activation: Some(Box::new(move |app, registered| {
+                app.activate_registered_managed_subscription(registered, source)
+            })),
+        }
+    }
+
+    fn activate(
+        &mut self,
+        app: &mut Application,
+        registered: RegisteredManagedSubscription,
+    ) -> Result<Subscription, SubscriptionError> {
+        self.activation
+            .take()
+            .expect("a staged scoped Subscription activates once")(app, registered)
+    }
+}
+
+impl Drop for ScopeSubscriptionActivator {
+    fn drop(&mut self) {
+        let Some(activation) = self.activation.take() else {
+            return;
+        };
+        let was_panicking = std::thread::panicking();
+        let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(activation))) else {
+            return;
+        };
+        if was_panicking {
+            std::mem::forget(panic);
+        } else {
+            resume_unwind(panic);
+        }
+    }
+}
+
+pub(super) struct PreparedScopeFactorySubscription {
+    extension: ExtensionId,
+    local_key: LocalContributionKey,
+    scope: ScopeId,
+    origin: CodeOrigin,
+    registered: Option<RegisteredManagedSubscription>,
+    activator: Option<TransferableCodeCarrier<ScopeSubscriptionActivator>>,
+}
+
+impl std::fmt::Debug for PreparedScopeFactorySubscription {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PreparedScopeFactorySubscription")
+            .field("extension", &self.extension)
+            .field("local_key", &self.local_key)
+            .field("scope", &self.scope)
+            .field("owner", &self.origin.owner())
+            .field(
+                "subscription",
+                &self
+                    .registered
+                    .as_ref()
+                    .map(|registered| registered.subscription().id()),
+            )
+            .finish_non_exhaustive()
+    }
+}
+
+impl PreparedScopeFactorySubscription {
+    fn activate(mut self, app: &mut Application) -> Result<(), SubscriptionError> {
+        let subscription = self
+            .registered
+            .as_ref()
+            .expect("a staged scoped Subscription retains its registration")
+            .subscription()
+            .id();
+        app.runtime()
+            .extensions
+            .borrow()
+            .validate_active_child_subscription(
+                self.extension,
+                self.local_key,
+                self.scope,
+                subscription,
+                self.origin,
+            )
+            .map_err(|_| {
+                SubscriptionError::Activation(SourceActivationError::new(
+                    "the exact scoped Subscription child session is stale",
+                ))
+            })?;
+        app.scope_kind(self.scope).map_err(|_| {
+            SubscriptionError::Activation(SourceActivationError::new(
+                "the scoped Subscription target is stale",
+            ))
+        })?;
+        let registered = self
+            .registered
+            .take()
+            .expect("a staged scoped Subscription retains its registration");
+        let mut activator = self
+            .activator
+            .take()
+            .expect("a staged scoped Subscription retains its source activator");
+        let activated = activator.value_mut().activate(app, registered);
+        let released = release_scope_subscription_activator(activator);
+        match activated {
+            Ok(subscription) if released => {
+                drop(subscription);
+                Ok(())
+            }
+            Ok(subscription) => {
+                subscription.cancel();
+                drop(subscription);
+                Err(SubscriptionError::Activation(SourceActivationError::new(
+                    "the scoped Subscription source carrier could not be released",
+                )))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn abort_before_activation(mut self, app: &mut Application) -> Result<(), ()> {
+        let registered = self
+            .registered
+            .take()
+            .expect("a staged scoped Subscription retains its registration");
+        let registration_released = app
+            .abort_registered_managed_subscription_before_activation(registered)
+            .is_ok();
+        let activator = self
+            .activator
+            .take()
+            .expect("a staged scoped Subscription retains its source activator");
+        let source_released = release_scope_subscription_activator(activator);
+        (registration_released && source_released)
+            .then_some(())
+            .ok_or(())
+    }
+}
+
+fn release_scope_subscription_activator(
+    activator: TransferableCodeCarrier<ScopeSubscriptionActivator>,
+) -> bool {
+    match activator.finish(OwnerReapPolicy::Deferred) {
+        CarrierTeardownOutcome::Released => true,
+        CarrierTeardownOutcome::AccountingFault => false,
+        CarrierTeardownOutcome::ValueDropPanicked(panic)
+        | CarrierTeardownOutcome::OwnerReapPanicked(panic) => {
+            dispose_panic_payload(panic);
+            false
+        }
+    }
+}
+
+pub(super) enum PreparedScopeFactoryWork {
+    Task(PreparedScopeFactoryTask),
+    Subscription(Box<PreparedScopeFactorySubscription>),
+}
+
+impl std::fmt::Debug for PreparedScopeFactoryWork {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Task(task) => formatter
+                .debug_tuple("Task")
+                .field(&task.local_key)
+                .finish(),
+            Self::Subscription(subscription) => formatter
+                .debug_tuple("Subscription")
+                .field(&subscription.local_key)
+                .finish(),
+        }
+    }
+}
+
+impl PreparedScopeFactoryWork {
+    pub(super) fn extension(&self) -> ExtensionId {
+        match self {
+            Self::Task(task) => task.extension,
+            Self::Subscription(subscription) => subscription.extension,
+        }
+    }
+
+    pub(super) fn local_key(&self) -> LocalContributionKey {
+        match self {
+            Self::Task(task) => task.local_key(),
+            Self::Subscription(subscription) => subscription.local_key,
+        }
+    }
+
+    pub(super) fn scope(&self) -> ScopeId {
+        match self {
+            Self::Task(task) => task.scope(),
+            Self::Subscription(subscription) => subscription.scope,
+        }
+    }
+
+    pub(super) fn origin(&self) -> CodeOrigin {
+        match self {
+            Self::Task(task) => task.origin(),
+            Self::Subscription(subscription) => subscription.origin,
+        }
+    }
+
+    pub(super) fn activate(self, app: &mut Application) -> Result<(), ScopeFactoryWorkError> {
+        match self {
+            Self::Task(task) => task.submit(app).map_err(ScopeFactoryWorkError::Task),
+            Self::Subscription(subscription) => (*subscription)
+                .activate(app)
+                .map_err(ScopeFactoryWorkError::Subscription),
+        }
+    }
+
+    pub(super) fn abort_before_activation(self, app: &mut Application) -> Result<(), ()> {
+        match self {
+            Self::Task(task) => task.abort_before_submission(app),
+            Self::Subscription(subscription) => (*subscription).abort_before_activation(app),
+        }
+    }
+}
+
+pub(super) enum ScopeFactoryWorkError {
+    Task(TaskError),
+    Subscription(SubscriptionError),
+}
+
 pub(crate) enum ScopeFactoryInvocationOutput {
     Empty,
     Resource(PreparedScopeFactoryResource),
     Task(PreparedScopeFactoryTask),
+    Subscription(Box<PreparedScopeFactorySubscription>),
 }
 
 /// Type-erased executable factory retained only in the counted owner registry.
@@ -641,13 +1030,13 @@ impl Application {
                 self.invoke_active_scope_factory(invocation, false)
             }));
             match invocation {
-                Ok(Ok(task)) => {
-                    if let Some(task) = task {
+                Ok(Ok(work)) => {
+                    if let Some(work) = work {
                         self.pending_future_scope_open
                             .as_mut()
-                            .expect("one future scope transaction retains staged Task drivers")
-                            .tasks
-                            .push(task);
+                            .expect("one future scope transaction retains staged managed work")
+                            .work
+                            .push(work);
                     }
                 }
                 Ok(Err(ScopeFactoryInvocationError::Author { failure, .. })) => {
@@ -740,23 +1129,40 @@ impl Application {
         let published = catch_unwind(AssertUnwindSafe(|| self.commit_pending_future_scope_open()));
         match published {
             Ok(Ok(scope)) => {
-                let tasks = std::mem::take(
+                let work = std::mem::take(
                     &mut self
                         .pending_future_scope_open
                         .as_mut()
-                        .expect("one published future scope retains staged Task drivers")
-                        .tasks,
+                        .expect("one published future scope retains staged managed work")
+                        .work,
                 );
-                for task in tasks {
-                    let extension = task.extension;
-                    let local_key = task.local_key;
-                    let origin = task.origin;
-                    if let Err(error) = task.submit(self) {
-                        let reason = self.enter_scope_factory_task_recovery(
-                            extension, local_key, scope, origin, error,
-                        );
-                        self.pending_future_scope_open = None;
-                        return Err(reason);
+                for work in work {
+                    let extension = work.extension();
+                    let local_key = work.local_key();
+                    let origin = work.origin();
+                    let first_fault = self.begin_unwind_first_fault_reservation(
+                        ExtensionRestartReason::ScopeFactoryPanicked {
+                            extension,
+                            local_key,
+                            scope,
+                        }
+                        .into(),
+                    );
+                    match catch_unwind(AssertUnwindSafe(|| work.activate(self))) {
+                        Ok(Ok(())) => drop(first_fault),
+                        Ok(Err(error)) => {
+                            drop(first_fault);
+                            let reason = self.enter_scope_factory_work_recovery(
+                                extension, local_key, scope, origin, error,
+                            );
+                            self.pending_future_scope_open = None;
+                            return Err(reason);
+                        }
+                        Err(panic) => {
+                            let _ = first_fault.commit_captured_primary();
+                            self.pending_future_scope_open = None;
+                            resume_unwind(panic);
+                        }
                     }
                 }
                 self.pending_future_scope_open = None;
@@ -796,25 +1202,25 @@ impl Application {
             return Err(());
         }
 
-        let tasks = std::mem::take(
+        let work = std::mem::take(
             &mut self
                 .pending_future_scope_open
                 .as_mut()
-                .expect("the unpublished future scope retains its staged Task drivers")
-                .tasks,
+                .expect("the unpublished future scope retains its staged managed work")
+                .work,
         );
-        let mut task_cleanup_failed = false;
-        for task in tasks.into_iter().rev() {
-            match catch_unwind(AssertUnwindSafe(|| task.abort_before_submission(self))) {
+        let mut work_cleanup_failed = false;
+        for work in work.into_iter().rev() {
+            match catch_unwind(AssertUnwindSafe(|| work.abort_before_activation(self))) {
                 Ok(Ok(())) => {}
-                Ok(Err(())) => task_cleanup_failed = true,
+                Ok(Err(())) => work_cleanup_failed = true,
                 Err(panic) => {
-                    task_cleanup_failed = true;
+                    work_cleanup_failed = true;
                     dispose_panic_payload(panic);
                 }
             }
         }
-        if task_cleanup_failed {
+        if work_cleanup_failed {
             return Err(());
         }
 
@@ -919,14 +1325,14 @@ impl Application {
             .is_some_and(|pending| pending.published)
         {
             self.commit_pending_future_scope_open().map_err(|_| ())?;
-            let tasks = std::mem::take(
+            let work = std::mem::take(
                 &mut self
                     .pending_future_scope_open
                     .as_mut()
-                    .expect("the published future scope retains its staged Task drivers")
-                    .tasks,
+                    .expect("the published future scope retains its staged managed work")
+                    .work,
             );
-            drop(tasks);
+            drop(work);
             self.pending_future_scope_open = None;
             Ok(())
         } else {
@@ -994,28 +1400,34 @@ impl Application {
         ScopeError::Runtime(RuntimeEntryError::RestartPending { reason })
     }
 
-    fn enter_scope_factory_task_recovery(
+    fn enter_scope_factory_work_recovery(
         &self,
         extension: ExtensionId,
         local_key: LocalContributionKey,
         scope: ScopeId,
         origin: CodeOrigin,
-        error: TaskError,
+        error: ScopeFactoryWorkError,
     ) -> ScopeError {
         let reason = match error {
-            TaskError::DriverFailed { task } => RuntimeRestartReason::TaskDriverFailed {
-                owner: origin.owner(),
-                task,
-            },
-            TaskError::Panicked { task } => RuntimeRestartReason::TaskPanicked {
-                owner: origin.owner(),
-                task,
-            },
-            _ => RuntimeRestartReason::Extension(ExtensionRestartReason::ScopeFactoryOpenFailed {
-                extension,
-                local_key,
-                scope,
-            }),
+            ScopeFactoryWorkError::Task(TaskError::DriverFailed { task }) => {
+                RuntimeRestartReason::TaskDriverFailed {
+                    owner: origin.owner(),
+                    task,
+                }
+            }
+            ScopeFactoryWorkError::Task(TaskError::Panicked { task }) => {
+                RuntimeRestartReason::TaskPanicked {
+                    owner: origin.owner(),
+                    task,
+                }
+            }
+            ScopeFactoryWorkError::Task(_) | ScopeFactoryWorkError::Subscription(_) => {
+                RuntimeRestartReason::Extension(ExtensionRestartReason::ScopeFactoryOpenFailed {
+                    extension,
+                    local_key,
+                    scope,
+                })
+            }
         };
         let reason = self.runtime().request_restart_no_unwind(reason);
         ScopeError::Runtime(RuntimeEntryError::RestartPending { reason })
@@ -1025,7 +1437,7 @@ impl Application {
         &mut self,
         invocation: &OpeningScopeFactoryInvocation,
         announce_resource: bool,
-    ) -> Result<Option<PreparedScopeFactoryTask>, ScopeFactoryInvocationError> {
+    ) -> Result<Option<PreparedScopeFactoryWork>, ScopeFactoryInvocationError> {
         let factory = invocation.factory().clone();
         let scope = invocation.scope();
         self.validate_scope_factory_invocation(invocation)?;
@@ -1188,7 +1600,7 @@ impl Application {
         invocation: &OpeningScopeFactoryInvocation,
         output: ScopeFactoryInvocationOutput,
         announce_resource: bool,
-    ) -> Result<Option<PreparedScopeFactoryTask>, ScopeFactoryInvocationError> {
+    ) -> Result<Option<PreparedScopeFactoryWork>, ScopeFactoryInvocationError> {
         let factory = invocation.factory();
         let scope = invocation.scope();
         match output {
@@ -1245,16 +1657,29 @@ impl Application {
                     && task.local_key == factory.local_key
                     && task.scope == scope =>
             {
-                Ok(Some(task))
+                Ok(Some(PreparedScopeFactoryWork::Task(task)))
+            }
+            ScopeFactoryInvocationOutput::Subscription(subscription)
+                if factory.descriptor.subscription_output()
+                    && factory.id.output_type().is_none()
+                    && subscription.extension == factory.extension
+                    && subscription.local_key == factory.local_key
+                    && subscription.scope == scope
+                    && subscription.origin == invocation.origin() =>
+            {
+                Ok(Some(PreparedScopeFactoryWork::Subscription(subscription)))
             }
             ScopeFactoryInvocationOutput::Empty => Err(ScopeFactoryInvocationError::Stale {
                 factory: Box::new(factory.clone()),
                 scope,
             }),
-            ScopeFactoryInvocationOutput::Task(_) => Err(ScopeFactoryInvocationError::Stale {
-                factory: Box::new(factory.clone()),
-                scope,
-            }),
+            ScopeFactoryInvocationOutput::Task(_)
+            | ScopeFactoryInvocationOutput::Subscription(_) => {
+                Err(ScopeFactoryInvocationError::Stale {
+                    factory: Box::new(factory.clone()),
+                    scope,
+                })
+            }
         }
     }
 }

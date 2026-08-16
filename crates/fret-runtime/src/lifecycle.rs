@@ -8410,6 +8410,27 @@ mod tests {
         builder.finish().unwrap()
     }
 
+    fn managed_scoped_subscription_extension(id: ExtensionId) -> Extension {
+        let mut builder = Extension::builder(
+            id,
+            "lifecycle-managed-scoped-subscription",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_subscription(RAW_CAPABILITY_KEY)
+            .unwrap()
+            .bind(crate::extension::scoped_subscription::listen(
+                "lifecycle scoped source",
+                || {
+                    let (_sender, source) = byte_channel();
+                    Ok((source, |_event| Ok(())))
+                },
+            ))
+            .unwrap();
+        builder.finish().unwrap()
+    }
+
     fn attach_bootstrap(
         bootstrap: ApplicationLifecycleBootstrap<FakePort>,
     ) -> ApplicationLifecycle<FakePort> {
@@ -9363,6 +9384,46 @@ mod tests {
         assert!(sender.try_send([1_u8]).is_err());
 
         assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn final_exit_waits_for_every_scoped_subscription_unregister_acknowledgement() {
+        let spawner = RetainedSpawner::default();
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let app = bootstrap
+            .app
+            .as_mut()
+            .expect("an active bootstrap retains its Application");
+        let _ = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x5c01),
+                "first lifecycle scoped Subscription",
+            )
+            .unwrap();
+        let _ = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x5c02),
+                "second lifecycle scoped Subscription",
+            )
+            .unwrap();
+
+        assert!(matches!(
+            bootstrap.install_extension(managed_scoped_subscription_extension(MANAGED_EXTENSION)),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Pending, Poll::Pending]);
+
+        let mut exit = attach_bootstrap(bootstrap).begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::Pending { .. }
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(()), Poll::Ready(())]);
         assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
     }
 

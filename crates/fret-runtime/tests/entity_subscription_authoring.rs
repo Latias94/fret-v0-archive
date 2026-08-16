@@ -1984,6 +1984,7 @@ fn managed_subscription_author_failure_is_observable_without_forging_restart() {
         SourceFailureTarget::Extension {
             extension: actual_extension,
             local_key: actual_local_key,
+            scope: None,
             label,
         } if *actual_extension == extension
             && *actual_local_key == contribution
@@ -2044,6 +2045,7 @@ fn extension_subscription_decode_failure_is_attributed_and_reaped() {
         SourceFailureTarget::Extension {
             extension: actual_extension,
             local_key: actual_local_key,
+            scope: None,
             label,
         } if *actual_extension == extension
             && *actual_local_key == contribution
@@ -2109,6 +2111,7 @@ fn extension_subscription_decode_panic_preserves_exact_attribution_and_blockers(
         SourceFailureTarget::Extension {
             extension: actual_extension,
             local_key: actual_local_key,
+            scope: None,
             label,
         } if *actual_extension == extension
             && *actual_local_key == contribution
@@ -2178,6 +2181,7 @@ fn extension_subscription_callback_panic_preserves_exact_attribution_and_blocker
         SourceFailureTarget::Extension {
             extension: actual_extension,
             local_key: actual_local_key,
+            scope: None,
             label,
         } if *actual_extension == extension
             && *actual_local_key == contribution

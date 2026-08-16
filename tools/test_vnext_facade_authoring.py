@@ -246,6 +246,15 @@ def main() -> None:
             "E0308",
             "mismatched types",
         ),
+        (
+            "case-scoped-subscription-slot-mismatch",
+            "scoped_subscription_slot_mismatch",
+            (
+                FIXTURE_ROOT / "cases" / "scoped_subscription_slot_mismatch.rs"
+            ).resolve(),
+            "E0308",
+            "mismatched types",
+        ),
     )
     for feature, binary, source, error_code, expected in negative_cases:
         rejected = run_cargo(

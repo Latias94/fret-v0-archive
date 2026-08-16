@@ -433,6 +433,7 @@ struct ExtensionChildSession {
     origin: CodeOrigin,
     state: ExtensionChildSessionState,
     tasks: HashMap<TaskId, RuntimeTaskRetention>,
+    subscriptions: HashMap<SubscriptionId, RuntimeSubscriptionRetention>,
 }
 
 /// One exact current-scope child requested from an authenticated activation context.
@@ -1083,6 +1084,7 @@ impl ExtensionLedger {
             origin,
             state: ExtensionChildSessionState::Active,
             tasks: HashMap::new(),
+            subscriptions: HashMap::new(),
         };
         self.child_sessions.insert(key, session);
         self.child_session_by_owner.insert(origin.owner(), key);
@@ -1192,6 +1194,7 @@ impl ExtensionLedger {
                 origin,
                 state: ExtensionChildSessionState::Opening,
                 tasks: HashMap::new(),
+                subscriptions: HashMap::new(),
             };
             let replaced = self.child_sessions.insert(key, session);
             debug_assert!(replaced.is_none());
@@ -1308,6 +1311,7 @@ impl ExtensionLedger {
                 origin,
                 state: ExtensionChildSessionState::Opening,
                 tasks: HashMap::new(),
+                subscriptions: HashMap::new(),
             };
             let replaced = self.child_sessions.insert(key, session);
             debug_assert!(replaced.is_none());
@@ -1746,6 +1750,7 @@ impl ExtensionLedger {
         if session.origin != origin
             || session.root_origin != claim.root_origin
             || !session.tasks.is_empty()
+            || !session.subscriptions.is_empty()
             || self.child_session_by_owner.get(&origin.owner()).copied() != Some(key)
             || self
                 .child_sessions_by_scope
@@ -2263,6 +2268,109 @@ impl ExtensionLedger {
         Ok(())
     }
 
+    pub(super) fn bind_child_subscription(
+        &mut self,
+        invocation: &OpeningScopeFactoryInvocation,
+        subscription: SubscriptionId,
+        retention: RuntimeSubscriptionRetention,
+    ) -> Result<(), ExtensionChildSessionError> {
+        self.validate_scope_factory_invocation(invocation)?;
+        if !invocation.factory().descriptor.subscription_output() {
+            return Err(ExtensionChildSessionError::IndexInvariant);
+        }
+        let key = ExtensionChildSessionKey::new(
+            invocation.factory().extension,
+            invocation.factory().local_key,
+            invocation.scope(),
+        );
+        let session = self
+            .child_sessions
+            .get_mut(&key)
+            .ok_or_else(|| Self::stale_child_session(key))?;
+        if session.state != ExtensionChildSessionState::Opening
+            || session.origin != invocation.origin()
+            || !session.subscriptions.is_empty()
+            || retention.id() != subscription
+        {
+            return Err(Self::stale_child_session(key));
+        }
+        let replaced = session.subscriptions.insert(subscription, retention);
+        debug_assert!(replaced.is_none());
+        Ok(())
+    }
+
+    pub(crate) fn validate_active_child_subscription(
+        &self,
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+        scope: ScopeId,
+        subscription: SubscriptionId,
+        origin: CodeOrigin,
+    ) -> Result<(), ExtensionChildSessionError> {
+        if !self.child_session_indexes_are_consistent() {
+            return Err(ExtensionChildSessionError::IndexInvariant);
+        }
+        let key = ExtensionChildSessionKey::new(extension, local_key, scope);
+        let session = self
+            .child_sessions
+            .get(&key)
+            .ok_or_else(|| Self::stale_child_session(key))?;
+        let root = self
+            .sessions
+            .get(&extension)
+            .ok_or(ExtensionChildSessionError::RootSessionUnavailable { extension })?;
+        let factory = self
+            .live
+            .activated_capabilities
+            .get(&extension)
+            .and_then(|activated| activated.bindings.get(&local_key))
+            .and_then(|binding| match binding {
+                CapabilityBinding::ScopeFactory(factory) => Some(*factory),
+                _ => None,
+            })
+            .ok_or_else(|| Self::stale_child_session(key))?;
+        let descriptor_is_current = self
+            .live
+            .snapshot
+            .extensions
+            .get(&extension)
+            .and_then(|record| {
+                record
+                    .capabilities
+                    .iter()
+                    .find(|capability| capability.local_key() == local_key)
+            })
+            .and_then(CapabilityContribution::scope_factory_descriptor)
+            .is_some_and(super::ScopeFactoryDescriptor::subscription_output);
+        let identity = ExtensionContributionIdentity::new(extension, local_key);
+        if session.state != ExtensionChildSessionState::Active
+            || session.origin != origin
+            || !session.subscriptions.contains_key(&subscription)
+            || session.root_origin != factory.origin()
+            || root.origin != factory.origin()
+            || matches!(
+                root.state,
+                ExtensionSessionState::Failed | ExtensionSessionState::DeadlineExceeded
+            )
+            || !descriptor_is_current
+            || self
+                .root_extension_by_owner
+                .get(&root.origin.owner())
+                .copied()
+                != Some(extension)
+            || self.child_session_by_owner.get(&origin.owner()).copied() != Some(key)
+            || self
+                .child_sessions_by_scope
+                .get(&scope)
+                .and_then(|children| children.get(&identity))
+                .copied()
+                != Some(origin.owner())
+        {
+            return Err(Self::stale_child_session(key));
+        }
+        Ok(())
+    }
+
     pub(crate) fn bind_subscription_capability(
         &mut self,
         extension: ExtensionId,
@@ -2374,12 +2482,22 @@ impl ExtensionLedger {
         }
     }
 
-    pub(crate) fn release_subscription_capability(&mut self, subscription: SubscriptionId) {
+    pub(crate) fn release_subscription_capability(
+        &mut self,
+        subscription: SubscriptionId,
+        origin: CodeOrigin,
+    ) {
         self.release_capability(|binding| binding == CapabilityBinding::Subscription(subscription));
-        for session in self.sessions.values_mut() {
-            if session.subscriptions.remove(&subscription).is_some() {
-                break;
+        if let Some(extension) = self.root_extension_by_owner.get(&origin.owner()).copied() {
+            if let Some(session) = self.sessions.get_mut(&extension) {
+                session.subscriptions.remove(&subscription);
             }
+            return;
+        }
+        if let Some(key) = self.child_session_by_owner.get(&origin.owner()).copied()
+            && let Some(session) = self.child_sessions.get_mut(&key)
+        {
+            session.subscriptions.remove(&subscription);
         }
     }
 
