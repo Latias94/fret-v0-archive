@@ -273,6 +273,60 @@ def main() -> None:
             "E0599",
             "no method named `clone` found for struct `Migration<T>`",
         ),
+        (
+            "case-application-empty-windows",
+            "application_empty_windows",
+            (
+                FIXTURE_ROOT / "cases" / "application_empty_windows.rs"
+            ).resolve(),
+            "E0277",
+            "the trait bound `(): InitialWindows` is not satisfied",
+        ),
+        (
+            "case-application-vec-windows",
+            "application_vec_windows",
+            (
+                FIXTURE_ROOT / "cases" / "application_vec_windows.rs"
+            ).resolve(),
+            "E0277",
+            "Vec<fret::application::Window<Root>>: InitialWindows",
+        ),
+        (
+            "case-application-nine-windows",
+            "application_nine_windows",
+            (
+                FIXTURE_ROOT / "cases" / "application_nine_windows.rs"
+            ).resolve(),
+            "E0277",
+            "): InitialWindows` is not satisfied",
+        ),
+        (
+            "case-application-startup-context-new",
+            "application_startup_context_new",
+            (
+                FIXTURE_ROOT / "cases" / "application_startup_context_new.rs"
+            ).resolve(),
+            "E0624",
+            "associated function `new` is private",
+        ),
+        (
+            "case-application-prebuilt-entity-root",
+            "application_prebuilt_entity_root",
+            (
+                FIXTURE_ROOT / "cases" / "application_prebuilt_entity_root.rs"
+            ).resolve(),
+            "E0277",
+            "fret::Entity<Root>: fret::View",
+        ),
+        (
+            "case-application-initial-windows-impl",
+            "application_initial_windows_impl",
+            (
+                FIXTURE_ROOT / "cases" / "application_initial_windows_impl.rs"
+            ).resolve(),
+            "E0277",
+            "CustomWindows: application::initial_windows_sealed::Sealed",
+        ),
     )
     for feature, binary, source, error_code, expected in negative_cases:
         rejected = run_cargo(

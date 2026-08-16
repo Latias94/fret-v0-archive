@@ -356,10 +356,10 @@ release order.
 This remains fake-port lifecycle evidence, not the public startup product. The atomic multi-Window
 startup transaction now consumes this owner, and one sealed recursive static family drives an
 arbitrary finite set of concrete root types through that same transaction. The public heterogeneous
-application spec and its U15a tuple/arity spelling, controller acquisition from that final spec,
-Extension-owned startup roots, richer scoped context, per-scope Resource migration,
-renderer release acknowledgement, host scheduler integration, and Test/native/web adapters remain
-open.
+application specification and its flat one-through-eight Window spelling now exist, but no public
+Test/native/web adapter consumes it yet. Public controller acquisition, Extension-owned startup
+roots, richer scoped context, per-scope Resource migration, renderer release acknowledgement, and
+host scheduler integration remain open.
 
 The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
 without looping the already-committing single-Window lifecycle API or borrowing Extension
@@ -401,9 +401,19 @@ lowering the third root destroys every earlier unpublished sibling and returns a
 values in input order; wrong Window/root coordinates reject before lowering; post-commit UI-store
 loss retains every lifecycle record and the exact failing publication; and an error-mapper panic
 records recovery before any author destructor can run. The former fixed-pair runtime/UI state
-machine was deleted. This proof intentionally does not freeze the public application-spec name or
-tuple spelling, Extension-owned startup roots, or the Test/native/web adapter surface. Those remain
-the startup gap, not another lifecycle state machine.
+machine was deleted. This proof intentionally stopped before the public application specification,
+Extension-owned startup roots, or the Test/native/web adapter surface.
+
+The seventh U8a facade slice freezes `fret::application::new`, move-only `Spec`, bounded
+`StartupCx`, stable author `WindowKey`, and one unowned typed `Window<V>`. The root factory returns
+one Window or a flat heterogeneous tuple of two through eight; empty, dynamic `Vec`, nine-member,
+prebuilt-Entity, and direct-context-construction forms fail downstream compilation. A private
+adapter maps that conventional tuple into the existing recursive runtime/UI static family without
+`dyn View`, `AnyElement`, a universal root Entity, or a second lifecycle. Owner-crate evidence
+installs the ordered startup Extension batch before calling the factory exactly once, atomically
+publishes two distinct root types through one authority, uses the same lifecycle controller, and
+reaches final exit. This is the public specification plus shared-kernel proof, not yet a public
+Test/native/web runner or controller-acquisition path.
 
 The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
@@ -771,12 +781,12 @@ into the U14a/U14b owners.
    graph identity, value-level rejection without builder poisoning, and atomic missing/version
    validation. Focused App Resource migration is also landed through move-only typed recipes,
    exact source-schema routes, value-and-recipe preserving rejection, and the existing transactional
-   `Migrate` path. Next add per-scope migration only if a concrete product requires it, plus only the
-   narrow scoped context those products require.
-   After those gates,
-   add the public heterogeneous application/root specification before connecting the real
-   scheduler, renderer, Test, native, or web adapters. Do not build a second lifecycle in those
-   adapters.
+   `Migrate` path. The public heterogeneous application/root specification is also landed with one
+   root factory, ordered startup Extensions, stable Window keys, and a sealed flat one-through-eight
+   Window family mapped privately into the existing lifecycle batch. Next add per-scope migration
+   only if a concrete product requires it, plus only the narrow scoped context those products
+   require. Then connect the public Test adapter before the real scheduler, renderer, native, or web
+   adapters. Do not build a second lifecycle in those adapters.
    U8a must teach the
    two-mode Extension
    outcome honestly: UI-free and complete disjoint transactions may finish in-process, while

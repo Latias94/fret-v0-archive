@@ -2,6 +2,7 @@ use fret::authoring::{
     ActionFailure, ActivateOutcome, AuthoringError, EitherElement, ElementKey, Fragment,
     ParentElement,
 };
+use fret::application::{self, WindowKey};
 use fret::extension::{
     Controller, ExtensionId, InstallOutcome, LocalContributionKey, Operation, OperationKind,
     PollOutcome, RecoveryRequired, RejectedChange, ReplaceOutcome, ReplacementPolicy,
@@ -76,6 +77,40 @@ impl RenderOnce for Badge {
     fn render_once(self, _cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
         "badge"
     }
+}
+
+#[allow(dead_code)]
+fn facade_application_spec_uses_one_root_factory_and_a_flat_tuple() {
+    let _spec = application::new(|cx| {
+        (
+            cx.window(WindowKey::new("main"), ExampleView)
+                .title("Fret"),
+            cx.window(WindowKey::new("extensions"), ExtensionPointView),
+        )
+    })
+    .extension(migrating_extension_definition());
+}
+
+#[allow(dead_code)]
+fn facade_application_spec_supports_one_window() {
+    let _spec =
+        application::new(|cx| cx.window(WindowKey::new("main"), ExampleView).title("Fret"));
+}
+
+#[allow(dead_code)]
+fn facade_application_spec_supports_the_frozen_eight_window_arity() {
+    let _spec = application::new(|cx| {
+        (
+            cx.window(WindowKey::new("one"), ExampleView),
+            cx.window(WindowKey::new("two"), ExampleView),
+            cx.window(WindowKey::new("three"), ExampleView),
+            cx.window(WindowKey::new("four"), ExampleView),
+            cx.window(WindowKey::new("five"), ExampleView),
+            cx.window(WindowKey::new("six"), ExampleView),
+            cx.window(WindowKey::new("seven"), ExampleView),
+            cx.window(WindowKey::new("eight"), ExampleView),
+        )
+    });
 }
 
 #[allow(dead_code)]

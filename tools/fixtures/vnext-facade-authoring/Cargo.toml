@@ -22,6 +22,12 @@ case-extension-operation-deadline = []
 case-scoped-task-slot-mismatch = []
 case-scoped-subscription-slot-mismatch = []
 case-resource-migration-clone = []
+case-application-empty-windows = []
+case-application-vec-windows = []
+case-application-nine-windows = []
+case-application-startup-context-new = []
+case-application-prebuilt-entity-root = []
+case-application-initial-windows-impl = []
 
 [[bin]]
 name = "root_leaks"
@@ -82,6 +88,36 @@ required-features = ["case-scoped-subscription-slot-mismatch"]
 name = "resource_migration_clone"
 path = "cases/resource_migration_clone.rs"
 required-features = ["case-resource-migration-clone"]
+
+[[bin]]
+name = "application_empty_windows"
+path = "cases/application_empty_windows.rs"
+required-features = ["case-application-empty-windows"]
+
+[[bin]]
+name = "application_vec_windows"
+path = "cases/application_vec_windows.rs"
+required-features = ["case-application-vec-windows"]
+
+[[bin]]
+name = "application_nine_windows"
+path = "cases/application_nine_windows.rs"
+required-features = ["case-application-nine-windows"]
+
+[[bin]]
+name = "application_startup_context_new"
+path = "cases/application_startup_context_new.rs"
+required-features = ["case-application-startup-context-new"]
+
+[[bin]]
+name = "application_prebuilt_entity_root"
+path = "cases/application_prebuilt_entity_root.rs"
+required-features = ["case-application-prebuilt-entity-root"]
+
+[[bin]]
+name = "application_initial_windows_impl"
+path = "cases/application_initial_windows_impl.rs"
+required-features = ["case-application-initial-windows-impl"]
 
 [workspace]
 resolver = "3"

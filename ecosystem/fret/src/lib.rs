@@ -19,6 +19,8 @@ pub use fret_runtime::{Entity, Extension, ExtensionPoint, Resource, Subscription
 /// Canonical UI authoring vocabulary for vNext views and stateless components.
 pub use fret_ui::{ComponentCx, IntoElement, RenderOnce, View, ViewCx};
 
+pub mod application;
+
 /// Focused composition helpers for vNext declarative authoring.
 pub mod authoring {
     pub use fret_ui::{

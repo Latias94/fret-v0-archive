@@ -1,0 +1,727 @@
+//! Public application and initial-Window specification.
+//!
+//! Test, native, and web adapters consume the same specification through the runtime-owned
+//! lifecycle. The specification itself exposes no mutable runtime, host, renderer, scope, Window
+//! target, or publication authority.
+
+use std::marker::PhantomData;
+
+use fret_core::{AppWindowId, Rect};
+use fret_runtime::lifecycle::{
+    LifecycleInitialWindowRequest, LifecycleInitialWindowStaticBatch, LifecycleWindowRequest,
+};
+use fret_runtime::resource::{ScopeId, ScopeKey};
+use fret_ui::View;
+use fret_ui::publication::{InitialWindowUiBatchMember, InitialWindowUiStaticBatch};
+
+use crate::Extension;
+
+/// Build the sole public application specification.
+///
+/// The root factory runs exactly once after the complete startup Extension batch is accepted and
+/// the selected adapter acquires the shared UI lifecycle. It returns one initial Window or a flat
+/// heterogeneous tuple containing two through eight initial Windows.
+pub fn new<F, W>(factory: F) -> Spec<F>
+where
+    F: FnOnce(&mut StartupCx<'_>) -> W,
+    W: InitialWindows,
+{
+    Spec {
+        factory,
+        extensions: Vec::new(),
+    }
+}
+
+/// Author-owned application startup specification.
+///
+/// This is a move-only input value, not a mutable application context. Runtime-managed Extensions
+/// are installed as one ordered startup batch before the root factory runs.
+#[must_use = "an application specification must be consumed by a Fret adapter"]
+#[allow(dead_code)]
+pub struct Spec<F> {
+    factory: F,
+    extensions: Vec<Extension>,
+}
+
+impl<F> Spec<F> {
+    /// Add one builder-complete Extension to the atomic startup batch.
+    pub fn extension(mut self, extension: Extension) -> Self {
+        self.extensions.push(extension);
+        self
+    }
+
+    /// Add an ordered set of builder-complete Extensions to the atomic startup batch.
+    pub fn extensions(mut self, extensions: impl IntoIterator<Item = Extension>) -> Self {
+        self.extensions.extend(extensions);
+        self
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn into_parts(self) -> (Vec<Extension>, F) {
+        (self.extensions, self.factory)
+    }
+}
+
+/// Stable author identity for one logical initial Window.
+///
+/// This key is distinct from the runtime's logical Window identity, Resource scope, platform
+/// target, and publication identity. Adapters use it only to preserve author intent and report
+/// structured startup failures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WindowKey(&'static str);
+
+impl WindowKey {
+    pub const fn new(key: &'static str) -> Self {
+        Self(key)
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        self.0
+    }
+}
+
+/// Bounded startup context used only while the application root factory runs.
+///
+/// It cannot allocate Entities, install Extensions, acquire a Controller, or expose host/runtime
+/// identities. Every accepted root remains an unowned concrete `V: View` until lifecycle intake.
+pub struct StartupCx<'a> {
+    _exclusive: PhantomData<&'a mut ()>,
+}
+
+impl StartupCx<'_> {
+    /// Describe one stateful initial Window without allocating its root Entity.
+    pub fn window<V>(&mut self, key: WindowKey, root: V) -> Window<V>
+    where
+        V: View,
+    {
+        Window {
+            key,
+            title: key.as_str().to_owned(),
+            root,
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn new() -> Self {
+        Self {
+            _exclusive: PhantomData,
+        }
+    }
+}
+
+/// One unowned stateful initial Window.
+///
+/// The root remains its concrete `V` until the shared lifecycle allocates `Entity<V>` and the UI
+/// owner lowers that exact typed Entity into the first publication.
+#[must_use = "a Window specification must be returned from the application root factory"]
+#[allow(dead_code)]
+pub struct Window<V: View> {
+    key: WindowKey,
+    title: String,
+    root: V,
+}
+
+impl<V: View> Window<V> {
+    /// Set the initial human-readable title without changing the stable Window key.
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+
+    pub fn key(&self) -> WindowKey {
+        self.key
+    }
+
+    pub fn title_text(&self) -> &str {
+        &self.title
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn into_parts(self) -> (WindowKey, String, V) {
+        (self.key, self.title, self.root)
+    }
+}
+
+mod initial_windows_sealed {
+    pub trait Sealed {}
+}
+
+/// Sealed non-empty family returned by an application root factory.
+///
+/// Ordinary authors use one [`Window`] or a flat tuple containing two through eight heterogeneous
+/// Windows. Empty tuples, dynamic vectors, erased Views, and prebuilt root Entities are rejected
+/// by the type system.
+#[doc(hidden)]
+pub trait InitialWindows: initial_windows_sealed::Sealed {}
+
+impl<V: View> initial_windows_sealed::Sealed for Window<V> {}
+
+impl<V: View> InitialWindows for Window<V> {}
+
+macro_rules! impl_initial_windows_tuple {
+    ($($view:ident),+ $(,)?) => {
+        impl<$($view: View),+> initial_windows_sealed::Sealed for ($(Window<$view>,)+) {}
+
+        impl<$($view: View),+> InitialWindows for ($(Window<$view>,)+) {}
+    };
+}
+
+impl_initial_windows_tuple!(A, B);
+impl_initial_windows_tuple!(A, B, C);
+impl_initial_windows_tuple!(A, B, C, D);
+impl_initial_windows_tuple!(A, B, C, D, E);
+impl_initial_windows_tuple!(A, B, C, D, E, F);
+impl_initial_windows_tuple!(A, B, C, D, E, F, G);
+impl_initial_windows_tuple!(A, B, C, D, E, F, G, H);
+
+/// Adapter-owned coordinates paired with one public Window before lifecycle intake.
+#[allow(dead_code)]
+pub(crate) struct InitialWindowBinding {
+    platform_window: AppWindowId,
+    scope_key: ScopeKey,
+    workspace: Option<ScopeId>,
+    bounds: Rect,
+}
+
+#[allow(dead_code)]
+impl InitialWindowBinding {
+    pub(crate) const fn new(
+        platform_window: AppWindowId,
+        scope_key: ScopeKey,
+        workspace: Option<ScopeId>,
+        bounds: Rect,
+    ) -> Self {
+        Self {
+            platform_window,
+            scope_key,
+            workspace,
+            bounds,
+        }
+    }
+}
+
+#[allow(dead_code)]
+pub(crate) struct InitialWindowMetadata {
+    key: WindowKey,
+    binding: InitialWindowBinding,
+}
+
+#[allow(dead_code)]
+pub(crate) trait InitialWindowListAdapter {
+    type RuntimeBatch: LifecycleInitialWindowStaticBatch;
+    type UiBatch: InitialWindowUiStaticBatch<
+            RuntimeBatch = Self::RuntimeBatch,
+            Roots = <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Roots,
+        >;
+    type Metadata;
+
+    fn into_runtime_batch(
+        self,
+        next_index: &mut usize,
+        bind: &mut dyn FnMut(usize, WindowKey, &str) -> InitialWindowBinding,
+    ) -> (Self::RuntimeBatch, Self::Metadata);
+
+    fn into_ui_batch(
+        metadata: Self::Metadata,
+        roots: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Roots,
+    ) -> Self::UiBatch;
+}
+
+impl<V: View> InitialWindowListAdapter for Window<V> {
+    type RuntimeBatch = LifecycleInitialWindowRequest<V>;
+    type UiBatch = InitialWindowUiBatchMember<V>;
+    type Metadata = InitialWindowMetadata;
+
+    fn into_runtime_batch(
+        self,
+        next_index: &mut usize,
+        bind: &mut dyn FnMut(usize, WindowKey, &str) -> InitialWindowBinding,
+    ) -> (Self::RuntimeBatch, Self::Metadata) {
+        let (key, title, root) = self.into_parts();
+        let index = *next_index;
+        *next_index += 1;
+        let binding = bind(index, key, &title);
+        let request = LifecycleWindowRequest::new(
+            binding.platform_window,
+            binding.scope_key,
+            title.clone(),
+            binding.workspace,
+        );
+        (
+            LifecycleInitialWindowRequest::new(request, root),
+            InitialWindowMetadata { key, binding },
+        )
+    }
+
+    fn into_ui_batch(
+        metadata: Self::Metadata,
+        roots: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Roots,
+    ) -> Self::UiBatch {
+        InitialWindowUiBatchMember::new(
+            metadata.binding.platform_window,
+            metadata.binding.bounds,
+            metadata.key.as_str(),
+            roots,
+        )
+    }
+}
+
+impl<H, T> InitialWindowListAdapter for (Window<H>, T)
+where
+    H: View,
+    T: InitialWindowListAdapter,
+{
+    type RuntimeBatch = (LifecycleInitialWindowRequest<H>, T::RuntimeBatch);
+    type UiBatch = (InitialWindowUiBatchMember<H>, T::UiBatch);
+    type Metadata = (InitialWindowMetadata, T::Metadata);
+
+    fn into_runtime_batch(
+        self,
+        next_index: &mut usize,
+        bind: &mut dyn FnMut(usize, WindowKey, &str) -> InitialWindowBinding,
+    ) -> (Self::RuntimeBatch, Self::Metadata) {
+        let (head, tail) = self;
+        let (head, head_metadata) =
+            InitialWindowListAdapter::into_runtime_batch(head, next_index, bind);
+        let (tail, tail_metadata) = tail.into_runtime_batch(next_index, bind);
+        ((head, tail), (head_metadata, tail_metadata))
+    }
+
+    fn into_ui_batch(
+        metadata: Self::Metadata,
+        roots: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Roots,
+    ) -> Self::UiBatch {
+        let (head_metadata, tail_metadata) = metadata;
+        let (head_root, tail_roots) = roots;
+        (
+            <Window<H> as InitialWindowListAdapter>::into_ui_batch(head_metadata, head_root),
+            T::into_ui_batch(tail_metadata, tail_roots),
+        )
+    }
+}
+
+/// Private adapter from conventional facade tuples to the runtime/UI recursive static family.
+///
+/// Test, native, and web owners use this same conversion. It is intentionally not part of the
+/// ordinary author interface.
+#[allow(dead_code)]
+pub(crate) trait InitialWindowsAdapter: InitialWindows {
+    type RuntimeBatch: LifecycleInitialWindowStaticBatch;
+    type UiBatch: InitialWindowUiStaticBatch<
+            RuntimeBatch = Self::RuntimeBatch,
+            Roots = <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Roots,
+        >;
+    type Metadata;
+
+    fn into_runtime_batch(
+        self,
+        bind: &mut dyn FnMut(usize, WindowKey, &str) -> InitialWindowBinding,
+    ) -> (Self::RuntimeBatch, Self::Metadata);
+
+    fn into_ui_batch(
+        metadata: Self::Metadata,
+        roots: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Roots,
+    ) -> Self::UiBatch;
+}
+
+impl<V: View> InitialWindowsAdapter for Window<V> {
+    type RuntimeBatch = <Self as InitialWindowListAdapter>::RuntimeBatch;
+    type UiBatch = <Self as InitialWindowListAdapter>::UiBatch;
+    type Metadata = <Self as InitialWindowListAdapter>::Metadata;
+
+    fn into_runtime_batch(
+        self,
+        bind: &mut dyn FnMut(usize, WindowKey, &str) -> InitialWindowBinding,
+    ) -> (Self::RuntimeBatch, Self::Metadata) {
+        InitialWindowListAdapter::into_runtime_batch(self, &mut 0, bind)
+    }
+
+    fn into_ui_batch(
+        metadata: Self::Metadata,
+        roots: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Roots,
+    ) -> Self::UiBatch {
+        <Self as InitialWindowListAdapter>::into_ui_batch(metadata, roots)
+    }
+}
+
+macro_rules! right_nested_type {
+    ($single:ty) => {
+        $single
+    };
+    ($head:ty, $($tail:ty),+ $(,)?) => {
+        ($head, right_nested_type!($($tail),+))
+    };
+}
+
+macro_rules! right_nested_value {
+    ($single:expr) => {
+        $single
+    };
+    ($head:expr, $($tail:expr),+ $(,)?) => {
+        ($head, right_nested_value!($($tail),+))
+    };
+}
+
+macro_rules! impl_initial_windows_adapter {
+    ($($view:ident : $value:ident),+ $(,)?) => {
+        impl<$($view: View),+> InitialWindowsAdapter for ($(Window<$view>,)+) {
+            type RuntimeBatch = <right_nested_type!($(Window<$view>),+) as InitialWindowListAdapter>::RuntimeBatch;
+            type UiBatch = <right_nested_type!($(Window<$view>),+) as InitialWindowListAdapter>::UiBatch;
+            type Metadata = <right_nested_type!($(Window<$view>),+) as InitialWindowListAdapter>::Metadata;
+
+            fn into_runtime_batch(
+                self,
+                bind: &mut dyn FnMut(usize, WindowKey, &str) -> InitialWindowBinding,
+            ) -> (Self::RuntimeBatch, Self::Metadata) {
+                let ($($value,)+) = self;
+                InitialWindowListAdapter::into_runtime_batch(
+                    right_nested_value!($($value),+),
+                    &mut 0,
+                    bind,
+                )
+            }
+
+            fn into_ui_batch(
+                metadata: Self::Metadata,
+                roots: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Roots,
+            ) -> Self::UiBatch {
+                <right_nested_type!($(Window<$view>),+) as InitialWindowListAdapter>::into_ui_batch(
+                    metadata,
+                    roots,
+                )
+            }
+        }
+    };
+}
+
+impl_initial_windows_adapter!(A: a, B: b);
+impl_initial_windows_adapter!(A: a, B: b, C: c);
+impl_initial_windows_adapter!(A: a, B: b, C: c, D: d);
+impl_initial_windows_adapter!(A: a, B: b, C: c, D: d, E: e);
+impl_initial_windows_adapter!(A: a, B: b, C: c, D: d, E: e, F: f);
+impl_initial_windows_adapter!(A: a, B: b, C: c, D: d, E: e, F: f, G: g);
+impl_initial_windows_adapter!(A: a, B: b, C: c, D: d, E: e, F: f, G: g, H: h);
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
+    use fret_runtime::extension::UninstallOutcome;
+    use fret_runtime::lifecycle::{
+        ApplicationLifecycleBootstrap, ApplicationLifecyclePort, LifecycleFinalExitOutcome,
+        LifecycleInitialWindowStaticOpenOutcome, LifecyclePortError, LifecycleWindowId,
+        LifecycleWindowPublication, LifecycleWindowRetirement, LifecycleWindowRetirementToken,
+    };
+    use fret_runtime::resource::ScopeKey;
+    use fret_runtime::window_publication::WindowUiAuthority;
+    use fret_runtime::{ExtensionId, ExtensionVersion};
+    use fret_ui::publication::{LifecycleWindowUiStore, PreparedLifecycleWindowUiRetirement};
+    use slotmap::KeyData;
+
+    use super::{
+        InitialWindowBinding, InitialWindows, InitialWindowsAdapter, Spec, StartupCx, Window,
+        WindowKey, new,
+    };
+    use crate::{Extension, IntoElement, View, ViewCx};
+
+    struct FirstView;
+
+    impl View for FirstView {
+        fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            "first"
+        }
+    }
+
+    struct SecondView;
+
+    impl View for SecondView {
+        fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            "second"
+        }
+    }
+
+    fn assert_initial_windows<T: InitialWindows>() {}
+
+    struct TestTarget {
+        platform_window: AppWindowId,
+    }
+
+    struct TestRetirement {
+        token: u64,
+        window: LifecycleWindowId,
+        publication: LifecycleWindowPublication,
+        prepared: PreparedLifecycleWindowUiRetirement,
+    }
+
+    struct TestPort {
+        ui: LifecycleWindowUiStore,
+        prepared_targets: Rc<Cell<usize>>,
+        retirement: Option<TestRetirement>,
+    }
+
+    impl TestPort {
+        fn new(prepared_targets: &Rc<Cell<usize>>) -> Self {
+            Self {
+                ui: LifecycleWindowUiStore::new(),
+                prepared_targets: Rc::clone(prepared_targets),
+                retirement: None,
+            }
+        }
+    }
+
+    impl ApplicationLifecyclePort for TestPort {
+        type WindowTarget = TestTarget;
+
+        fn prepare_window_target(
+            &mut self,
+            platform_window: AppWindowId,
+        ) -> Result<Self::WindowTarget, LifecyclePortError> {
+            self.prepared_targets
+                .set(self.prepared_targets.get().saturating_add(1));
+            Ok(TestTarget { platform_window })
+        }
+
+        fn release_window_target(
+            &mut self,
+            _target: &mut Self::WindowTarget,
+        ) -> Result<(), LifecyclePortError> {
+            Ok(())
+        }
+
+        fn begin_window_retirement(
+            &mut self,
+            app: &mut Application,
+            authority: &WindowUiAuthority,
+            target: &mut Self::WindowTarget,
+            retirement: &LifecycleWindowRetirementToken,
+            window: LifecycleWindowId,
+            publication: LifecycleWindowPublication,
+        ) -> Result<(), LifecyclePortError> {
+            if target.platform_window != window.platform_window() || self.retirement.is_some() {
+                return Err(LifecyclePortError::new(0x8a01));
+            }
+            let LifecycleWindowPublication::Known(publication_id) = publication else {
+                return Err(LifecyclePortError::new(0x8a02));
+            };
+            let prepared = self
+                .ui
+                .prepare_window_retirement(
+                    app,
+                    authority,
+                    window.platform_window(),
+                    window.scope(),
+                    publication_id,
+                )
+                .map_err(|_| LifecyclePortError::new(0x8a03))?;
+            self.retirement = Some(TestRetirement {
+                token: retirement.raw(),
+                window,
+                publication,
+                prepared,
+            });
+            Ok(())
+        }
+
+        fn poll_window_retirement(
+            &mut self,
+            app: &mut Application,
+            authority: &WindowUiAuthority,
+            target: &mut Self::WindowTarget,
+            retirement: &LifecycleWindowRetirementToken,
+            window: LifecycleWindowId,
+            publication: LifecycleWindowPublication,
+        ) -> LifecycleWindowRetirement<LifecyclePortError> {
+            if target.platform_window != window.platform_window() {
+                return LifecycleWindowRetirement::RecoveryRequired(LifecyclePortError::new(
+                    0x8a04,
+                ));
+            }
+            let Some(mut active) = self.retirement.take() else {
+                return LifecycleWindowRetirement::RecoveryRequired(LifecyclePortError::new(
+                    0x8a05,
+                ));
+            };
+            if active.token != retirement.raw()
+                || active.window != window
+                || active.publication != publication
+            {
+                return LifecycleWindowRetirement::RecoveryRequired(LifecyclePortError::new(
+                    0x8a06,
+                ));
+            }
+            match self
+                .ui
+                .poll_window_retirement(app, authority, &mut active.prepared)
+            {
+                Ok(None) => {
+                    self.retirement = Some(active);
+                    LifecycleWindowRetirement::Pending
+                }
+                Ok(Some(status)) => LifecycleWindowRetirement::Retired {
+                    recovery_required: status.recovery_required(),
+                },
+                Err(_) => {
+                    LifecycleWindowRetirement::RecoveryRequired(LifecyclePortError::new(0x8a07))
+                }
+            }
+        }
+    }
+
+    impl Drop for TestPort {
+        fn drop(&mut self) {
+            assert!(self.ui.is_empty());
+            assert!(self.retirement.is_none());
+        }
+    }
+
+    #[test]
+    fn root_factory_builds_a_conventional_heterogeneous_tuple_once() {
+        let spec: Spec<_> = new(|cx| {
+            (
+                cx.window(WindowKey::new("main"), FirstView).title("Fret"),
+                cx.window(WindowKey::new("logs"), SecondView),
+            )
+        });
+        let (extensions, factory) = spec.into_parts();
+        assert!(extensions.is_empty());
+
+        let mut cx = StartupCx::new();
+        let (first, second): (Window<FirstView>, Window<SecondView>) = factory(&mut cx);
+        assert_eq!(first.key(), WindowKey::new("main"));
+        assert_eq!(first.title_text(), "Fret");
+        assert_eq!(second.key(), WindowKey::new("logs"));
+        assert_eq!(second.title_text(), "logs");
+        assert_initial_windows::<(Window<FirstView>, Window<SecondView>)>();
+    }
+
+    #[test]
+    fn application_spec_drives_one_lifecycle_and_its_extension_controller() {
+        const EXTENSION: ExtensionId =
+            ExtensionId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_1001);
+
+        let factory_calls = Rc::new(Cell::new(0_usize));
+        let first_renders = Rc::new(Cell::new(0_usize));
+        let second_renders = Rc::new(Cell::new(0_usize));
+        let prepared_targets = Rc::new(Cell::new(0_usize));
+        let mut builder = Extension::builder(
+            EXTENSION,
+            "application-spec-extension",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .expect("the application-spec test uses a valid Extension identity");
+        let extension = builder
+            .finish()
+            .expect("an empty managed Extension has no unbound activation slots");
+
+        struct FirstCountingView(Rc<Cell<usize>>);
+
+        impl View for FirstCountingView {
+            fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+                self.0.set(self.0.get().saturating_add(1));
+                "main"
+            }
+        }
+
+        struct SecondCountingView(Rc<Cell<usize>>);
+
+        impl View for SecondCountingView {
+            fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+                self.0.set(self.0.get().saturating_add(1));
+                "logs"
+            }
+        }
+
+        let spec = new({
+            let factory_calls = Rc::clone(&factory_calls);
+            let first_renders = Rc::clone(&first_renders);
+            let second_renders = Rc::clone(&second_renders);
+            move |cx| {
+                factory_calls.set(factory_calls.get().saturating_add(1));
+                (
+                    cx.window(WindowKey::new("main"), FirstCountingView(first_renders))
+                        .title("Fret"),
+                    cx.window(WindowKey::new("logs"), SecondCountingView(second_renders)),
+                )
+            }
+        })
+        .extension(extension);
+
+        let (extensions, factory) = spec.into_parts();
+        let mut bootstrap = ApplicationLifecycleBootstrap::new(TestPort::new(&prepared_targets));
+        assert!(matches!(
+            bootstrap.install_extensions(extensions),
+            fret_runtime::lifecycle::LifecycleExtensionBatchInstallOutcome::Installed { .. }
+        ));
+        assert_eq!(factory_calls.get(), 0);
+
+        let mut lifecycle = bootstrap.attach_ui().unwrap_or_else(|failure| {
+            panic!("UI authority acquisition failed: {}", failure.error())
+        });
+        let mut startup = StartupCx::new();
+        let windows = factory(&mut startup);
+        assert_eq!(factory_calls.get(), 1);
+
+        type Windows = (Window<FirstCountingView>, Window<SecondCountingView>);
+        type RuntimeBatch = <Windows as InitialWindowsAdapter>::RuntimeBatch;
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(960.0), Px(640.0)),
+        );
+        let (requests, metadata) = <Windows as InitialWindowsAdapter>::into_runtime_batch(
+            windows,
+            &mut |index, key, _| {
+                let raw = u64::try_from(index)
+                    .expect("a test Window index fits u64")
+                    .saturating_add(1);
+                assert_eq!(key.as_str(), if index == 0 { "main" } else { "logs" });
+                InitialWindowBinding::new(
+                    AppWindowId::from(KeyData::from_ffi(raw)),
+                    ScopeKey::from_u128(u128::from(raw)),
+                    None,
+                    bounds,
+                )
+            },
+        );
+        let opened = lifecycle.open_initial_window_static_batch(requests, |cx| {
+            let roots = cx
+                .take_static_roots::<RuntimeBatch>()
+                .expect("the exact static root family transfers once");
+            let members = <Windows as InitialWindowsAdapter>::into_ui_batch(metadata, roots);
+            let (port, authorization) = cx
+                .take_port_and_ui_authorization()
+                .expect("one lifecycle authorization covers the complete tuple");
+            port.ui
+                .publish_initial_window_static_batch(authorization, members)
+                .into_lifecycle_outcome(|_| LifecyclePortError::new(0x8a08))
+        });
+        assert!(matches!(
+            opened,
+            LifecycleInitialWindowStaticOpenOutcome::Committed { ref windows }
+                if windows.len() == 2
+        ));
+        assert_eq!(prepared_targets.get(), 2);
+        assert_eq!(first_renders.get(), 1);
+        assert_eq!(second_renders.get(), 1);
+
+        assert!(matches!(
+            lifecycle.extension_controller().uninstall(EXTENSION),
+            UninstallOutcome::Committed(change) if change.extension() == EXTENSION
+        ));
+
+        let mut exit = lifecycle.begin_final_exit();
+        for _ in 0..16 {
+            match exit.poll() {
+                LifecycleFinalExitOutcome::Pending { .. } => {}
+                LifecycleFinalExitOutcome::Exited => return,
+                LifecycleFinalExitOutcome::ExitedWithFailure { first_failure, .. }
+                | LifecycleFinalExitOutcome::RetainedAtProcessBoundary { first_failure, .. } => {
+                    panic!("the application-spec lifecycle failed to exit: {first_failure:?}")
+                }
+            }
+        }
+        panic!("the application-spec lifecycle did not reach final exit");
+    }
+}
