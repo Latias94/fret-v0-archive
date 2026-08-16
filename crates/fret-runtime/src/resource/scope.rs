@@ -90,6 +90,8 @@ pub enum ScopeError {
     Foreign { scope: ScopeId },
     #[error("scope {scope:?} is stale")]
     Stale { scope: ScopeId },
+    #[error("scope {scope:?} is still opening")]
+    Opening { scope: ScopeId },
     #[error("scope {scope:?} is closing")]
     Closing { scope: ScopeId },
     #[error("scope {scope:?} is not closing")]
@@ -114,6 +116,8 @@ pub enum ScopeError {
     HasLifetimeChildren { scope: ScopeId },
     #[error("scope close order is inconsistent")]
     InvalidCloseOrder,
+    #[error("scope open authority is stale or inconsistent for {scope:?}")]
+    InvalidOpen { scope: ScopeId },
     #[error("Window scope {scope:?} resolution stamp overflow requires a supervised restart")]
     ResolutionStampOverflow { scope: ScopeId },
     #[error("Window scope {window:?} attachment changed during an in-process reconstruction")]
@@ -167,8 +171,55 @@ impl ResourceSnapshotScope {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ScopeState {
+    Opening,
     Open,
     Closing,
+}
+
+/// Linear authority for one exact scope generation that is not yet publicly resolvable.
+///
+/// The scope record and its owner already exist, but stable-key lookup, lifetime parentage, and
+/// Window attachment remain unpublished until [`ScopeArena::commit_open`] consumes this value.
+#[derive(Debug)]
+pub(crate) struct PreparedScopeOpen {
+    scope: ScopeId,
+    owner: OwnerId,
+}
+
+impl PreparedScopeOpen {
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "the U8a scope-factory coordinator consumes the exact opening ScopeId"
+        )
+    )]
+    pub(crate) const fn scope(&self) -> ScopeId {
+        self.scope
+    }
+
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "the U8a scope-factory coordinator tracks the exact provisional owner"
+        )
+    )]
+    pub(crate) const fn owner(&self) -> OwnerId {
+        self.owner
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct RejectedPreparedScopeOpen {
+    reason: ScopeError,
+    prepared: PreparedScopeOpen,
+}
+
+impl RejectedPreparedScopeOpen {
+    pub(crate) fn into_parts(self) -> (ScopeError, PreparedScopeOpen) {
+        (self.reason, self.prepared)
+    }
 }
 
 struct ScopeRecord {
@@ -250,6 +301,7 @@ pub(crate) struct ScopeArena {
     runtime: RuntimeId,
     scopes: SlotMap<ScopeSlot, ScopeRecord>,
     by_key: HashMap<ScopeKey, ScopeSlot>,
+    opening_by_key: HashMap<ScopeKey, ScopeSlot>,
     app: ScopeId,
 }
 
@@ -274,6 +326,7 @@ impl ScopeArena {
             runtime,
             scopes,
             by_key,
+            opening_by_key: HashMap::new(),
             app: ScopeId::new(runtime, app_slot),
         }
     }
@@ -283,7 +336,7 @@ impl ScopeArena {
     }
 
     pub(crate) fn kind(&self, scope: ScopeId) -> Result<ScopeKind, ScopeError> {
-        self.record(scope).map(|record| record.kind)
+        self.committed_record(scope).map(|record| record.kind)
     }
 
     pub(crate) fn ensure_open(&self, scope: ScopeId) -> Result<(), ScopeError> {
@@ -291,7 +344,7 @@ impl ScopeArena {
     }
 
     pub(crate) fn key(&self, scope: ScopeId) -> Result<ScopeKey, ScopeError> {
-        self.record(scope).map(|record| record.key)
+        self.committed_record(scope).map(|record| record.key)
     }
 
     pub(crate) fn resolve_key(
@@ -315,22 +368,26 @@ impl ScopeArena {
     }
 
     pub(crate) fn name(&self, scope: ScopeId) -> Result<&str, ScopeError> {
-        self.record(scope).map(|record| record.name.as_ref())
+        self.committed_record(scope)
+            .map(|record| record.name.as_ref())
     }
 
     pub(crate) fn owner(&self, scope: ScopeId) -> Result<OwnerId, ScopeError> {
-        self.record(scope).map(|record| record.owner)
+        self.committed_record(scope).map(|record| record.owner)
     }
 
+    #[cfg(test)]
     pub(crate) fn create_workspace(
         &mut self,
         key: ScopeKey,
         name: impl AsRef<str>,
         owner: OwnerId,
     ) -> Result<ScopeId, ScopeError> {
-        self.insert_scope(ScopeKind::Workspace, key, name, owner, None)
+        let prepared = self.prepare_workspace(key, name, owner)?;
+        self.commit_open_for_test(prepared)
     }
 
+    #[cfg(test)]
     pub(crate) fn create_window(
         &mut self,
         key: ScopeKey,
@@ -338,24 +395,57 @@ impl ScopeArena {
         owner: OwnerId,
         workspace: Option<ScopeId>,
     ) -> Result<ScopeId, ScopeError> {
+        let prepared = self.prepare_window(key, name, owner, workspace)?;
+        self.commit_open_for_test(prepared)
+    }
+
+    #[cfg(test)]
+    fn commit_open_for_test(&mut self, prepared: PreparedScopeOpen) -> Result<ScopeId, ScopeError> {
+        match self.commit_open(prepared) {
+            Ok(scope) => Ok(scope),
+            Err(rejected) => {
+                let (reason, prepared) = rejected.into_parts();
+                self.abort_open(prepared)
+                    .expect("an immediately rejected test scope must remain abortable");
+                Err(reason)
+            }
+        }
+    }
+
+    pub(crate) fn prepare_workspace(
+        &mut self,
+        key: ScopeKey,
+        name: impl AsRef<str>,
+        owner: OwnerId,
+    ) -> Result<PreparedScopeOpen, ScopeError> {
+        self.prepare_scope(ScopeKind::Workspace, key, name, owner, None)
+    }
+
+    pub(crate) fn prepare_window(
+        &mut self,
+        key: ScopeKey,
+        name: impl AsRef<str>,
+        owner: OwnerId,
+        workspace: Option<ScopeId>,
+    ) -> Result<PreparedScopeOpen, ScopeError> {
         let workspace_slot = workspace
             .map(|workspace| self.open_scope_of_kind(workspace, ScopeKind::Workspace))
             .transpose()?;
-        self.insert_scope(ScopeKind::Window, key, name, owner, workspace_slot)
+        self.prepare_scope(ScopeKind::Window, key, name, owner, workspace_slot)
     }
 
-    fn insert_scope(
+    fn prepare_scope(
         &mut self,
         kind: ScopeKind,
         key: ScopeKey,
         name: impl AsRef<str>,
         owner: OwnerId,
         attached_workspace: Option<ScopeSlot>,
-    ) -> Result<ScopeId, ScopeError> {
+    ) -> Result<PreparedScopeOpen, ScopeError> {
         if key == ScopeKey::APP {
             return Err(ScopeError::ReservedKey { key });
         }
-        if self.by_key.contains_key(&key) {
+        if self.by_key.contains_key(&key) || self.opening_by_key.contains_key(&key) {
             return Err(ScopeError::DuplicateKey { key });
         }
 
@@ -365,27 +455,129 @@ impl ScopeArena {
             key,
             name: Arc::from(name.as_ref()),
             owner,
-            state: ScopeState::Open,
+            state: ScopeState::Opening,
             lifetime_parent: Some(app_slot),
             lifetime_children: BTreeMap::new(),
             attached_workspace,
             attached_windows: BTreeMap::new(),
             resolution_stamp: 0,
         });
-        self.by_key.insert(key, slot);
+        self.opening_by_key.insert(key, slot);
+        Ok(PreparedScopeOpen {
+            scope: ScopeId::new(self.runtime, slot),
+            owner,
+        })
+    }
+
+    pub(crate) fn commit_open(
+        &mut self,
+        prepared: PreparedScopeOpen,
+    ) -> Result<ScopeId, RejectedPreparedScopeOpen> {
+        let scope = prepared.scope;
+        let validation = (|| {
+            let record = self.record(scope)?;
+            if record.state != ScopeState::Opening || record.owner != prepared.owner {
+                return Err(ScopeError::InvalidOpen { scope });
+            }
+            let key = record.key;
+            if self.opening_by_key.get(&key).copied() != Some(scope.slot)
+                || self.by_key.contains_key(&key)
+            {
+                return Err(ScopeError::InvalidOpen { scope });
+            }
+            let lifetime_parent = record.lifetime_parent;
+            let attached_workspace = record.attached_workspace;
+
+            if let Some(parent) = lifetime_parent {
+                let parent = self
+                    .scopes
+                    .get(parent)
+                    .ok_or(ScopeError::InvalidOpen { scope })?;
+                if parent.state != ScopeState::Open || parent.lifetime_children.contains_key(&key) {
+                    return Err(ScopeError::InvalidOpen { scope });
+                }
+            }
+            if let Some(workspace) = attached_workspace {
+                let workspace_id = ScopeId::new(self.runtime, workspace);
+                let workspace = self
+                    .scopes
+                    .get(workspace)
+                    .ok_or(ScopeError::InvalidOpen { scope })?;
+                if workspace.kind != ScopeKind::Workspace {
+                    return Err(ScopeError::InvalidOpen { scope });
+                }
+                match workspace.state {
+                    ScopeState::Opening => {
+                        return Err(ScopeError::Opening {
+                            scope: workspace_id,
+                        });
+                    }
+                    ScopeState::Closing => {
+                        return Err(ScopeError::Closing {
+                            scope: workspace_id,
+                        });
+                    }
+                    ScopeState::Open => {}
+                }
+                if workspace.attached_windows.contains_key(&key) {
+                    return Err(ScopeError::InvalidOpen { scope });
+                }
+            }
+            Ok((key, lifetime_parent, attached_workspace))
+        })();
+        let (key, lifetime_parent, attached_workspace) = match validation {
+            Ok(validation) => validation,
+            Err(reason) => return Err(RejectedPreparedScopeOpen { reason, prepared }),
+        };
+
         self.scopes
-            .get_mut(app_slot)
-            .expect("the application scope must remain live")
-            .lifetime_children
-            .insert(key, slot);
+            .get_mut(scope.slot)
+            .expect("a prepared scope must remain live")
+            .state = ScopeState::Open;
+        let removed = self.opening_by_key.remove(&key);
+        debug_assert_eq!(removed, Some(scope.slot));
+        self.by_key.insert(key, scope.slot);
+        if let Some(parent) = lifetime_parent {
+            self.scopes
+                .get_mut(parent)
+                .expect("a prepared scope lifetime parent must remain live")
+                .lifetime_children
+                .insert(key, scope.slot);
+        }
         if let Some(workspace) = attached_workspace {
             self.scopes
                 .get_mut(workspace)
-                .expect("a validated Workspace must remain live")
+                .expect("a prepared Window attachment must remain live")
                 .attached_windows
-                .insert(key, slot);
+                .insert(key, scope.slot);
         }
-        Ok(ScopeId::new(self.runtime, slot))
+        Ok(scope)
+    }
+
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "the U8a scope-factory coordinator aborts provisional scopes through this seam"
+        )
+    )]
+    pub(crate) fn abort_open(
+        &mut self,
+        prepared: PreparedScopeOpen,
+    ) -> Result<OwnerId, ScopeError> {
+        let scope = prepared.scope;
+        let record = self.record(scope)?;
+        if record.state != ScopeState::Opening || record.owner != prepared.owner {
+            return Err(ScopeError::InvalidOpen { scope });
+        }
+        let key = record.key;
+        let owner = record.owner;
+        if self.opening_by_key.get(&key).copied() != Some(scope.slot) {
+            return Err(ScopeError::InvalidOpen { scope });
+        }
+        self.opening_by_key.remove(&key);
+        self.scopes.remove(scope.slot);
+        Ok(owner)
     }
 
     pub(crate) fn reattach_window(
@@ -444,7 +636,7 @@ impl ScopeArena {
     }
 
     pub(crate) fn window_workspace(&self, window: ScopeId) -> Result<Option<ScopeId>, ScopeError> {
-        let slot = self.scope_of_kind(window, ScopeKind::Window)?;
+        let slot = self.committed_scope_of_kind(window, ScopeKind::Window)?;
         Ok(self
             .scopes
             .get(slot)
@@ -454,7 +646,7 @@ impl ScopeArena {
     }
 
     pub(crate) fn window_resolution_stamp(&self, window: ScopeId) -> Result<u64, ScopeError> {
-        let slot = self.scope_of_kind(window, ScopeKind::Window)?;
+        let slot = self.committed_scope_of_kind(window, ScopeKind::Window)?;
         Ok(self
             .scopes
             .get(slot)
@@ -510,7 +702,7 @@ impl ScopeArena {
     }
 
     pub(crate) fn attached_windows(&self, workspace: ScopeId) -> Result<Vec<ScopeId>, ScopeError> {
-        let slot = self.scope_of_kind(workspace, ScopeKind::Workspace)?;
+        let slot = self.committed_scope_of_kind(workspace, ScopeKind::Workspace)?;
         Ok(self
             .scopes
             .get(slot)
@@ -564,7 +756,7 @@ impl ScopeArena {
         &self,
         scope: ScopeId,
     ) -> Result<ResourceSnapshotScope, ScopeError> {
-        let record = self.record(scope)?;
+        let record = self.committed_record(scope)?;
         let attached_workspace = record
             .attached_workspace
             .map(|workspace| {
@@ -582,7 +774,7 @@ impl ScopeArena {
     }
 
     pub(crate) fn plan_close_window(&self, window: ScopeId) -> Result<ScopeClosePlan, ScopeError> {
-        let slot = self.scope_of_kind(window, ScopeKind::Window)?;
+        let slot = self.committed_scope_of_kind(window, ScopeKind::Window)?;
         if self
             .scopes
             .get(slot)
@@ -617,7 +809,7 @@ impl ScopeArena {
         workspace: ScopeId,
         policy: WorkspaceClosePolicy,
     ) -> Result<ScopeClosePlan, ScopeError> {
-        let workspace_slot = self.scope_of_kind(workspace, ScopeKind::Workspace)?;
+        let workspace_slot = self.committed_scope_of_kind(workspace, ScopeKind::Workspace)?;
         if self
             .scopes
             .get(workspace_slot)
@@ -881,14 +1073,32 @@ impl ScopeArena {
         expected: ScopeKind,
     ) -> Result<ScopeSlot, ScopeError> {
         let slot = self.scope_of_kind(scope, expected)?;
+        match self
+            .scopes
+            .get(slot)
+            .expect("a validated scope must remain live")
+            .state
+        {
+            ScopeState::Opening => Err(ScopeError::Opening { scope }),
+            ScopeState::Open => Ok(slot),
+            ScopeState::Closing => Err(ScopeError::Closing { scope }),
+        }
+    }
+
+    fn committed_scope_of_kind(
+        &self,
+        scope: ScopeId,
+        expected: ScopeKind,
+    ) -> Result<ScopeSlot, ScopeError> {
+        let slot = self.scope_of_kind(scope, expected)?;
         if self
             .scopes
             .get(slot)
             .expect("a validated scope must remain live")
             .state
-            == ScopeState::Closing
+            == ScopeState::Opening
         {
-            Err(ScopeError::Closing { scope })
+            Err(ScopeError::Opening { scope })
         } else {
             Ok(slot)
         }
@@ -896,8 +1106,17 @@ impl ScopeArena {
 
     fn open_record(&self, scope: ScopeId) -> Result<&ScopeRecord, ScopeError> {
         let record = self.record(scope)?;
-        if record.state == ScopeState::Closing {
-            Err(ScopeError::Closing { scope })
+        match record.state {
+            ScopeState::Opening => Err(ScopeError::Opening { scope }),
+            ScopeState::Open => Ok(record),
+            ScopeState::Closing => Err(ScopeError::Closing { scope }),
+        }
+    }
+
+    fn committed_record(&self, scope: ScopeId) -> Result<&ScopeRecord, ScopeError> {
+        let record = self.record(scope)?;
+        if record.state == ScopeState::Opening {
+            Err(ScopeError::Opening { scope })
         } else {
             Ok(record)
         }
@@ -923,6 +1142,96 @@ mod tests {
         let runtime = RuntimeId::allocate();
         let owners = OwnerArena::new(runtime, CodeEpoch::initial());
         ScopeArena::new(runtime, owners.root())
+    }
+
+    #[test]
+    fn prepared_scope_is_invisible_until_commit() {
+        let mut scopes = arena();
+        let owner = scopes.owner(scopes.app_scope()).unwrap();
+        let workspace_key = ScopeKey::from_u128(0x101);
+        let window_key = ScopeKey::from_u128(0x102);
+        let workspace = scopes
+            .create_workspace(workspace_key, "workspace", owner)
+            .unwrap();
+        let prepared = scopes
+            .prepare_window(window_key, "window", owner, Some(workspace))
+            .unwrap();
+        let opening = prepared.scope();
+
+        assert!(matches!(
+            scopes.resolve_key(ScopeKind::Window, window_key),
+            Err(ScopeError::MissingKey { kind: ScopeKind::Window, key }) if key == window_key
+        ));
+        assert!(matches!(
+            scopes.kind(opening),
+            Err(ScopeError::Opening { scope }) if scope == opening
+        ));
+        assert!(scopes.attached_windows(workspace).unwrap().is_empty());
+
+        let committed = scopes.commit_open(prepared).unwrap();
+        assert_eq!(committed, opening);
+        assert_eq!(
+            scopes.resolve_key(ScopeKind::Window, window_key).unwrap(),
+            committed
+        );
+        assert_eq!(scopes.attached_windows(workspace).unwrap(), vec![committed]);
+    }
+
+    #[test]
+    fn aborted_scope_releases_the_key_and_invalidates_its_generation() {
+        let mut scopes = arena();
+        let owner = scopes.owner(scopes.app_scope()).unwrap();
+        let key = ScopeKey::from_u128(0x103);
+        let prepared = scopes.prepare_workspace(key, "first", owner).unwrap();
+        let aborted = prepared.scope();
+
+        assert_eq!(scopes.abort_open(prepared).unwrap(), owner);
+        assert!(matches!(
+            scopes.kind(aborted),
+            Err(ScopeError::Stale { scope }) if scope == aborted
+        ));
+
+        let replacement = scopes.create_workspace(key, "replacement", owner).unwrap();
+        assert_ne!(replacement, aborted);
+        assert_eq!(
+            scopes.resolve_key(ScopeKind::Workspace, key).unwrap(),
+            replacement
+        );
+    }
+
+    #[test]
+    fn rejected_commit_returns_exact_open_authority_for_clean_abort() {
+        let mut scopes = arena();
+        let owner = scopes.owner(scopes.app_scope()).unwrap();
+        let workspace = scopes
+            .create_workspace(ScopeKey::from_u128(0x104), "workspace", owner)
+            .unwrap();
+        let window_key = ScopeKey::from_u128(0x105);
+        let prepared = scopes
+            .prepare_window(window_key, "window", owner, Some(workspace))
+            .unwrap();
+        let opening = prepared.scope();
+        let close = scopes
+            .plan_close_workspace(workspace, WorkspaceClosePolicy::DetachWindows)
+            .unwrap();
+        scopes.begin_close(&close).unwrap();
+
+        let rejected = scopes.commit_open(prepared).unwrap_err();
+        let (reason, prepared) = rejected.into_parts();
+        assert!(matches!(
+            reason,
+            ScopeError::Closing { scope } if scope == workspace
+        ));
+        assert_eq!(prepared.scope(), opening);
+        assert_eq!(scopes.abort_open(prepared).unwrap(), owner);
+        assert!(matches!(
+            scopes.kind(opening),
+            Err(ScopeError::Stale { scope }) if scope == opening
+        ));
+        assert!(matches!(
+            scopes.resolve_key(ScopeKind::Window, window_key),
+            Err(ScopeError::MissingKey { kind: ScopeKind::Window, key }) if key == window_key
+        ));
     }
 
     #[test]

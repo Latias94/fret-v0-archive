@@ -16,12 +16,13 @@ use crate::window_publication::{
 };
 
 use super::{
-    RejectedResource, Resource, ResourceChange, ResourceCodecError, ResourceDependency,
-    ResourceDependencyError, ResourceError, ResourceMigrationRegistry, ResourceObservation,
-    ResourceObservationState, ResourceProviderAuthority, ResourceRestoreDisposition,
-    ResourceRestoreError, ResourceRetention, ResourceSchemaSnapshot, ResourceSlot, ResourceSlotId,
-    ResourceSnapshot, ResourceSnapshotError, RestoreResourceError, ScopeClosePlan, ScopeError,
-    ScopeId, ScopeKey, ScopeKind, TakenResource, WindowAttachmentCoordinate, WorkspaceClosePolicy,
+    PreparedScopeOpen, RejectedPreparedScopeOpen, RejectedResource, Resource, ResourceChange,
+    ResourceCodecError, ResourceDependency, ResourceDependencyError, ResourceError,
+    ResourceMigrationRegistry, ResourceObservation, ResourceObservationState,
+    ResourceProviderAuthority, ResourceRestoreDisposition, ResourceRestoreError, ResourceRetention,
+    ResourceSchemaSnapshot, ResourceSlot, ResourceSlotId, ResourceSnapshot, ResourceSnapshotError,
+    RestoreResourceError, ScopeClosePlan, ScopeError, ScopeId, ScopeKey, ScopeKind, TakenResource,
+    WindowAttachmentCoordinate, WorkspaceClosePolicy,
 };
 
 impl Application {
@@ -44,13 +45,22 @@ impl Application {
         key: ScopeKey,
         name: impl AsRef<str>,
     ) -> Result<ScopeId, ScopeError> {
+        let prepared = self.prepare_workspace_scope(key, name)?;
+        self.commit_prepared_scope(prepared)
+    }
+
+    pub(crate) fn prepare_workspace_scope(
+        &mut self,
+        key: ScopeKey,
+        name: impl AsRef<str>,
+    ) -> Result<PreparedScopeOpen, ScopeError> {
         self.require_user_dispatch_open()?;
         let owner = self.create_resource_scope_owner()?;
         let result = self
             .runtime()
             .resource_scopes
             .borrow_mut()
-            .create_workspace(key, name, owner);
+            .prepare_workspace(key, name, owner);
         if result.is_err() {
             self.discard_resource_scope_owner(owner);
         }
@@ -63,17 +73,72 @@ impl Application {
         name: impl AsRef<str>,
         workspace: Option<ScopeId>,
     ) -> Result<ScopeId, ScopeError> {
+        let prepared = self.prepare_window_scope(key, name, workspace)?;
+        self.commit_prepared_scope(prepared)
+    }
+
+    pub(crate) fn prepare_window_scope(
+        &mut self,
+        key: ScopeKey,
+        name: impl AsRef<str>,
+        workspace: Option<ScopeId>,
+    ) -> Result<PreparedScopeOpen, ScopeError> {
         self.require_user_dispatch_open()?;
         let owner = self.create_resource_scope_owner()?;
         let result = self
             .runtime()
             .resource_scopes
             .borrow_mut()
-            .create_window(key, name, owner, workspace);
+            .prepare_window(key, name, owner, workspace);
         if result.is_err() {
             self.discard_resource_scope_owner(owner);
         }
         result
+    }
+
+    pub(crate) fn commit_prepared_scope(
+        &mut self,
+        prepared: PreparedScopeOpen,
+    ) -> Result<ScopeId, ScopeError> {
+        let rejected = match self
+            .runtime()
+            .resource_scopes
+            .borrow_mut()
+            .commit_open(prepared)
+        {
+            Ok(scope) => return Ok(scope),
+            Err(rejected) => rejected,
+        };
+        Err(self.abort_rejected_scope_open(rejected))
+    }
+
+    fn abort_rejected_scope_open(&mut self, rejected: RejectedPreparedScopeOpen) -> ScopeError {
+        let (reason, prepared) = rejected.into_parts();
+        let owner = self
+            .runtime()
+            .resource_scopes
+            .borrow_mut()
+            .abort_open(prepared)
+            .expect("a rejected prepared scope must retain exact abort authority");
+        self.discard_resource_scope_owner(owner);
+        reason
+    }
+
+    #[allow(
+        dead_code,
+        reason = "the U8a scope-factory coordinator owns provisional scope rollback"
+    )]
+    pub(crate) fn abort_prepared_scope(
+        &mut self,
+        prepared: PreparedScopeOpen,
+    ) -> Result<(), ScopeError> {
+        let owner = self
+            .runtime()
+            .resource_scopes
+            .borrow_mut()
+            .abort_open(prepared)?;
+        self.discard_resource_scope_owner(owner);
+        Ok(())
     }
 
     pub fn scope_kind(&self, scope: ScopeId) -> Result<ScopeKind, ScopeError> {
@@ -1433,6 +1498,52 @@ mod tests {
                 .require_ui_shutdown_cleanup_admission()
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn rejected_prepared_scope_commit_discards_the_exact_scope_owner() {
+        let mut app = Application::new();
+        let workspace = app
+            .create_workspace_scope(ScopeKey::from_u128(0x60f0), "workspace")
+            .unwrap();
+        let window_key = ScopeKey::from_u128(0x60f1);
+        let prepared = app
+            .prepare_window_scope(window_key, "window", Some(workspace))
+            .unwrap();
+        let opening = prepared.scope();
+        let provisional_owner = prepared.owner();
+        let close = app
+            .runtime()
+            .resource_scopes
+            .borrow()
+            .plan_close_workspace(workspace, WorkspaceClosePolicy::DetachWindows)
+            .unwrap();
+        app.runtime()
+            .resource_scopes
+            .borrow_mut()
+            .begin_close(&close)
+            .unwrap();
+
+        assert!(matches!(
+            app.commit_prepared_scope(prepared),
+            Err(ScopeError::Closing { scope }) if scope == workspace
+        ));
+        assert!(matches!(
+            app.scope_kind(opening),
+            Err(ScopeError::Stale { scope }) if scope == opening
+        ));
+        assert!(matches!(
+            app.owner_state(provisional_owner),
+            Err(OwnerError::Stale { owner }) if owner == provisional_owner
+        ));
+
+        let replacement = app
+            .create_window_scope(window_key, "replacement", None)
+            .unwrap();
+        assert_ne!(replacement, opening);
+        app.close_window_scope(replacement).unwrap();
+        app.close_workspace_scope(workspace, WorkspaceClosePolicy::DetachWindows)
+            .unwrap();
     }
 
     struct OrderProbe {

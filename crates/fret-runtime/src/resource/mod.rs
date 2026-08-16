@@ -26,11 +26,11 @@ pub(crate) use observe::ResourceObservationState;
 pub use observe::{
     ResourceChange, ResourceDependency, ResourceDependencyError, ResourceObservation, ResourceSlot,
 };
+pub(crate) use scope::{PreparedScopeOpen, RejectedPreparedScopeOpen, ScopeArena, ScopeClosePlan};
 pub use scope::{
     ResourceSnapshotScope, ScopeError, ScopeId, ScopeKey, ScopeKind, WindowAttachmentCoordinate,
     WorkspaceClosePolicy,
 };
-pub(crate) use scope::{ScopeArena, ScopeClosePlan};
 pub use snapshot::{
     ResourceCodecError, ResourceRestoreError, ResourceSchemaSnapshot, ResourceSnapshot,
     ResourceSnapshotError, ResourceSnapshotWireError,
