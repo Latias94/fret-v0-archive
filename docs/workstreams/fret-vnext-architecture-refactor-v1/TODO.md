@@ -636,10 +636,12 @@ now stay `Opening` until the full graph-ordered factory cohort succeeds; clean a
 aborts the unpublished scope and permits exact stable-key reuse, while panic or uncertain cleanup
 enters recovery. Ordinary and UI-managed scope close share one Application-owned move-only claim
 cohort across `Pending`, reject competing Extension graph transactions, and prove exact-generation
-retirement plus ABA-safe key reuse. `DetachWindows` retires only the Workspace child and preserves
-the attached Window child. Every attached Window resolution-stamp transition is prepared before
-the first child-close claim, so overflow rejects without changing attachment, child admission,
-queued Subscription ingress, or restart state. Controller acquisition still
+retirement plus ABA-safe key reuse. The first Workspace close policy is encoded in the Closing
+generation; an opposite-policy retry is a structured, non-mutating mismatch, while the original
+policy remains resumable. `DetachWindows` retires only the Workspace child and preserves the
+attached Window child. Every attached Window resolution-stamp transition is prepared before the
+first child-close claim, so overflow rejects without changing attachment, child admission, queued
+Subscription ingress, or restart state. Controller acquisition still
 belongs to the final heterogeneous application/root specification and Test/native/web adapters
 rather than a temporary public constructor.
 
@@ -762,7 +764,8 @@ into the U14a/U14b owners.
    retention, ABA-safe key reuse, and partial-cohort FinalExit recovery are now landed. Focused
    typed per-scope Resource, Task, and Subscription declarations are also landed, including exact
    child retention, all-before-submit/activate cohort staging, clean unpublished rollback,
-   replacement/uninstall, FinalExit acknowledgement, and prepare-before-claim Workspace detach.
+   replacement/uninstall, FinalExit acknowledgement, prepare-before-claim Workspace detach, and
+   policy-stable Workspace close retries across `Pending`.
    Focused required/optional dependency authoring is also landed, including canonical versioned
    graph identity, value-level rejection without builder poisoning, and atomic missing/version
    validation. Next add typed migration and only the narrow scoped context those products require.

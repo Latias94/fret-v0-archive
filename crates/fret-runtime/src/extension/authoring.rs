@@ -4507,6 +4507,142 @@ mod tests {
         assert_eq!(app.extension_restart_reason(), None);
     }
 
+    fn assert_pending_workspace_close_rejects_policy_replacement(
+        active: crate::resource::WorkspaceClosePolicy,
+        requested: crate::resource::WorkspaceClosePolicy,
+    ) {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0138);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0139);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-workspace-close-policy",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .scope_factory(factory, ScopeFactorySelector::EachWorkspace)
+            .unwrap()
+            .bind(|_| Ok(()))
+            .unwrap();
+
+        let mut app = Application::new();
+        let workspace = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x1380),
+                "policy Workspace",
+            )
+            .unwrap();
+        let window = app
+            .create_window_scope(
+                crate::resource::ScopeKey::from_u128(0x1381),
+                "policy Window",
+                Some(workspace),
+            )
+            .unwrap();
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+        let child = app
+            .runtime()
+            .extensions
+            .borrow()
+            .child_session_owners_for_scope(workspace)
+            .unwrap()[0];
+        let blocker = app.runtime().register_code_carrier(
+            app.owner_origin(child).unwrap(),
+            CodeCarrierKind::CodeRegistry,
+            "workspace-close policy blocker",
+        );
+        let pending_scope = match active {
+            crate::resource::WorkspaceClosePolicy::CloseWindows => window,
+            crate::resource::WorkspaceClosePolicy::DetachWindows => workspace,
+        };
+
+        assert!(matches!(
+            app.close_workspace_scope(workspace, active),
+            Err(crate::resource::ResourceError::Owner(
+                crate::owner::OwnerError::ActiveCarriers { owner },
+            )) if owner == child
+        ));
+        assert_eq!(
+            app.pending_extension_scope_close_scope(),
+            Some(pending_scope)
+        );
+        assert_eq!(
+            app.owner_state(child),
+            Ok(crate::owner::OwnerState::Closing)
+        );
+
+        assert!(matches!(
+            app.close_workspace_scope(workspace, requested),
+            Err(crate::resource::ResourceError::Scope(
+                crate::resource::ScopeError::WorkspaceClosePolicyMismatch {
+                    workspace: actual,
+                    active: actual_active,
+                    requested: actual_requested,
+                },
+            )) if actual == workspace
+                && actual_active == active
+                && actual_requested == requested
+        ));
+        assert_eq!(
+            app.pending_extension_scope_close_scope(),
+            Some(pending_scope)
+        );
+        assert_eq!(
+            app.owner_state(child),
+            Ok(crate::owner::OwnerState::Closing)
+        );
+        match active {
+            crate::resource::WorkspaceClosePolicy::CloseWindows => {
+                assert_eq!(app.window_workspace(window).unwrap(), Some(workspace));
+            }
+            crate::resource::WorkspaceClosePolicy::DetachWindows => {
+                assert_eq!(app.window_workspace(window).unwrap(), None);
+            }
+        }
+        assert_eq!(app.extension_restart_reason(), None);
+
+        drop(blocker);
+        app.close_workspace_scope(workspace, active).unwrap();
+        assert_eq!(app.pending_extension_scope_close_scope(), None);
+        assert!(matches!(
+            app.scope_kind(workspace),
+            Err(crate::resource::ScopeError::Stale { scope }) if scope == workspace
+        ));
+        match active {
+            crate::resource::WorkspaceClosePolicy::CloseWindows => {
+                assert!(matches!(
+                    app.scope_kind(window),
+                    Err(crate::resource::ScopeError::Stale { scope }) if scope == window
+                ));
+            }
+            crate::resource::WorkspaceClosePolicy::DetachWindows => {
+                assert_eq!(
+                    app.scope_kind(window),
+                    Ok(crate::resource::ScopeKind::Window)
+                );
+                assert_eq!(app.window_workspace(window).unwrap(), None);
+                app.close_window_scope(window).unwrap();
+            }
+        }
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn pending_close_windows_rejects_a_detach_windows_retry() {
+        assert_pending_workspace_close_rejects_policy_replacement(
+            crate::resource::WorkspaceClosePolicy::CloseWindows,
+            crate::resource::WorkspaceClosePolicy::DetachWindows,
+        );
+    }
+
+    #[test]
+    fn pending_detach_windows_rejects_a_close_windows_retry() {
+        assert_pending_workspace_close_rejects_policy_replacement(
+            crate::resource::WorkspaceClosePolicy::DetachWindows,
+            crate::resource::WorkspaceClosePolicy::CloseWindows,
+        );
+    }
+
     #[test]
     fn scope_close_retains_the_exact_child_claim_until_owner_retirement_finishes() {
         let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0133);
