@@ -20,7 +20,8 @@ use super::{
     ContributionMode, Extension, ExtensionActivationCx, ExtensionActivationError,
     ExtensionContributionKind, ExtensionId, ExtensionManifest, ExtensionManifestError,
     ExtensionPoint, ExtensionRegistrar, ExtensionScopeTarget, ExtensionStageError,
-    ExtensionVersion, LocalContributionKey, RejectedResourceContribution,
+    ExtensionVersion, LocalContributionKey, ManagedScopeFactory, RejectedResourceContribution,
+    ScopeFactoryCx, ScopeFactorySelector,
 };
 
 /// Capability marker for one root-session Subscription declaration.
@@ -31,6 +32,9 @@ pub enum TaskSlot {}
 
 /// Capability marker for one Application-targeted root-session Handler declaration.
 pub enum HandlerSlot {}
+
+/// Internal capability marker for one repeatable per-scope factory declaration.
+pub(crate) enum ScopeFactorySlot {}
 
 /// A move-only declaration receipt bound to one exact Extension builder.
 ///
@@ -708,6 +712,66 @@ impl DeclaredSlot<SubscriptionSlot> {
     }
 }
 
+#[allow(
+    dead_code,
+    reason = "U8a focused scope-factory authoring is wired after the private registry substrate"
+)]
+impl DeclaredSlot<ScopeFactorySlot> {
+    pub(crate) fn bind<F>(self, factory: F) -> Result<(), Box<RejectedActivation<F>>>
+    where
+        F: for<'a> FnMut(&mut ScopeFactoryCx<'a>) -> Result<(), ExtensionFailure> + 'static,
+    {
+        let Some(builder) = self.builder.upgrade() else {
+            return Err(Box::new(RejectedActivation::new(
+                ExtensionBuildError::BuilderDropped {
+                    extension: self.extension,
+                },
+                factory,
+            )));
+        };
+        let mut builder = builder.borrow_mut();
+        if builder.finished {
+            return Err(Box::new(RejectedActivation::new(
+                ExtensionBuildError::BuilderFinished {
+                    extension: self.extension,
+                },
+                factory,
+            )));
+        }
+        match builder.pending.remove(&self.local_key) {
+            Some(declaration) if declaration == self.declaration => {}
+            Some(declaration) => {
+                builder.pending.insert(self.local_key, declaration);
+                return Err(Box::new(RejectedActivation::new(
+                    ExtensionBuildError::StaleDeclaredSlot {
+                        extension: self.extension,
+                        local_key: self.local_key,
+                    },
+                    factory,
+                )));
+            }
+            None => {
+                return Err(Box::new(RejectedActivation::new(
+                    ExtensionBuildError::StaleDeclaredSlot {
+                        extension: self.extension,
+                        local_key: self.local_key,
+                    },
+                    factory,
+                )));
+            }
+        }
+        let ManagedCapabilityDeclaration::ScopeFactory(selector) = self.declaration else {
+            unreachable!("a scope-factory slot carries one selector")
+        };
+        builder.steps.push_back(Box::new(ManagedScopeFactoryStep {
+            local_key: self.local_key,
+            selector,
+            factory: Some(factory),
+        }));
+        Ok(())
+    }
+}
+
 /// Inert third-party builder for one Extension generation.
 ///
 /// It has no live Application, scheduler, host, renderer, registry, or source-activation access.
@@ -934,6 +998,38 @@ impl ExtensionBuilder {
         })
     }
 
+    #[allow(
+        dead_code,
+        reason = "U8a focused scope-factory authoring is wired after the private registry substrate"
+    )]
+    pub(crate) fn scope_factory(
+        &mut self,
+        local_key: LocalContributionKey,
+        selector: ScopeFactorySelector,
+    ) -> Result<DeclaredSlot<ScopeFactorySlot>, ExtensionBuildError> {
+        let registrar = self
+            .registrar
+            .as_mut()
+            .ok_or(ExtensionBuildError::BuilderFinished {
+                extension: self.extension,
+            })?;
+        registrar
+            .declare_scope_factory(local_key, selector)
+            .map_err(|error| ExtensionBuildError::stage(self.extension, local_key, error))?;
+        let declaration = ManagedCapabilityDeclaration::ScopeFactory(selector);
+        self.activation
+            .borrow_mut()
+            .pending
+            .insert(local_key, declaration);
+        Ok(DeclaredSlot {
+            extension: self.extension,
+            local_key,
+            declaration,
+            builder: Rc::downgrade(&self.activation),
+            _kind: PhantomData,
+        })
+    }
+
     pub fn finish(&mut self) -> Result<Extension, ExtensionBuildError> {
         let mut activation = self.activation.borrow_mut();
         if activation.finished || self.registrar.is_none() {
@@ -995,6 +1091,11 @@ enum ManagedCapabilityDeclaration {
     Handler(HandlerCategory),
     Task,
     Subscription,
+    #[allow(
+        dead_code,
+        reason = "U8a focused scope-factory authoring is wired after the private registry substrate"
+    )]
+    ScopeFactory(ScopeFactorySelector),
 }
 
 impl BuilderActivationState {
@@ -1046,6 +1147,7 @@ impl ManagedActivationProgram {
                 .expect("the activated managed step remains at the program front");
             drop(completed);
         }
+        cx.activate_current_scope_factories()?;
         Ok(())
     }
 }
@@ -1086,6 +1188,16 @@ struct ManagedHandlerStep<C> {
     local_key: LocalContributionKey,
     category: HandlerCategory,
     recipe: Option<ManagedHandlerRecipe<C>>,
+}
+
+#[allow(
+    dead_code,
+    reason = "U8a focused scope-factory authoring is wired after the private registry substrate"
+)]
+struct ManagedScopeFactoryStep<F> {
+    local_key: LocalContributionKey,
+    selector: ScopeFactorySelector,
+    factory: Option<F>,
 }
 
 pub(crate) struct ManagedHandlerRecipe<C> {
@@ -1303,6 +1415,28 @@ where
     }
 }
 
+impl<F> ManagedActivationStep for ManagedScopeFactoryStep<F>
+where
+    F: for<'a> FnMut(&mut ScopeFactoryCx<'a>) -> Result<(), ExtensionFailure> + 'static,
+{
+    fn activate(
+        &mut self,
+        extension: ExtensionId,
+        revision: u64,
+        origin: CodeOrigin,
+        cx: &mut ExtensionActivationCx<'_>,
+    ) -> Result<(), ExtensionActivationError> {
+        let slot =
+            ActivationSlot::<ScopeFactorySlot>::new(extension, self.local_key, revision, origin);
+        let prepared = cx.prepare_scope_factory_slot(slot, self.selector)?;
+        let factory = self
+            .factory
+            .take()
+            .expect("a managed scope factory transfers once");
+        cx.start_prepared_scope_factory_slot(prepared, ManagedScopeFactory::new(factory))
+    }
+}
+
 pub(crate) enum StagedManagedActivationProgram {
     Unadmitted(ManagedActivationProgram),
     Admitted(TransferableCodeCarrier<ManagedActivationProgram>),
@@ -1330,6 +1464,7 @@ mod tests {
     use fret_core::AppWindowId;
 
     use crate::ExecCapabilities;
+    use crate::census::CodeCarrierKind;
     use crate::execution::{
         DispatchPriority, Dispatcher, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
         FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
@@ -1868,6 +2003,235 @@ mod tests {
             fingerprint(handler::event(), 1),
             fingerprint(handler::command(), 1)
         );
+    }
+
+    #[test]
+    fn managed_scope_factory_selector_changes_the_graph_fingerprint_but_callback_code_does_not() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0101);
+        let local_key = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0102);
+        let fingerprint = |selector: ScopeFactorySelector, callback_value: usize| {
+            let mut builder = Extension::builder(
+                extension,
+                "managed-scope-factory-fingerprint",
+                ExtensionVersion::new(1, 0, 0),
+            )
+            .unwrap();
+            builder
+                .scope_factory(local_key, selector)
+                .unwrap()
+                .bind(move |_cx| {
+                    let _ = callback_value;
+                    Ok(())
+                })
+                .unwrap();
+            let mut app = Application::new();
+            let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+            app.extension_graph_fingerprint()
+        };
+
+        assert_eq!(
+            fingerprint(ScopeFactorySelector::EachWorkspace, 1),
+            fingerprint(ScopeFactorySelector::EachWorkspace, 2)
+        );
+        assert_ne!(
+            fingerprint(ScopeFactorySelector::EachWorkspace, 1),
+            fingerprint(ScopeFactorySelector::EachWindow, 1)
+        );
+    }
+
+    #[test]
+    fn managed_scope_factories_activate_the_complete_current_scope_cohort_in_stable_order() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0111);
+        let workspace_factory =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0112);
+        let window_factory =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0113);
+        let workspace_high = crate::resource::ScopeKey::from_u128(0x1120);
+        let workspace_low = crate::resource::ScopeKey::from_u128(0x1110);
+        let window_high = crate::resource::ScopeKey::from_u128(0x1140);
+        let window_low = crate::resource::ScopeKey::from_u128(0x1130);
+
+        let mut app = Application::new();
+        let workspace_high_scope = app
+            .create_workspace_scope(workspace_high, "workspace-high")
+            .unwrap();
+        let workspace_low_scope = app
+            .create_workspace_scope(workspace_low, "workspace-low")
+            .unwrap();
+        let window_high_scope = app
+            .create_window_scope(window_high, "window-high", Some(workspace_high_scope))
+            .unwrap();
+        let window_low_scope = app
+            .create_window_scope(window_low, "window-low", Some(workspace_low_scope))
+            .unwrap();
+
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let drops = Rc::new(Cell::new(0));
+        let app_scope = app.app_scope();
+        let workspace_calls = Rc::clone(&calls);
+        let window_calls = Rc::clone(&calls);
+        let workspace_probe = HandlerDropProbe(Rc::clone(&drops));
+        let window_probe = HandlerDropProbe(Rc::clone(&drops));
+        let mut workspace_invocations = 0;
+        let mut builder = Extension::builder(
+            extension,
+            "managed-current-scope-factories",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .scope_factory(workspace_factory, ScopeFactorySelector::EachWorkspace)
+            .unwrap()
+            .bind(move |cx| {
+                let _ = &workspace_probe;
+                workspace_invocations += 1;
+                assert!(workspace_invocations <= 2);
+                assert_eq!(cx.app_scope_for_test(), app_scope);
+                workspace_calls
+                    .borrow_mut()
+                    .push((workspace_factory, cx.scope_for_test()));
+                Ok(())
+            })
+            .unwrap();
+        builder
+            .scope_factory(window_factory, ScopeFactorySelector::EachWindow)
+            .unwrap()
+            .bind(move |cx| {
+                let _ = &window_probe;
+                window_calls
+                    .borrow_mut()
+                    .push((window_factory, cx.scope_for_test()));
+                Ok(())
+            })
+            .unwrap();
+
+        let mut commit = app.install_extension(builder.finish().unwrap()).unwrap();
+        assert!(commit.take_activation(extension).is_none());
+        assert!(app.user_dispatch_open());
+        assert_eq!(
+            calls.borrow().as_slice(),
+            [
+                (workspace_factory, workspace_low_scope),
+                (workspace_factory, workspace_high_scope),
+                (window_factory, window_low_scope),
+                (window_factory, window_high_scope),
+            ]
+        );
+        assert_eq!(app.runtime().scope_factories.borrow().entry_count(), 2);
+        assert_eq!(drops.get(), 0);
+        let origin = {
+            let owner = app.runtime().extensions.borrow().owner(extension).unwrap();
+            app.owner_origin(owner).unwrap()
+        };
+        assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 2);
+        assert_eq!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .lifecycle_shutdown_state()
+                .child_sessions,
+            4
+        );
+
+        let mut uninstall = app.begin_uninstall_extension(extension).unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut uninstall),
+            Poll::Ready(Ok(_))
+        ));
+        assert_eq!(app.runtime().scope_factories.borrow().entry_count(), 0);
+        assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 0);
+        assert_eq!(drops.get(), 2);
+        assert_eq!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .lifecycle_shutdown_state()
+                .child_sessions,
+            0
+        );
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn managed_scope_factory_current_cohort_failure_keeps_the_committed_graph_under_recovery() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0121);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0122);
+        let workspace_high = crate::resource::ScopeKey::from_u128(0x1220);
+        let workspace_low = crate::resource::ScopeKey::from_u128(0x1210);
+
+        let mut app = Application::new();
+        let workspace_high_scope = app
+            .create_workspace_scope(workspace_high, "workspace-high")
+            .unwrap();
+        let workspace_low_scope = app
+            .create_workspace_scope(workspace_low, "workspace-low")
+            .unwrap();
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let drops = Rc::new(Cell::new(0));
+        let calls_by_factory = Rc::clone(&calls);
+        let probe = HandlerDropProbe(Rc::clone(&drops));
+        let mut builder = Extension::builder(
+            extension,
+            "managed-current-scope-factory-failure",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .scope_factory(factory, ScopeFactorySelector::EachWorkspace)
+            .unwrap()
+            .bind(move |cx| {
+                let _ = &probe;
+                let scope = cx.scope_for_test();
+                calls_by_factory.borrow_mut().push(scope);
+                if scope == workspace_high_scope {
+                    return Err(ExtensionFailure::new(
+                        "workspace-bootstrap-failed",
+                        "the second current Workspace rejected its child session",
+                    ));
+                }
+                Ok(())
+            })
+            .unwrap();
+
+        let rejected = match app.install_extension(builder.finish().unwrap()) {
+            Ok(_) => panic!("a failed current-scope factory cannot reopen ordinary dispatch"),
+            Err(rejected) => rejected,
+        };
+
+        assert!(matches!(
+            rejected.reason(),
+            super::super::ExtensionError::ScopeFactoryActivationFailed {
+                extension: failed,
+                local_key,
+                scope,
+                failure,
+            } if *failed == extension
+                && *local_key == factory
+                && *scope == workspace_high_scope
+                && failure.code() == "workspace-bootstrap-failed"
+                && failure.message() == "the second current Workspace rejected its child session"
+        ));
+        assert!(rejected.extensions().is_empty());
+        assert_eq!(app.extension_graph_fingerprint().extension_count(), 1);
+        assert_eq!(
+            calls.borrow().as_slice(),
+            [workspace_low_scope, workspace_high_scope]
+        );
+        assert_eq!(app.runtime().scope_factories.borrow().entry_count(), 0);
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .lifecycle_shutdown_state()
+                .child_sessions,
+            2
+        );
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationFailed { extension })
+        );
+        assert!(!app.user_dispatch_open());
     }
 
     #[test]

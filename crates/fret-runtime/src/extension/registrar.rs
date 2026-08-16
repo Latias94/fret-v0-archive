@@ -21,7 +21,8 @@ use super::{
     ContributionMode, ExtensionContributionDeclaration, ExtensionContributionKind,
     ExtensionManifest, ExtensionManifestError, ExtensionPoint, ExtensionPointCardinality,
     ExtensionPointDescriptor, ExtensionPointError, ExtensionScopeTarget, LocalContributionKey,
-    ManagedActivationProgram, StagedManagedActivationProgram,
+    ManagedActivationProgram, ScopeFactoryDescriptor, ScopeFactorySelector,
+    StagedManagedActivationProgram,
 };
 
 /// A frozen Extension is an inert manifest plus staged data. It has no live Application handle.
@@ -518,6 +519,30 @@ impl ExtensionRegistrar {
         Ok(())
     }
 
+    /// Declare one repeatable, owner-bound per-scope factory registry.
+    ///
+    /// The manifest records only the stable Registry ownership kind. The exact selector remains in
+    /// the committed code-free Extension record so callback code never influences graph identity.
+    #[allow(
+        dead_code,
+        reason = "U8a focused scope-factory authoring is wired after the private registry substrate"
+    )]
+    pub(crate) fn declare_scope_factory(
+        &mut self,
+        local_key: LocalContributionKey,
+        selector: ScopeFactorySelector,
+    ) -> Result<(), ExtensionStageError> {
+        self.validate_local_key(local_key)?;
+        self.local_keys.insert(local_key);
+        self.contributions.push(StagedContribution::Capability(
+            CapabilityContribution::ScopeFactory {
+                local_key,
+                descriptor: ScopeFactoryDescriptor::new(selector),
+            },
+        ));
+        Ok(())
+    }
+
     pub fn finish(mut self) -> Extension {
         let declarations = self
             .contributions
@@ -891,6 +916,14 @@ pub(crate) enum CapabilityContribution {
     Subscription {
         local_key: LocalContributionKey,
     },
+    #[allow(
+        dead_code,
+        reason = "U8a focused scope-factory authoring is wired after the private registry substrate"
+    )]
+    ScopeFactory {
+        local_key: LocalContributionKey,
+        descriptor: ScopeFactoryDescriptor,
+    },
 }
 
 impl CapabilityContribution {
@@ -898,7 +931,8 @@ impl CapabilityContribution {
         match self {
             Self::Handler { local_key, .. }
             | Self::Task { local_key }
-            | Self::Subscription { local_key } => local_key,
+            | Self::Subscription { local_key }
+            | Self::ScopeFactory { local_key, .. } => local_key,
         }
     }
 
@@ -907,13 +941,21 @@ impl CapabilityContribution {
             Self::Handler { .. } => ExtensionContributionKind::Handler,
             Self::Task { .. } => ExtensionContributionKind::Task,
             Self::Subscription { .. } => ExtensionContributionKind::Subscription,
+            Self::ScopeFactory { .. } => ExtensionContributionKind::Registry,
         }
     }
 
     pub(crate) const fn handler_category(self) -> Option<HandlerCategory> {
         match self {
             Self::Handler { category, .. } => Some(category),
-            Self::Task { .. } | Self::Subscription { .. } => None,
+            Self::Task { .. } | Self::Subscription { .. } | Self::ScopeFactory { .. } => None,
+        }
+    }
+
+    pub(crate) const fn scope_factory_descriptor(self) -> Option<ScopeFactoryDescriptor> {
+        match self {
+            Self::ScopeFactory { descriptor, .. } => Some(descriptor),
+            Self::Handler { .. } | Self::Task { .. } | Self::Subscription { .. } => None,
         }
     }
 }

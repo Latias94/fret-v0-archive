@@ -7,13 +7,14 @@ mod manifest;
 mod point;
 mod registrar;
 mod scope;
+mod scope_factory;
 mod transaction;
 
 pub use activation::{ExtensionActivation, ExtensionActivationCx, ExtensionActivationError};
 pub(crate) use activation::{ExtensionActivationEntry, ExtensionSessionBinding};
 pub(crate) use authoring::{
     ActivationSlot, ManagedActivationProgram, ManagedHandlerRecipe, ManagedSubscriptionRecipe,
-    ManagedTaskRecipe, StagedManagedActivationProgram,
+    ManagedTaskRecipe, ScopeFactorySlot, StagedManagedActivationProgram,
 };
 pub use authoring::{
     DeclaredSlot, ExtensionBuildError, ExtensionBuilder, ExtensionBuilderReplacementPolicy,
@@ -50,6 +51,11 @@ pub use registrar::{
     Extension, ExtensionRegistrar, ExtensionStageError, RejectedResourceContribution,
 };
 pub use scope::ExtensionScopeTarget;
+pub(crate) use scope_factory::{
+    ActiveScopeFactory, ManagedScopeFactory, ScopeFactoryCx, ScopeFactoryDescriptor,
+    ScopeFactoryEntry, ScopeFactoryId, ScopeFactoryMetadata, ScopeFactoryRegistry,
+    ScopeFactorySelector,
+};
 pub use transaction::ExtensionTransaction;
 #[doc(hidden)]
 pub use transaction::UnsafeWindowUiReconstructionTestAuthority;

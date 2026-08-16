@@ -26,7 +26,7 @@ use crate::execution::{
 };
 use crate::extension::{
     ExtensionActivationEntry, ExtensionLedger, ExtensionRestartReason, ExtensionTransactionLedger,
-    LifecycleExtensionShutdownReceipt,
+    LifecycleExtensionShutdownReceipt, ScopeFactoryEntry, ScopeFactoryRegistry,
 };
 use crate::handler::{
     HandlerCx, HandlerEntry, HandlerError, HandlerFn, HandlerId, HandlerInvocation,
@@ -122,6 +122,7 @@ struct ChangedEntities {
 #[derive(Default)]
 struct RemovedOwnerEntries {
     handlers: Vec<HandlerEntry>,
+    scope_factories: Vec<ScopeFactoryEntry>,
     resources: Vec<RemovedResource>,
     migration_codecs: Vec<ResourceMigrationCodecEntry>,
 }
@@ -570,6 +571,7 @@ pub(crate) struct RuntimeInner {
     pub(crate) extensions: RefCell<ExtensionLedger>,
     pub(crate) extension_transactions: RefCell<ExtensionTransactionLedger>,
     pub(crate) handlers: RefCell<HandlerRegistry>,
+    pub(crate) scope_factories: RefCell<ScopeFactoryRegistry>,
     pub(crate) resource_migration_codecs: RefCell<ResourceMigrationCodecRegistry>,
     tasks: RefCell<TaskRegistry>,
     task_completions: TaskCompletionQueue,
@@ -623,6 +625,7 @@ pub struct LifecycleRuntimeShutdownState {
     pub(crate) extension_child_reverse_owner_mappings: usize,
     pub(crate) extension_child_scope_mappings: usize,
     pub(crate) extension_child_extension_mappings: usize,
+    pub(crate) extension_scope_factories: usize,
     pub(crate) extension_transactions: usize,
     pub(crate) extension_owners: usize,
     pub(crate) departing_extension_owners: usize,
@@ -655,6 +658,7 @@ impl LifecycleRuntimeShutdownState {
             && self.extension_child_reverse_owner_mappings == 0
             && self.extension_child_scope_mappings == 0
             && self.extension_child_extension_mappings == 0
+            && self.extension_scope_factories == 0
             && self.extension_transactions == 0
             && self.extension_owners == 0
             && self.departing_extension_owners == 0
@@ -816,6 +820,7 @@ impl Application {
                 extensions: RefCell::new(ExtensionLedger::default()),
                 extension_transactions: RefCell::new(ExtensionTransactionLedger::default()),
                 handlers: RefCell::new(HandlerRegistry::default()),
+                scope_factories: RefCell::new(ScopeFactoryRegistry::default()),
                 resource_migration_codecs: RefCell::new(ResourceMigrationCodecRegistry::default()),
                 tasks: RefCell::new(TaskRegistry::new(runtime)),
                 task_completions: TaskCompletionQueue::new(),
@@ -1594,6 +1599,7 @@ impl Application {
         let window_publications = self.inner.window_publications.try_borrow().ok()?;
         let window_subscriptions = self.inner.window_subscriptions.try_borrow().ok()?;
         let extension_transactions = self.inner.extension_transactions.try_borrow().ok()?;
+        let scope_factories = self.inner.scope_factories.try_borrow().ok()?;
         let tasks = self.inner.tasks.try_borrow().ok()?;
         let subscriptions = self.inner.subscriptions.try_borrow().ok()?;
         let pending_owner_reaps = self.inner.pending_owner_reaps.try_borrow().ok()?;
@@ -1631,6 +1637,7 @@ impl Application {
             extension_child_reverse_owner_mappings: extension_ledger.child_reverse_owner_mappings,
             extension_child_scope_mappings: extension_ledger.child_scope_mappings,
             extension_child_extension_mappings: extension_ledger.child_extension_mappings,
+            extension_scope_factories: scope_factories.entry_count(),
             extension_transactions: extension_transactions.len(),
             extension_owners: owners.count_kind(OwnerKind::Extension),
             departing_extension_owners,
@@ -3605,6 +3612,11 @@ impl RuntimeInner {
             .borrow()
             .carrier_ids_for_owners(owners)
             .map_err(|_| OwnerError::BusyCode { owner })?;
+        let scope_factory_carriers = self
+            .scope_factories
+            .borrow()
+            .carrier_ids_for_owners(owners)
+            .map_err(|_| OwnerError::BusyCode { owner })?;
         let resource_carriers = self
             .resources
             .borrow()
@@ -3617,6 +3629,7 @@ impl RuntimeInner {
             .map_err(|_| OwnerError::BusyCode { owner })?;
         let removable: HashSet<_> = handler_carriers
             .into_iter()
+            .chain(scope_factory_carriers)
             .chain(resource_carriers)
             .chain(migration_codec_carriers)
             .chain(additional_carriers.iter().copied())
@@ -3637,6 +3650,11 @@ impl RuntimeInner {
             .borrow_mut()
             .remove_owners(owners)
             .map_err(|_| OwnerError::BusyCode { owner })?;
+        let scope_factories = self
+            .scope_factories
+            .borrow_mut()
+            .remove_owners(owners)
+            .map_err(|_| OwnerError::BusyCode { owner })?;
         let resources = self
             .resources
             .borrow_mut()
@@ -3648,7 +3666,13 @@ impl RuntimeInner {
             .remove_owners(owners)
             .map_err(|_| OwnerError::BusyCode { owner })?;
         self.invalidate_resource_dependencies_for_slots(resources.iter().map(|entry| entry.slot));
-        self.drop_owner_entries_in_order(owners, handlers, resources, migration_codecs);
+        self.drop_owner_entries_in_order(
+            owners,
+            handlers,
+            scope_factories,
+            resources,
+            migration_codecs,
+        );
         Ok(())
     }
 
@@ -4527,6 +4551,13 @@ impl RuntimeInner {
             .map_err(|_| OwnerError::BusyCode {
                 owner: failure_owner,
             })?;
+        let scope_factories = self
+            .scope_factories
+            .borrow_mut()
+            .remove_owners(owners)
+            .map_err(|_| OwnerError::BusyCode {
+                owner: failure_owner,
+            })?;
         let migration_codecs = match self
             .resource_migration_codecs
             .borrow_mut()
@@ -4537,9 +4568,12 @@ impl RuntimeInner {
                 self.drop_scope_entries_in_order(
                     owners,
                     &scope_owners,
-                    handlers,
-                    Vec::new(),
-                    Vec::new(),
+                    RemovedOwnerEntries {
+                        handlers,
+                        scope_factories,
+                        resources: Vec::new(),
+                        migration_codecs: Vec::new(),
+                    },
                     fault_policy,
                 );
                 return Err(OwnerError::BusyCode {
@@ -4557,9 +4591,12 @@ impl RuntimeInner {
                     self.drop_scope_entries_in_order(
                         owners,
                         &scope_owners,
-                        handlers,
-                        Vec::new(),
-                        migration_codecs,
+                        RemovedOwnerEntries {
+                            handlers,
+                            scope_factories,
+                            resources: Vec::new(),
+                            migration_codecs,
+                        },
                         fault_policy,
                     );
                     return Err(error);
@@ -4572,9 +4609,12 @@ impl RuntimeInner {
                     self.drop_scope_entries_in_order(
                         owners,
                         &scope_owners,
-                        handlers,
-                        resources,
-                        migration_codecs,
+                        RemovedOwnerEntries {
+                            handlers,
+                            scope_factories,
+                            resources,
+                            migration_codecs,
+                        },
                         fault_policy,
                     );
                     return Err(error);
@@ -4586,9 +4626,12 @@ impl RuntimeInner {
         self.drop_scope_entries_in_order(
             owners,
             &scope_owners,
-            handlers,
-            resources,
-            migration_codecs,
+            RemovedOwnerEntries {
+                handlers,
+                scope_factories,
+                resources,
+                migration_codecs,
+            },
             fault_policy,
         );
         Ok(())
@@ -4598,6 +4641,7 @@ impl RuntimeInner {
         &self,
         owners: &[OwnerId],
         handlers: Vec<HandlerEntry>,
+        scope_factories: Vec<ScopeFactoryEntry>,
         resources: Vec<RemovedResource>,
         migration_codecs: Vec<ResourceMigrationCodecEntry>,
     ) {
@@ -4607,6 +4651,7 @@ impl RuntimeInner {
             None,
             RemovedOwnerEntries {
                 handlers,
+                scope_factories,
                 resources,
                 migration_codecs,
             },
@@ -4626,20 +4671,14 @@ impl RuntimeInner {
         &self,
         owners: &[OwnerId],
         scope_owners: &HashMap<ScopeId, OwnerId>,
-        handlers: Vec<HandlerEntry>,
-        resources: Vec<RemovedResource>,
-        migration_codecs: Vec<ResourceMigrationCodecEntry>,
+        removed: RemovedOwnerEntries,
         fault_policy: CarrierDropFaultPolicy,
     ) {
         let mut first_panic = None;
         let (all_released, fallback_owner) = self.collect_owner_entry_panics(
             owners,
             Some(scope_owners),
-            RemovedOwnerEntries {
-                handlers,
-                resources,
-                migration_codecs,
-            },
+            removed,
             fault_policy,
             &mut first_panic,
         );
@@ -4662,6 +4701,7 @@ impl RuntimeInner {
     ) -> (bool, Option<OwnerId>) {
         let RemovedOwnerEntries {
             handlers,
+            scope_factories,
             resources,
             migration_codecs,
         } = removed;
@@ -4675,6 +4715,7 @@ impl RuntimeInner {
             .map(|_| RemovedOwnerEntries::default())
             .collect();
         let mut residual_handlers = Vec::new();
+        let mut residual_scope_factories = Vec::new();
         let mut residual_resources = Vec::new();
         let mut residual_migration_codecs = Vec::new();
 
@@ -4683,6 +4724,13 @@ impl RuntimeInner {
                 entries[position].handlers.push(handler);
             } else {
                 residual_handlers.push(handler);
+            }
+        }
+        for factory in scope_factories {
+            if let Some(position) = positions.get(&factory.origin.owner()).copied() {
+                entries[position].scope_factories.push(factory);
+            } else {
+                residual_scope_factories.push(factory);
             }
         }
         for resource in resources {
@@ -4715,6 +4763,10 @@ impl RuntimeInner {
             let handlers = self.collect_handler_panics(entry.handlers, fault_policy, first_panic);
             all_released &= handlers.0;
             fallback_owner = fallback_owner.or(handlers.1);
+            let factories =
+                self.collect_scope_factory_panics(entry.scope_factories, fault_policy, first_panic);
+            all_released &= factories.0;
+            fallback_owner = fallback_owner.or(factories.1);
             let resources =
                 self.collect_resource_panics(entry.resources, fault_policy, first_panic);
             all_released &= resources.0;
@@ -4730,6 +4782,10 @@ impl RuntimeInner {
         let handlers = self.collect_handler_panics(residual_handlers, fault_policy, first_panic);
         all_released &= handlers.0;
         fallback_owner = fallback_owner.or(handlers.1);
+        let factories =
+            self.collect_scope_factory_panics(residual_scope_factories, fault_policy, first_panic);
+        all_released &= factories.0;
+        fallback_owner = fallback_owner.or(factories.1);
         let resources = self.collect_resource_panics(residual_resources, fault_policy, first_panic);
         all_released &= resources.0;
         fallback_owner = fallback_owner.or(resources.1);
@@ -4768,6 +4824,28 @@ impl RuntimeInner {
     fn collect_handler_panics(
         &self,
         entries: impl IntoIterator<Item = HandlerEntry>,
+        fault_policy: CarrierDropFaultPolicy,
+        first_panic: &mut Option<PanicPayload>,
+    ) -> (bool, Option<OwnerId>) {
+        let mut all_released = true;
+        let mut fallback_owner = None;
+        for entry in entries {
+            fallback_owner.get_or_insert(entry.origin.owner());
+            let outcome = self.drop_carrier_value(
+                entry.origin,
+                entry.carrier,
+                entry.value,
+                OwnerReapPolicy::Deferred,
+            );
+            all_released &=
+                self.remember_carrier_teardown(entry.origin, outcome, fault_policy, first_panic);
+        }
+        (all_released, fallback_owner)
+    }
+
+    fn collect_scope_factory_panics(
+        &self,
+        entries: impl IntoIterator<Item = ScopeFactoryEntry>,
         fault_policy: CarrierDropFaultPolicy,
         first_panic: &mut Option<PanicPayload>,
     ) -> (bool, Option<OwnerId>) {
@@ -5442,6 +5520,17 @@ impl RuntimeInner {
         if let Ok(mut entries) = self.handlers.get_mut().remove_all() {
             handlers.append(&mut entries);
         }
+        let mut scope_factories = match self.scope_factories.get_mut().remove_owners(&owner_order) {
+            Ok(entries) => entries,
+            Err(_) => {
+                self.owners.get_mut().poison(self.root_owner);
+                Vec::new()
+            }
+        };
+        match self.scope_factories.get_mut().remove_all() {
+            Ok(mut entries) => scope_factories.append(&mut entries),
+            Err(_) => self.owners.get_mut().poison(self.root_owner),
+        }
         let mut migration_codecs = match self
             .resource_migration_codecs
             .get_mut()
@@ -5479,6 +5568,7 @@ impl RuntimeInner {
             Some(&scope_owners),
             RemovedOwnerEntries {
                 handlers,
+                scope_factories,
                 resources,
                 migration_codecs,
             },

@@ -3233,7 +3233,20 @@ impl Application {
                         }))
                     }
                 }
-                Err(_error) => {
+                Err(error) => {
+                    let scope_factory_failure = match error {
+                        super::ExtensionActivationError::ScopeFactory {
+                            local_key,
+                            scope,
+                            failure,
+                        } => Some(ExtensionError::ScopeFactoryActivationFailed {
+                            extension,
+                            local_key,
+                            scope,
+                            failure,
+                        }),
+                        _ => None,
+                    };
                     self.runtime()
                         .request_restart(ExtensionRestartReason::ActivationFailed { extension });
                     match cleanup {
@@ -3251,8 +3264,10 @@ impl Application {
                             let _ = dispose_panic_payload(panic);
                         }
                     }
-                    Err(self.current_restart_error(ExtensionError::RestartRequired {
-                        reason: ExtensionRestartReason::ActivationFailed { extension },
+                    Err(scope_factory_failure.unwrap_or_else(|| {
+                        self.current_restart_error(ExtensionError::RestartRequired {
+                            reason: ExtensionRestartReason::ActivationFailed { extension },
+                        })
                     }))
                 }
             },

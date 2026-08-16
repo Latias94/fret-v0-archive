@@ -3026,6 +3026,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             }
             ExtensionError::CapabilityNotDeclared { .. }
             | ExtensionError::HandlerCategoryMismatch { .. }
+            | ExtensionError::ScopeFactorySelectorMismatch { .. }
             | ExtensionError::RequiredActivationIncomplete { .. }
             | ExtensionError::Resource(_)
             | ExtensionError::Migration(_)
@@ -3040,6 +3041,8 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             | ExtensionError::StaleActivation { .. }
             | ExtensionError::ActivationDeadlineExceeded { .. }
             | ExtensionError::ChildActivationIncomplete { .. }
+            | ExtensionError::ChildSessionActivationFailed { .. }
+            | ExtensionError::ScopeFactoryActivationFailed { .. }
             | ExtensionError::CapabilityAlreadyActivated { .. }
             | ExtensionError::CapabilityNotReserved { .. }
             | ExtensionError::LifecycleShutdownInvariant
@@ -7135,8 +7138,9 @@ mod tests {
         FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
     };
     use crate::extension::{
-        ExtensionBuilderReplacementPolicy, ExtensionContributionKind, ExtensionManifest,
-        ExtensionRegistrar, ExtensionVersion, LocalContributionKey,
+        ExtensionBuilderReplacementPolicy, ExtensionContributionKind, ExtensionFailure,
+        ExtensionManifest, ExtensionRegistrar, ExtensionVersion, LocalContributionKey,
+        ScopeFactorySelector,
     };
     use crate::owner::{OwnerKind, OwnerState};
     use crate::resource::{
@@ -9799,6 +9803,102 @@ mod tests {
                 "unexpected retained final exit: blocked_windows={blocked_windows}, runtime_blocker={runtime_blocker:?}"
             ),
         }
+    }
+
+    #[test]
+    fn bootstrap_scope_factory_failure_retires_the_partial_child_cohort_during_final_exit() {
+        let factory = LocalContributionKey::from_u128(0x1a31);
+        let low_key = crate::resource::ScopeKey::from_u128(0x1a32);
+        let high_key = crate::resource::ScopeKey::from_u128(0x1a33);
+        let mut bootstrap = ApplicationLifecycleBootstrap::new(FakePort::default());
+        let app = bootstrap
+            .app
+            .as_mut()
+            .expect("the bootstrap retains its private Application");
+        let high_scope = app
+            .create_workspace_scope(high_key, "scope-factory-high")
+            .unwrap();
+        let low_scope = app
+            .create_workspace_scope(low_key, "scope-factory-low")
+            .unwrap();
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let drops = Rc::new(Cell::new(0));
+        let calls_by_factory = Rc::clone(&calls);
+        let drop_probe = CountedExtensionValue {
+            drops: Rc::clone(&drops),
+        };
+        let mut builder = Extension::builder(
+            MANAGED_EXTENSION,
+            "lifecycle-scope-factory-failure",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .scope_factory(factory, ScopeFactorySelector::EachWorkspace)
+            .unwrap()
+            .bind(move |cx| {
+                let _ = &drop_probe;
+                let scope = cx.scope_for_test();
+                calls_by_factory.borrow_mut().push(scope);
+                if scope == high_scope {
+                    return Err(ExtensionFailure::new(
+                        "current-workspace-failed",
+                        "the second current Workspace rejected its child session",
+                    ));
+                }
+                Ok(())
+            })
+            .unwrap();
+
+        let outcome = bootstrap.install_extension(builder.finish().unwrap());
+
+        assert!(matches!(
+            outcome,
+            LifecycleExtensionInstallOutcome::RecoveryRequired {
+                extension: MANAGED_EXTENSION,
+                value: None,
+                error: LifecycleExtensionInstallError::Extension(
+                    ExtensionError::ScopeFactoryActivationFailed {
+                        extension: MANAGED_EXTENSION,
+                        local_key,
+                        scope,
+                        ref failure,
+                    }
+                ),
+            } if local_key == factory
+                && scope == high_scope
+                && failure.code() == "current-workspace-failed"
+        ));
+        assert_eq!(calls.borrow().as_slice(), [low_scope, high_scope]);
+        assert_eq!(drops.get(), 1);
+        {
+            let app = bootstrap
+                .app
+                .as_ref()
+                .expect("the recovery bootstrap retains its Application");
+            let state = app.runtime().extensions.borrow().lifecycle_shutdown_state();
+            assert_eq!(state.child_sessions, 2);
+            assert_eq!(state.child_reverse_owner_mappings, 2);
+            assert_eq!(state.child_scope_mappings, 2);
+            assert_eq!(state.child_extension_mappings, 2);
+            assert_eq!(app.runtime().scope_factories.borrow().entry_count(), 0);
+            assert_eq!(
+                app.extension_restart_reason(),
+                Some(ExtensionRestartReason::ActivationFailed {
+                    extension: MANAGED_EXTENSION,
+                })
+            );
+        }
+
+        let mut exit = match bootstrap.begin_final_exit() {
+            Ok(exit) => exit,
+            Err(_) => panic!("a failed current-scope cohort must enter pre-UI final exit"),
+        };
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure { .. }
+        ));
+        assert_eq!(drops.get(), 1);
     }
 
     #[test]

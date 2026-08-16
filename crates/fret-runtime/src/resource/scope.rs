@@ -362,6 +362,19 @@ impl ScopeArena {
         self.committed_record(scope).map(|record| record.key)
     }
 
+    pub(crate) fn open_scopes_of_kind(&self, kind: ScopeKind) -> Vec<(ScopeKey, ScopeId)> {
+        let mut scopes = self
+            .scopes
+            .iter()
+            .filter_map(|(slot, record)| {
+                (record.kind == kind && record.state == ScopeState::Open)
+                    .then_some((record.key, ScopeId::new(self.runtime, slot)))
+            })
+            .collect::<Vec<_>>();
+        scopes.sort_by_key(|(key, _)| *key);
+        scopes
+    }
+
     pub(crate) fn resolve_key(
         &self,
         kind: ScopeKind,

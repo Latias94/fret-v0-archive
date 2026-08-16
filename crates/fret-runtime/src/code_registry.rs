@@ -61,9 +61,13 @@ impl<T, M> CodeRegistry<T, M>
 where
     M: Copy,
 {
+    pub(crate) fn entry_count(&self) -> usize {
+        self.entries.len()
+    }
+
     #[cfg(test)]
     pub(crate) fn entry_count_for_test(&self) -> usize {
-        self.entries.len()
+        self.entry_count()
     }
 
     pub(crate) fn insert(

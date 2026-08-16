@@ -29,8 +29,9 @@ use super::registrar::{
     PointContribution, PointDeclaration, StagedContribution,
 };
 use super::{
-    Extension, ExtensionId, ExtensionManifest, ExtensionPoint, ExtensionPointEntry,
-    ExtensionPointError, ExtensionPointId, ExtensionScopeTarget, LocalContributionKey,
+    ActiveScopeFactory, Extension, ExtensionFailure, ExtensionId, ExtensionManifest,
+    ExtensionPoint, ExtensionPointEntry, ExtensionPointError, ExtensionPointId,
+    ExtensionScopeTarget, LocalContributionKey, ScopeFactoryId, ScopeFactorySelector,
 };
 
 const DEFAULT_EXTENSION_ACTIVATION_TIMEOUT: Duration = Duration::from_secs(1);
@@ -495,6 +496,14 @@ impl OpeningExtensionChildSession {
         self.origin
     }
 
+    pub(super) const fn factory_local_key(&self) -> LocalContributionKey {
+        self.key.factory_local_key
+    }
+
+    pub(super) const fn scope(&self) -> ScopeId {
+        self.key.scope
+    }
+
     #[cfg(test)]
     const fn key(&self) -> ExtensionChildSessionKey {
         self.key
@@ -580,11 +589,8 @@ pub(super) enum ExtensionChildSessionError {
     Scope(#[from] ScopeError),
     #[error(transparent)]
     Owner(#[from] OwnerError),
-    #[error("Extension {extension} has no active root session for child scope {scope:?}")]
-    RootSessionUnavailable {
-        extension: ExtensionId,
-        scope: ScopeId,
-    },
+    #[error("Extension {extension} has no active root session for child-scope activation")]
+    RootSessionUnavailable { extension: ExtensionId },
     #[error(
         "Extension {extension} factory {factory_local_key} already has a child session for scope {scope:?}"
     )]
@@ -690,6 +696,7 @@ enum CapabilityBinding {
     Handler(HandlerId),
     Task(TaskId),
     Subscription(SubscriptionId),
+    ScopeFactory(ScopeFactoryId),
 }
 
 impl CapabilityBinding {
@@ -699,6 +706,7 @@ impl CapabilityBinding {
             Self::Handler(_) => super::ExtensionContributionKind::Handler,
             Self::Task(_) => super::ExtensionContributionKind::Task,
             Self::Subscription(_) => super::ExtensionContributionKind::Subscription,
+            Self::ScopeFactory(_) => super::ExtensionContributionKind::Registry,
         }
     }
 }
@@ -1094,12 +1102,8 @@ impl ExtensionLedger {
         revision: u64,
         keys: &[ExtensionChildSessionKey],
     ) -> Result<(), ExtensionChildSessionError> {
-        let Some(first) = keys.first() else {
-            return Err(ExtensionChildSessionError::CurrentCohortMismatch { extension });
-        };
-        let scope = first.scope;
         let Some(root) = self.sessions.get(&extension) else {
-            return Err(ExtensionChildSessionError::RootSessionUnavailable { extension, scope });
+            return Err(ExtensionChildSessionError::RootSessionUnavailable { extension });
         };
         if self.revision != revision
             || root.origin != root_origin
@@ -1110,7 +1114,7 @@ impl ExtensionLedger {
                 .copied()
                 != Some(extension)
         {
-            return Err(ExtensionChildSessionError::RootSessionUnavailable { extension, scope });
+            return Err(ExtensionChildSessionError::RootSessionUnavailable { extension });
         }
         if root.pending_current_children.is_some() {
             return Err(ExtensionChildSessionError::CurrentCohortAlreadyDeclared { extension });
@@ -1584,6 +1588,7 @@ impl ExtensionLedger {
                     Some(CapabilityBinding::Handler(_))
                         | Some(CapabilityBinding::Task(_))
                         | Some(CapabilityBinding::Subscription(_))
+                        | Some(CapabilityBinding::ScopeFactory(_))
                 )
             })
             .collect::<Vec<_>>();
@@ -1712,6 +1717,52 @@ impl ExtensionLedger {
             origin,
             local_key,
             super::ExtensionContributionKind::Handler,
+        )
+    }
+
+    #[allow(
+        dead_code,
+        reason = "U8a focused scope-factory authoring is wired after the private registry substrate"
+    )]
+    pub(crate) fn claim_scope_factory_capability(
+        &mut self,
+        extension: ExtensionId,
+        origin: CodeOrigin,
+        local_key: LocalContributionKey,
+        selector: ScopeFactorySelector,
+    ) -> Result<(), ExtensionError> {
+        self.begin_activation(extension, origin, Instant::now())?;
+        let record = self
+            .live
+            .snapshot
+            .extensions
+            .get(&extension)
+            .ok_or(ExtensionError::MissingExtension { extension })?;
+        let Some(declared) = record
+            .capabilities
+            .iter()
+            .find(|capability| capability.local_key() == local_key)
+            .and_then(|capability| capability.scope_factory_descriptor())
+        else {
+            return Err(ExtensionError::CapabilityNotDeclared {
+                extension,
+                local_key,
+                kind: super::ExtensionContributionKind::Registry,
+            });
+        };
+        if declared.selector() != selector {
+            return Err(ExtensionError::ScopeFactorySelectorMismatch {
+                extension,
+                local_key,
+                declared: declared.selector().scope_kind(),
+                requested: selector.scope_kind(),
+            });
+        }
+        self.reserve_capability(
+            extension,
+            origin,
+            local_key,
+            super::ExtensionContributionKind::Registry,
         )
     }
 
@@ -1854,6 +1905,28 @@ impl ExtensionLedger {
         Ok(())
     }
 
+    #[allow(
+        dead_code,
+        reason = "U8a focused scope-factory authoring is wired after the private registry substrate"
+    )]
+    pub(crate) fn bind_scope_factory_capability(
+        &mut self,
+        extension: ExtensionId,
+        origin: CodeOrigin,
+        local_key: LocalContributionKey,
+        factory: ScopeFactoryId,
+    ) -> Result<(), ExtensionError> {
+        if factory.origin() != origin {
+            return Err(ExtensionError::StaleActivation { extension });
+        }
+        self.bind_runtime_capability(
+            extension,
+            origin,
+            local_key,
+            CapabilityBinding::ScopeFactory(factory),
+        )
+    }
+
     fn bind_runtime_capability(
         &mut self,
         extension: ExtensionId,
@@ -1920,6 +1993,56 @@ impl ExtensionLedger {
                 break;
             }
         }
+    }
+
+    pub(crate) fn release_scope_factory_capability(&mut self, factory: ScopeFactoryId) {
+        self.release_capability(|binding| binding == CapabilityBinding::ScopeFactory(factory));
+    }
+
+    pub(crate) fn active_scope_factories(
+        &self,
+        extension: ExtensionId,
+        origin: CodeOrigin,
+    ) -> Result<Vec<ActiveScopeFactory>, ExtensionError> {
+        let record = self
+            .live
+            .snapshot
+            .extensions
+            .get(&extension)
+            .ok_or(ExtensionError::MissingExtension { extension })?;
+        let activated = self
+            .live
+            .activated_capabilities
+            .get(&extension)
+            .ok_or(ExtensionError::StaleActivation { extension })?;
+        if activated.owner != origin.owner() {
+            return Err(ExtensionError::StaleActivation { extension });
+        }
+        let mut factories = Vec::new();
+        for declaration in &record.capabilities {
+            let Some(descriptor) = declaration.scope_factory_descriptor() else {
+                continue;
+            };
+            let local_key = declaration.local_key();
+            let Some(CapabilityBinding::ScopeFactory(id)) =
+                activated.bindings.get(&local_key).copied()
+            else {
+                return Err(ExtensionError::RequiredActivationIncomplete {
+                    extension,
+                    pending: vec![local_key],
+                });
+            };
+            if id.origin() != origin {
+                return Err(ExtensionError::StaleActivation { extension });
+            }
+            factories.push(ActiveScopeFactory {
+                local_key,
+                selector: descriptor.selector(),
+                id,
+            });
+        }
+        factories.sort_by_key(|factory| factory.local_key);
+        Ok(factories)
     }
 
     fn release_capability(&mut self, matches: impl Fn(CapabilityBinding) -> bool) {
@@ -3080,6 +3203,15 @@ pub enum ExtensionError {
         declared: HandlerCategory,
         requested: HandlerCategory,
     },
+    #[error(
+        "Extension {extension} scope factory {local_key} declared selector {declared:?}, not {requested:?}"
+    )]
+    ScopeFactorySelectorMismatch {
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+        declared: ScopeKind,
+        requested: ScopeKind,
+    },
     #[error("Extension {extension} capability {local_key} is already active")]
     CapabilityAlreadyActivated {
         extension: ExtensionId,
@@ -3103,6 +3235,15 @@ pub enum ExtensionError {
     ChildActivationIncomplete {
         extension: ExtensionId,
         scopes: Vec<ScopeId>,
+    },
+    #[error("Extension {extension} scope-factory child activation failed")]
+    ChildSessionActivationFailed { extension: ExtensionId },
+    #[error("Extension {extension} scope factory {local_key} failed for {scope:?}: {failure}")]
+    ScopeFactoryActivationFailed {
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+        scope: ScopeId,
+        failure: ExtensionFailure,
     },
     #[error("Extension graph mutation is blocked by pending required activation: {extensions:?}")]
     RequiredActivationPending { extensions: Vec<ExtensionId> },
