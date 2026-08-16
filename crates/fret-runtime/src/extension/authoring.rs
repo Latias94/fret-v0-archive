@@ -4314,6 +4314,112 @@ mod tests {
     }
 
     #[test]
+    fn detach_overflow_rejects_before_closing_the_workspace_subscription_child() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0138);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0139);
+        let workspace_key = crate::resource::ScopeKey::from_u128(0x1380);
+        let window_key = crate::resource::ScopeKey::from_u128(0x1390);
+        let sender = Rc::new(RefCell::new(None));
+        let sender_by_factory = Rc::clone(&sender);
+        let callbacks = Rc::new(Cell::new(0));
+        let callbacks_by_factory = Rc::clone(&callbacks);
+        let spawner = RetainedSpawner::default();
+        let mut builder = Extension::builder(
+            extension,
+            "managed-detach-overflow-subscription",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_subscription(factory)
+            .unwrap()
+            .bind(scoped_subscription::listen(
+                "detach-overflow scoped Subscription",
+                move || {
+                    let (created_sender, source) = byte_channel();
+                    *sender_by_factory.borrow_mut() = Some(created_sender);
+                    let callbacks = Rc::clone(&callbacks_by_factory);
+                    Ok((source, move |_event| {
+                        callbacks.set(callbacks.get() + 1);
+                        Ok(())
+                    }))
+                },
+            ))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let workspace = app
+            .create_workspace_scope(workspace_key, "overflow Workspace")
+            .unwrap();
+        let window = app
+            .create_window_scope(window_key, "attached Window", Some(workspace))
+            .unwrap();
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+        let child = app
+            .runtime()
+            .extensions
+            .borrow()
+            .child_session_owners_for_scope(workspace)
+            .unwrap()[0];
+        app.runtime()
+            .resource_scopes
+            .borrow_mut()
+            .set_window_resolution_stamp_for_test(window, u64::MAX)
+            .unwrap();
+
+        assert!(matches!(
+            app.close_workspace_scope(
+                workspace,
+                crate::resource::WorkspaceClosePolicy::DetachWindows,
+            ),
+            Err(crate::resource::ResourceError::Scope(
+                crate::resource::ScopeError::ResolutionStampOverflow { scope },
+            )) if scope == window
+        ));
+        assert_eq!(app.pending_extension_scope_close_scope(), None);
+        assert_eq!(app.owner_state(child), Ok(crate::owner::OwnerState::Open));
+        assert_eq!(app.window_workspace(window).unwrap(), Some(workspace));
+        assert_eq!(managed_subscription_counts(&app), (1, 1));
+        sender
+            .borrow()
+            .as_ref()
+            .expect("the scoped Subscription source remains installed")
+            .try_send(vec![1])
+            .unwrap();
+        let _ = app.poll_async_work();
+        assert_eq!(callbacks.get(), 1);
+        assert_eq!(spawner.driver_count(), 1);
+        assert_eq!(app.extension_restart_reason(), None);
+        assert!(app.user_dispatch_open());
+
+        app.runtime()
+            .resource_scopes
+            .borrow_mut()
+            .set_window_resolution_stamp_for_test(window, 0)
+            .unwrap();
+        assert!(
+            app.close_workspace_scope(
+                workspace,
+                crate::resource::WorkspaceClosePolicy::DetachWindows,
+            )
+            .is_err()
+        );
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        let _ = app.poll_async_work();
+        app.close_workspace_scope(
+            workspace,
+            crate::resource::WorkspaceClosePolicy::DetachWindows,
+        )
+        .unwrap();
+        assert_eq!(app.window_workspace(window).unwrap(), None);
+        assert_eq!(managed_subscription_counts(&app), (0, 0));
+        app.close_window_scope(window).unwrap();
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
     fn future_scope_factory_author_failure_aborts_the_scope_and_allows_exact_retry() {
         let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0141);
         let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0142);

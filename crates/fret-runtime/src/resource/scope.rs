@@ -290,6 +290,7 @@ enum ScopeCloseTransition {
     Workspace {
         workspace: ScopeId,
         windows: Vec<ScopeId>,
+        detached_window_stamps: Vec<(ScopeId, u64)>,
         policy: WorkspaceClosePolicy,
     },
 }
@@ -777,6 +778,20 @@ impl ScopeArena {
             .resolution_stamp)
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_window_resolution_stamp_for_test(
+        &mut self,
+        window: ScopeId,
+        stamp: u64,
+    ) -> Result<(), ScopeError> {
+        let slot = self.committed_scope_of_kind(window, ScopeKind::Window)?;
+        self.scopes
+            .get_mut(slot)
+            .expect("a validated Window must remain live")
+            .resolution_stamp = stamp;
+        Ok(())
+    }
+
     pub(crate) fn window_attachment_coordinate(
         &self,
         window: ScopeId,
@@ -999,6 +1014,21 @@ impl ScopeArena {
             .copied()
             .map(|slot| ScopeId::new(self.runtime, slot))
             .collect();
+        let detached_window_stamps = match policy {
+            WorkspaceClosePolicy::CloseWindows => Vec::new(),
+            WorkspaceClosePolicy::DetachWindows => window_ids
+                .iter()
+                .map(|window| {
+                    self.scopes
+                        .get(window.slot)
+                        .expect("a planned Window must remain live")
+                        .resolution_stamp
+                        .checked_add(1)
+                        .map(|stamp| (*window, stamp))
+                        .ok_or(ScopeError::ResolutionStampOverflow { scope: *window })
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+        };
         let mut close_order = Vec::with_capacity(window_ids.len() + 1);
         match policy {
             WorkspaceClosePolicy::CloseWindows => {
@@ -1013,6 +1043,7 @@ impl ScopeArena {
             transition: ScopeCloseTransition::Workspace {
                 workspace,
                 windows: resolution_changed[..resolution_changed.len() - 1].to_vec(),
+                detached_window_stamps,
                 policy,
             },
             close_order,
@@ -1036,6 +1067,7 @@ impl ScopeArena {
             ScopeCloseTransition::Workspace {
                 workspace,
                 windows,
+                detached_window_stamps,
                 policy,
             } => {
                 if self.plan_close_workspace(*workspace, *policy)? != *plan {
@@ -1051,19 +1083,8 @@ impl ScopeArena {
                         }
                     }
                     WorkspaceClosePolicy::DetachWindows => {
-                        let next_stamps = windows
-                            .iter()
-                            .map(|window| {
-                                self.scopes
-                                    .get(window.slot)
-                                    .expect("a planned Window must remain live")
-                                    .resolution_stamp
-                                    .checked_add(1)
-                                    .map(|stamp| (*window, stamp))
-                                    .ok_or(ScopeError::ResolutionStampOverflow { scope: *window })
-                            })
-                            .collect::<Result<Vec<_>, _>>()?;
-                        for (window, stamp) in next_stamps {
+                        debug_assert_eq!(detached_window_stamps.len(), windows.len());
+                        for (window, stamp) in detached_window_stamps.iter().copied() {
                             let record = self
                                 .scopes
                                 .get_mut(window.slot)
@@ -1443,6 +1464,58 @@ mod tests {
         assert_eq!(attached.workspace(), Some(workspace));
         assert_eq!(attached.workspace_key(), Some(ScopeKey::from_u128(7)));
         assert_eq!(attached.resolution_stamp(), detached.resolution_stamp() + 1);
+    }
+
+    #[test]
+    fn detach_plan_rejects_resolution_overflow_without_mutating_scope_graph() {
+        let mut scopes = arena();
+        let owner = scopes.owner(scopes.app_scope()).unwrap();
+        let workspace = scopes
+            .create_workspace(ScopeKey::from_u128(9), "workspace", owner)
+            .unwrap();
+        let stable_window = scopes
+            .create_window(
+                ScopeKey::from_u128(10),
+                "stable window",
+                owner,
+                Some(workspace),
+            )
+            .unwrap();
+        let overflow_window = scopes
+            .create_window(
+                ScopeKey::from_u128(11),
+                "overflow window",
+                owner,
+                Some(workspace),
+            )
+            .unwrap();
+        scopes
+            .set_window_resolution_stamp_for_test(overflow_window, u64::MAX)
+            .unwrap();
+
+        assert!(matches!(
+            scopes.plan_close_workspace(workspace, WorkspaceClosePolicy::DetachWindows),
+            Err(ScopeError::ResolutionStampOverflow { scope }) if scope == overflow_window
+        ));
+        assert_eq!(
+            scopes.window_workspace(stable_window).unwrap(),
+            Some(workspace)
+        );
+        assert_eq!(
+            scopes.window_workspace(overflow_window).unwrap(),
+            Some(workspace)
+        );
+        assert_eq!(
+            scopes.attached_windows(workspace).unwrap(),
+            vec![stable_window, overflow_window]
+        );
+        assert_eq!(scopes.window_resolution_stamp(stable_window).unwrap(), 0);
+        assert_eq!(
+            scopes.window_resolution_stamp(overflow_window).unwrap(),
+            u64::MAX
+        );
+        assert!(scopes.plan_close_window(stable_window).is_ok());
+        assert!(scopes.plan_close_window(overflow_window).is_ok());
     }
 
     #[test]
