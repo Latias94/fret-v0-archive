@@ -25,8 +25,9 @@ use crate::execution::{
     AsyncWorkCounts, AsyncWorkPoll, AsyncWorkState, DispatcherHandle, FutureSpawnerHandle,
 };
 use crate::extension::{
-    ExtensionActivationEntry, ExtensionLedger, ExtensionRestartReason, ExtensionTransactionLedger,
-    LifecycleExtensionShutdownReceipt, ScopeFactoryEntry, ScopeFactoryRegistry,
+    ExtensionActivationEntry, ExtensionChildSessionCloseClaim, ExtensionLedger,
+    ExtensionRestartReason, ExtensionTransactionLedger, LifecycleExtensionShutdownReceipt,
+    PendingFutureScopeOpenRecovery, ScopeFactoryEntry, ScopeFactoryRegistry,
 };
 use crate::handler::{
     HandlerCx, HandlerEntry, HandlerError, HandlerFn, HandlerId, HandlerInvocation,
@@ -255,6 +256,11 @@ pub(crate) struct PendingUiWindowShutdownTarget {
 pub(crate) struct PendingUiWindowShutdown {
     pub(crate) windows: Vec<ScopeId>,
     pub(crate) targets: Vec<PendingUiWindowShutdownTarget>,
+}
+
+pub(crate) struct PendingExtensionScopeClose {
+    pub(crate) scopes: Vec<ScopeId>,
+    pub(crate) claims: Vec<ExtensionChildSessionCloseClaim>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -504,6 +510,8 @@ pub struct Application {
     commands: CommandRegistry,
     ui_clock: ui_services::UiClock,
     pub(crate) pending_ui_window_shutdown: Option<PendingUiWindowShutdown>,
+    pub(crate) pending_future_scope_open: Option<PendingFutureScopeOpenRecovery>,
+    pub(crate) pending_extension_scope_close: Option<PendingExtensionScopeClose>,
     inner: ApplicationLifetimeAnchor,
 }
 
@@ -615,6 +623,8 @@ pub struct LifecycleRuntimeShutdownState {
     pub(crate) ui_authority_attached: bool,
     pub(crate) window_subscriptions: WindowSubscriptionLifecycleState,
     pub(crate) pending_ui_window_shutdown: bool,
+    pub(crate) pending_future_scope_open: bool,
+    pub(crate) pending_extension_scope_close: bool,
     pub(crate) extension_graph_entries: usize,
     pub(crate) extension_topology_entries: usize,
     pub(crate) extension_owner_mappings: usize,
@@ -648,6 +658,8 @@ impl LifecycleRuntimeShutdownState {
             && !self.ui_authority_attached
             && self.window_subscriptions.is_empty()
             && !self.pending_ui_window_shutdown
+            && !self.pending_future_scope_open
+            && !self.pending_extension_scope_close
             && self.extension_graph_entries == 0
             && self.extension_topology_entries == 0
             && self.extension_owner_mappings == 0
@@ -683,6 +695,7 @@ pub struct LifecycleWindowUiShutdownState {
     pub(crate) ui_authority_attached: bool,
     pub(crate) window_subscriptions: WindowSubscriptionLifecycleState,
     pub(crate) pending_ui_window_shutdown: bool,
+    pub(crate) pending_extension_scope_close: bool,
 }
 
 impl LifecycleWindowUiShutdownState {
@@ -697,6 +710,7 @@ impl LifecycleWindowUiShutdownState {
             && self.managed_windows == 0
             && self.window_subscriptions.is_empty()
             && !self.pending_ui_window_shutdown
+            && !self.pending_extension_scope_close
     }
 }
 
@@ -806,6 +820,8 @@ impl Application {
             commands: CommandRegistry::default(),
             ui_clock: ui_services::UiClock::default(),
             pending_ui_window_shutdown: None,
+            pending_future_scope_open: None,
+            pending_extension_scope_close: None,
             inner: ApplicationLifetimeAnchor::new(Rc::new_cyclic(|self_weak| RuntimeInner {
                 self_weak: self_weak.clone(),
                 epoch: Cell::new(epoch),
@@ -1627,6 +1643,8 @@ impl Application {
             ui_authority_attached: window_publications.ui_authority_attached(),
             window_subscriptions: window_subscriptions.lifecycle_shutdown_state(),
             pending_ui_window_shutdown: self.pending_ui_window_shutdown.is_some(),
+            pending_future_scope_open: self.pending_future_scope_open.is_some(),
+            pending_extension_scope_close: self.pending_extension_scope_close.is_some(),
             extension_graph_entries: extension_ledger.graph_extensions,
             extension_topology_entries: extension_ledger.topology_entries,
             extension_owner_mappings: extension_ledger.owner_mappings,
@@ -1665,6 +1683,7 @@ impl Application {
             ui_authority_attached: publications.ui_authority_attached(),
             window_subscriptions: subscriptions.lifecycle_shutdown_state(),
             pending_ui_window_shutdown: self.pending_ui_window_shutdown.is_some(),
+            pending_extension_scope_close: self.pending_extension_scope_close.is_some(),
         })
     }
 

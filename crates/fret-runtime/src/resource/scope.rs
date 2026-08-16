@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use slotmap::SlotMap;
 
 pub use super::id::ScopeKey;
+use crate::extension::{ExtensionFailure, ExtensionId, LocalContributionKey};
 use crate::owner::{OwnerId, RuntimeId};
 
 slotmap::new_key_type! {
@@ -118,6 +119,13 @@ pub enum ScopeError {
     InvalidCloseOrder,
     #[error("scope open authority is stale or inconsistent for {scope:?}")]
     InvalidOpen { scope: ScopeId },
+    #[error("Extension {extension} scope factory {local_key} rejected scope {scope:?}: {failure}")]
+    ExtensionFactoryRejected {
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+        scope: ScopeId,
+        failure: Box<ExtensionFailure>,
+    },
     #[error("Window scope {scope:?} resolution stamp overflow requires a supervised restart")]
     ResolutionStampOverflow { scope: ScopeId },
     #[error("Window scope {window:?} attachment changed during an in-process reconstruction")]
@@ -179,8 +187,10 @@ enum ScopeState {
 /// Linear authority for one exact scope generation that is not yet publicly resolvable.
 ///
 /// The scope record and its owner already exist, but stable-key lookup, lifetime parentage, and
-/// Window attachment remain unpublished until [`ScopeArena::commit_open`] consumes this value.
+/// Window attachment remain unpublished until [`ScopeArena::prepare_commit`] validates this value
+/// and [`ScopeArena::commit_open`] consumes the resulting sealed commit authority.
 #[derive(Debug)]
+#[must_use = "commit or abort the exact provisional scope generation"]
 pub(crate) struct PreparedScopeOpen {
     scope: ScopeId,
     owner: OwnerId,
@@ -207,6 +217,35 @@ impl PreparedScopeOpen {
     )]
     pub(crate) const fn owner(&self) -> OwnerId {
         self.owner
+    }
+}
+
+/// Fully validated authority for publishing one exact prepared scope without further failure.
+///
+/// All fallible parent, attachment, and stable-key checks are completed before author-owned scope
+/// factories run. The final publish step therefore contains no user-code boundary and cannot
+/// expose a partially activated child-session cohort.
+#[derive(Debug)]
+#[must_use = "publish or abort the fully validated scope commit"]
+pub(crate) struct PreparedScopeCommit {
+    prepared: PreparedScopeOpen,
+    kind: ScopeKind,
+    key: ScopeKey,
+    lifetime_parent: Option<ScopeSlot>,
+    attached_workspace: Option<ScopeSlot>,
+}
+
+impl PreparedScopeCommit {
+    pub(crate) const fn scope(&self) -> ScopeId {
+        self.prepared.scope
+    }
+
+    pub(crate) const fn kind(&self) -> ScopeKind {
+        self.kind
+    }
+
+    pub(crate) const fn open_authority(&self) -> &PreparedScopeOpen {
+        &self.prepared
     }
 }
 
@@ -375,6 +414,22 @@ impl ScopeArena {
         scopes
     }
 
+    pub(crate) fn prepared_scope_descriptor(
+        &self,
+        prepared: &PreparedScopeOpen,
+    ) -> Result<(ScopeKind, ScopeKey), ScopeError> {
+        let scope = prepared.scope();
+        let record = self.record(scope)?;
+        if record.state != ScopeState::Opening
+            || record.owner != prepared.owner
+            || self.opening_by_key.get(&record.key).copied() != Some(scope.slot)
+            || self.by_key.contains_key(&record.key)
+        {
+            return Err(ScopeError::InvalidOpen { scope });
+        }
+        Ok((record.kind, record.key))
+    }
+
     pub(crate) fn resolve_key(
         &self,
         kind: ScopeKind,
@@ -429,8 +484,8 @@ impl ScopeArena {
 
     #[cfg(test)]
     fn commit_open_for_test(&mut self, prepared: PreparedScopeOpen) -> Result<ScopeId, ScopeError> {
-        match self.commit_open(prepared) {
-            Ok(scope) => Ok(scope),
+        match self.prepare_commit(prepared) {
+            Ok(prepared) => Ok(self.commit_open(&prepared)),
             Err(rejected) => {
                 let (reason, prepared) = rejected.into_parts();
                 self.abort_open(prepared)
@@ -497,11 +552,11 @@ impl ScopeArena {
         })
     }
 
-    pub(crate) fn commit_open(
-        &mut self,
+    pub(crate) fn prepare_commit(
+        &self,
         prepared: PreparedScopeOpen,
-    ) -> Result<ScopeId, RejectedPreparedScopeOpen> {
-        let scope = prepared.scope;
+    ) -> Result<PreparedScopeCommit, RejectedPreparedScopeOpen> {
+        let scope = prepared.scope();
         let validation = (|| {
             let record = self.record(scope)?;
             if record.state != ScopeState::Opening || record.owner != prepared.owner {
@@ -551,12 +606,27 @@ impl ScopeArena {
                     return Err(ScopeError::InvalidOpen { scope });
                 }
             }
-            Ok((key, lifetime_parent, attached_workspace))
+            Ok((record.kind, key, lifetime_parent, attached_workspace))
         })();
-        let (key, lifetime_parent, attached_workspace) = match validation {
+        let (kind, key, lifetime_parent, attached_workspace) = match validation {
             Ok(validation) => validation,
             Err(reason) => return Err(RejectedPreparedScopeOpen { reason, prepared }),
         };
+
+        Ok(PreparedScopeCommit {
+            prepared,
+            kind,
+            key,
+            lifetime_parent,
+            attached_workspace,
+        })
+    }
+
+    pub(crate) fn commit_open(&mut self, prepared: &PreparedScopeCommit) -> ScopeId {
+        let scope = prepared.scope();
+        let key = prepared.key;
+        let lifetime_parent = prepared.lifetime_parent;
+        let attached_workspace = prepared.attached_workspace;
 
         self.scopes
             .get_mut(scope.slot)
@@ -579,7 +649,32 @@ impl ScopeArena {
                 .attached_windows
                 .insert(key, scope.slot);
         }
-        Ok(scope)
+        scope
+    }
+
+    pub(crate) fn abort_commit(
+        &mut self,
+        prepared: &PreparedScopeCommit,
+    ) -> Result<OwnerId, ScopeError> {
+        let scope = prepared.scope();
+        let record = self.record(scope)?;
+        if record.state != ScopeState::Opening
+            || record.owner != prepared.prepared.owner
+            || record.kind != prepared.kind
+            || record.key != prepared.key
+            || record.lifetime_parent != prepared.lifetime_parent
+            || record.attached_workspace != prepared.attached_workspace
+        {
+            return Err(ScopeError::InvalidOpen { scope });
+        }
+        let key = record.key;
+        let owner = record.owner;
+        if self.opening_by_key.get(&key).copied() != Some(scope.slot) {
+            return Err(ScopeError::InvalidOpen { scope });
+        }
+        self.opening_by_key.remove(&key);
+        self.scopes.remove(scope.slot);
+        Ok(owner)
     }
 
     #[cfg_attr(
@@ -1196,7 +1291,8 @@ mod tests {
         ));
         assert!(scopes.attached_windows(workspace).unwrap().is_empty());
 
-        let committed = scopes.commit_open(prepared).unwrap();
+        let prepared = scopes.prepare_commit(prepared).unwrap();
+        let committed = scopes.commit_open(&prepared);
         assert_eq!(committed, opening);
         assert_eq!(
             scopes.resolve_key(ScopeKind::Window, window_key).unwrap(),
@@ -1244,7 +1340,7 @@ mod tests {
             .unwrap();
         scopes.begin_close(&close).unwrap();
 
-        let rejected = scopes.commit_open(prepared).unwrap_err();
+        let rejected = scopes.prepare_commit(prepared).unwrap_err();
         let (reason, prepared) = rejected.into_parts();
         assert!(matches!(
             reason,

@@ -26,7 +26,9 @@ pub(crate) use observe::ResourceObservationState;
 pub use observe::{
     ResourceChange, ResourceDependency, ResourceDependencyError, ResourceObservation, ResourceSlot,
 };
-pub(crate) use scope::{PreparedScopeOpen, RejectedPreparedScopeOpen, ScopeArena, ScopeClosePlan};
+pub(crate) use scope::{
+    PreparedScopeCommit, PreparedScopeOpen, RejectedPreparedScopeOpen, ScopeArena, ScopeClosePlan,
+};
 pub use scope::{
     ResourceSnapshotScope, ScopeError, ScopeId, ScopeKey, ScopeKind, WindowAttachmentCoordinate,
     WorkspaceClosePolicy,
@@ -305,6 +307,8 @@ pub enum ResourceError {
     ExtensionOwned { resource: ResourceId },
     #[error("scope {scope:?} still has Extension contributions; uninstall them before closing")]
     ExtensionContributions { scope: ScopeId },
+    #[error("scope {scope:?} still has an Extension child session close in progress")]
+    ExtensionChildSessionClose { scope: ScopeId },
     #[error(
         "Window scope {window:?} is managed by WindowUiRuntime and must be closed through that owner"
     )]

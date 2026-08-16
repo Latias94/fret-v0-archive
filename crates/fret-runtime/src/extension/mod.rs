@@ -29,11 +29,13 @@ pub use controller::{
 };
 pub(crate) use id::ExtensionContributionIdentity;
 pub use id::{ExtensionId, ExtensionPointId, LocalContributionKey};
-pub(crate) use ledger::ExtensionLedger;
 pub use ledger::{
     Cascade, ExtensionCommand, ExtensionCommit, ExtensionConflictIdentity, ExtensionError,
     ExtensionGraphFingerprint, ExtensionKeymapEntry, ExtensionMenuEntry,
     ExtensionMigrationFailurePhase, ExtensionRestartReason, RejectedExtensions,
+};
+pub(crate) use ledger::{
+    ExtensionChildSessionCloseClaim, ExtensionChildSessionError, ExtensionLedger,
 };
 pub use manifest::{
     EXTENSION_RUNTIME_CONTRACT_VERSION, ExtensionContributionDeclaration,
@@ -52,9 +54,9 @@ pub use registrar::{
 };
 pub use scope::ExtensionScopeTarget;
 pub(crate) use scope_factory::{
-    ActiveScopeFactory, ManagedScopeFactory, ScopeFactoryCx, ScopeFactoryDescriptor,
-    ScopeFactoryEntry, ScopeFactoryId, ScopeFactoryMetadata, ScopeFactoryRegistry,
-    ScopeFactorySelector,
+    ActiveScopeFactory, ManagedScopeFactory, PendingFutureScopeOpenRecovery, ScopeFactoryCx,
+    ScopeFactoryDescriptor, ScopeFactoryEntry, ScopeFactoryId, ScopeFactoryInvocationError,
+    ScopeFactoryMetadata, ScopeFactoryRegistry, ScopeFactorySelector,
 };
 pub use transaction::ExtensionTransaction;
 #[doc(hidden)]

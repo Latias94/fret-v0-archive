@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::CommandId;
-use crate::application::Application;
+use crate::application::{Application, PendingExtensionScopeClose};
 use crate::code_epoch::CodeEpoch;
 use crate::commands::CommandMeta;
 use crate::handler::{HandlerCategory, HandlerId};
@@ -14,8 +14,8 @@ use crate::keymap::{Binding, KeymapBindingSignature};
 use crate::menu::{Menu, MenuRole};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind};
 use crate::resource::{
-    OwnedResourceDescriptor, OwnedResourceMigrationCodecDescriptor, ResourceError, ResourceId,
-    ResourceMigrationError, ScopeError, ScopeId, ScopeKind,
+    OwnedResourceDescriptor, OwnedResourceMigrationCodecDescriptor, PreparedScopeOpen,
+    ResourceError, ResourceId, ResourceMigrationError, ScopeError, ScopeId, ScopeKind,
 };
 use crate::restart::RuntimeEntryError;
 use crate::subscription::{RuntimeSubscriptionRetention, SubscriptionId};
@@ -513,7 +513,7 @@ impl OpeningExtensionChildSession {
 /// Single-use authority for retiring one exact child-session owner and its reverse indexes.
 #[derive(Debug)]
 #[must_use = "finish the exact child owner retirement before discarding its close claim"]
-pub(super) struct ExtensionChildSessionCloseClaim {
+pub(crate) struct ExtensionChildSessionCloseClaim {
     key: ExtensionChildSessionKey,
     root_origin: CodeOrigin,
     origin: CodeOrigin,
@@ -537,7 +537,9 @@ pub(super) struct RejectedExtensionChildSessionCloseClaim {
 
 impl RejectedExtensionChildSessionCloseClaim {
     #[cfg(test)]
-    fn into_parts(self) -> (ExtensionChildSessionError, ExtensionChildSessionCloseClaim) {
+    pub(super) fn into_parts(
+        self,
+    ) -> (ExtensionChildSessionError, ExtensionChildSessionCloseClaim) {
         (self.reason, self.claim)
     }
 }
@@ -584,11 +586,13 @@ impl ExtensionChildSessionState {
     )
 )]
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub(super) enum ExtensionChildSessionError {
+pub(crate) enum ExtensionChildSessionError {
     #[error(transparent)]
     Scope(#[from] ScopeError),
     #[error(transparent)]
     Owner(#[from] OwnerError),
+    #[error(transparent)]
+    Extension(#[from] ExtensionError),
     #[error("Extension {extension} has no active root session for child-scope activation")]
     RootSessionUnavailable { extension: ExtensionId },
     #[error(
@@ -1205,6 +1209,171 @@ impl ExtensionLedger {
         Ok(opening)
     }
 
+    fn validate_future_child_session_cohort(
+        &self,
+        scope: ScopeId,
+        kind: ScopeKind,
+        factories: &[ActiveScopeFactory],
+    ) -> Result<(), ExtensionChildSessionError> {
+        if !self.child_session_indexes_are_consistent() {
+            return Err(ExtensionChildSessionError::IndexInvariant);
+        }
+        let mut unique = HashSet::with_capacity(factories.len());
+        for factory in factories {
+            if factory.selector.scope_kind() != kind
+                || !unique.insert((factory.extension, factory.local_key))
+            {
+                return Err(ExtensionChildSessionError::IndexInvariant);
+            }
+            let Some(root) = self.sessions.get(&factory.extension) else {
+                return Err(ExtensionChildSessionError::RootSessionUnavailable {
+                    extension: factory.extension,
+                });
+            };
+            let binding_is_current = self
+                .live
+                .activated_capabilities
+                .get(&factory.extension)
+                .is_some_and(|activated| {
+                    activated.owner == root.origin.owner()
+                        && activated.bindings.get(&factory.local_key).copied()
+                            == Some(CapabilityBinding::ScopeFactory(factory.id))
+                });
+            if root.state != ExtensionSessionState::Active
+                || root.origin != factory.id.origin()
+                || self
+                    .root_extension_by_owner
+                    .get(&root.origin.owner())
+                    .copied()
+                    != Some(factory.extension)
+                || self.live.owners.get(&factory.extension).copied().flatten()
+                    != Some(root.origin.owner())
+                || !binding_is_current
+            {
+                return Err(ExtensionChildSessionError::RootSessionUnavailable {
+                    extension: factory.extension,
+                });
+            }
+            let key = ExtensionChildSessionKey::new(factory.extension, factory.local_key, scope);
+            let identity = ExtensionContributionIdentity::new(factory.extension, factory.local_key);
+            if self.child_sessions.contains_key(&key)
+                || self
+                    .child_sessions_by_scope
+                    .get(&scope)
+                    .is_some_and(|children| children.contains_key(&identity))
+            {
+                return Err(ExtensionChildSessionError::Duplicate {
+                    extension: factory.extension,
+                    factory_local_key: factory.local_key,
+                    scope,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn begin_future_child_session_cohort(
+        &mut self,
+        scope: ScopeId,
+        kind: ScopeKind,
+        children: Vec<(ActiveScopeFactory, CodeOrigin)>,
+    ) -> Result<Vec<OpeningExtensionChildSession>, ExtensionChildSessionError> {
+        let factories = children
+            .iter()
+            .map(|(factory, _)| *factory)
+            .collect::<Vec<_>>();
+        self.validate_future_child_session_cohort(scope, kind, &factories)?;
+        if children.iter().any(|(factory, origin)| {
+            origin.owner() == factory.id.origin().owner()
+                || origin.epoch() != factory.id.origin().epoch()
+                || self.root_extension_by_owner.contains_key(&origin.owner())
+                || self.child_session_by_owner.contains_key(&origin.owner())
+        }) {
+            return Err(ExtensionChildSessionError::IndexInvariant);
+        }
+
+        let mut opening = Vec::with_capacity(children.len());
+        for (factory, origin) in children {
+            let key = ExtensionChildSessionKey::new(factory.extension, factory.local_key, scope);
+            let session = ExtensionChildSession {
+                root_origin: factory.id.origin(),
+                origin,
+                state: ExtensionChildSessionState::Opening,
+            };
+            let replaced = self.child_sessions.insert(key, session);
+            debug_assert!(replaced.is_none());
+            let replaced = self.child_session_by_owner.insert(origin.owner(), key);
+            debug_assert!(replaced.is_none());
+            let replaced = self
+                .child_sessions_by_scope
+                .entry(scope)
+                .or_default()
+                .insert(
+                    ExtensionContributionIdentity::new(factory.extension, factory.local_key),
+                    origin.owner(),
+                );
+            debug_assert!(replaced.is_none());
+            let inserted = self
+                .child_sessions_by_extension
+                .entry(factory.extension)
+                .or_default()
+                .insert(key);
+            debug_assert!(inserted);
+            opening.push(OpeningExtensionChildSession { key, origin });
+        }
+        Ok(opening)
+    }
+
+    fn activate_future_child_session_cohort(
+        &mut self,
+        opening: Vec<OpeningExtensionChildSession>,
+    ) -> Result<(), ExtensionChildSessionError> {
+        let mut unique = HashSet::with_capacity(opening.len());
+        for child in &opening {
+            let key = child.key;
+            if !unique.insert(key) {
+                return Err(ExtensionChildSessionError::IndexInvariant);
+            }
+            let Some(session) = self.child_sessions.get(&key) else {
+                return Err(Self::stale_child_session(key));
+            };
+            let Some(root) = self.sessions.get(&key.extension) else {
+                return Err(Self::stale_child_session(key));
+            };
+            let identity = ExtensionContributionIdentity::new(key.extension, key.factory_local_key);
+            if session.state != ExtensionChildSessionState::Opening
+                || session.origin != child.origin
+                || root.state != ExtensionSessionState::Active
+                || root.origin != session.root_origin
+                || self
+                    .root_extension_by_owner
+                    .get(&root.origin.owner())
+                    .copied()
+                    != Some(key.extension)
+                || self
+                    .child_session_by_owner
+                    .get(&child.origin.owner())
+                    .copied()
+                    != Some(key)
+                || self
+                    .child_sessions_by_scope
+                    .get(&key.scope)
+                    .and_then(|children| children.get(&identity))
+                    .copied()
+                    != Some(child.origin.owner())
+            {
+                return Err(Self::stale_child_session(key));
+            }
+        }
+        for child in opening {
+            self.child_sessions
+                .get_mut(&child.key)
+                .expect("a cohort-validated future child session remains live")
+                .state = ExtensionChildSessionState::Active;
+        }
+        Ok(())
+    }
+
     #[cfg_attr(
         not(test),
         allow(
@@ -1342,6 +1511,36 @@ impl ExtensionLedger {
         Ok(keys)
     }
 
+    fn child_session_keys_for_scope(
+        &self,
+        scope: ScopeId,
+    ) -> Result<Vec<ExtensionChildSessionKey>, ExtensionChildSessionError> {
+        if !self.child_session_indexes_are_consistent() {
+            return Err(ExtensionChildSessionError::IndexInvariant);
+        }
+        Ok(self
+            .child_sessions
+            .keys()
+            .copied()
+            .filter(|key| key.scope == scope)
+            .collect())
+    }
+
+    pub(super) fn child_session_owners_for_scope(
+        &self,
+        scope: ScopeId,
+    ) -> Result<Vec<OwnerId>, ExtensionChildSessionError> {
+        let keys = self.child_session_keys_for_scope(scope)?;
+        keys.into_iter()
+            .map(|key| {
+                self.child_sessions
+                    .get(&key)
+                    .map(|session| session.origin.owner())
+                    .ok_or_else(|| Self::stale_child_session(key))
+            })
+            .collect()
+    }
+
     fn claim_child_sessions_in_order(
         &mut self,
         keys: &[ExtensionChildSessionKey],
@@ -1359,25 +1558,26 @@ impl ExtensionLedger {
             let (root_origin, origin) = self.validate_child_session_close(*key, admission)?;
             validated.push((*key, root_origin, origin));
         }
+        let claims = validated
+            .iter()
+            .map(
+                |(key, root_origin, origin)| ExtensionChildSessionCloseClaim {
+                    key: *key,
+                    root_origin: *root_origin,
+                    origin: *origin,
+                },
+            )
+            .collect::<Vec<_>>();
         for (key, _, _) in &validated {
             self.child_sessions
                 .get_mut(key)
                 .expect("a batch-validated child session remains live")
                 .state = ExtensionChildSessionState::Closing;
         }
-        Ok(validated
-            .into_iter()
-            .map(
-                |(key, root_origin, origin)| ExtensionChildSessionCloseClaim {
-                    key,
-                    root_origin,
-                    origin,
-                },
-            )
-            .collect())
+        Ok(claims)
     }
 
-    fn finish_child_session_close(
+    pub(super) fn finish_child_session_close(
         &mut self,
         claim: &ExtensionChildSessionCloseClaim,
     ) -> Result<(), ExtensionChildSessionError> {
@@ -2010,6 +2210,18 @@ impl ExtensionLedger {
             .extensions
             .get(&extension)
             .ok_or(ExtensionError::MissingExtension { extension })?;
+        let declarations = record
+            .capabilities
+            .iter()
+            .filter_map(|declaration| {
+                declaration
+                    .scope_factory_descriptor()
+                    .map(|descriptor| (declaration.local_key(), descriptor))
+            })
+            .collect::<Vec<_>>();
+        if declarations.is_empty() {
+            return Ok(Vec::new());
+        }
         let activated = self
             .live
             .activated_capabilities
@@ -2019,11 +2231,7 @@ impl ExtensionLedger {
             return Err(ExtensionError::StaleActivation { extension });
         }
         let mut factories = Vec::new();
-        for declaration in &record.capabilities {
-            let Some(descriptor) = declaration.scope_factory_descriptor() else {
-                continue;
-            };
-            let local_key = declaration.local_key();
+        for (local_key, descriptor) in declarations {
             let Some(CapabilityBinding::ScopeFactory(id)) =
                 activated.bindings.get(&local_key).copied()
             else {
@@ -2036,12 +2244,45 @@ impl ExtensionLedger {
                 return Err(ExtensionError::StaleActivation { extension });
             }
             factories.push(ActiveScopeFactory {
+                extension,
                 local_key,
                 selector: descriptor.selector(),
                 id,
             });
         }
         factories.sort_by_key(|factory| factory.local_key);
+        Ok(factories)
+    }
+
+    pub(crate) fn active_scope_factories_for_kind(
+        &self,
+        kind: ScopeKind,
+    ) -> Result<Vec<ActiveScopeFactory>, ExtensionError> {
+        let mut factories = Vec::new();
+        for extension in &self.live.snapshot.topology {
+            let Some(root) = self.sessions.get(extension) else {
+                return Err(ExtensionError::StaleActivation {
+                    extension: *extension,
+                });
+            };
+            if root.state != ExtensionSessionState::Active
+                || self
+                    .root_extension_by_owner
+                    .get(&root.origin.owner())
+                    .copied()
+                    != Some(*extension)
+                || self.live.owners.get(extension).copied().flatten() != Some(root.origin.owner())
+            {
+                return Err(ExtensionError::StaleActivation {
+                    extension: *extension,
+                });
+            }
+            factories.extend(
+                self.active_scope_factories(*extension, root.origin)?
+                    .into_iter()
+                    .filter(|factory| factory.selector.scope_kind() == kind),
+            );
+        }
         Ok(factories)
     }
 
@@ -2195,20 +2436,21 @@ impl Application {
             .validate_current_child_session_cohort(extension, root_origin, revision, &keys)?;
 
         let mut children = Vec::with_capacity(keys.len());
+        let mut owners = Vec::with_capacity(keys.len());
         for key in keys {
             let owner =
                 match self.create_owner_internal(OwnerKind::Extension, Some(root_origin.owner())) {
                     Ok(owner) => owner,
                     Err(error) => {
-                        self.discard_unbound_extension_child_owners(&children)?;
+                        self.discard_unbound_extension_child_owners(&owners)?;
                         return Err(error.into());
                     }
                 };
+            owners.push(owner);
             let origin = match self.owner_origin(owner) {
                 Ok(origin) => origin,
                 Err(error) => {
-                    children.push((key, owner, root_origin));
-                    self.discard_unbound_extension_child_owners(&children)?;
+                    self.discard_unbound_extension_child_owners(&owners)?;
                     return Err(error.into());
                 }
             };
@@ -2228,7 +2470,77 @@ impl Application {
         match admission {
             Ok(opening) => Ok(opening),
             Err(error) => {
-                self.discard_unbound_extension_child_owners(&children)?;
+                self.discard_unbound_extension_child_owners(&owners)?;
+                Err(error)
+            }
+        }
+    }
+
+    pub(super) fn begin_future_extension_child_sessions(
+        &mut self,
+        prepared: &PreparedScopeOpen,
+        expected_kind: ScopeKind,
+    ) -> Result<
+        (Vec<ActiveScopeFactory>, Vec<OpeningExtensionChildSession>),
+        ExtensionChildSessionError,
+    > {
+        let scope = prepared.scope();
+        let (kind, _) = self
+            .runtime()
+            .resource_scopes
+            .borrow()
+            .prepared_scope_descriptor(prepared)?;
+        if kind != expected_kind {
+            return Err(ScopeError::KindMismatch {
+                scope,
+                expected: expected_kind,
+                actual: kind,
+            }
+            .into());
+        }
+        let factories = self
+            .runtime()
+            .extensions
+            .borrow()
+            .active_scope_factories_for_kind(kind)?;
+        self.runtime()
+            .extensions
+            .borrow()
+            .validate_future_child_session_cohort(scope, kind, &factories)?;
+
+        let mut children = Vec::with_capacity(factories.len());
+        let mut owners = Vec::with_capacity(factories.len());
+        for factory in factories.iter().copied() {
+            let owner = match self
+                .create_owner_internal(OwnerKind::Extension, Some(factory.id.origin().owner()))
+            {
+                Ok(owner) => owner,
+                Err(error) => {
+                    self.discard_unbound_extension_child_owners(&owners)?;
+                    return Err(error.into());
+                }
+            };
+            owners.push(owner);
+            let origin = match self.owner_origin(owner) {
+                Ok(origin) => origin,
+                Err(error) => {
+                    self.discard_unbound_extension_child_owners(&owners)?;
+                    return Err(error.into());
+                }
+            };
+            debug_assert_eq!(origin.epoch(), factory.id.origin().epoch());
+            children.push((factory, origin));
+        }
+
+        let admission = self
+            .runtime()
+            .extensions
+            .borrow_mut()
+            .begin_future_child_session_cohort(scope, kind, children);
+        match admission {
+            Ok(opening) => Ok((factories, opening)),
+            Err(error) => {
+                self.discard_unbound_extension_child_owners(&owners)?;
                 Err(error)
             }
         }
@@ -2249,6 +2561,233 @@ impl Application {
             .extensions
             .borrow_mut()
             .activate_child_session(opening)
+    }
+
+    pub(super) fn activate_future_extension_child_sessions(
+        &mut self,
+        opening: Vec<OpeningExtensionChildSession>,
+    ) -> Result<(), ExtensionChildSessionError> {
+        self.runtime()
+            .extensions
+            .borrow_mut()
+            .activate_future_child_session_cohort(opening)
+    }
+
+    pub(super) fn claim_extension_child_sessions_for_scope(
+        &mut self,
+        scope: ScopeId,
+        admission: ExtensionChildSessionCloseAdmission,
+    ) -> Result<Vec<ExtensionChildSessionCloseClaim>, ExtensionChildSessionError> {
+        let (keys, topology) = {
+            let ledger = self.runtime().extensions.borrow();
+            (
+                ledger.child_session_keys_for_scope(scope)?,
+                ledger.live.snapshot.topology.clone(),
+            )
+        };
+        let topology = topology
+            .into_iter()
+            .enumerate()
+            .map(|(index, extension)| (extension, index))
+            .collect::<HashMap<_, _>>();
+        let mut ordered = Vec::with_capacity(keys.len());
+        for key in keys {
+            let Some(index) = topology.get(&key.extension).copied() else {
+                return Err(ExtensionChildSessionError::IndexInvariant);
+            };
+            ordered.push((index, key.factory_local_key, key));
+        }
+        ordered.sort_by_key(|(index, local_key, _)| (*index, *local_key));
+        let keys = ordered
+            .into_iter()
+            .map(|(_, _, key)| key)
+            .collect::<Vec<_>>();
+        self.runtime()
+            .extensions
+            .borrow_mut()
+            .claim_child_sessions_in_order(&keys, admission)
+    }
+
+    pub(super) fn claim_extension_child_sessions_for_scopes(
+        &mut self,
+        scopes: &[ScopeId],
+        admission: ExtensionChildSessionCloseAdmission,
+    ) -> Result<Vec<ExtensionChildSessionCloseClaim>, ExtensionChildSessionError> {
+        let mut scope_order = HashMap::with_capacity(scopes.len());
+        for (index, scope) in scopes.iter().copied().enumerate() {
+            if scope_order.insert(scope, index).is_some() {
+                return Err(ExtensionChildSessionError::IndexInvariant);
+            }
+        }
+        let (keys, topology) = {
+            let ledger = self.runtime().extensions.borrow();
+            let mut keys = Vec::new();
+            for scope in scopes {
+                keys.extend(ledger.child_session_keys_for_scope(*scope)?);
+            }
+            (keys, ledger.live.snapshot.topology.clone())
+        };
+        let topology = topology
+            .into_iter()
+            .enumerate()
+            .map(|(index, extension)| (extension, index))
+            .collect::<HashMap<_, _>>();
+        let mut ordered = Vec::with_capacity(keys.len());
+        for key in keys {
+            let Some(scope_index) = scope_order.get(&key.scope).copied() else {
+                return Err(ExtensionChildSessionError::IndexInvariant);
+            };
+            let Some(extension_index) = topology.get(&key.extension).copied() else {
+                return Err(ExtensionChildSessionError::IndexInvariant);
+            };
+            ordered.push((
+                scope_index,
+                Reverse(extension_index),
+                Reverse(key.factory_local_key),
+                key,
+            ));
+        }
+        ordered.sort_by_key(|(scope, extension, local_key, _)| (*scope, *extension, *local_key));
+        let keys = ordered
+            .into_iter()
+            .map(|(_, _, _, key)| key)
+            .collect::<Vec<_>>();
+        self.runtime()
+            .extensions
+            .borrow_mut()
+            .claim_child_sessions_in_order(&keys, admission)
+    }
+
+    pub(crate) fn begin_extension_scope_child_close(
+        &mut self,
+        scopes: &[ScopeId],
+    ) -> Result<(), ExtensionChildSessionError> {
+        if let Some(pending) = self.pending_extension_scope_close.as_ref() {
+            return if pending.scopes == scopes {
+                Ok(())
+            } else {
+                Err(ExtensionChildSessionError::IndexInvariant)
+            };
+        }
+        let scopes = scopes.to_vec();
+        let claims = self.claim_extension_child_sessions_for_scopes(
+            &scopes,
+            ExtensionChildSessionCloseAdmission::Fresh,
+        )?;
+        if !claims.is_empty() {
+            self.pending_extension_scope_close =
+                Some(PendingExtensionScopeClose { scopes, claims });
+        }
+        Ok(())
+    }
+
+    pub(crate) fn pending_extension_scope_close_scope(&self) -> Option<ScopeId> {
+        self.pending_extension_scope_close
+            .as_ref()
+            .and_then(|pending| pending.scopes.first().copied())
+    }
+
+    pub(crate) fn pending_extension_scope_close_owner(&self) -> Option<OwnerId> {
+        self.pending_extension_scope_close
+            .as_ref()
+            .and_then(|pending| pending.claims.first())
+            .map(ExtensionChildSessionCloseClaim::owner)
+    }
+
+    pub(crate) fn continue_extension_scope_child_close(
+        &mut self,
+        scopes: &[ScopeId],
+    ) -> Result<(), ExtensionChildSessionError> {
+        let Some(pending) = self.pending_extension_scope_close.as_ref() else {
+            return Ok(());
+        };
+        if pending.scopes != scopes {
+            return Err(ExtensionChildSessionError::IndexInvariant);
+        }
+        self.continue_pending_extension_scope_child_close(false)
+    }
+
+    pub(crate) fn continue_pending_extension_scope_child_close_for_final_exit(
+        &mut self,
+    ) -> Result<(), ExtensionChildSessionError> {
+        self.continue_pending_extension_scope_child_close(true)
+    }
+
+    fn continue_pending_extension_scope_child_close(
+        &mut self,
+        final_exit: bool,
+    ) -> Result<(), ExtensionChildSessionError> {
+        loop {
+            let Some(owner) = self
+                .pending_extension_scope_close
+                .as_ref()
+                .and_then(|pending| pending.claims.first())
+                .map(ExtensionChildSessionCloseClaim::owner)
+            else {
+                self.pending_extension_scope_close = None;
+                return Ok(());
+            };
+
+            let owner_is_stale = match self.owner_state(owner) {
+                Ok(crate::owner::OwnerState::Open) => {
+                    if final_exit {
+                        self.begin_final_exit_owner_close_internal(owner)?;
+                    } else {
+                        self.begin_owner_close_internal(owner)?;
+                    }
+                    false
+                }
+                Ok(crate::owner::OwnerState::Closing) => false,
+                Ok(crate::owner::OwnerState::Poisoned) if final_exit => {
+                    self.begin_final_exit_owner_close_internal(owner)?;
+                    false
+                }
+                Ok(crate::owner::OwnerState::Poisoned) => {
+                    return Err(OwnerError::Poisoned { owner }.into());
+                }
+                Err(OwnerError::Stale { owner: stale }) if stale == owner => true,
+                Err(error) => return Err(error.into()),
+            };
+            if !owner_is_stale {
+                let proof = self.poll_owner_quiescence_internal(owner)?;
+                self.finish_owner_close_internal(owner, proof)?;
+            }
+            {
+                let claim = self
+                    .pending_extension_scope_close
+                    .as_ref()
+                    .and_then(|pending| pending.claims.first())
+                    .expect("one pending scope close retains its exact child claim");
+                self.runtime()
+                    .extensions
+                    .borrow_mut()
+                    .finish_child_session_close(claim)?;
+            }
+            let _finished_claim = self
+                .pending_extension_scope_close
+                .as_mut()
+                .expect("one pending scope close remains installed")
+                .claims
+                .remove(0);
+        }
+    }
+
+    pub(super) fn prepare_provisional_extension_child_session_rollback(
+        &mut self,
+        scope: ScopeId,
+    ) -> Result<Vec<ExtensionChildSessionCloseClaim>, ExtensionChildSessionError> {
+        let owners = self
+            .runtime()
+            .extensions
+            .borrow()
+            .child_session_owners_for_scope(scope)?;
+        for owner in owners {
+            self.preflight_immediate_owner_close_internal(owner)?;
+        }
+        self.claim_extension_child_sessions_for_scope(
+            scope,
+            ExtensionChildSessionCloseAdmission::Fresh,
+        )
     }
 
     pub(super) fn claim_extension_child_sessions_for_extensions(
@@ -2290,21 +2829,7 @@ impl Application {
         &mut self,
         claim: ExtensionChildSessionCloseClaim,
     ) -> Result<(), Box<RejectedExtensionChildSessionCloseClaim>> {
-        let owner = claim.owner();
-        if !matches!(
-            self.owner_state(owner),
-            Err(OwnerError::Stale { owner: stale }) if stale == owner
-        ) {
-            return Err(Box::new(RejectedExtensionChildSessionCloseClaim {
-                reason: ExtensionChildSessionError::OwnerNotRetired { owner },
-                claim,
-            }));
-        }
-        let result = self
-            .runtime()
-            .extensions
-            .borrow_mut()
-            .finish_child_session_close(&claim);
+        let result = self.finish_extension_child_session_close_borrowed(&claim);
         match result {
             Ok(()) => Ok(()),
             Err(reason) => Err(Box::new(RejectedExtensionChildSessionCloseClaim {
@@ -2312,6 +2837,23 @@ impl Application {
                 claim,
             })),
         }
+    }
+
+    pub(super) fn finish_extension_child_session_close_borrowed(
+        &mut self,
+        claim: &ExtensionChildSessionCloseClaim,
+    ) -> Result<(), ExtensionChildSessionError> {
+        let owner = claim.owner();
+        if !matches!(
+            self.owner_state(owner),
+            Err(OwnerError::Stale { owner: stale }) if stale == owner
+        ) {
+            return Err(ExtensionChildSessionError::OwnerNotRetired { owner });
+        }
+        self.runtime()
+            .extensions
+            .borrow_mut()
+            .finish_child_session_close(claim)
     }
 
     #[cfg_attr(
@@ -2323,9 +2865,9 @@ impl Application {
     )]
     fn discard_unbound_extension_child_owners(
         &mut self,
-        children: &[(ExtensionChildSessionKey, OwnerId, CodeOrigin)],
+        owners: &[OwnerId],
     ) -> Result<(), OwnerError> {
-        for (_, owner, _) in children.iter().rev() {
+        for owner in owners.iter().rev() {
             self.begin_owner_close_internal(*owner)?;
             let proof = self.poll_owner_quiescence_internal(*owner)?;
             self.finish_owner_close_internal(*owner, proof)?;
@@ -3014,6 +3556,19 @@ pub enum ExtensionRestartReason {
     ActivationPanic {
         extension: ExtensionId,
     },
+    ScopeFactoryPanicked {
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+        scope: ScopeId,
+    },
+    ScopeFactoryOpenFailed {
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+        scope: ScopeId,
+    },
+    ScopeFactoryCohortUnavailable {
+        scope: ScopeId,
+    },
     HandlerPanicked {
         extension: ExtensionId,
         local_key: LocalContributionKey,
@@ -3243,7 +3798,7 @@ pub enum ExtensionError {
         extension: ExtensionId,
         local_key: LocalContributionKey,
         scope: ScopeId,
-        failure: ExtensionFailure,
+        failure: Box<ExtensionFailure>,
     },
     #[error("Extension graph mutation is blocked by pending required activation: {extensions:?}")]
     RequiredActivationPending { extensions: Vec<ExtensionId> },

@@ -1787,6 +1787,12 @@ pub enum LifecycleFinalExitError {
     RuntimeRecovery(RuntimeRestartReason),
     RuntimeGatePanicked,
     RuntimeDrivePanicked,
+    FutureScopeOpenRecovery {
+        scope: ScopeId,
+    },
+    ExtensionScopeCloseRecovery {
+        scope: ScopeId,
+    },
     ExtensionShutdown(ExtensionError),
     ExtensionShutdownPanicked,
     ExtensionShutdownInvariant,
@@ -1822,6 +1828,8 @@ pub enum LifecycleFinalExitError {
 pub enum LifecycleFinalExitRuntimeBlocker {
     WindowUiProductsLive(LifecycleWindowUiShutdownState),
     AuthorityDropPanicked,
+    FutureScopeOpenRecovery { scope: ScopeId },
+    ExtensionScopeCloseRecovery { scope: ScopeId },
     ExtensionShutdown(ExtensionError),
     ExtensionShutdownPanicked,
     ExtensionShutdownInvariant(LifecycleRuntimeShutdownState),
@@ -3596,6 +3604,10 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             let window = match window {
                 Ok(Ok(window)) => window,
                 Ok(Err(error)) => {
+                    let recovery_required = matches!(
+                        error,
+                        ScopeError::Runtime(RuntimeEntryError::RestartPending { .. })
+                    );
                     values[index] = Some(root);
                     let mut current: StagedInitialWindow<P, R> = StagedInitialWindow {
                         index,
@@ -3626,7 +3638,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                         Some(index),
                         LifecycleWindowOpenError::Scope(error),
                     );
-                    return if release_clean {
+                    return if release_clean && !recovery_required {
                         self.rollback_initial_window_batch::<R, A>(staged, values, error)
                     } else {
                         self.rollback_initial_window_batch_recovery::<R, A>(staged, values, error)
@@ -4767,12 +4779,30 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         let window = match window {
             Ok(Ok(window)) => window,
             Ok(Err(error)) => {
-                return self.reject_after_target(
+                let recovery_required = matches!(
+                    error,
+                    ScopeError::Runtime(RuntimeEntryError::RestartPending { .. })
+                );
+                let outcome = self.reject_after_target(
                     root.take(),
                     target.take(),
                     platform_window,
                     LifecycleWindowOpenError::Scope(error),
                 );
+                return if recovery_required {
+                    match outcome {
+                        LifecycleWindowOpenOutcome::Rejected { value, error } => {
+                            LifecycleWindowOpenOutcome::RecoveryRequired {
+                                window: None,
+                                value: Some(value),
+                                error,
+                            }
+                        }
+                        outcome => outcome,
+                    }
+                } else {
+                    outcome
+                };
             }
             Err(panic) => {
                 let replaced = self.quarantined_targets.insert(
@@ -6270,6 +6300,81 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
             return self.pending_outcome(self.current_window());
         }
         self.drive_runtime();
+
+        if let Some(scope) = self
+            .lifecycle()
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .pending_future_scope_open()
+        {
+            let cleanup = catch_unwind(AssertUnwindSafe(|| {
+                self.lifecycle_mut()
+                    .app
+                    .as_mut()
+                    .expect("an active lifecycle retains its Application")
+                    .rollback_pending_future_scope_open()
+            }));
+            match cleanup {
+                Ok(Ok(())) => {}
+                Ok(Err(())) => {
+                    self.request_final_exit_recovery();
+                    self.block_extension_shutdown(
+                        LifecycleFinalExitRuntimeBlocker::FutureScopeOpenRecovery { scope },
+                        LifecycleFinalExitError::FutureScopeOpenRecovery { scope },
+                    );
+                    return self.retained_outcome();
+                }
+                Err(panic) => {
+                    let _ = crate::task::dispose_panic_payload(panic);
+                    self.request_final_exit_recovery();
+                    self.block_extension_shutdown(
+                        LifecycleFinalExitRuntimeBlocker::FutureScopeOpenRecovery { scope },
+                        LifecycleFinalExitError::FutureScopeOpenRecovery { scope },
+                    );
+                    return self.retained_outcome();
+                }
+            }
+        }
+
+        if let Some(scope) = self
+            .lifecycle()
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .pending_extension_scope_close_scope()
+        {
+            let cleanup = catch_unwind(AssertUnwindSafe(|| {
+                self.lifecycle_mut()
+                    .app
+                    .as_mut()
+                    .expect("an active lifecycle retains its Application")
+                    .continue_pending_extension_scope_child_close_for_final_exit()
+            }));
+            match cleanup {
+                Ok(Ok(())) => {}
+                Ok(Err(crate::extension::ExtensionChildSessionError::Owner(
+                    OwnerError::QuiescencePending { .. },
+                ))) => return self.pending_outcome(None),
+                Ok(Err(_)) => {
+                    self.request_final_exit_recovery();
+                    self.block_extension_shutdown(
+                        LifecycleFinalExitRuntimeBlocker::ExtensionScopeCloseRecovery { scope },
+                        LifecycleFinalExitError::ExtensionScopeCloseRecovery { scope },
+                    );
+                    return self.retained_outcome();
+                }
+                Err(panic) => {
+                    let _ = crate::task::dispose_panic_payload(panic);
+                    self.request_final_exit_recovery();
+                    self.block_extension_shutdown(
+                        LifecycleFinalExitRuntimeBlocker::ExtensionScopeCloseRecovery { scope },
+                        LifecycleFinalExitError::ExtensionScopeCloseRecovery { scope },
+                    );
+                    return self.retained_outcome();
+                }
+            }
+        }
 
         while self.next_window < self.window_order.len() {
             let window = self.window_order[self.next_window];

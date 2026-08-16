@@ -5,7 +5,7 @@ use crate::entity::EntityReclaim;
 use crate::extension::{
     ContributionMode, Extension, ExtensionId, ExtensionManifest, ExtensionPoint,
     ExtensionPointCardinality, ExtensionPointId, ExtensionRegistrar, ExtensionReplacementPolicy,
-    ExtensionScopeTarget, ExtensionVersion, LocalContributionKey,
+    ExtensionScopeTarget, ExtensionVersion, LocalContributionKey, ScopeFactorySelector,
 };
 use crate::resource::ResourceScopes;
 use crate::window_publication::transaction::{
@@ -354,6 +354,83 @@ fn initial_window_batch_publishes_all_fresh_heads_at_one_boundary() {
         .unwrap();
     drop(roots);
     assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn ui_managed_window_shutdown_retires_its_exact_extension_child_session() {
+    let extension = ExtensionId::from_u128(0x3444_01b0);
+    let factory = LocalContributionKey::from_u128(0x3444_01b1);
+    let mut builder = Extension::builder(
+        extension,
+        "ui-managed-window-child-session",
+        ExtensionVersion::new(1, 0, 0),
+    )
+    .unwrap();
+    builder
+        .scope_factory(factory, ScopeFactorySelector::EachWindow)
+        .unwrap()
+        .bind(|_| Ok(()))
+        .unwrap();
+
+    let mut app = test_application();
+    let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window_with_raw(&mut app, 0x3444_01b2);
+    let extension_root = app.runtime().extensions.borrow().owner(extension).unwrap();
+    let child = app
+        .lifecycle_owner_subtrees_postorder(&[extension_root])
+        .unwrap()
+        .into_iter()
+        .find(|owner| *owner != extension_root)
+        .expect("the EachWindow factory creates one exact child owner");
+    let (candidate, reifier) =
+        prepared_initial_window_candidate(&mut app, &authority, window, 7_u64);
+    let batch = PreparedInitialWindowPublicationBatch::new(candidate, Vec::new())
+        .unwrap_or_else(|rejected| panic!("initial batch rejected: {}", rejected.reason()));
+    let accepted = match batch
+        .reserve_head_commit(&app, &authority)
+        .unwrap_or_else(|rejected| {
+            panic!("initial batch reservation rejected: {}", rejected.reason())
+        })
+        .publish_and_accept()
+    {
+        InitialWindowPublicationBatchCommitOutcome::Accepted(accepted) => accepted,
+        InitialWindowPublicationBatchCommitOutcome::Rejected(rejected) => {
+            panic!("initial batch commit rejected: {}", rejected.reason())
+        }
+        InitialWindowPublicationBatchCommitOutcome::RecoveryRequired(_) => {
+            panic!("initial batch commit unexpectedly required recovery")
+        }
+    };
+    let root = restore_initial_roots(
+        accepted
+            .into_members()
+            .into_iter()
+            .map(|member| member.into_parts().2)
+            .collect(),
+        vec![reifier],
+    )
+    .pop()
+    .unwrap();
+
+    app.shutdown_ui_managed_window_scopes(&authority, &[window])
+        .unwrap();
+
+    assert!(matches!(
+        app.owner_state(child),
+        Err(crate::owner::OwnerError::Stale { owner }) if owner == child
+    ));
+    assert_eq!(
+        app.runtime()
+            .extensions
+            .borrow()
+            .lifecycle_shutdown_state()
+            .child_sessions,
+        0
+    );
+    assert_eq!(app.pending_extension_scope_close_scope(), None);
+    assert_eq!(app.restart_reason(), None);
+    drop(root);
 }
 
 #[test]

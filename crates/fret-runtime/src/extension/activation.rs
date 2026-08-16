@@ -2,7 +2,6 @@ use crate::application::{
     Application, OwnedOwnerReapDeferralGuard, PreparedExtensionSubscription, PreparedExtensionTask,
 };
 use crate::census::{CodeCarrierKind, CodeLease, TransferableCodeCarrier};
-use crate::code_registry::RestoreCodeError;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 
@@ -23,8 +22,8 @@ use super::{
     ActivationSlot, ActiveScopeFactory, ExtensionContributionKind, ExtensionError,
     ExtensionFailure, ExtensionId, ExtensionSessionCx, HandlerSlot, LocalContributionKey,
     ManagedHandlerRecipe, ManagedScopeFactory, ManagedSubscriptionRecipe, ManagedTaskRecipe,
-    ScopeFactoryId, ScopeFactoryMetadata, ScopeFactorySelector, ScopeFactorySlot, SubscriptionSlot,
-    TaskSlot,
+    ScopeFactoryId, ScopeFactoryInvocationError, ScopeFactoryMetadata, ScopeFactorySelector,
+    ScopeFactorySlot, SubscriptionSlot, TaskSlot,
 };
 
 /// A capability for activating one exact committed Extension generation.
@@ -358,83 +357,21 @@ impl ExtensionActivationCx<'_> {
         factory: ActiveScopeFactory,
         scope: crate::resource::ScopeId,
     ) -> Result<(), ExtensionActivationError> {
-        let entry = self
-            .app
-            .runtime()
-            .scope_factories
-            .borrow_mut()
-            .take(factory.id.slot())
-            .map_err(|_| ExtensionError::StaleActivation {
-                extension: self.extension,
-            })?;
-        let exact = entry.origin == factory.id.origin()
-            && entry.metadata.extension == self.extension
-            && entry.metadata.local_key == factory.local_key
-            && entry.metadata.selector == factory.selector;
-        let mut value = Some(entry.value);
-        let result = exact.then(|| {
-            catch_unwind(AssertUnwindSafe(|| {
-                value
-                    .as_mut()
-                    .expect("a taken scope factory remains owned during invocation")
-                    .invoke(self.app, scope)
-            }))
-        });
-        let restore = self
-            .app
-            .runtime()
-            .scope_factories
-            .try_borrow_mut()
-            .ok()
-            .map(|mut registry| {
-                registry.restore(
-                    factory.id.slot(),
-                    value
-                        .take()
-                        .expect("one taken scope factory is restored once"),
-                )
-            });
-        match restore {
-            Some(Ok(())) => {}
-            Some(Err(RestoreCodeError::Stale(value) | RestoreCodeError::Busy(value))) => {
-                std::mem::forget(value);
-                if let Some(Err(panic)) = result {
-                    resume_unwind(panic);
-                }
-                return Err(ExtensionError::StaleActivation {
+        match self.app.invoke_active_scope_factory(factory, scope) {
+            Ok(()) => Ok(()),
+            Err(ScopeFactoryInvocationError::Author { failure, .. }) => {
+                Err(ExtensionActivationError::ScopeFactory {
+                    local_key: factory.local_key,
+                    scope,
+                    failure,
+                })
+            }
+            Err(ScopeFactoryInvocationError::Stale { .. }) => {
+                Err(ExtensionError::StaleActivation {
                     extension: self.extension,
                 }
-                .into());
+                .into())
             }
-            None => {
-                std::mem::forget(
-                    value
-                        .take()
-                        .expect("a contended restore retains the taken scope factory"),
-                );
-                if let Some(Err(panic)) = result {
-                    resume_unwind(panic);
-                }
-                return Err(ExtensionError::StaleActivation {
-                    extension: self.extension,
-                }
-                .into());
-            }
-        }
-        let Some(result) = result else {
-            return Err(ExtensionError::StaleActivation {
-                extension: self.extension,
-            }
-            .into());
-        };
-        match result {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(failure)) => Err(ExtensionActivationError::ScopeFactory {
-                local_key: factory.local_key,
-                scope,
-                failure,
-            }),
-            Err(panic) => resume_unwind(panic),
         }
     }
 
@@ -1320,6 +1257,6 @@ pub enum ExtensionActivationError {
     ScopeFactory {
         local_key: LocalContributionKey,
         scope: crate::resource::ScopeId,
-        failure: ExtensionFailure,
+        failure: Box<ExtensionFailure>,
     },
 }

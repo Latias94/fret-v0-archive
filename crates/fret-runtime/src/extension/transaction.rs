@@ -2401,6 +2401,12 @@ impl Application {
         mut prepared: PreparedExtensionTransaction,
         admission: ExtensionTransactionAdmission,
     ) -> Result<ExtensionTransaction, (ExtensionError, Vec<Extension>)> {
+        if let Some(owner) = self.pending_extension_scope_close_owner() {
+            return Err((
+                ExtensionError::SafePointBusy { owner },
+                prepared.staged.into_extensions(),
+            ));
+        }
         // Reserve and validate every incoming owner while the old graph is still fully live. Once
         // destructive close begins, activation contains no fallible owner allocation or lookup.
         let mut opening_owners = Vec::new();

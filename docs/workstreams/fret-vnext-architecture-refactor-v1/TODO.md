@@ -214,10 +214,17 @@ moves once into a counted root-owned `FnMut` registry. Initial activation enumer
 matching Open scope in factory-local-key then stable `ScopeKey` order, keeps the root pending until
 the entire cohort is active, and treats an empty current cohort as complete. A current-scope author
 failure remains the exact returned error while runtime recovery owns the committed disposition;
-FinalExit retires the partial child cohort and the persistent factory carrier. This is still not a
-complete third-party product path: the selector/builder vocabulary is private, and dependency
-authoring, exact child managed-work/scoped context, future-scope transactional activation,
-scope-close coordination, and Test/native/web startup adapters remain open.
+FinalExit retires the partial child cohort and the persistent factory carrier. Future matching
+scopes remain `Opening` while the complete active factory cohort is prepared and invoked; only an
+all-success cohort publishes the scope and activates every exact child session. Clean author
+rejection aborts the unpublished scope and allows the stable key to be reused, while panic or
+uncertain cleanup enters recovery without publishing the scope. Ordinary and UI-managed scope
+close now retain one runtime-owned move-only child-close cohort across `Pending`, exclude competing
+Extension transactions, and consume each exact generation only after owner retirement; Window
+detach closes only the Workspace child and preserves the Window child. This is still not a complete
+third-party product path: the selector/builder vocabulary is private, and dependency authoring,
+exact child managed-work/scoped context, typed migration authoring, and Test/native/web startup
+adapters remain open.
 
 View and View-nested Component authoring now observe typed ExtensionPoints through the exact
 placement scope. Resolution is Window -> attached Workspace -> App; known-empty visibility is a
@@ -574,8 +581,13 @@ every reverse index before graph commit, and removes the persistent factory carr
 recover only the exact previously claimed Closing generation, and lifecycle terminal proof counts
 both child-session maps and the factory registry. This substrate is not yet ordinary-author
 reachable. Focused public `EachWorkspace`/`EachWindow` spelling, exact child managed work and scoped
-context, future-scope provisional activation/rollback, scope-close coordination and ABA evidence,
-dependency authoring, and typed migration authoring remain open. Controller acquisition still
+context, dependency authoring, and typed migration authoring remain open. Future matching scopes
+now stay `Opening` until the full graph-ordered factory cohort succeeds; clean author rejection
+aborts the unpublished scope and permits exact stable-key reuse, while panic or uncertain cleanup
+enters recovery. Ordinary and UI-managed scope close share one Application-owned move-only claim
+cohort across `Pending`, reject competing Extension graph transactions, and prove exact-generation
+retirement plus ABA-safe key reuse. `DetachWindows` retires only the Workspace child and preserves
+the attached Window child. Controller acquisition still
 belongs to the final heterogeneous application/root specification and Test/native/web adapters
 rather than a temporary public constructor.
 
@@ -694,9 +706,9 @@ into the U14a/U14b owners.
    and the focused borrowed Extension controller with exact move-only pending identities are now
    landed. The exact child-session ownership, activation-barrier, and departure kernel plus private
    code-free `EachWorkspace | EachWindow` descriptors, counted persistent factories, deterministic
-   current-scope cohort activation, and partial-cohort FinalExit recovery are now landed. Next add
-   the focused public selector/factory vocabulary and exact child managed work, then close the
-   future-scope provisional activation/rollback and scope-close coordination/ABA contracts. After
+   current/future-scope cohort activation, unpublished-scope rollback, exact scope-close claim
+   retention, ABA-safe key reuse, and partial-cohort FinalExit recovery are now landed. Next add the
+   focused public selector/factory vocabulary and exact child managed work/scoped context. After
    those gates, add the public heterogeneous application/root specification before connecting the
    real scheduler, renderer, Test, native, or web adapters. Do not build a second lifecycle in those
    adapters.

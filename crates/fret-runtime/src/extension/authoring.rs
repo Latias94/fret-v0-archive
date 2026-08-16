@@ -2153,6 +2153,421 @@ mod tests {
     }
 
     #[test]
+    fn managed_scope_factory_opens_each_future_scope_before_publication() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0131);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0132);
+        let first_key = crate::resource::ScopeKey::from_u128(0x1310);
+        let second_key = crate::resource::ScopeKey::from_u128(0x1320);
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let calls_by_factory = Rc::clone(&calls);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-future-scope-factory",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .scope_factory(factory, ScopeFactorySelector::EachWorkspace)
+            .unwrap()
+            .bind(move |cx| {
+                let scope = cx.scope_for_test();
+                assert!(matches!(
+                    cx.scope_kind_for_test(),
+                    Err(crate::resource::ScopeError::Opening { scope: opening })
+                        if opening == scope
+                ));
+                calls_by_factory.borrow_mut().push(scope);
+                Ok(())
+            })
+            .unwrap();
+
+        let mut app = Application::new();
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+        assert!(calls.borrow().is_empty());
+
+        let first = app
+            .create_workspace_scope(first_key, "first future Workspace")
+            .unwrap();
+        let second = app
+            .create_workspace_scope(second_key, "second future Workspace")
+            .unwrap();
+
+        assert_eq!(calls.borrow().as_slice(), [first, second]);
+        assert_eq!(
+            app.resolve_extension_scope_target(ExtensionScopeTarget::Workspace(first_key))
+                .unwrap(),
+            first
+        );
+        assert_eq!(
+            app.resolve_extension_scope_target(ExtensionScopeTarget::Workspace(second_key))
+                .unwrap(),
+            second
+        );
+        assert_eq!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .lifecycle_shutdown_state()
+                .child_sessions,
+            2
+        );
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn scope_close_retains_the_exact_child_claim_until_owner_retirement_finishes() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0133);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0134);
+        let key = crate::resource::ScopeKey::from_u128(0x1330);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-scope-close-claim",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .scope_factory(factory, ScopeFactorySelector::EachWorkspace)
+            .unwrap()
+            .bind(|_| Ok(()))
+            .unwrap();
+
+        let mut app = Application::new();
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+        let scope = app
+            .create_workspace_scope(key, "scope with one child session")
+            .unwrap();
+        let child = app
+            .runtime()
+            .extensions
+            .borrow()
+            .child_session_owners_for_scope(scope)
+            .unwrap()[0];
+        let child_origin = app.owner_origin(child).unwrap();
+        let blocker = app.runtime().register_code_carrier(
+            child_origin,
+            CodeCarrierKind::CodeRegistry,
+            "scope-close child blocker",
+        );
+
+        assert!(matches!(
+            app.close_workspace_scope(
+                scope,
+                crate::resource::WorkspaceClosePolicy::CloseWindows,
+            ),
+            Err(crate::resource::ResourceError::Owner(
+                crate::owner::OwnerError::ActiveCarriers { owner },
+            )) if owner == child
+        ));
+        assert_eq!(app.pending_extension_scope_close_scope(), Some(scope));
+        assert_eq!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .lifecycle_shutdown_state()
+                .child_sessions,
+            1
+        );
+        let rejected_uninstall = app.begin_uninstall_extension(extension).unwrap_err();
+        assert!(matches!(
+            rejected_uninstall,
+            crate::extension::ExtensionError::SafePointBusy { owner } if owner == child
+        ));
+
+        drop(blocker);
+        app.close_workspace_scope(scope, crate::resource::WorkspaceClosePolicy::CloseWindows)
+            .unwrap();
+
+        assert_eq!(app.pending_extension_scope_close_scope(), None);
+        assert!(matches!(
+            app.scope_kind(scope),
+            Err(crate::resource::ScopeError::Stale { scope: stale }) if stale == scope
+        ));
+        assert!(matches!(
+            app.owner_state(child),
+            Err(crate::owner::OwnerError::Stale { owner }) if owner == child
+        ));
+        assert_eq!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .lifecycle_shutdown_state()
+                .child_sessions,
+            0
+        );
+        assert_eq!(app.runtime().scope_factories.borrow().entry_count(), 1);
+
+        let replacement = app
+            .create_workspace_scope(key, "replacement scope generation")
+            .unwrap();
+        assert_ne!(replacement, scope);
+        let replacement_child = app
+            .runtime()
+            .extensions
+            .borrow()
+            .child_session_owners_for_scope(replacement)
+            .unwrap()[0];
+        assert_ne!(replacement_child, child);
+        assert!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .child_session_owners_for_scope(scope)
+                .unwrap()
+                .is_empty()
+        );
+        app.close_workspace_scope(
+            replacement,
+            crate::resource::WorkspaceClosePolicy::CloseWindows,
+        )
+        .unwrap();
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn detaching_windows_closes_only_the_workspace_child_session() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0135);
+        let workspace_factory =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0136);
+        let window_factory =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0137);
+        let workspace_key = crate::resource::ScopeKey::from_u128(0x1350);
+        let window_key = crate::resource::ScopeKey::from_u128(0x1360);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-detached-workspace-child",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .scope_factory(workspace_factory, ScopeFactorySelector::EachWorkspace)
+            .unwrap()
+            .bind(|_| Ok(()))
+            .unwrap();
+        builder
+            .scope_factory(window_factory, ScopeFactorySelector::EachWindow)
+            .unwrap()
+            .bind(|_| Ok(()))
+            .unwrap();
+
+        let mut app = Application::new();
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+        let workspace = app
+            .create_workspace_scope(workspace_key, "detached Workspace")
+            .unwrap();
+        let window = app
+            .create_window_scope(window_key, "surviving Window", Some(workspace))
+            .unwrap();
+        assert_eq!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .lifecycle_shutdown_state()
+                .child_sessions,
+            2
+        );
+
+        app.close_workspace_scope(
+            workspace,
+            crate::resource::WorkspaceClosePolicy::DetachWindows,
+        )
+        .unwrap();
+
+        assert_eq!(app.window_workspace(window).unwrap(), None);
+        assert_eq!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .lifecycle_shutdown_state()
+                .child_sessions,
+            1
+        );
+        app.close_window_scope(window).unwrap();
+        assert_eq!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .lifecycle_shutdown_state()
+                .child_sessions,
+            0
+        );
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn future_scope_factory_author_failure_aborts_the_scope_and_allows_exact_retry() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0141);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0142);
+        let key = crate::resource::ScopeKey::from_u128(0x1410);
+        let fail_next = Rc::new(Cell::new(true));
+        let fail_by_factory = Rc::clone(&fail_next);
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let calls_by_factory = Rc::clone(&calls);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-future-scope-rejection",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .scope_factory(factory, ScopeFactorySelector::EachWorkspace)
+            .unwrap()
+            .bind(move |cx| {
+                calls_by_factory.borrow_mut().push(cx.scope_for_test());
+                if fail_by_factory.replace(false) {
+                    Err(ExtensionFailure::new(
+                        "future-scope-rejected",
+                        "the provisional Workspace was rejected",
+                    ))
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap();
+
+        let mut app = Application::new();
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+        let owner_baseline = app.lifecycle_extension_owner_count();
+        let rejected = app
+            .create_workspace_scope(key, "rejected future Workspace")
+            .unwrap_err();
+        let rejected_scope = match rejected {
+            crate::resource::ScopeError::ExtensionFactoryRejected {
+                extension: failed_extension,
+                local_key,
+                scope,
+                failure,
+            } => {
+                assert_eq!(failed_extension, extension);
+                assert_eq!(local_key, factory);
+                assert_eq!(failure.code(), "future-scope-rejected");
+                assert_eq!(failure.message(), "the provisional Workspace was rejected");
+                scope
+            }
+            other => panic!("unexpected future-scope rejection: {other:?}"),
+        };
+
+        assert!(matches!(
+            app.scope_kind(rejected_scope),
+            Err(crate::resource::ScopeError::Stale { scope }) if scope == rejected_scope
+        ));
+        assert!(matches!(
+            app.resolve_extension_scope_target(ExtensionScopeTarget::Workspace(key)),
+            Err(crate::resource::ScopeError::MissingKey {
+                kind: crate::resource::ScopeKind::Workspace,
+                key: missing,
+            }) if missing == key
+        ));
+        assert_eq!(app.lifecycle_extension_owner_count(), owner_baseline);
+        assert_eq!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .lifecycle_shutdown_state()
+                .child_sessions,
+            0
+        );
+        assert_eq!(app.extension_restart_reason(), None);
+
+        let retried = app
+            .create_workspace_scope(key, "retried future Workspace")
+            .unwrap();
+        assert_ne!(retried, rejected_scope);
+        assert_eq!(calls.borrow().as_slice(), [rejected_scope, retried]);
+        assert_eq!(app.lifecycle_extension_owner_count(), owner_baseline + 1);
+        assert_eq!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .lifecycle_shutdown_state()
+                .child_sessions,
+            1
+        );
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn future_scope_factory_panic_restores_factory_custody_and_fails_closed() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0151);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0152);
+        let key = crate::resource::ScopeKey::from_u128(0x1510);
+        let observed = Rc::new(Cell::new(None));
+        let observed_by_factory = Rc::clone(&observed);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-future-scope-panic",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .scope_factory(factory, ScopeFactorySelector::EachWorkspace)
+            .unwrap()
+            .bind(move |cx| -> Result<(), ExtensionFailure> {
+                observed_by_factory.set(Some(cx.scope_for_test()));
+                panic!("future scope factory panic")
+            })
+            .unwrap();
+
+        let mut app = Application::new();
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+        let owner_baseline = app.lifecycle_extension_owner_count();
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = app.create_workspace_scope(key, "panicking future Workspace");
+        }));
+
+        assert!(panic.is_err());
+        let rejected_scope = observed
+            .get()
+            .expect("the future factory must observe its provisional scope");
+        assert!(matches!(
+            app.scope_kind(rejected_scope),
+            Err(crate::resource::ScopeError::Stale { scope }) if scope == rejected_scope
+        ));
+        assert_eq!(app.runtime().scope_factories.borrow().entry_count(), 1);
+        assert_eq!(app.lifecycle_extension_owner_count(), owner_baseline);
+        assert_eq!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .lifecycle_shutdown_state()
+                .child_sessions,
+            0
+        );
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ScopeFactoryPanicked {
+                extension,
+                local_key: factory,
+                scope: rejected_scope,
+            })
+        );
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn future_scope_open_ignores_active_extensions_without_scope_factories() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0161);
+        let key = crate::resource::ScopeKey::from_u128(0x1610);
+        let mut builder = Extension::builder(
+            extension,
+            "pure-data-extension",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        let mut app = Application::new();
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+
+        let scope = app
+            .create_workspace_scope(key, "Workspace without factories")
+            .unwrap();
+
+        assert_eq!(
+            app.scope_kind(scope),
+            Ok(crate::resource::ScopeKind::Workspace)
+        );
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
     fn managed_scope_factory_current_cohort_failure_keeps_the_committed_graph_under_recovery() {
         let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0121);
         let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0122);

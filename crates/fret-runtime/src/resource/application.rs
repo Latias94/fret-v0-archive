@@ -8,7 +8,7 @@ use crate::application::{
 };
 use crate::census::{CodeCarrierKind, CodeLease};
 use crate::entity::EntityId;
-use crate::extension::ExtensionScopeTarget;
+use crate::extension::{ExtensionChildSessionError, ExtensionScopeTarget};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind, OwnerState};
 use crate::task::dispose_panic_payload;
 use crate::window_publication::{
@@ -16,8 +16,8 @@ use crate::window_publication::{
 };
 
 use super::{
-    PreparedScopeOpen, RejectedPreparedScopeOpen, RejectedResource, Resource, ResourceChange,
-    ResourceCodecError, ResourceDependency, ResourceDependencyError, ResourceError,
+    PreparedScopeCommit, PreparedScopeOpen, RejectedPreparedScopeOpen, RejectedResource, Resource,
+    ResourceChange, ResourceCodecError, ResourceDependency, ResourceDependencyError, ResourceError,
     ResourceMigrationRegistry, ResourceObservation, ResourceObservationState,
     ResourceProviderAuthority, ResourceRestoreDisposition, ResourceRestoreError, ResourceRetention,
     ResourceSchemaSnapshot, ResourceSlot, ResourceSlotId, ResourceSnapshot, ResourceSnapshotError,
@@ -100,16 +100,40 @@ impl Application {
         &mut self,
         prepared: PreparedScopeOpen,
     ) -> Result<ScopeId, ScopeError> {
+        self.commit_prepared_scope_with_extension_factories(prepared)
+    }
+
+    pub(crate) fn prepare_scope_commit(
+        &mut self,
+        prepared: PreparedScopeOpen,
+    ) -> Result<PreparedScopeCommit, ScopeError> {
         let rejected = match self
             .runtime()
             .resource_scopes
-            .borrow_mut()
-            .commit_open(prepared)
+            .borrow()
+            .prepare_commit(prepared)
         {
-            Ok(scope) => return Ok(scope),
+            Ok(prepared) => return Ok(prepared),
             Err(rejected) => rejected,
         };
         Err(self.abort_rejected_scope_open(rejected))
+    }
+
+    pub(crate) fn publish_scope_commit(&self, prepared: &PreparedScopeCommit) -> ScopeId {
+        self.runtime()
+            .resource_scopes
+            .borrow_mut()
+            .commit_open(prepared)
+    }
+
+    pub(crate) fn abort_scope_commit_record(
+        &self,
+        prepared: &PreparedScopeCommit,
+    ) -> Result<OwnerId, ScopeError> {
+        self.runtime()
+            .resource_scopes
+            .borrow_mut()
+            .abort_commit(prepared)
     }
 
     fn abort_rejected_scope_open(&mut self, rejected: RejectedPreparedScopeOpen) -> ScopeError {
@@ -362,6 +386,17 @@ impl Application {
             });
         }
 
+        let child_scopes = planned
+            .iter()
+            .flat_map(|target| target.close.close_order().iter().copied())
+            .collect::<Vec<_>>();
+        self.begin_extension_scope_child_close(&child_scopes)
+            .map_err(|error| {
+                WindowPublicationError::Resource(
+                    self.extension_scope_close_error(&child_scopes, error),
+                )
+            })?;
+
         for target in &planned {
             self.runtime()
                 .resource_scopes
@@ -407,6 +442,34 @@ impl Application {
                     },
                 );
             }
+        }
+
+        let child_scopes = pending
+            .targets
+            .iter()
+            .flat_map(|target| target.close.close_order().iter().copied())
+            .collect::<Vec<_>>();
+        if let Err(error) = self.continue_extension_scope_child_close(&child_scopes) {
+            let pending_async = matches!(
+                error,
+                ExtensionChildSessionError::Owner(OwnerError::QuiescencePending { .. })
+            );
+            let window = pending
+                .targets
+                .first()
+                .map(|target| target.window)
+                .expect("a pending UI shutdown retains at least one Window");
+            if !pending_async {
+                self.runtime().request_restart_no_unwind(
+                    crate::restart::RuntimeRestartReason::UiWindowShutdownPanicked { window },
+                );
+            }
+            self.pending_ui_window_shutdown = Some(pending);
+            return Err(if pending_async {
+                WindowPublicationError::UiWindowRetirementPending { window }
+            } else {
+                WindowPublicationError::UiWindowRetirementFailed { window }
+            });
         }
 
         let mut retirement_outcome = None;
@@ -532,6 +595,8 @@ impl Application {
             .borrow()
             .plan_close_window(window)?;
         self.preflight_extension_scope_close(&plan)?;
+        self.begin_extension_scope_child_close(plan.close_order())
+            .map_err(|error| self.extension_scope_close_error(plan.close_order(), error))?;
         self.runtime()
             .resource_scopes
             .borrow_mut()
@@ -571,6 +636,8 @@ impl Application {
             return Err(ResourceError::UiManagedWindow { window });
         }
         self.preflight_extension_scope_close(&plan)?;
+        self.begin_extension_scope_child_close(plan.close_order())
+            .map_err(|error| self.extension_scope_close_error(plan.close_order(), error))?;
         self.runtime()
             .resource_scopes
             .borrow_mut()
@@ -1078,17 +1145,30 @@ impl Application {
     }
 
     fn discard_resource_scope_owner(&mut self, owner: OwnerId) {
-        self.begin_owner_close_internal(owner)
-            .expect("a newly allocated Resource scope owner must be closable");
-        let proof = self
-            .poll_owner_quiescence_internal(owner)
-            .expect("an empty Resource scope owner must be quiescent");
-        self.finish_owner_close_internal(owner, proof)
+        self.retire_provisional_resource_scope_owner(owner)
             .expect("an empty Resource scope owner must close immediately");
+    }
+
+    pub(crate) fn retire_provisional_resource_scope_owner(
+        &mut self,
+        owner: OwnerId,
+    ) -> Result<(), ScopeError> {
+        match self.owner_state(owner) {
+            Ok(OwnerState::Open) => self.begin_owner_close_internal(owner)?,
+            Ok(OwnerState::Closing) => {}
+            Ok(OwnerState::Poisoned) => return Err(OwnerError::Poisoned { owner }.into()),
+            Err(OwnerError::Stale { owner: stale }) if stale == owner => return Ok(()),
+            Err(error) => return Err(error.into()),
+        }
+        let proof = self.poll_owner_quiescence_internal(owner)?;
+        self.finish_owner_close_internal(owner, proof)?;
+        Ok(())
     }
 
     fn finish_resource_scope_close(&mut self, plan: ScopeClosePlan) -> Result<(), ResourceError> {
         self.preflight_extension_scope_close(&plan)?;
+        self.continue_extension_scope_child_close(plan.close_order())
+            .map_err(|error| self.extension_scope_close_error(plan.close_order(), error))?;
         let scopes = plan.close_order().to_vec();
         let owners = {
             let arena = self.runtime().resource_scopes.borrow();
@@ -1133,6 +1213,23 @@ impl Application {
             .borrow_mut()
             .finish_close(&plan)?;
         Ok(())
+    }
+
+    fn extension_scope_close_error(
+        &self,
+        scopes: &[ScopeId],
+        error: ExtensionChildSessionError,
+    ) -> ResourceError {
+        match error {
+            ExtensionChildSessionError::Scope(error) => error.into(),
+            ExtensionChildSessionError::Owner(error) => error.into(),
+            ExtensionChildSessionError::Extension(
+                crate::extension::ExtensionError::RuntimeUnavailable(error),
+            ) => error.into(),
+            _ => ResourceError::ExtensionChildSessionClose {
+                scope: scopes.first().copied().unwrap_or_else(|| self.app_scope()),
+            },
+        }
     }
 
     fn preflight_extension_scope_close(&self, plan: &ScopeClosePlan) -> Result<(), ResourceError> {
