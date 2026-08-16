@@ -1051,7 +1051,6 @@ impl<T> RejectedMigratableResourceContribution<T> {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn into_parts(
         self,
     ) -> (

@@ -34,6 +34,8 @@ FORBIDDEN_IMPORTS = (
     "fret::ExtensionTransaction",
     "fret::ExtensionDependency",
     "fret::ExtensionVersionReq",
+    "fret::ResourceCodecError",
+    "fret::ResourceMigration",
     "fret::HandlerCx",
     "fret::HandlerId",
     "fret::HandlerRoute",
@@ -51,6 +53,9 @@ FORBIDDEN_IMPORTS = (
     "fret::extension::ScopeFactoryId",
     "fret::extension::ScopeFactorySelector",
     "fret::extension::ScopeId",
+    "fret::resource::ResourceMigrationRegistry",
+    "fret::resource::SealedResourceMigrationBatch",
+    "fret::resource::TypedResourceMigrationCodec",
     "fret::extension::point::DecodedExtensionPoint",
     "fret::ApplicationLifecycle",
     "fret::Change",
@@ -258,6 +263,15 @@ def main() -> None:
             ).resolve(),
             "E0308",
             "mismatched types",
+        ),
+        (
+            "case-resource-migration-clone",
+            "resource_migration_clone",
+            (
+                FIXTURE_ROOT / "cases" / "resource_migration_clone.rs"
+            ).resolve(),
+            "E0599",
+            "no method named `clone` found for struct `Migration<T>`",
         ),
     )
     for feature, binary, source, error_code, expected in negative_cases:

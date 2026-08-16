@@ -11,13 +11,17 @@ use fret::extension::{
     ScopeFactoryId, ScopeFactorySelector, ScopeId, SendDriverPermit, TaskTicket,
 };
 use fret::extension::point::DecodedExtensionPoint;
+use fret::resource::ResourceMigrationRegistry;
+use fret::resource::SealedResourceMigrationBatch;
+use fret::resource::TypedResourceMigrationCodec;
 use fret::{
     ApplicationLifecycle as RootApplicationLifecycle, Change, Controller, Element,
     ExtensionActivation,
     ExtensionActivationCx, ExtensionCommit, ExtensionManifest, ExtensionRegistrar,
     ExtensionDependency, ExtensionTransaction, ExtensionVersionReq, HandlerCx, HandlerId,
     HandlerRoute, InstallOutcome, InvalidOperation, LifecycleExtensionOperationOutcome, Operation,
-    PollOutcome, RecoveryRequired, Rejection, ReplaceOutcome,
+    PollOutcome, RecoveryRequired, Rejection, ReplaceOutcome, ResourceCodecError,
+    ResourceMigration,
     RuntimeRestartReason as RootRuntimeRestartReason, UninstallOutcome, WeakEntity, WindowUiRuntime,
 };
 

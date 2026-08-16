@@ -41,8 +41,9 @@ pub mod extension {
         DeclaredSlot, ExtensionBuildError, ExtensionBuilder,
         ExtensionBuilderReplacementPolicy as ReplacementPolicy, ExtensionFailure, ExtensionId,
         ExtensionSessionCx, ExtensionVersion as Version, ExtensionVersionReq as VersionRequirement,
-        HandlerSlot, LocalContributionKey, RejectedActivation, RejectedExtensionResource,
-        ScopeResourceSlot, ScopeSubscriptionSlot, ScopeTaskSlot, SubscriptionSlot, TaskSlot,
+        HandlerSlot, LocalContributionKey, RejectedActivation, RejectedExtensionMigratableResource,
+        RejectedExtensionResource, ScopeResourceSlot, ScopeSubscriptionSlot, ScopeTaskSlot,
+        SubscriptionSlot, TaskSlot,
     };
 
     pub mod handler {
@@ -81,7 +82,10 @@ pub mod extension {
 
 /// Focused Resource declaration support.
 pub mod resource {
-    pub use fret_runtime::{ResourceId, ResourceRetention, ResourceSchema, ResourceScopes};
+    pub use fret_runtime::{
+        ResourceCodecError as CodecError, ResourceId, ResourceMigration as Migration,
+        ResourceRetention, ResourceSchema, ResourceSchemaSnapshot, ResourceScopes,
+    };
 }
 
 /// Safe external event sources for Entity-owned subscriptions.

@@ -19,9 +19,9 @@ pub(crate) use authoring::{
 pub use authoring::{
     DeclaredSlot, ExtensionBuildError, ExtensionBuilder, ExtensionBuilderReplacementPolicy,
     ExtensionFailure, ExtensionSessionCx, HandlerSlot, RejectedActivation,
-    RejectedExtensionResource, ScopeResourceSlot, ScopeSubscriptionSlot, ScopeTaskSlot,
-    SubscriptionSlot, TaskSlot, handler, scoped_resource, scoped_subscription, scoped_task,
-    subscription, task,
+    RejectedExtensionMigratableResource, RejectedExtensionResource, ScopeResourceSlot,
+    ScopeSubscriptionSlot, ScopeTaskSlot, SubscriptionSlot, TaskSlot, handler, scoped_resource,
+    scoped_subscription, scoped_task, subscription, task,
 };
 pub(crate) use controller::ControllerBackend;
 pub use controller::{

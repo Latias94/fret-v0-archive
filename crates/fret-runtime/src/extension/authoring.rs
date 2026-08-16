@@ -13,8 +13,8 @@ use crate::census::TransferableCodeCarrier;
 use crate::handler::HandlerCategory;
 use crate::owner::CodeOrigin;
 use crate::resource::{
-    Resource, ResourceError, ResourceId, ResourceProviderAuthority, ResourceRetention,
-    ResourceSchema, ResourceScopes,
+    Resource, ResourceError, ResourceId, ResourceMigration, ResourceProviderAuthority,
+    ResourceRetention, ResourceSchema, ResourceScopes,
 };
 use crate::subscription::source::Source;
 use crate::task::TaskCancellation;
@@ -457,6 +457,53 @@ impl<T> std::fmt::Debug for RejectedExtensionResource<T> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("RejectedExtensionResource")
+            .field("local_key", &self.local_key)
+            .field("reason", &self.reason)
+            .field("value_type", &std::any::type_name::<T>())
+            .finish_non_exhaustive()
+    }
+}
+
+/// A rejected focused migratable Resource declaration with exact author-value custody.
+pub struct RejectedExtensionMigratableResource<T> {
+    local_key: LocalContributionKey,
+    reason: ExtensionBuildError,
+    value: T,
+    migration: ResourceMigration<T>,
+}
+
+impl<T> RejectedExtensionMigratableResource<T> {
+    fn new(
+        local_key: LocalContributionKey,
+        reason: ExtensionBuildError,
+        value: T,
+        migration: ResourceMigration<T>,
+    ) -> Self {
+        Self {
+            local_key,
+            reason,
+            value,
+            migration,
+        }
+    }
+
+    pub const fn local_key(&self) -> LocalContributionKey {
+        self.local_key
+    }
+
+    pub fn reason(&self) -> &ExtensionBuildError {
+        &self.reason
+    }
+
+    pub fn into_parts(self) -> (ExtensionBuildError, T, ResourceMigration<T>) {
+        (self.reason, self.value, self.migration)
+    }
+}
+
+impl<T> std::fmt::Debug for RejectedExtensionMigratableResource<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RejectedExtensionMigratableResource")
             .field("local_key", &self.local_key)
             .field("reason", &self.reason)
             .field("value_type", &std::any::type_name::<T>())
@@ -1160,13 +1207,13 @@ pub struct ExtensionBuilder {
 
 /// Replacement dispositions available to the focused third-party Extension builder.
 ///
-/// Typed migration remains a maintainer/runtime capability until the builder can declare both
-/// exact codecs and migration routes. The facade therefore cannot construct a migration artifact
-/// that is guaranteed to fail with `CodecMissing`.
+/// `Migrate` is meaningful only when every Resource that must cross the replacement boundary has
+/// an exact typed migration declaration. Missing codecs or routes are normal pre-close rejection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExtensionBuilderReplacementPolicy {
     Reject,
     Reset,
+    Migrate,
 }
 
 impl From<ExtensionBuilderReplacementPolicy> for super::ExtensionReplacementPolicy {
@@ -1174,6 +1221,7 @@ impl From<ExtensionBuilderReplacementPolicy> for super::ExtensionReplacementPoli
         match policy {
             ExtensionBuilderReplacementPolicy::Reject => Self::Reject,
             ExtensionBuilderReplacementPolicy::Reset => Self::Reset,
+            ExtensionBuilderReplacementPolicy::Migrate => Self::Migrate,
         }
     }
 }
@@ -1201,8 +1249,8 @@ impl ExtensionBuilder {
     /// Select the exact in-process disposition for an installed generation.
     ///
     /// Fresh installation ignores this field. Replacement remains `Reject` unless the author
-    /// explicitly opts into a destructive `Reset`. Typed migration remains unavailable through
-    /// the focused builder until it can declare exact codecs and migration routes.
+    /// explicitly opts into a destructive `Reset` or declares exact typed routes and selects
+    /// `Migrate`.
     pub fn replacement_policy(
         &mut self,
         policy: ExtensionBuilderReplacementPolicy,
@@ -1298,6 +1346,49 @@ impl ExtensionBuilder {
                     value,
                 ))
             })
+    }
+
+    /// Provide one App-scoped Resource together with exact typed migration routes.
+    ///
+    /// Construction remains inert: the codec is not registered and no live Resource is read until
+    /// a replacement transaction admits the complete incoming Extension generation. Rejection
+    /// returns both the original value and the move-only migration artifact.
+    pub fn provide_migratable_app_resource<T: 'static>(
+        &mut self,
+        local_key: LocalContributionKey,
+        resource: Resource<T>,
+        value: T,
+        migration: ResourceMigration<T>,
+    ) -> Result<(), Box<RejectedExtensionMigratableResource<T>>> {
+        let Some(registrar) = self.registrar.as_mut() else {
+            return Err(Box::new(RejectedExtensionMigratableResource::new(
+                local_key,
+                ExtensionBuildError::BuilderFinished {
+                    extension: self.extension,
+                },
+                value,
+                migration,
+            )));
+        };
+        registrar
+            .provide_migratable_resource(
+                local_key,
+                ExtensionScopeTarget::App,
+                resource,
+                value,
+                migration.into_codec(),
+            )
+            .map_err(
+                |rejected: Box<super::registrar::RejectedMigratableResourceContribution<T>>| {
+                    let (local_key, reason, value, migration) = rejected.into_parts();
+                    Box::new(RejectedExtensionMigratableResource::new(
+                        local_key,
+                        ExtensionBuildError::stage(self.extension, local_key, reason),
+                        value,
+                        ResourceMigration::from_codec(migration),
+                    ))
+                },
+            )
     }
 
     /// Declare one typed, code-free ExtensionPoint contract.
@@ -2936,6 +3027,322 @@ mod tests {
                 .replacement_policy_value(),
             crate::extension::ExtensionReplacementPolicy::Reset
         );
+
+        let mut migrate_builder = Extension::builder(
+            extension,
+            "managed-migrate-replacement-policy",
+            ExtensionVersion::new(1, 2, 0),
+        )
+        .unwrap();
+        migrate_builder
+            .replacement_policy(ExtensionBuilderReplacementPolicy::Migrate)
+            .unwrap();
+        assert_eq!(
+            migrate_builder
+                .finish()
+                .unwrap()
+                .manifest
+                .replacement_policy_value(),
+            crate::extension::ExtensionReplacementPolicy::Migrate
+        );
+    }
+
+    #[test]
+    fn managed_builder_freezes_typed_app_resource_migration_routes() {
+        let extension = ExtensionId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_006a);
+        let local_key = LocalContributionKey::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_006b);
+        let resource = Resource::<u64>::snapshot_bytes(
+            ResourceId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_006c),
+            "managed migratable state",
+            2,
+            ResourceScopes::APP,
+        )
+        .provided_by_extension(extension);
+        let source = ResourceSchema::new("managed migratable state", 1);
+        let migration = ResourceMigration::new(
+            [source],
+            |value: &u64| Ok(value.to_le_bytes().to_vec()),
+            |_, payload| {
+                let bytes: [u8; 8] = payload.try_into().map_err(|_| {
+                    crate::resource::ResourceCodecError::new("expected eight Resource bytes")
+                })?;
+                Ok(u64::from_le_bytes(bytes))
+            },
+        );
+        let mut builder = Extension::builder(
+            extension,
+            "managed-migratable-resource",
+            ExtensionVersion::new(2, 0, 0),
+        )
+        .unwrap();
+        builder
+            .replacement_policy(ExtensionBuilderReplacementPolicy::Migrate)
+            .unwrap();
+        builder
+            .provide_migratable_app_resource(local_key, resource, 9, migration)
+            .unwrap();
+
+        let extension = builder.finish().unwrap();
+        assert_eq!(
+            extension.manifest.replacement_policy_value(),
+            crate::extension::ExtensionReplacementPolicy::Migrate
+        );
+        let migration = extension
+            .contributions
+            .iter()
+            .find_map(|contribution| match contribution {
+                super::super::registrar::StagedContribution::Resource(resource) => {
+                    resource.migration_descriptor()
+                }
+                _ => None,
+            })
+            .expect("the focused migratable Resource retains one code-free route descriptor");
+        assert_eq!(migration.resource(), resource.id());
+        assert_eq!(migration.target_schema().version(), 2);
+        assert_eq!(migration.accepted_sources().len(), 1);
+        assert_eq!(migration.accepted_sources()[0].name(), source.name());
+        assert_eq!(migration.accepted_sources()[0].version(), source.version());
+    }
+
+    #[test]
+    fn rejected_focused_migration_returns_value_and_codec_for_exact_retry() {
+        let extension = ExtensionId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_006d);
+        let local_key = LocalContributionKey::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_006e);
+        let resource_id = ResourceId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_006f);
+        let invalid =
+            Resource::<u64>::transient(resource_id, "managed migration retry", ResourceScopes::APP)
+                .provided_by_extension(extension);
+        let valid = Resource::<u64>::snapshot_bytes(
+            resource_id,
+            "managed migration retry",
+            2,
+            ResourceScopes::APP,
+        )
+        .provided_by_extension(extension);
+        let migration = ResourceMigration::new(
+            [ResourceSchema::new("managed migration retry", 1)],
+            |value: &u64| Ok(value.to_le_bytes().to_vec()),
+            |_, payload| {
+                let bytes: [u8; 8] = payload.try_into().map_err(|_| {
+                    crate::resource::ResourceCodecError::new("expected eight Resource bytes")
+                })?;
+                Ok(u64::from_le_bytes(bytes))
+            },
+        );
+        let mut builder = Extension::builder(
+            extension,
+            "managed-migration-retry",
+            ExtensionVersion::new(2, 0, 0),
+        )
+        .unwrap();
+
+        let rejected = builder
+            .provide_migratable_app_resource(local_key, invalid, 41, migration)
+            .unwrap_err();
+        assert_eq!(rejected.local_key(), local_key);
+        assert!(matches!(
+            rejected.reason(),
+            ExtensionBuildError::InvalidContribution {
+                extension: actual_extension,
+                local_key: actual_key,
+                ..
+            } if *actual_extension == extension && *actual_key == local_key
+        ));
+        let (_reason, value, migration) = rejected.into_parts();
+        builder
+            .provide_migratable_app_resource(local_key, valid, value, migration)
+            .unwrap();
+        let _ = builder.finish().unwrap();
+
+        let late_migration = ResourceMigration::new(
+            [ResourceSchema::new("managed migration retry", 1)],
+            |value: &u64| Ok(value.to_le_bytes().to_vec()),
+            |_, payload| {
+                let bytes: [u8; 8] = payload.try_into().map_err(|_| {
+                    crate::resource::ResourceCodecError::new("expected eight Resource bytes")
+                })?;
+                Ok(u64::from_le_bytes(bytes))
+            },
+        );
+        let rejected = builder
+            .provide_migratable_app_resource(local_key, valid, 42, late_migration)
+            .unwrap_err();
+        assert!(matches!(
+            rejected.reason(),
+            ExtensionBuildError::BuilderFinished {
+                extension: actual,
+            } if *actual == extension
+        ));
+        let (_reason, value, _migration) = rejected.into_parts();
+        assert_eq!(value, 42);
+    }
+
+    #[test]
+    fn focused_builder_migrate_reconstructs_the_old_app_resource_value() {
+        let extension = ExtensionId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_0070);
+        let local_key = LocalContributionKey::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_0071);
+        let resource_id = ResourceId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_0072);
+        let source = Resource::<u64>::snapshot_bytes(
+            resource_id,
+            "focused migrated state",
+            1,
+            ResourceScopes::APP,
+        )
+        .provided_by_extension(extension);
+        let target = Resource::<u64>::snapshot_bytes(
+            resource_id,
+            "focused migrated state",
+            2,
+            ResourceScopes::APP,
+        )
+        .provided_by_extension(extension);
+        let codec = |accepted: ResourceSchema, add: u64| {
+            ResourceMigration::new(
+                [accepted],
+                |value: &u64| Ok(value.to_le_bytes().to_vec()),
+                move |_, payload| {
+                    let bytes: [u8; 8] = payload.try_into().map_err(|_| {
+                        crate::resource::ResourceCodecError::new("expected eight Resource bytes")
+                    })?;
+                    Ok(u64::from_le_bytes(bytes) + add)
+                },
+            )
+        };
+
+        let mut installed = Extension::builder(
+            extension,
+            "focused-migration-installed",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        installed
+            .provide_migratable_app_resource(local_key, source, 17, codec(source.schema(), 0))
+            .unwrap();
+
+        let mut incoming = Extension::builder(
+            extension,
+            "focused-migration-incoming",
+            ExtensionVersion::new(2, 0, 0),
+        )
+        .unwrap();
+        incoming
+            .replacement_policy(ExtensionBuilderReplacementPolicy::Migrate)
+            .unwrap();
+        incoming
+            .provide_migratable_app_resource(local_key, target, 999, codec(source.schema(), 100))
+            .unwrap();
+
+        let mut app = Application::new();
+        let _ = app.install_extension(installed.finish().unwrap()).unwrap();
+        let mut transaction = app
+            .begin_replace_extension(incoming.finish().unwrap())
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Ok(_))
+        ));
+        assert_eq!(
+            app.read_resource(app.app_scope(), target, |value| *value)
+                .unwrap(),
+            117,
+            "Migrate must decode old bytes instead of publishing the staged default"
+        );
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn focused_builder_missing_migration_route_is_a_clean_preclose_rejection() {
+        let extension = ExtensionId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_0073);
+        let local_key = LocalContributionKey::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_0074);
+        let resource_id = ResourceId::from_u128(0x0a71_10a0_0000_0000_0000_0000_0000_0075);
+        let source = Resource::<u64>::snapshot_bytes(
+            resource_id,
+            "focused missing migration route",
+            1,
+            ResourceScopes::APP,
+        )
+        .provided_by_extension(extension);
+        let target = Resource::<u64>::snapshot_bytes(
+            resource_id,
+            "focused missing migration route",
+            2,
+            ResourceScopes::APP,
+        )
+        .provided_by_extension(extension);
+        let codec = |accepted: ResourceSchema| {
+            ResourceMigration::new(
+                [accepted],
+                |value: &u64| Ok(value.to_le_bytes().to_vec()),
+                |_, payload| {
+                    let bytes: [u8; 8] = payload.try_into().map_err(|_| {
+                        crate::resource::ResourceCodecError::new("expected eight Resource bytes")
+                    })?;
+                    Ok(u64::from_le_bytes(bytes))
+                },
+            )
+        };
+
+        let mut installed = Extension::builder(
+            extension,
+            "focused-missing-route-installed",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        installed
+            .provide_migratable_app_resource(local_key, source, 23, codec(source.schema()))
+            .unwrap();
+
+        let mut incoming = Extension::builder(
+            extension,
+            "focused-missing-route-incoming",
+            ExtensionVersion::new(2, 0, 0),
+        )
+        .unwrap();
+        incoming
+            .replacement_policy(ExtensionBuilderReplacementPolicy::Migrate)
+            .unwrap();
+        incoming
+            .provide_migratable_app_resource(
+                local_key,
+                target,
+                999,
+                codec(ResourceSchema::new("unrelated focused schema", 1)),
+            )
+            .unwrap();
+
+        let mut app = Application::new();
+        let _ = app.install_extension(installed.finish().unwrap()).unwrap();
+        let owner = app.runtime().extensions.borrow().owner(extension).unwrap();
+        let revision = app.extension_graph_revision();
+        let fingerprint = app.extension_graph_fingerprint();
+        let rejected = app
+            .begin_replace_extension(incoming.finish().unwrap())
+            .unwrap_err();
+
+        assert!(matches!(
+            rejected.reason(),
+            ExtensionError::Migration(error)
+                if matches!(
+                    error.as_ref(),
+                    crate::resource::ResourceMigrationError::RouteMissing {
+                        resource,
+                        source_version: 1,
+                        target_version: 2,
+                        ..
+                    } if *resource == resource_id
+                )
+        ));
+        assert_eq!(rejected.extensions().len(), 1);
+        assert_eq!(app.extension_graph_revision(), revision);
+        assert_eq!(app.extension_graph_fingerprint(), fingerprint);
+        assert_eq!(app.owner_state(owner), Ok(crate::owner::OwnerState::Open));
+        assert_eq!(
+            app.read_resource(app.app_scope(), source, |value| *value)
+                .unwrap(),
+            23
+        );
+        assert!(app.user_dispatch_open());
+        assert_eq!(app.extension_restart_reason(), None);
     }
 
     #[test]

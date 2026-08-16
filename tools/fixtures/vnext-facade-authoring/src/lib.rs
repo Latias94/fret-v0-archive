@@ -8,7 +8,7 @@ use fret::extension::{
     UninstallOutcome, Version, VersionRequirement, handler, point, scoped_resource,
     scoped_subscription, scoped_task, subscription, task,
 };
-use fret::resource::{ResourceId, ResourceScopes};
+use fret::resource::{CodecError, Migration, ResourceId, ResourceSchema, ResourceScopes};
 use fret::sources::{ByteChannelSender, byte_channel};
 use fret::{
     ComponentCx, Entity, Extension, ExtensionPoint, IntoElement, RenderOnce, Resource,
@@ -130,10 +130,14 @@ const FIXTURE_REQUIRED_EXTENSION: ExtensionId =
     ExtensionId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0101);
 const FIXTURE_OPTIONAL_EXTENSION: ExtensionId =
     ExtensionId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0102);
+const FIXTURE_MIGRATION_EXTENSION: ExtensionId =
+    ExtensionId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0103);
 const FIXTURE_SUBSCRIPTION: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0002);
 const FIXTURE_RESOURCE_KEY: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0003);
+const FIXTURE_MIGRATION_RESOURCE_KEY: LocalContributionKey =
+    LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0104);
 const FIXTURE_TASK: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0005);
 const FIXTURE_HANDLER: LocalContributionKey =
@@ -160,6 +164,13 @@ const FIXTURE_RESOURCE: Resource<String> = Resource::transient(
     ResourceScopes::APP,
 )
 .provided_by_extension(FIXTURE_EXTENSION);
+const FIXTURE_MIGRATION_RESOURCE: Resource<String> = Resource::snapshot_bytes(
+    ResourceId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0105),
+    "facade-managed-migratable-resource",
+    2,
+    ResourceScopes::APP,
+)
+.provided_by_extension(FIXTURE_MIGRATION_EXTENSION);
 const FIXTURE_WORKSPACE_RESOURCE: Resource<String> = Resource::transient(
     ResourceId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_000c),
     "facade-managed-workspace-resource",
@@ -297,6 +308,40 @@ pub fn managed_extension_definition(
         .finish()
         .expect("every executable declaration has one activation recipe");
     (extension, sender)
+}
+
+#[allow(dead_code)]
+pub fn migrating_extension_definition() -> Extension {
+    let mut builder = Extension::builder(
+        FIXTURE_MIGRATION_EXTENSION,
+        "facade-managed-migrating-extension",
+        Version::new(2, 0, 0),
+    )
+    .expect("the migration fixture uses a valid Extension identity");
+    builder
+        .replacement_policy(ReplacementPolicy::Migrate)
+        .expect("the migration fixture explicitly selects typed migration");
+    builder
+        .provide_migratable_app_resource(
+            FIXTURE_MIGRATION_RESOURCE_KEY,
+            FIXTURE_MIGRATION_RESOURCE,
+            "new default".to_owned(),
+            Migration::new(
+                [ResourceSchema::new(
+                    "facade-managed-migratable-resource",
+                    1,
+                )],
+                |value: &String| Ok(value.as_bytes().to_vec()),
+                |_, payload| {
+                    String::from_utf8(payload.to_vec())
+                        .map_err(|_| CodecError::new("expected UTF-8 Resource bytes"))
+                },
+            ),
+        )
+        .expect("the migration fixture binds exact source schemas and typed code");
+    builder
+        .finish()
+        .expect("the migration fixture binds every declared author value")
 }
 
 #[allow(dead_code)]

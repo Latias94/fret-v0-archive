@@ -21,7 +21,7 @@ pub(crate) use migration::{
     ResourceMigrationCodecEntry, ResourceMigrationCodecRegistry, ResourceMigrationSourcePlan,
     ResourceMigrationTarget, SealedResourceMigrationBatch, TypedResourceMigrationCodec,
 };
-pub use migration::{ResourceMigrationError, ResourceMigrationRegistry};
+pub use migration::{ResourceMigration, ResourceMigrationError, ResourceMigrationRegistry};
 pub(crate) use observe::ResourceObservationState;
 pub use observe::{
     ResourceChange, ResourceDependency, ResourceDependencyError, ResourceObservation, ResourceSlot,

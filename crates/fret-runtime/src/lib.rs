@@ -168,8 +168,9 @@ pub use extension::{
     ExtensionPointOrdering, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason,
     ExtensionScopeTarget, ExtensionSessionCx, ExtensionStageError, ExtensionTransaction,
     ExtensionVersion, ExtensionVersionReq, HandlerSlot, LocalContributionKey, RejectedActivation,
-    RejectedExtensionResource, RejectedExtensions, RejectedResourceContribution, ScopeResourceSlot,
-    ScopeSubscriptionSlot, ScopeTaskSlot, SubscriptionSlot, TaskSlot,
+    RejectedExtensionMigratableResource, RejectedExtensionResource, RejectedExtensions,
+    RejectedResourceContribution, ScopeResourceSlot, ScopeSubscriptionSlot, ScopeTaskSlot,
+    SubscriptionSlot, TaskSlot,
 };
 pub use font_bootstrap::{
     FontCatalogUpdate, FontFamilyDefaultsPolicy, apply_font_catalog_update,
@@ -231,7 +232,10 @@ pub use redraw_request_diagnostics::{
     RedrawRequestCallsiteCount, WindowRedrawRequestAggregateSnapshot,
     WindowRedrawRequestDiagnosticsStore, WindowRedrawRequestWindowSnapshot,
 };
-pub use resource::{Resource, ResourceId, ResourceRetention, ResourceSchema, ResourceScopes};
+pub use resource::{
+    Resource, ResourceCodecError, ResourceId, ResourceMigration, ResourceRetention, ResourceSchema,
+    ResourceSchemaSnapshot, ResourceScopes,
+};
 pub use restart::{RuntimeEntryError, RuntimeRestartReason, UserDispatchError};
 pub use runner_accessibility_diagnostics::{
     RunnerAccessibilityDiagnosticsStore, RunnerAccessibilitySnapshot,

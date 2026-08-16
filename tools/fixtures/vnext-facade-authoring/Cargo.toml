@@ -21,6 +21,7 @@ case-extension-operation-clone = []
 case-extension-operation-deadline = []
 case-scoped-task-slot-mismatch = []
 case-scoped-subscription-slot-mismatch = []
+case-resource-migration-clone = []
 
 [[bin]]
 name = "root_leaks"
@@ -76,6 +77,11 @@ required-features = ["case-scoped-task-slot-mismatch"]
 name = "scoped_subscription_slot_mismatch"
 path = "cases/scoped_subscription_slot_mismatch.rs"
 required-features = ["case-scoped-subscription-slot-mismatch"]
+
+[[bin]]
+name = "resource_migration_clone"
+path = "cases/resource_migration_clone.rs"
+required-features = ["case-resource-migration-clone"]
 
 [workspace]
 resolver = "3"

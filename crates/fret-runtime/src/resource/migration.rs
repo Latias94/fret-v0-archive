@@ -119,6 +119,51 @@ type TypedResourceMigrationEncode<T> = dyn Fn(&T) -> Result<Vec<u8>, ResourceCod
 type TypedResourceMigrationDecode<T> =
     dyn Fn(&ResourceSchemaSnapshot, &[u8]) -> Result<T, ResourceCodecError>;
 
+/// Move-only typed Resource migration code captured by an inert Extension builder.
+///
+/// The accepted source schemas are code-free route declarations. Encoder and decoder code remains
+/// an unadmitted author value until an Extension install or replacement transaction binds it to
+/// the exact opening owner generation.
+#[must_use = "pass the Resource migration to ExtensionBuilder::provide_migratable_app_resource"]
+pub struct ResourceMigration<T> {
+    codec: TypedResourceMigrationCodec<T>,
+}
+
+impl<T: 'static> ResourceMigration<T> {
+    /// Declare the exact source schemas accepted by one target Resource generation.
+    ///
+    /// Every generation that may later be used as a migration source must also declare an
+    /// encoder. The target Resource schema is accepted implicitly; `accepted_sources` adds exact
+    /// older schema routes that this decoder understands.
+    pub fn new(
+        accepted_sources: impl IntoIterator<Item = ResourceSchema>,
+        encode: impl Fn(&T) -> Result<Vec<u8>, ResourceCodecError> + 'static,
+        decode: impl Fn(&ResourceSchemaSnapshot, &[u8]) -> Result<T, ResourceCodecError> + 'static,
+    ) -> Self {
+        Self {
+            codec: TypedResourceMigrationCodec::new(accepted_sources, encode, decode),
+        }
+    }
+
+    pub(crate) fn into_codec(self) -> TypedResourceMigrationCodec<T> {
+        self.codec
+    }
+
+    pub(crate) fn from_codec(codec: TypedResourceMigrationCodec<T>) -> Self {
+        Self { codec }
+    }
+}
+
+impl<T> std::fmt::Debug for ResourceMigration<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ResourceMigration")
+            .field("accepted_source_count", &self.codec.accepted_sources.len())
+            .field("value_type", &std::any::type_name::<T>())
+            .finish_non_exhaustive()
+    }
+}
+
 pub(crate) struct TypedResourceMigrationCodec<T> {
     accepted_sources: Vec<ResourceSchema>,
     encode: Box<TypedResourceMigrationEncode<T>>,

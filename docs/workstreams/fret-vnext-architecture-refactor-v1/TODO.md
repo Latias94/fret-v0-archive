@@ -202,9 +202,10 @@ synchronous; replace/uninstall return a move-only exact `Operation` that exposes
 restart policy, rejects foreign or stale identities without mutating the current operation, and
 cannot cancel ledger state when dropped or forgotten. Reversible rejection returns the exact
 incoming builder artifact, while retained UI and every uncertain/post-boundary disposition remain
-`RecoveryRequired`. Focused builder artifacts explicitly
-select `Reject` or destructive `Reset`, with `Reject` as the default. Typed `Migrate` authoring
-remains low-level until exact codec and route declarations exist. Runtime-owned fail-closed custody
+`RecoveryRequired`. Focused builder artifacts explicitly select `Reject`, destructive `Reset`, or
+typed App Resource `Migrate`, with `Reject` as the default. A move-only migration recipe declares
+exact source schemas plus encoder/decoder code; focused staging rejection returns both the original
+value and recipe for exact retry. Runtime-owned fail-closed custody
 also prevents an unexpected install/replace preflight panic or uncertain cleanup from exposing or
 dropping uncounted author values after transfer. Authenticated deadline/shutdown teardown removes
 every carrier before destroying the settled code-free Extension shells. The exact child-session
@@ -268,8 +269,8 @@ mutation; failure preserves the builder and previously declared slots. Canonical
 and target/mode/requirement all feed the existing graph fingerprint and atomic transaction
 validation, while raw manifests and dependency descriptors remain outside the facade.
 
-This is still not a complete third-party product path: any narrower scoped context justified by
-the remaining products, typed migration authoring, the final
+This is still not a complete third-party product path: per-scope Resource migration, any narrower
+scoped context justified by the remaining products, the final
 application-spec controller acquisition, and Test/native/web startup adapters remain open.
 
 View and View-nested Component authoring now observe typed ExtensionPoints through the exact
@@ -356,7 +357,7 @@ This remains fake-port lifecycle evidence, not the public startup product. The a
 startup transaction now consumes this owner, and one sealed recursive static family drives an
 arbitrary finite set of concrete root types through that same transaction. The public heterogeneous
 application spec and its U15a tuple/arity spelling, controller acquisition from that final spec,
-Extension-owned startup roots, richer scoped context, dependency and typed migration authoring,
+Extension-owned startup roots, richer scoped context, per-scope Resource migration,
 renderer release acknowledgement, host scheduler integration, and Test/native/web adapters remain
 open.
 
@@ -628,8 +629,8 @@ recover only the exact previously claimed Closing generation, and lifecycle term
 both child-session maps and the factory registry. Focused public Resource, Task, and Subscription
 declarations now spell the two selectors without exposing them directly: typed recipes create exact
 child-owned values, Tasks, or Subscriptions while raw scope, factory, Task ticket, source permits,
-dispatcher, executor, and owner authority remain hidden. Any narrowly justified scoped context,
-and typed migration authoring remain open. Focused required/optional dependency declarations now
+dispatcher, executor, and owner authority remain hidden. Any narrowly justified scoped context and
+per-scope Resource migration remain open. Focused required/optional dependency declarations now
 reuse the existing future-graph topology, version, cycle, and teardown validation without exposing
 the raw manifest or querying the live graph during builder construction. Future matching scopes
 now stay `Opening` until the full graph-ordered factory cohort succeeds; clean author rejection
@@ -768,7 +769,10 @@ into the U14a/U14b owners.
    policy-stable Workspace close retries across `Pending`.
    Focused required/optional dependency authoring is also landed, including canonical versioned
    graph identity, value-level rejection without builder poisoning, and atomic missing/version
-   validation. Next add typed migration and only the narrow scoped context those products require.
+   validation. Focused App Resource migration is also landed through move-only typed recipes,
+   exact source-schema routes, value-and-recipe preserving rejection, and the existing transactional
+   `Migrate` path. Next add per-scope migration only if a concrete product requires it, plus only the
+   narrow scoped context those products require.
    After those gates,
    add the public heterogeneous application/root specification before connecting the real
    scheduler, renderer, Test, native, or web adapters. Do not build a second lifecycle in those
