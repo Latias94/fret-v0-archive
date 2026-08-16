@@ -3,16 +3,17 @@
     reason = "U8a scope-factory substrate stays private until focused facade authoring lands"
 )]
 
-use crate::application::Application;
+use crate::application::{Application, PreparedManagedTask};
 use crate::census::{CodeCarrierKind, CodeLease, TransferableCodeCarrier};
 use crate::code_registry::{CodeEntry, CodeRegistry, CodeSlotId, RestoreCodeError};
+use crate::execution::{SendDriver, SendDriverPermit};
 use crate::owner::CodeOrigin;
 use crate::resource::{
     OwnedResourceDescriptor, PreparedScopeCommit, PreparedScopeOpen, Resource, ResourceId,
     ResourceSlotId, ScopeError, ScopeId, ScopeKind,
 };
 use crate::restart::{RuntimeEntryError, RuntimeRestartReason};
-use crate::task::dispose_panic_payload;
+use crate::task::{Task, TaskError, dispose_panic_payload};
 use std::any::{Any, TypeId};
 use std::collections::HashSet;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
@@ -20,7 +21,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use super::ledger::{
     ExtensionChildSessionCloseClaim, ExtensionChildSessionError, OpeningExtensionChildSession,
 };
-use super::{ExtensionFailure, ExtensionId, ExtensionRestartReason, LocalContributionKey};
+use super::{
+    ExtensionFailure, ExtensionId, ExtensionRestartReason, LocalContributionKey, ManagedTaskRecipe,
+};
 
 /// Code-free selector committed for one repeatable per-scope factory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -43,6 +46,7 @@ impl ScopeFactorySelector {
 pub(crate) enum ScopeFactoryOutputDescriptor {
     Empty,
     Resource(OwnedResourceDescriptor),
+    Task,
 }
 
 /// Exact code-free descriptor stored in the committed Extension graph.
@@ -69,6 +73,13 @@ impl ScopeFactoryDescriptor {
         }
     }
 
+    pub(crate) const fn task(selector: ScopeFactorySelector) -> Self {
+        Self {
+            selector,
+            output: ScopeFactoryOutputDescriptor::Task,
+        }
+    }
+
     pub(crate) const fn selector(&self) -> ScopeFactorySelector {
         self.selector
     }
@@ -80,8 +91,12 @@ impl ScopeFactoryDescriptor {
     pub(crate) const fn resource_output(&self) -> Option<&OwnedResourceDescriptor> {
         match &self.output {
             ScopeFactoryOutputDescriptor::Resource(resource) => Some(resource),
-            ScopeFactoryOutputDescriptor::Empty => None,
+            ScopeFactoryOutputDescriptor::Empty | ScopeFactoryOutputDescriptor::Task => None,
         }
+    }
+
+    pub(crate) const fn task_output(&self) -> bool {
+        matches!(self.output, ScopeFactoryOutputDescriptor::Task)
     }
 }
 
@@ -192,6 +207,7 @@ pub(crate) struct PendingFutureScopeOpenRecovery {
     scope_owner: Option<crate::owner::OwnerId>,
     published: bool,
     announced_resources: Option<Vec<(ResourceSlotId, ResourceId)>>,
+    tasks: Vec<PreparedScopeFactoryTask>,
 }
 
 impl PendingFutureScopeOpenRecovery {
@@ -202,6 +218,7 @@ impl PendingFutureScopeOpenRecovery {
             scope_owner: None,
             published: false,
             announced_resources: None,
+            tasks: Vec::new(),
         }
     }
 
@@ -252,40 +269,38 @@ pub(crate) type ScopeFactoryRegistry = CodeRegistry<ManagedScopeFactory, ScopeFa
 /// slots will be added only after their code-free output descriptors are committed in the graph.
 pub(crate) struct ScopeFactoryCx<'a> {
     app: &'a mut Application,
-    scope: ScopeId,
-    factory: ActiveScopeFactory,
-    child_origin: CodeOrigin,
+    invocation: &'a OpeningScopeFactoryInvocation,
     output_lease: Option<CodeLease>,
     output: Option<PreparedScopeFactoryResource>,
+    task: Option<PreparedScopeFactoryTask>,
 }
 
 impl<'a> ScopeFactoryCx<'a> {
-    fn new(
-        app: &'a mut Application,
-        scope: ScopeId,
-        factory: ActiveScopeFactory,
-        child_origin: CodeOrigin,
-    ) -> Self {
-        let output_lease = factory.descriptor.resource_output().map(|resource| {
-            app.runtime().register_code_carrier(
-                child_origin,
-                CodeCarrierKind::TypedState,
-                resource.diagnostic_name.to_string(),
-            )
-        });
+    fn new(app: &'a mut Application, invocation: &'a OpeningScopeFactoryInvocation) -> Self {
+        let output_lease = invocation
+            .factory()
+            .descriptor
+            .resource_output()
+            .map(|resource| {
+                app.runtime().register_code_carrier(
+                    invocation.origin(),
+                    CodeCarrierKind::TypedState,
+                    resource.diagnostic_name.to_string(),
+                )
+            });
         Self {
             app,
-            scope,
-            factory,
-            child_origin,
+            invocation,
             output_lease,
             output: None,
+            task: None,
         }
     }
 
     pub(crate) fn provide_resource<T: 'static>(&mut self, resource: Resource<T>, value: T) {
         let expected = self
-            .factory
+            .invocation
+            .factory()
             .descriptor
             .resource_output()
             .expect("a scoped Resource factory declares one Resource output");
@@ -309,8 +324,105 @@ impl<'a> ScopeFactoryCx<'a> {
         });
     }
 
+    pub(crate) fn prepare_task(
+        &mut self,
+        label: &'static str,
+    ) -> Result<PreparedScopeFactoryTaskAdmission, ExtensionFailure> {
+        if !self.invocation.factory().descriptor.task_output() || self.task.is_some() {
+            return Err(ExtensionFailure::new(
+                "scope-factory-task-mismatch",
+                "the scope factory did not declare one available Task output",
+            ));
+        }
+        let prepared = self
+            .app
+            .prepare_managed_task_from_origin(self.invocation.origin(), label)
+            .map_err(|error| ExtensionFailure::new("task-admission", error.to_string()))?;
+        self.app
+            .validate_scope_factory_invocation(self.invocation)
+            .map_err(|_| {
+                ExtensionFailure::new(
+                    "scope-factory-stale",
+                    "the exact child session changed during Task executor admission",
+                )
+            })?;
+        Ok(PreparedScopeFactoryTaskAdmission { prepared })
+    }
+
+    pub(crate) fn provide_task<F, Fut>(
+        &mut self,
+        admission: PreparedScopeFactoryTaskAdmission,
+        recipe: ManagedTaskRecipe<F>,
+    ) -> Result<(), ExtensionFailure>
+    where
+        F: FnOnce(crate::task::TaskCancellation) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        if !self.invocation.factory().descriptor.task_output() || self.task.is_some() {
+            recipe.discard_preserving_primary();
+            return Err(ExtensionFailure::new(
+                "scope-factory-task-mismatch",
+                "the scope factory can provide only its committed Task output once",
+            ));
+        }
+        self.app
+            .validate_scope_factory_invocation(self.invocation)
+            .map_err(|_| {
+                ExtensionFailure::new(
+                    "scope-factory-stale",
+                    "the exact child session changed before Task registration",
+                )
+            })?;
+        let registered = self.app.register_prepared_managed_task(admission.prepared);
+        if registered.task.origin() != self.invocation.origin() {
+            recipe.discard_preserving_primary();
+            registered.task.cancel();
+            drop(registered.ticket);
+            drop(registered.task);
+            drop(registered.driver_permit);
+            let _ = self.app.poll_async_work();
+            return Err(ExtensionFailure::new(
+                "scope-factory-stale",
+                "the registered Task did not retain the exact child origin",
+            ));
+        }
+        let task = registered.task.id();
+        let retention = registered.task.retain_for_runtime();
+        let binding = self.app.runtime().extensions.borrow_mut().bind_child_task(
+            self.invocation,
+            task,
+            retention,
+        );
+        if binding.is_err() {
+            recipe.discard_preserving_primary();
+            registered.task.cancel();
+            drop(registered.ticket);
+            drop(registered.task);
+            drop(registered.driver_permit);
+            let _ = self.app.poll_async_work();
+            return Err(ExtensionFailure::new(
+                "scope-factory-stale",
+                "the Task could not bind to the exact opening child session",
+            ));
+        }
+        let driver =
+            registered
+                .ticket
+                .into_send_driver(recipe.into_factory(), registered.dispatcher, None);
+        self.task = Some(PreparedScopeFactoryTask {
+            extension: self.invocation.factory().extension,
+            local_key: self.invocation.factory().local_key,
+            scope: self.invocation.scope(),
+            origin: self.invocation.origin(),
+            task: registered.task,
+            driver_permit: registered.driver_permit,
+            driver,
+        });
+        Ok(())
+    }
+
     fn finish(mut self) -> Result<ScopeFactoryInvocationOutput, ExtensionFailure> {
-        match self.factory.descriptor.output() {
+        match self.invocation.factory().descriptor.output() {
             ScopeFactoryOutputDescriptor::Empty => Ok(ScopeFactoryInvocationOutput::Empty),
             ScopeFactoryOutputDescriptor::Resource(_) => self
                 .output
@@ -322,12 +434,22 @@ impl<'a> ScopeFactoryCx<'a> {
                         "the scoped Resource factory did not provide its required output",
                     )
                 }),
+            ScopeFactoryOutputDescriptor::Task => self
+                .task
+                .take()
+                .map(ScopeFactoryInvocationOutput::Task)
+                .ok_or_else(|| {
+                    ExtensionFailure::new(
+                        "scope-factory-output-missing",
+                        "the scoped Task factory did not provide its required output",
+                    )
+                }),
         }
     }
 
     #[cfg(test)]
     pub(crate) const fn scope_for_test(&self) -> ScopeId {
-        self.scope
+        self.invocation.scope()
     }
 
     #[cfg(test)]
@@ -337,7 +459,7 @@ impl<'a> ScopeFactoryCx<'a> {
 
     #[cfg(test)]
     pub(crate) fn scope_kind_for_test(&self) -> Result<ScopeKind, ScopeError> {
-        self.app.scope_kind(self.scope)
+        self.app.scope_kind(self.invocation.scope())
     }
 }
 
@@ -350,9 +472,87 @@ pub(crate) struct PreparedScopeFactoryResource {
     pub(crate) carrier: TransferableCodeCarrier<Box<dyn Any>>,
 }
 
+pub(crate) struct PreparedScopeFactoryTaskAdmission {
+    prepared: PreparedManagedTask,
+}
+
+pub(crate) struct PreparedScopeFactoryTask {
+    extension: ExtensionId,
+    local_key: LocalContributionKey,
+    scope: ScopeId,
+    origin: CodeOrigin,
+    task: Task,
+    driver_permit: SendDriverPermit,
+    driver: SendDriver,
+}
+
+impl std::fmt::Debug for PreparedScopeFactoryTask {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PreparedScopeFactoryTask")
+            .field("extension", &self.extension)
+            .field("local_key", &self.local_key)
+            .field("scope", &self.scope)
+            .field("owner", &self.origin.owner())
+            .field("task", &self.task.id())
+            .finish_non_exhaustive()
+    }
+}
+
+impl PreparedScopeFactoryTask {
+    pub(super) const fn local_key(&self) -> LocalContributionKey {
+        self.local_key
+    }
+
+    pub(super) const fn scope(&self) -> ScopeId {
+        self.scope
+    }
+
+    pub(super) const fn origin(&self) -> CodeOrigin {
+        self.origin
+    }
+
+    pub(super) fn submit(self, app: &Application) -> Result<(), TaskError> {
+        let Self {
+            scope,
+            task,
+            driver_permit,
+            driver,
+            ..
+        } = self;
+        let task_id = task.id();
+        if app.scope_kind(scope).is_err() {
+            return Err(TaskError::Stale { task: task_id });
+        }
+        driver_permit.submit(driver);
+        app.validate_extension_task_after_submission(task_id)
+    }
+
+    fn abort_before_submission(self, app: &mut Application) -> Result<(), ()> {
+        let Self {
+            origin,
+            task,
+            driver_permit,
+            driver,
+            ..
+        } = self;
+        let task_id = task.id();
+        task.cancel();
+        let acknowledged = driver.acknowledge_cancelled_before_submission();
+        drop(driver_permit);
+        drop(task);
+        if !acknowledged {
+            return Err(());
+        }
+        app.reap_staged_managed_task(task_id, origin)
+            .map_err(|_| ())
+    }
+}
+
 pub(crate) enum ScopeFactoryInvocationOutput {
     Empty,
     Resource(PreparedScopeFactoryResource),
+    Task(PreparedScopeFactoryTask),
 }
 
 /// Type-erased executable factory retained only in the counted owner registry.
@@ -370,14 +570,12 @@ impl ManagedScopeFactory {
         }
     }
 
-    pub(crate) fn invoke(
+    fn invoke(
         &mut self,
         app: &mut Application,
-        scope: ScopeId,
-        factory: ActiveScopeFactory,
-        child_origin: CodeOrigin,
+        invocation: &OpeningScopeFactoryInvocation,
     ) -> Result<ScopeFactoryInvocationOutput, ExtensionFailure> {
-        let mut cx = ScopeFactoryCx::new(app, scope, factory, child_origin);
+        let mut cx = ScopeFactoryCx::new(app, invocation);
         (self.callback)(&mut cx)?;
         cx.finish()
     }
@@ -424,7 +622,9 @@ impl Application {
         };
         self.retain_pending_future_scope_open(prepared);
         if cohort.is_empty() {
-            return self.commit_pending_future_scope_open();
+            let scope = self.commit_pending_future_scope_open()?;
+            self.pending_future_scope_open = None;
+            return Ok(scope);
         }
 
         for invocation in &cohort {
@@ -441,7 +641,15 @@ impl Application {
                 self.invoke_active_scope_factory(invocation, false)
             }));
             match invocation {
-                Ok(Ok(())) => {}
+                Ok(Ok(task)) => {
+                    if let Some(task) = task {
+                        self.pending_future_scope_open
+                            .as_mut()
+                            .expect("one future scope transaction retains staged Task drivers")
+                            .tasks
+                            .push(task);
+                    }
+                }
                 Ok(Err(ScopeFactoryInvocationError::Author { failure, .. })) => {
                     drop(first_fault);
                     let cleanup = catch_unwind(AssertUnwindSafe(|| {
@@ -531,7 +739,30 @@ impl Application {
 
         let published = catch_unwind(AssertUnwindSafe(|| self.commit_pending_future_scope_open()));
         match published {
-            Ok(result) => result,
+            Ok(Ok(scope)) => {
+                let tasks = std::mem::take(
+                    &mut self
+                        .pending_future_scope_open
+                        .as_mut()
+                        .expect("one published future scope retains staged Task drivers")
+                        .tasks,
+                );
+                for task in tasks {
+                    let extension = task.extension;
+                    let local_key = task.local_key;
+                    let origin = task.origin;
+                    if let Err(error) = task.submit(self) {
+                        let reason = self.enter_scope_factory_task_recovery(
+                            extension, local_key, scope, origin, error,
+                        );
+                        self.pending_future_scope_open = None;
+                        return Err(reason);
+                    }
+                }
+                self.pending_future_scope_open = None;
+                Ok(scope)
+            }
+            Ok(Err(error)) => Err(error),
             Err(panic) => {
                 self.enter_scope_factory_recovery(
                     ExtensionRestartReason::ScopeFactoryCohortUnavailable { scope },
@@ -562,6 +793,28 @@ impl Application {
             .as_ref()
             .is_some_and(|pending| pending.published)
         {
+            return Err(());
+        }
+
+        let tasks = std::mem::take(
+            &mut self
+                .pending_future_scope_open
+                .as_mut()
+                .expect("the unpublished future scope retains its staged Task drivers")
+                .tasks,
+        );
+        let mut task_cleanup_failed = false;
+        for task in tasks.into_iter().rev() {
+            match catch_unwind(AssertUnwindSafe(|| task.abort_before_submission(self))) {
+                Ok(Ok(())) => {}
+                Ok(Err(())) => task_cleanup_failed = true,
+                Err(panic) => {
+                    task_cleanup_failed = true;
+                    dispose_panic_payload(panic);
+                }
+            }
+        }
+        if task_cleanup_failed {
             return Err(());
         }
 
@@ -665,9 +918,17 @@ impl Application {
             .as_ref()
             .is_some_and(|pending| pending.published)
         {
-            self.commit_pending_future_scope_open()
-                .map(|_| ())
-                .map_err(|_| ())
+            self.commit_pending_future_scope_open().map_err(|_| ())?;
+            let tasks = std::mem::take(
+                &mut self
+                    .pending_future_scope_open
+                    .as_mut()
+                    .expect("the published future scope retains its staged Task drivers")
+                    .tasks,
+            );
+            drop(tasks);
+            self.pending_future_scope_open = None;
+            Ok(())
         } else {
             self.rollback_pending_future_scope_open()
         }
@@ -723,7 +984,6 @@ impl Application {
             .invalidate_resource_dependencies_for_resources(
                 announced.iter().map(|(_, resource)| *resource),
             );
-        self.pending_future_scope_open = None;
         Ok(scope)
     }
 
@@ -734,11 +994,38 @@ impl Application {
         ScopeError::Runtime(RuntimeEntryError::RestartPending { reason })
     }
 
+    fn enter_scope_factory_task_recovery(
+        &self,
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+        scope: ScopeId,
+        origin: CodeOrigin,
+        error: TaskError,
+    ) -> ScopeError {
+        let reason = match error {
+            TaskError::DriverFailed { task } => RuntimeRestartReason::TaskDriverFailed {
+                owner: origin.owner(),
+                task,
+            },
+            TaskError::Panicked { task } => RuntimeRestartReason::TaskPanicked {
+                owner: origin.owner(),
+                task,
+            },
+            _ => RuntimeRestartReason::Extension(ExtensionRestartReason::ScopeFactoryOpenFailed {
+                extension,
+                local_key,
+                scope,
+            }),
+        };
+        let reason = self.runtime().request_restart_no_unwind(reason);
+        ScopeError::Runtime(RuntimeEntryError::RestartPending { reason })
+    }
+
     pub(super) fn invoke_active_scope_factory(
         &mut self,
         invocation: &OpeningScopeFactoryInvocation,
         announce_resource: bool,
-    ) -> Result<(), ScopeFactoryInvocationError> {
+    ) -> Result<Option<PreparedScopeFactoryTask>, ScopeFactoryInvocationError> {
         let factory = invocation.factory().clone();
         let scope = invocation.scope();
         self.validate_scope_factory_invocation(invocation)?;
@@ -761,7 +1048,7 @@ impl Application {
                 value
                     .as_mut()
                     .expect("a taken scope factory remains owned during invocation")
-                    .invoke(self, scope, factory.clone(), invocation.origin())
+                    .invoke(self, invocation)
             }))
         });
         let restore = self
@@ -901,15 +1188,17 @@ impl Application {
         invocation: &OpeningScopeFactoryInvocation,
         output: ScopeFactoryInvocationOutput,
         announce_resource: bool,
-    ) -> Result<(), ScopeFactoryInvocationError> {
+    ) -> Result<Option<PreparedScopeFactoryTask>, ScopeFactoryInvocationError> {
         let factory = invocation.factory();
         let scope = invocation.scope();
         match output {
             ScopeFactoryInvocationOutput::Empty
-                if factory.descriptor.resource_output().is_none()
-                    && factory.id.output_type().is_none() =>
+                if matches!(
+                    factory.descriptor.output(),
+                    ScopeFactoryOutputDescriptor::Empty
+                ) && factory.id.output_type().is_none() =>
             {
-                Ok(())
+                Ok(None)
             }
             ScopeFactoryInvocationOutput::Resource(output) => {
                 let exact = factory
@@ -947,9 +1236,22 @@ impl Application {
                         carrier,
                     );
                 }
-                Ok(())
+                Ok(None)
+            }
+            ScopeFactoryInvocationOutput::Task(task)
+                if factory.descriptor.task_output()
+                    && factory.id.output_type().is_none()
+                    && task.extension == factory.extension
+                    && task.local_key == factory.local_key
+                    && task.scope == scope =>
+            {
+                Ok(Some(task))
             }
             ScopeFactoryInvocationOutput::Empty => Err(ScopeFactoryInvocationError::Stale {
+                factory: Box::new(factory.clone()),
+                scope,
+            }),
+            ScopeFactoryInvocationOutput::Task(_) => Err(ScopeFactoryInvocationError::Stale {
                 factory: Box::new(factory.clone()),
                 scope,
             }),

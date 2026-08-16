@@ -1374,6 +1374,27 @@ impl TaskRegistry {
         Some(record)
     }
 
+    pub(crate) fn take_staged_extension_session_task(
+        &mut self,
+        id: TaskId,
+        origin: CodeOrigin,
+    ) -> Result<TaskRecord, TaskError> {
+        let record = self.get(id).ok_or(TaskError::Stale { task: id })?;
+        if record.origin != origin || !record.extension_session_managed {
+            return Err(TaskError::Stale { task: id });
+        }
+        if !record.control.is_acknowledged() {
+            return Err(TaskError::NotReady { task: id });
+        }
+        if !matches!(
+            record.status(),
+            TaskStatus::Cancelled | TaskStatus::Panicked | TaskStatus::Aborted
+        ) {
+            return Err(TaskError::NotReady { task: id });
+        }
+        self.remove(id).ok_or(TaskError::Stale { task: id })
+    }
+
     pub(crate) fn remove_all(&mut self) -> Vec<TaskRecord> {
         self.by_execution_owner.clear();
         self.by_target_owner.clear();

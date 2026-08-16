@@ -19,6 +19,7 @@ use crate::task::{Task, TaskError, TaskId, TaskTicket, dispose_panic_payload};
 use super::ledger::{
     CurrentExtensionChildSessionRequest, ExtensionChildSessionError, OpeningExtensionChildSession,
 };
+use super::scope_factory::PreparedScopeFactoryTask;
 use super::{
     ActivationSlot, ExtensionContributionKind, ExtensionError, ExtensionFailure, ExtensionId,
     ExtensionSessionCx, HandlerSlot, LocalContributionKey, ManagedHandlerRecipe,
@@ -219,6 +220,13 @@ impl ExtensionActivationCx<'_> {
         self.app.activate_extension_child_session(opening)
     }
 
+    pub(super) fn activate_current_child_sessions(
+        &mut self,
+        opening: Vec<OpeningExtensionChildSession>,
+    ) -> Result<(), ExtensionChildSessionError> {
+        self.app.activate_current_extension_child_sessions(opening)
+    }
+
     #[allow(
         dead_code,
         reason = "U8a focused scope-factory authoring is wired after the private registry substrate"
@@ -348,6 +356,7 @@ impl ExtensionActivationCx<'_> {
             }
         })?;
         let mut changed_resources = Vec::new();
+        let mut prepared_children = Vec::with_capacity(opening.len());
         for child in opening {
             let factory = factories
                 .iter()
@@ -365,12 +374,28 @@ impl ExtensionActivationCx<'_> {
                 .descriptor
                 .resource_output()
                 .map(|descriptor| descriptor.id);
-            self.invoke_scope_factory(&invocation)?;
-            self.activate_child_session(invocation.into_opening())
-                .map_err(|_| ExtensionError::ChildSessionActivationFailed {
-                    extension: self.extension,
-                })?;
+            let task = self.invoke_scope_factory(&invocation)?;
+            prepared_children.push((invocation.into_opening(), task));
             changed_resources.extend(resource);
+        }
+        let (opening, tasks): (Vec<_>, Vec<_>) = prepared_children.into_iter().unzip();
+        self.activate_current_child_sessions(opening).map_err(|_| {
+            ExtensionError::ChildSessionActivationFailed {
+                extension: self.extension,
+            }
+        })?;
+        for task in tasks.into_iter().flatten() {
+            let local_key = task.local_key();
+            let scope = task.scope();
+            let origin = task.origin();
+            if let Err(error) = task.submit(self.app) {
+                return Err(ExtensionActivationError::ScopedTask {
+                    local_key,
+                    scope,
+                    origin,
+                    error: Box::new(error),
+                });
+            }
         }
         self.app
             .runtime()
@@ -381,11 +406,11 @@ impl ExtensionActivationCx<'_> {
     fn invoke_scope_factory(
         &mut self,
         invocation: &super::scope_factory::OpeningScopeFactoryInvocation,
-    ) -> Result<(), ExtensionActivationError> {
+    ) -> Result<Option<PreparedScopeFactoryTask>, ExtensionActivationError> {
         let factory = invocation.factory();
         let scope = invocation.scope();
         match self.app.invoke_active_scope_factory(invocation, true) {
-            Ok(()) => Ok(()),
+            Ok(task) => Ok(task),
             Err(ScopeFactoryInvocationError::Author { failure, .. }) => {
                 Err(ExtensionActivationError::ScopeFactory {
                     local_key: factory.local_key,
@@ -1151,6 +1176,24 @@ impl Application {
                     task: *task,
                 }
             }
+            ExtensionActivationError::ScopedTask { origin, error, .. } => match error.as_ref() {
+                TaskError::DriverFailed { task } => {
+                    crate::restart::RuntimeRestartReason::TaskDriverFailed {
+                        owner: origin.owner(),
+                        task: *task,
+                    }
+                }
+                TaskError::Panicked { task } => {
+                    crate::restart::RuntimeRestartReason::TaskPanicked {
+                        owner: origin.owner(),
+                        task: *task,
+                    }
+                }
+                _ => {
+                    self.request_extension_activation_restart(extension, false);
+                    return;
+                }
+            },
             _ => {
                 self.request_extension_activation_restart(extension, false);
                 return;
@@ -1278,6 +1321,14 @@ pub enum ExtensionActivationError {
     Handler(#[from] HandlerError),
     #[error(transparent)]
     Task(#[from] TaskError),
+    #[error("scope factory {local_key} Task failed for {scope:?}: {error}")]
+    ScopedTask {
+        local_key: LocalContributionKey,
+        scope: crate::resource::ScopeId,
+        origin: CodeOrigin,
+        #[source]
+        error: Box<TaskError>,
+    },
     #[error(transparent)]
     Subscription(#[from] SubscriptionError),
     #[error("scope factory {local_key} failed for {scope:?}: {failure}")]

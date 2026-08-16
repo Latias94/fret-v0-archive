@@ -112,7 +112,12 @@ macro_rules! define_task_future {
                     return true;
                 }
                 if !self.exit.try_start() {
-                    self.drop_carriers(TaskOutcome::Aborted);
+                    let outcome = if self.exit.is_cancel_requested() {
+                        TaskOutcome::Cancelled
+                    } else {
+                        TaskOutcome::Aborted
+                    };
+                    self.drop_carriers(outcome);
                     return false;
                 }
                 self.started = true;

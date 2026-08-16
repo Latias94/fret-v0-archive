@@ -17,6 +17,11 @@ use super::{Application, AsyncDispatchProgress, resume_first_panic};
 
 pub(crate) struct PreparedExtensionTask {
     binding: ExtensionSessionBinding,
+    prepared: PreparedManagedTask,
+}
+
+pub(crate) struct PreparedManagedTask {
+    origin: CodeOrigin,
     label: &'static str,
     dispatcher: DispatcherHandle,
     driver_permit: SendDriverPermit,
@@ -42,6 +47,20 @@ impl Application {
         label: &'static str,
     ) -> Result<PreparedExtensionTask, TaskError> {
         binding.entry.require(self)?;
+        let prepared = self.prepare_managed_task_from_origin(binding.origin, label)?;
+
+        // The executor reservation is an external admission boundary. Revalidate the exact root
+        // activation binding after it before handing the linear preparation back to the caller.
+        binding.entry.require(self)?;
+        self.validate_origin_for_activation(binding.origin)?;
+        Ok(PreparedExtensionTask { binding, prepared })
+    }
+
+    pub(crate) fn prepare_managed_task_from_origin(
+        &mut self,
+        origin: CodeOrigin,
+        label: &'static str,
+    ) -> Result<PreparedManagedTask, TaskError> {
         let (dispatcher, spawner) = self
             .execution_ports()
             .ok_or(TaskError::ExecutionUnavailable)?;
@@ -49,12 +68,11 @@ impl Application {
             .reserve_send()
             .map_err(|reason| TaskError::ExecutionRejected { reason })?;
 
-        // Reserve external execution before any owner/code-bearing registration, then revalidate
-        // the exact opening generation after that admission boundary.
-        binding.entry.require(self)?;
-        self.validate_origin_for_activation(binding.origin)?;
-        Ok(PreparedExtensionTask {
-            binding,
+        // Reserve external execution before any owner/code-bearing registration. The caller owns
+        // the stronger root- or child-session proof and must revalidate it after this boundary.
+        self.validate_origin_for_activation(origin)?;
+        Ok(PreparedManagedTask {
+            origin,
             label,
             dispatcher,
             driver_permit,
@@ -65,20 +83,27 @@ impl Application {
         &mut self,
         prepared: PreparedExtensionTask,
     ) -> RegisteredExtensionTask {
-        let PreparedExtensionTask {
-            binding,
+        self.register_prepared_managed_task(prepared.prepared)
+    }
+
+    pub(crate) fn register_prepared_managed_task(
+        &mut self,
+        prepared: PreparedManagedTask,
+    ) -> RegisteredExtensionTask {
+        let PreparedManagedTask {
+            origin,
             label,
             dispatcher,
             driver_permit,
         } = prepared;
-        let carrier =
-            self.inner
-                .register_carrier(binding.origin, CodeCarrierKind::AsyncWork, label);
-        let (task, ticket) = self.inner.tasks.borrow_mut().register_extension_session(
-            binding.origin,
-            carrier,
-            label,
-        );
+        let carrier = self
+            .inner
+            .register_carrier(origin, CodeCarrierKind::AsyncWork, label);
+        let (task, ticket) = self
+            .inner
+            .tasks
+            .borrow_mut()
+            .register_extension_session(origin, carrier, label);
         RegisteredExtensionTask {
             task,
             ticket,
@@ -103,6 +128,33 @@ impl Application {
             return Err(TaskError::Panicked { task });
         }
         Ok(())
+    }
+
+    pub(crate) fn reap_staged_managed_task(
+        &mut self,
+        task: TaskId,
+        origin: CodeOrigin,
+    ) -> Result<(), TaskError> {
+        let record = self
+            .inner
+            .tasks
+            .borrow_mut()
+            .take_staged_extension_session_task(task, origin)?;
+        let status = record.status();
+        let outcome = self.inner.drop_task_record_deferred(record);
+        let released = outcome.is_released();
+        if let Some(panic) = outcome.into_panic() {
+            let _ = crate::task::dispose_panic_payload(panic);
+        }
+        if !released {
+            return Err(TaskError::Panicked { task });
+        }
+        match status {
+            TaskStatus::Cancelled => Ok(()),
+            TaskStatus::Panicked => Err(TaskError::Panicked { task }),
+            TaskStatus::Aborted => Err(TaskError::DriverFailed { task }),
+            _ => Err(TaskError::NotReady { task }),
+        }
     }
 
     pub(crate) fn start_entity_task<V, O, Fut, C>(

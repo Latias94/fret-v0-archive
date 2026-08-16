@@ -19,6 +19,7 @@ case-extension-controller-clone = []
 case-extension-controller-from-context = []
 case-extension-operation-clone = []
 case-extension-operation-deadline = []
+case-scoped-task-slot-mismatch = []
 
 [[bin]]
 name = "root_leaks"
@@ -64,6 +65,11 @@ required-features = ["case-extension-operation-clone"]
 name = "extension_operation_deadline"
 path = "cases/extension_operation_deadline.rs"
 required-features = ["case-extension-operation-deadline"]
+
+[[bin]]
+name = "scoped_task_slot_mismatch"
+path = "cases/scoped_task_slot_mismatch.rs"
+required-features = ["case-scoped-task-slot-mismatch"]
 
 [workspace]
 resolver = "3"

@@ -41,8 +41,8 @@ pub mod extension {
         DeclaredSlot, ExtensionBuildError, ExtensionBuilder,
         ExtensionBuilderReplacementPolicy as ReplacementPolicy, ExtensionFailure, ExtensionId,
         ExtensionSessionCx, ExtensionVersion as Version, HandlerSlot, LocalContributionKey,
-        RejectedActivation, RejectedExtensionResource, ScopeResourceSlot, SubscriptionSlot,
-        TaskSlot,
+        RejectedActivation, RejectedExtensionResource, ScopeResourceSlot, ScopeTaskSlot,
+        SubscriptionSlot, TaskSlot,
     };
 
     pub mod handler {
@@ -64,6 +64,10 @@ pub mod extension {
 
     pub mod scoped_resource {
         pub use fret_runtime::extension::scoped_resource::{Recipe, provide};
+    }
+
+    pub mod scoped_task {
+        pub use fret_runtime::extension::scoped_task::{Recipe, TaskCancellation, run};
     }
 
     pub mod task {

@@ -432,6 +432,7 @@ struct ExtensionChildSession {
     root_origin: CodeOrigin,
     origin: CodeOrigin,
     state: ExtensionChildSessionState,
+    tasks: HashMap<TaskId, RuntimeTaskRetention>,
 }
 
 /// One exact current-scope child requested from an authenticated activation context.
@@ -1081,6 +1082,7 @@ impl ExtensionLedger {
             root_origin,
             origin,
             state: ExtensionChildSessionState::Active,
+            tasks: HashMap::new(),
         };
         self.child_sessions.insert(key, session);
         self.child_session_by_owner.insert(origin.owner(), key);
@@ -1189,6 +1191,7 @@ impl ExtensionLedger {
                 root_origin,
                 origin,
                 state: ExtensionChildSessionState::Opening,
+                tasks: HashMap::new(),
             };
             let replaced = self.child_sessions.insert(key, session);
             debug_assert!(replaced.is_none());
@@ -1304,6 +1307,7 @@ impl ExtensionLedger {
                 root_origin: factory.id.origin(),
                 origin,
                 state: ExtensionChildSessionState::Opening,
+                tasks: HashMap::new(),
             };
             let replaced = self.child_sessions.insert(key, session);
             debug_assert!(replaced.is_none());
@@ -1429,6 +1433,66 @@ impl ExtensionLedger {
             .as_mut()
             .expect("a current child session belongs to one activation cohort");
         pending.retain(|candidate| *candidate != key);
+        Ok(())
+    }
+
+    fn activate_current_child_session_cohort(
+        &mut self,
+        opening: Vec<OpeningExtensionChildSession>,
+    ) -> Result<(), ExtensionChildSessionError> {
+        if opening.is_empty() {
+            return Ok(());
+        }
+        let extension = opening[0].key.extension;
+        let mut unique = HashSet::with_capacity(opening.len());
+        for child in &opening {
+            let key = child.key;
+            if key.extension != extension || !unique.insert(key) {
+                return Err(ExtensionChildSessionError::IndexInvariant);
+            }
+            let Some(session) = self.child_sessions.get(&key) else {
+                return Err(Self::stale_child_session(key));
+            };
+            let root_is_current = self.sessions.get(&extension).is_some_and(|root| {
+                root.origin == session.root_origin
+                    && root.is_pending()
+                    && root
+                        .pending_current_children
+                        .as_ref()
+                        .is_some_and(|pending| pending.contains(&key))
+                    && self
+                        .root_extension_by_owner
+                        .get(&root.origin.owner())
+                        .copied()
+                        == Some(extension)
+            });
+            if session.state != ExtensionChildSessionState::Opening
+                || session.origin != child.origin
+                || !root_is_current
+                || self
+                    .child_session_by_owner
+                    .get(&child.origin.owner())
+                    .copied()
+                    != Some(key)
+            {
+                return Err(Self::stale_child_session(key));
+            }
+        }
+
+        for child in &opening {
+            self.child_sessions
+                .get_mut(&child.key)
+                .expect("a cohort-validated current child session remains live")
+                .state = ExtensionChildSessionState::Active;
+        }
+        let pending = self
+            .sessions
+            .get_mut(&extension)
+            .expect("a current child cohort retains its root session")
+            .pending_current_children
+            .as_mut()
+            .expect("a current child cohort retains its activation barrier");
+        pending.retain(|candidate| !unique.contains(candidate));
         Ok(())
     }
 
@@ -1681,6 +1745,7 @@ impl ExtensionLedger {
         let identity = ExtensionContributionIdentity::new(key.extension, key.factory_local_key);
         if session.origin != origin
             || session.root_origin != claim.root_origin
+            || !session.tasks.is_empty()
             || self.child_session_by_owner.get(&origin.owner()).copied() != Some(key)
             || self
                 .child_sessions_by_scope
@@ -2167,6 +2232,37 @@ impl ExtensionLedger {
         Ok(())
     }
 
+    pub(super) fn bind_child_task(
+        &mut self,
+        invocation: &OpeningScopeFactoryInvocation,
+        task: TaskId,
+        retention: RuntimeTaskRetention,
+    ) -> Result<(), ExtensionChildSessionError> {
+        self.validate_scope_factory_invocation(invocation)?;
+        if !invocation.factory().descriptor.task_output() {
+            return Err(ExtensionChildSessionError::IndexInvariant);
+        }
+        let key = ExtensionChildSessionKey::new(
+            invocation.factory().extension,
+            invocation.factory().local_key,
+            invocation.scope(),
+        );
+        let session = self
+            .child_sessions
+            .get_mut(&key)
+            .ok_or_else(|| Self::stale_child_session(key))?;
+        if session.state != ExtensionChildSessionState::Opening
+            || session.origin != invocation.origin()
+            || !session.tasks.is_empty()
+            || retention.id() != task
+        {
+            return Err(Self::stale_child_session(key));
+        }
+        let replaced = session.tasks.insert(task, retention);
+        debug_assert!(replaced.is_none());
+        Ok(())
+    }
+
     pub(crate) fn bind_subscription_capability(
         &mut self,
         extension: ExtensionId,
@@ -2263,12 +2359,18 @@ impl ExtensionLedger {
         self.release_capability(|binding| binding == CapabilityBinding::Handler(handler));
     }
 
-    pub(crate) fn release_task_capability(&mut self, task: TaskId) {
+    pub(crate) fn release_task_capability(&mut self, task: TaskId, origin: CodeOrigin) {
         self.release_capability(|binding| binding == CapabilityBinding::Task(task));
-        for session in self.sessions.values_mut() {
-            if session.tasks.remove(&task).is_some() {
-                break;
+        if let Some(extension) = self.root_extension_by_owner.get(&origin.owner()).copied() {
+            if let Some(session) = self.sessions.get_mut(&extension) {
+                session.tasks.remove(&task);
             }
+            return;
+        }
+        if let Some(key) = self.child_session_by_owner.get(&origin.owner()).copied()
+            && let Some(session) = self.child_sessions.get_mut(&key)
+        {
+            session.tasks.remove(&task);
         }
     }
 
@@ -2667,6 +2769,16 @@ impl Application {
             .extensions
             .borrow_mut()
             .activate_child_session(opening)
+    }
+
+    pub(super) fn activate_current_extension_child_sessions(
+        &mut self,
+        opening: Vec<OpeningExtensionChildSession>,
+    ) -> Result<(), ExtensionChildSessionError> {
+        self.runtime()
+            .extensions
+            .borrow_mut()
+            .activate_current_child_session_cohort(opening)
     }
 
     pub(super) fn activate_future_extension_child_sessions(

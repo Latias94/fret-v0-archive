@@ -234,10 +234,23 @@ independently of the provider child, so unrelated or sibling Extension code cann
 closure/drop glue into that provider carrier. Transaction preflight compares ordinary and scoped
 declarations even when no matching scope exists, and replacement requires one stable
 descriptor/type/selector/target contract before destructive close. Replacement, uninstall, scope
-close, and FinalExit retire the exact child values and factory carriers. This is still not a
-complete third-party product path: dependency authoring, exact child Task/Subscription recipes and
-their narrow scoped context, typed migration authoring, the final application-spec controller
-acquisition, and Test/native/web startup adapters remain open.
+close, and FinalExit retire the exact child values and factory carriers.
+
+The next focused per-scope slice exposes exact child Tasks through
+`ExtensionBuilder::{each_workspace_task, each_window_task}`, move-only `ScopeTaskSlot`, and
+`scoped_task::run`. The recipe receives only `TaskCancellation`; it cannot name the child scope,
+Application, Task ticket, executor permit, dispatcher, or owner identity. Executor admission is
+reserved before code-bearing Task registration, retention binds to the exact child generation,
+and the complete current or future factory cohort is staged before any driver is submitted. Future
+scope publication and atomic child activation both finish before submission. A later factory's
+clean author rejection intentionally cancels and synchronously acknowledges every already-staged
+unsubmitted Task, reaps its exact record and child retention, then rolls back the unpublished scope
+with zero Task/carrier/child residue and stable-key retry preserved. Natural completion, one-scope
+close, replacement, uninstall, and FinalExit retain their exact acknowledgement requirements;
+driver loss or panic identifies the child owner rather than the Extension root. This is still not a
+complete third-party product path: dependency authoring, exact child Subscription recipes, any
+narrower scoped context justified by those products, typed migration authoring, the final
+application-spec controller acquisition, and Test/native/web startup adapters remain open.
 
 View and View-nested Component authoring now observe typed ExtensionPoints through the exact
 placement scope. Resolution is Window -> attached Workspace -> App; known-empty visibility is a
@@ -323,9 +336,9 @@ This remains fake-port lifecycle evidence, not the public startup product. The a
 startup transaction now consumes this owner, and one sealed recursive static family drives an
 arbitrary finite set of concrete root types through that same transaction. The public heterogeneous
 application spec and its U15a tuple/arity spelling, controller acquisition from that final spec,
-Extension-owned startup roots, persistent child-session factory authoring and future-scope
-integration, renderer release acknowledgement, host scheduler integration, and Test/native/web
-adapters remain open.
+Extension-owned startup roots, exact child Subscription authoring and richer scoped context,
+renderer release acknowledgement, host scheduler integration, and Test/native/web adapters remain
+open.
 
 The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
 without looping the already-committing single-Window lifecycle API or borrowing Extension
@@ -579,7 +592,7 @@ sealing, across reconstruction, candidate construction, admission, publication, 
 and the final kernel-ready reaper. Attachment ABA fails closed without reattachment. Active IME
 preedit is now an explicit restart-only blocker before an exact retirement target can be consumed;
 this does not claim host-mediated text-state transfer.
-U8a now also has the exact child-session kernel and the private per-scope factory substrate. Every
+U8a now also has the exact child-session kernel and the per-scope factory substrate. Every
 child identity is the exact `(ExtensionId, LocalContributionKey, ScopeId)` tuple; only the runtime
 can create its direct Extension-root descendant owner after validating the live scope kind and
 generation. A code-free `EachWorkspace | EachWindow` descriptor is committed with the provider-local
@@ -592,9 +605,11 @@ and leaves FinalExit to retire the partial cohort. Extension departure claims ch
 deterministic order, retires each owner subtree before consuming its move-only close claim, removes
 every reverse index before graph commit, and removes the persistent factory carrier. FinalExit may
 recover only the exact previously claimed Closing generation, and lifecycle terminal proof counts
-both child-session maps and the factory registry. This substrate is not yet ordinary-author
-reachable. Focused public `EachWorkspace`/`EachWindow` spelling, exact child managed work and scoped
-context, dependency authoring, and typed migration authoring remain open. Future matching scopes
+both child-session maps and the factory registry. Focused public Resource and Task declarations now
+spell the two selectors without exposing them directly: typed recipes create exact child-owned
+values or Tasks while raw scope, factory, Task ticket, executor, and owner authority remain hidden.
+Exact child Subscription authoring, any narrowly justified scoped context, dependency authoring,
+and typed migration authoring remain open. Future matching scopes
 now stay `Opening` until the full graph-ordered factory cohort succeeds; clean author rejection
 aborts the unpublished scope and permits exact stable-key reuse, while panic or uncertain cleanup
 enters recovery. Ordinary and UI-managed scope close share one Application-owned move-only claim
@@ -720,10 +735,13 @@ into the U14a/U14b owners.
    landed. The exact child-session ownership, activation-barrier, and departure kernel plus private
    code-free `EachWorkspace | EachWindow` descriptors, counted persistent factories, deterministic
    current/future-scope cohort activation, unpublished-scope rollback, exact scope-close claim
-   retention, ABA-safe key reuse, and partial-cohort FinalExit recovery are now landed. Next add the
-   focused public selector/factory vocabulary and exact child managed work/scoped context. After
-   those gates, add the public heterogeneous application/root specification before connecting the
-   real scheduler, renderer, Test, native, or web adapters. Do not build a second lifecycle in those
+   retention, ABA-safe key reuse, and partial-cohort FinalExit recovery are now landed. Focused
+   typed per-scope Resource and Task declarations are also landed, including exact child retention,
+   all-before-submit Task cohort staging, clean unpublished rollback, replacement/uninstall, and
+   FinalExit acknowledgement. Next add exact child Subscription authoring, dependency authoring,
+   typed migration, and only the narrow scoped context those products require. After those gates,
+   add the public heterogeneous application/root specification before connecting the real
+   scheduler, renderer, Test, native, or web adapters. Do not build a second lifecycle in those
    adapters.
    U8a must teach the
    two-mode Extension

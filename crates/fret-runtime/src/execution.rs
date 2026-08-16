@@ -132,6 +132,18 @@ impl SendDriver {
             inner: Box::pin(future),
         }
     }
+
+    /// Poll one driver after its runtime Task has already requested cancellation.
+    ///
+    /// Transactional authoring uses this only before executor submission. A conforming
+    /// owner-bound Task driver must synchronously destroy its unstarted factory and acknowledge
+    /// cancellation at this boundary, so returning `Pending` is an accounting failure rather
+    /// than an invitation to retain a local driver outside the executor.
+    pub(crate) fn acknowledge_cancelled_before_submission(mut self) -> bool {
+        let waker = std::task::Waker::noop();
+        let mut cx = Context::from_waker(waker);
+        matches!(self.inner.as_mut().poll(&mut cx), Poll::Ready(()))
+    }
 }
 
 impl Future for SendDriver {

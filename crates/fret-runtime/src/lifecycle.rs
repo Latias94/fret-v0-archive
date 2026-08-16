@@ -7246,7 +7246,7 @@ mod tests {
     use crate::extension::{
         ExtensionBuilderReplacementPolicy, ExtensionContributionKind, ExtensionFailure,
         ExtensionManifest, ExtensionRegistrar, ExtensionVersion, LocalContributionKey,
-        ScopeFactorySelector,
+        ScopeFactorySelector, scoped_task,
     };
     use crate::owner::{OwnerKind, OwnerState};
     use crate::resource::{
@@ -7256,7 +7256,7 @@ mod tests {
         Source, SourceActivation, SourceActivationError, SourceActivationReceipt, SourceCodec,
         SourceDecodeError, SourceDriverKind, SourceKindId, byte_channel,
     };
-    use crate::task::Task;
+    use crate::task::{Task, TaskCancellation};
     use crate::window_publication::InitialWindowPublicationBatchCommitOutcome;
     use crate::window_publication::{
         PreparedInitialWindowPublicationBatch, WindowPublicationPostCommit,
@@ -10005,6 +10005,61 @@ mod tests {
             LifecycleFinalExitOutcome::ExitedWithFailure { .. }
         ));
         assert_eq!(drops.get(), 1);
+    }
+
+    #[test]
+    fn final_exit_waits_for_every_scoped_task_child_acknowledgement() {
+        let factory = LocalContributionKey::from_u128(0x1a34);
+        let spawner = RetainedSpawner::default();
+        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+            FakePort::default(),
+            Arc::new(LifecycleTestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let app = bootstrap
+            .app
+            .as_mut()
+            .expect("the bootstrap retains its private Application");
+        let _ = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x1a35),
+                "final-exit scoped Task",
+            )
+            .unwrap();
+        let mut builder = Extension::builder(
+            MANAGED_EXTENSION,
+            "lifecycle-scoped-task-final-exit",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_task(factory)
+            .unwrap()
+            .bind(scoped_task::run("final-exit scoped Task", || {
+                Ok(|cancel: TaskCancellation| async move {
+                    std::future::poll_fn(|_| {
+                        cancel
+                            .is_cancelled()
+                            .then_some(())
+                            .map_or(Poll::Pending, Poll::Ready)
+                    })
+                    .await;
+                })
+            }))
+            .unwrap();
+        assert!(matches!(
+            bootstrap.install_extension(builder.finish().unwrap()),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+
+        let lifecycle = attach_bootstrap(bootstrap);
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::Pending { .. }
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
     }
 
     #[test]

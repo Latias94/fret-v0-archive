@@ -237,6 +237,15 @@ def main() -> None:
             "E0599",
             "no method named `next_deadline` found for reference `&Operation`",
         ),
+        (
+            "case-scoped-task-slot-mismatch",
+            "scoped_task_slot_mismatch",
+            (
+                FIXTURE_ROOT / "cases" / "scoped_task_slot_mismatch.rs"
+            ).resolve(),
+            "E0308",
+            "mismatched types",
+        ),
     )
     for feature, binary, source, error_code, expected in negative_cases:
         rejected = run_cargo(

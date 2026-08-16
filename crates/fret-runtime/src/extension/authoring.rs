@@ -42,6 +42,9 @@ pub(crate) enum ScopeFactorySlot {}
 /// Capability marker for one typed Resource produced for every matching scope generation.
 pub struct ScopeResourceSlot<T>(PhantomData<fn() -> T>);
 
+/// Capability marker for one runtime-managed Task created for every matching scope generation.
+pub enum ScopeTaskSlot {}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ScopeResourceAuthoringDescriptor {
     id: ResourceId,
@@ -544,6 +547,43 @@ pub mod scoped_resource {
     }
 }
 
+/// Focused constructors for per-scope managed Task factories.
+pub mod scoped_task {
+    use std::future::Future;
+
+    pub use crate::task::TaskCancellation;
+
+    /// An inert repeatable Task recipe captured by an [`Extension`](super::Extension) builder.
+    ///
+    /// Each matching scope invocation must construct a fresh `FnOnce` Task factory. Executor
+    /// admission and the exact child Task record are prepared while the scope is still private;
+    /// the runtime does not submit the driver until the complete current cohort is active or the
+    /// future scope has committed.
+    pub struct Recipe<F> {
+        pub(super) label: &'static str,
+        pub(super) factory: F,
+    }
+
+    impl<F> std::fmt::Debug for Recipe<F> {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter
+                .debug_struct("ScopedTaskRecipe")
+                .field("label", &self.label)
+                .field("factory_type", &std::any::type_name::<F>())
+                .finish_non_exhaustive()
+        }
+    }
+
+    pub fn run<F, T, Fut>(label: &'static str, factory: F) -> Recipe<F>
+    where
+        F: FnMut() -> Result<T, super::ExtensionFailure> + 'static,
+        T: FnOnce(TaskCancellation) -> Fut + Send + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        Recipe { label, factory }
+    }
+}
+
 /// Focused constructors for Application-targeted, unit-protocol root-session Handlers.
 pub mod handler {
     use crate::handler::HandlerCategory;
@@ -852,6 +892,72 @@ impl<T: 'static> DeclaredSlot<ScopeResourceSlot<T>> {
     }
 }
 
+impl DeclaredSlot<ScopeTaskSlot> {
+    /// Bind this declaration to one fresh managed Task factory per matching scope generation.
+    pub fn bind<F, T, Fut>(
+        self,
+        recipe: scoped_task::Recipe<F>,
+    ) -> Result<(), Box<RejectedActivation<scoped_task::Recipe<F>>>>
+    where
+        F: FnMut() -> Result<T, ExtensionFailure> + 'static,
+        T: FnOnce(TaskCancellation) -> Fut + Send + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        let Some(builder) = self.builder.upgrade() else {
+            return Err(Box::new(RejectedActivation::new(
+                ExtensionBuildError::BuilderDropped {
+                    extension: self.extension,
+                },
+                recipe,
+            )));
+        };
+        let mut builder = builder.borrow_mut();
+        if builder.finished {
+            return Err(Box::new(RejectedActivation::new(
+                ExtensionBuildError::BuilderFinished {
+                    extension: self.extension,
+                },
+                recipe,
+            )));
+        }
+        match builder.pending.remove(&self.local_key) {
+            Some(declaration) if declaration == self.declaration => {}
+            Some(declaration) => {
+                builder.pending.insert(self.local_key, declaration);
+                return Err(Box::new(RejectedActivation::new(
+                    ExtensionBuildError::StaleDeclaredSlot {
+                        extension: self.extension,
+                        local_key: self.local_key,
+                    },
+                    recipe,
+                )));
+            }
+            None => {
+                return Err(Box::new(RejectedActivation::new(
+                    ExtensionBuildError::StaleDeclaredSlot {
+                        extension: self.extension,
+                        local_key: self.local_key,
+                    },
+                    recipe,
+                )));
+            }
+        }
+        let ManagedCapabilityDeclaration::ScopeTask { descriptor } = self.declaration else {
+            unreachable!("a scoped Task slot carries one exact Task declaration")
+        };
+        builder
+            .steps
+            .push_back(Box::new(ManagedScopeTaskFactoryStep::<F, T, Fut> {
+                local_key: self.local_key,
+                descriptor,
+                label: recipe.label,
+                factory: Some(recipe.factory),
+                _task: PhantomData,
+            }));
+        Ok(())
+    }
+}
+
 #[allow(
     dead_code,
     reason = "U8a focused scope-factory authoring is wired after the private registry substrate"
@@ -1128,6 +1234,51 @@ impl ExtensionBuilder {
         self.scope_resource(local_key, ScopeFactorySelector::EachWindow, resource)
     }
 
+    /// Declare one managed Task for every Workspace generation.
+    pub fn each_workspace_task(
+        &mut self,
+        local_key: LocalContributionKey,
+    ) -> Result<DeclaredSlot<ScopeTaskSlot>, ExtensionBuildError> {
+        self.scope_task(local_key, ScopeFactorySelector::EachWorkspace)
+    }
+
+    /// Declare one managed Task for every Window generation.
+    pub fn each_window_task(
+        &mut self,
+        local_key: LocalContributionKey,
+    ) -> Result<DeclaredSlot<ScopeTaskSlot>, ExtensionBuildError> {
+        self.scope_task(local_key, ScopeFactorySelector::EachWindow)
+    }
+
+    fn scope_task(
+        &mut self,
+        local_key: LocalContributionKey,
+        selector: ScopeFactorySelector,
+    ) -> Result<DeclaredSlot<ScopeTaskSlot>, ExtensionBuildError> {
+        let descriptor = super::ScopeFactoryDescriptor::task(selector);
+        let registrar = self
+            .registrar
+            .as_mut()
+            .ok_or(ExtensionBuildError::BuilderFinished {
+                extension: self.extension,
+            })?;
+        registrar
+            .declare_scope_factory(local_key, descriptor.clone())
+            .map_err(|error| ExtensionBuildError::stage(self.extension, local_key, error))?;
+        let declaration = ManagedCapabilityDeclaration::ScopeTask { descriptor };
+        self.activation
+            .borrow_mut()
+            .pending
+            .insert(local_key, declaration.clone());
+        Ok(DeclaredSlot {
+            extension: self.extension,
+            local_key,
+            declaration,
+            builder: Rc::downgrade(&self.activation),
+            _kind: PhantomData,
+        })
+    }
+
     fn scope_resource<T: 'static>(
         &mut self,
         local_key: LocalContributionKey,
@@ -1326,6 +1477,9 @@ enum ManagedCapabilityDeclaration {
         descriptor: super::ScopeFactoryDescriptor,
         authoring: ScopeResourceAuthoringDescriptor,
     },
+    ScopeTask {
+        descriptor: super::ScopeFactoryDescriptor,
+    },
 }
 
 impl BuilderActivationState {
@@ -1453,6 +1607,14 @@ struct ManagedScopeResourceFactoryStep<T, F> {
     descriptor: super::ScopeFactoryDescriptor,
     resource: Resource<T>,
     factory: Option<F>,
+}
+
+struct ManagedScopeTaskFactoryStep<F, T, Fut> {
+    local_key: LocalContributionKey,
+    descriptor: super::ScopeFactoryDescriptor,
+    label: &'static str,
+    factory: Option<F>,
+    _task: PhantomData<fn() -> (T, Fut)>,
 }
 
 pub(crate) struct ManagedHandlerRecipe<C> {
@@ -1736,6 +1898,38 @@ where
             descriptor: self.descriptor.clone(),
             type_id: std::any::TypeId::of::<T>(),
         })
+    }
+}
+
+impl<F, T, Fut> ManagedActivationStep for ManagedScopeTaskFactoryStep<F, T, Fut>
+where
+    F: FnMut() -> Result<T, ExtensionFailure> + 'static,
+    T: FnOnce(TaskCancellation) -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    fn activate(
+        &mut self,
+        extension: ExtensionId,
+        revision: u64,
+        origin: CodeOrigin,
+        cx: &mut ExtensionActivationCx<'_>,
+    ) -> Result<(), ExtensionActivationError> {
+        let slot =
+            ActivationSlot::<ScopeFactorySlot>::new(extension, self.local_key, revision, origin);
+        let prepared = cx.prepare_scope_factory_slot(slot, self.descriptor.clone(), None)?;
+        let label = self.label;
+        let mut factory = self
+            .factory
+            .take()
+            .expect("a managed scoped Task factory transfers once");
+        cx.start_prepared_scope_factory_slot(
+            prepared,
+            ManagedScopeFactory::new(move |cx| {
+                let admission = cx.prepare_task(label)?;
+                let task = factory()?;
+                cx.provide_task(admission, ManagedTaskRecipe::new(task))
+            }),
+        )
     }
 }
 
@@ -2396,6 +2590,42 @@ mod tests {
         assert_eq!(fingerprint(first, false, 1), fingerprint(first, false, 2));
         assert_ne!(fingerprint(first, false, 1), fingerprint(second, false, 1));
         assert_ne!(fingerprint(first, false, 1), fingerprint(first, true, 1));
+    }
+
+    #[test]
+    fn scoped_task_selector_changes_the_graph_fingerprint_but_recipe_code_does_not() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0107);
+        let local_key = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0108);
+        let fingerprint = |window: bool, label: &'static str, captured: u64| {
+            let mut builder = Extension::builder(
+                extension,
+                "managed-scoped-task-fingerprint",
+                ExtensionVersion::new(1, 0, 0),
+            )
+            .unwrap();
+            let slot = if window {
+                builder.each_window_task(local_key).unwrap()
+            } else {
+                builder.each_workspace_task(local_key).unwrap()
+            };
+            slot.bind(scoped_task::run(label, move || {
+                let _ = captured;
+                Ok(|_cancel| std::future::ready(()))
+            }))
+            .unwrap();
+            let mut app = Application::new();
+            let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+            app.extension_graph_fingerprint()
+        };
+
+        assert_eq!(
+            fingerprint(false, "first scoped Task recipe", 1),
+            fingerprint(false, "second scoped Task recipe", 2)
+        );
+        assert_ne!(
+            fingerprint(false, "first scoped Task recipe", 1),
+            fingerprint(true, "first scoped Task recipe", 1)
+        );
     }
 
     #[test]
@@ -3999,6 +4229,665 @@ mod tests {
             Some(ExtensionRestartReason::ActivationFailed { extension })
         );
         assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn managed_scoped_task_current_cohort_stages_every_driver_before_submission() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0201);
+        let task_factory =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0202);
+        let rejecting_factory =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0203);
+        let spawner = RetainedSpawner::default();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let first = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x2010),
+                "first current scoped Task",
+            )
+            .unwrap();
+        let second = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x2020),
+                "second current scoped Task",
+            )
+            .unwrap();
+        let mut builder = Extension::builder(
+            extension,
+            "managed-current-scoped-task-staging",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_task(task_factory)
+            .unwrap()
+            .bind(scoped_task::run("current scoped Task", || {
+                Ok(|_cancel| std::future::pending::<()>())
+            }))
+            .unwrap();
+        builder
+            .scope_factory(rejecting_factory, ScopeFactorySelector::EachWorkspace)
+            .unwrap()
+            .bind(move |cx| {
+                if cx.scope_for_test() == second {
+                    Err(ExtensionFailure::new(
+                        "later-current-factory-rejected",
+                        "the complete current cohort must fail before Task submission",
+                    ))
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap();
+
+        let rejected = app
+            .install_extension(builder.finish().unwrap())
+            .unwrap_err();
+
+        assert!(matches!(
+            rejected.reason(),
+            ExtensionError::ScopeFactoryActivationFailed {
+                extension: failed,
+                local_key,
+                scope,
+                ..
+            } if *failed == extension && *local_key == rejecting_factory && *scope == second
+        ));
+        assert_eq!(spawner.driver_count(), 0);
+        assert_eq!(managed_task_counts(&app).0, 0);
+        assert_eq!(app.extension_graph_fingerprint().extension_count(), 1);
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationFailed { extension })
+        );
+        assert_eq!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .child_session_owners_for_scope(first)
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+
+    #[test]
+    fn future_scoped_task_author_rejection_is_invisible_and_exactly_retryable() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0211);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0212);
+        let key = crate::resource::ScopeKey::from_u128(0x2110);
+        let fail_next = Rc::new(Cell::new(true));
+        let fail_by_factory = Rc::clone(&fail_next);
+        let spawner = RetainedSpawner::default();
+        let mut builder = Extension::builder(
+            extension,
+            "managed-future-scoped-task-retry",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_task(factory)
+            .unwrap()
+            .bind(scoped_task::run("future scoped Task", move || {
+                if fail_by_factory.replace(false) {
+                    return Err(ExtensionFailure::new(
+                        "future-task-rejected",
+                        "the Task recipe rejected the provisional Workspace",
+                    ));
+                }
+                Ok(|cancel: TaskCancellation| async move {
+                    poll_fn(|_| {
+                        cancel
+                            .is_cancelled()
+                            .then_some(())
+                            .map_or(Poll::Pending, Poll::Ready)
+                    })
+                    .await;
+                })
+            }))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+
+        let rejected_scope = match app
+            .create_workspace_scope(key, "rejected future scoped Task")
+            .unwrap_err()
+        {
+            crate::resource::ScopeError::ExtensionFactoryRejected {
+                extension: failed,
+                local_key,
+                scope,
+                failure,
+            } => {
+                assert_eq!(failed, extension);
+                assert_eq!(local_key, factory);
+                assert_eq!(failure.code(), "future-task-rejected");
+                scope
+            }
+            other => panic!("unexpected scoped Task rejection: {other:?}"),
+        };
+        assert_eq!(spawner.driver_count(), 0);
+        assert!(matches!(
+            app.scope_kind(rejected_scope),
+            Err(crate::resource::ScopeError::Stale { scope }) if scope == rejected_scope
+        ));
+        assert_eq!(app.lifecycle_extension_owner_count(), 1);
+        assert_eq!(app.extension_restart_reason(), None);
+
+        let scope = app
+            .create_workspace_scope(key, "retried future scoped Task")
+            .unwrap();
+        assert_ne!(scope, rejected_scope);
+        assert_eq!(spawner.driver_count(), 1);
+        assert_eq!(
+            app.scope_kind(scope),
+            Ok(crate::resource::ScopeKind::Workspace)
+        );
+        assert!(
+            app.close_workspace_scope(scope, crate::resource::WorkspaceClosePolicy::CloseWindows)
+                .is_err()
+        );
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        let _ = app.poll_async_work();
+        app.close_workspace_scope(scope, crate::resource::WorkspaceClosePolicy::CloseWindows)
+            .unwrap();
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn future_scoped_task_staged_before_later_rejection_rolls_back_cleanly() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0221);
+        let task_factory =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0222);
+        let rejecting_factory =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0223);
+        let key = crate::resource::ScopeKey::from_u128(0x2210);
+        let fail_next = Rc::new(Cell::new(true));
+        let reject_once = Rc::clone(&fail_next);
+        let spawner = RetainedSpawner::default();
+        let mut builder = Extension::builder(
+            extension,
+            "managed-future-scoped-task-later-rejection",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_task(task_factory)
+            .unwrap()
+            .bind(scoped_task::run("staged future scoped Task", || {
+                Ok(|cancel: TaskCancellation| async move {
+                    poll_fn(|_| {
+                        cancel
+                            .is_cancelled()
+                            .then_some(())
+                            .map_or(Poll::Pending, Poll::Ready)
+                    })
+                    .await;
+                })
+            }))
+            .unwrap();
+        builder
+            .scope_factory(rejecting_factory, ScopeFactorySelector::EachWorkspace)
+            .unwrap()
+            .bind(move |_cx| {
+                if reject_once.replace(false) {
+                    Err(ExtensionFailure::new(
+                        "later-factory-rejected",
+                        "a later factory rejected after the scoped Task was staged",
+                    ))
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+
+        let rejected_scope = match app
+            .create_workspace_scope(key, "later rejected scoped Task")
+            .unwrap_err()
+        {
+            crate::resource::ScopeError::ExtensionFactoryRejected {
+                extension: failed,
+                local_key,
+                scope,
+                failure,
+            } => {
+                assert_eq!(failed, extension);
+                assert_eq!(local_key, rejecting_factory);
+                assert_eq!(failure.code(), "later-factory-rejected");
+                scope
+            }
+            other => panic!("unexpected later factory rejection: {other:?}"),
+        };
+        assert_eq!(spawner.driver_count(), 0);
+        assert_eq!(managed_task_counts(&app).0, 0);
+        assert!(matches!(
+            app.scope_kind(rejected_scope),
+            Err(crate::resource::ScopeError::Stale { scope }) if scope == rejected_scope
+        ));
+        assert_eq!(app.lifecycle_extension_owner_count(), 1);
+        assert_eq!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .lifecycle_shutdown_state()
+                .child_sessions,
+            0
+        );
+        assert_eq!(app.extension_restart_reason(), None);
+
+        let scope = app
+            .create_workspace_scope(key, "retried later rejected scoped Task")
+            .unwrap();
+        assert_ne!(scope, rejected_scope);
+        assert_eq!(spawner.driver_count(), 1);
+        assert!(
+            app.close_workspace_scope(scope, crate::resource::WorkspaceClosePolicy::CloseWindows)
+                .is_err()
+        );
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        let _ = app.poll_async_work();
+        app.close_workspace_scope(scope, crate::resource::WorkspaceClosePolicy::CloseWindows)
+            .unwrap();
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn future_scoped_task_driver_failure_names_the_exact_child_owner() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0213);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0214);
+        let key = crate::resource::ScopeKey::from_u128(0x2130);
+        let mut builder = Extension::builder(
+            extension,
+            "managed-future-scoped-task-driver-failure",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_task(factory)
+            .unwrap()
+            .bind(scoped_task::run("dropped future scoped Task", || {
+                Ok(|_cancel| std::future::pending::<()>())
+            }))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(DroppingSpawner),
+        );
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+
+        let error = app
+            .create_workspace_scope(key, "driver-failed future scoped Task")
+            .unwrap_err();
+        let scope = app
+            .runtime()
+            .resource_scopes
+            .borrow()
+            .open_scopes_of_kind(crate::resource::ScopeKind::Workspace)
+            .into_iter()
+            .find_map(|(candidate, scope)| (candidate == key).then_some(scope))
+            .expect("post-commit Task failure preserves the published Workspace");
+        let child = app
+            .runtime()
+            .extensions
+            .borrow()
+            .child_session_owners_for_scope(scope)
+            .unwrap()[0];
+
+        assert!(matches!(
+            error,
+            crate::resource::ScopeError::Runtime(crate::RuntimeEntryError::RestartPending {
+                reason: crate::RuntimeRestartReason::TaskDriverFailed { owner, .. }
+            }) if owner == child
+        ));
+        assert!(matches!(
+            app.restart_reason(),
+            Some(crate::RuntimeRestartReason::TaskDriverFailed { owner, .. }) if owner == child
+        ));
+        assert_eq!(
+            app.scope_kind(scope),
+            Ok(crate::resource::ScopeKind::Workspace)
+        );
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn current_scoped_task_panic_names_the_exact_child_owner() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0215);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0216);
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(InlinePollingSpawner),
+        );
+        let scope = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x2150),
+                "panicking current scoped Task",
+            )
+            .unwrap();
+        let mut builder = Extension::builder(
+            extension,
+            "managed-current-scoped-task-panic",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_task(factory)
+            .unwrap()
+            .bind(scoped_task::run("panicking current scoped Task", || {
+                Ok(|_cancel| async move {
+                    panic!("current scoped Task panicked");
+                })
+            }))
+            .unwrap();
+
+        assert!(app.install_extension(builder.finish().unwrap()).is_err());
+        let child = app
+            .runtime()
+            .extensions
+            .borrow()
+            .child_session_owners_for_scope(scope)
+            .unwrap()[0];
+
+        assert!(matches!(
+            app.restart_reason(),
+            Some(crate::RuntimeRestartReason::TaskPanicked { owner, .. }) if owner == child
+        ));
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn closing_one_scope_cancels_only_its_scoped_task() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0221);
+        let root_task = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0222);
+        let scoped_task =
+            LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0223);
+        let spawner = RetainedSpawner::default();
+        let mut builder = Extension::builder(
+            extension,
+            "managed-exact-scope-task-close",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .task(root_task)
+            .unwrap()
+            .bind(task::run("root Task", |cancel| async move {
+                poll_fn(|_| {
+                    cancel
+                        .is_cancelled()
+                        .then_some(())
+                        .map_or(Poll::Pending, Poll::Ready)
+                })
+                .await;
+            }))
+            .unwrap();
+        builder
+            .each_workspace_task(scoped_task)
+            .unwrap()
+            .bind(scoped_task::run("scoped Task", || {
+                Ok(|cancel: TaskCancellation| async move {
+                    poll_fn(|_| {
+                        cancel
+                            .is_cancelled()
+                            .then_some(())
+                            .map_or(Poll::Pending, Poll::Ready)
+                    })
+                    .await;
+                })
+            }))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+        let first = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x2210),
+                "first scoped Task",
+            )
+            .unwrap();
+        let second = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x2220),
+                "second scoped Task",
+            )
+            .unwrap();
+        assert_eq!(spawner.driver_count(), 3);
+
+        assert!(
+            app.close_workspace_scope(first, crate::resource::WorkspaceClosePolicy::CloseWindows)
+                .is_err()
+        );
+        let outcomes = spawner.poll_drivers();
+        assert_eq!(
+            outcomes.iter().filter(|outcome| outcome.is_ready()).count(),
+            1
+        );
+        let _ = app.poll_async_work();
+        app.close_workspace_scope(first, crate::resource::WorkspaceClosePolicy::CloseWindows)
+            .unwrap();
+        assert_eq!(spawner.driver_count(), 2);
+        assert_eq!(
+            app.scope_kind(second),
+            Ok(crate::resource::ScopeKind::Workspace)
+        );
+        assert_eq!(app.extension_restart_reason(), None);
+
+        assert!(
+            app.close_workspace_scope(second, crate::resource::WorkspaceClosePolicy::CloseWindows)
+                .is_err()
+        );
+        let outcomes = spawner.poll_drivers();
+        assert_eq!(
+            outcomes.iter().filter(|outcome| outcome.is_ready()).count(),
+            1
+        );
+        let _ = app.poll_async_work();
+        app.close_workspace_scope(second, crate::resource::WorkspaceClosePolicy::CloseWindows)
+            .unwrap();
+        assert_eq!(spawner.driver_count(), 1);
+        assert!(app.user_dispatch_open());
+        assert_eq!(app.extension_restart_reason(), None);
+    }
+
+    #[test]
+    fn naturally_completed_scoped_task_releases_child_retention_without_cancellation() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0231);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0232);
+        let spawner = RetainedSpawner::default();
+        let mut builder = Extension::builder(
+            extension,
+            "managed-natural-scoped-task",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_task(factory)
+            .unwrap()
+            .bind(scoped_task::run("naturally completed scoped Task", || {
+                Ok(|_cancel| std::future::ready(()))
+            }))
+            .unwrap();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+        let scope = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x2310),
+                "natural scoped Task",
+            )
+            .unwrap();
+
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        let _ = app.poll_async_work();
+        app.close_workspace_scope(scope, crate::resource::WorkspaceClosePolicy::CloseWindows)
+            .unwrap();
+
+        assert_eq!(spawner.driver_count(), 0);
+        assert_eq!(app.extension_restart_reason(), None);
+        assert!(app.user_dispatch_open());
+    }
+
+    #[test]
+    fn scoped_task_uninstall_waits_for_every_child_driver_acknowledgement() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0241);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0242);
+        let spawner = RetainedSpawner::default();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let _ = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x2410),
+                "first uninstall-scoped Task",
+            )
+            .unwrap();
+        let _ = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x2420),
+                "second uninstall-scoped Task",
+            )
+            .unwrap();
+        let mut builder = Extension::builder(
+            extension,
+            "managed-scoped-task-uninstall",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        builder
+            .each_workspace_task(factory)
+            .unwrap()
+            .bind(scoped_task::run("uninstall-scoped Task", || {
+                Ok(|cancel: TaskCancellation| async move {
+                    poll_fn(|_| {
+                        cancel
+                            .is_cancelled()
+                            .then_some(())
+                            .map_or(Poll::Pending, Poll::Ready)
+                    })
+                    .await;
+                })
+            }))
+            .unwrap();
+        let _ = app.install_extension(builder.finish().unwrap()).unwrap();
+        assert_eq!(spawner.driver_count(), 2);
+
+        let mut uninstall = app.begin_uninstall_extension(extension).unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut uninstall),
+            Poll::Pending
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(()), Poll::Ready(())]);
+        assert!(app.poll_async_work().made_progress());
+        let removed = match app.poll_extension_transaction(&mut uninstall) {
+            Poll::Ready(Ok(commit)) => commit,
+            _ => panic!("scoped Task uninstall did not complete after both acknowledgements"),
+        };
+
+        assert_eq!(removed.removed(), [extension]);
+        assert_eq!(spawner.driver_count(), 0);
+        let shutdown = app.runtime().extensions.borrow().lifecycle_shutdown_state();
+        assert_eq!(shutdown.child_sessions, 0);
+        assert_eq!(app.runtime().scope_factories.borrow().entry_count(), 0);
+        assert_eq!(app.extension_restart_reason(), None);
+        assert!(app.user_dispatch_open());
+    }
+
+    #[test]
+    fn scoped_task_replacement_retires_the_old_child_before_submitting_the_new_generation() {
+        let extension = ExtensionId::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0251);
+        let factory = LocalContributionKey::from_u128(0x0a71_30a0_0000_0000_0000_0000_0000_0252);
+        let build = |version: u16| {
+            let mut builder = Extension::builder(
+                extension,
+                "managed-scoped-task-replacement",
+                ExtensionVersion::new(1, version, 0),
+            )
+            .unwrap();
+            builder
+                .replacement_policy(ExtensionBuilderReplacementPolicy::Reset)
+                .unwrap();
+            builder
+                .each_workspace_task(factory)
+                .unwrap()
+                .bind(scoped_task::run("replaceable scoped Task", || {
+                    Ok(|cancel: TaskCancellation| async move {
+                        poll_fn(|_| {
+                            cancel
+                                .is_cancelled()
+                                .then_some(())
+                                .map_or(Poll::Pending, Poll::Ready)
+                        })
+                        .await;
+                    })
+                }))
+                .unwrap();
+            builder.finish().unwrap()
+        };
+        let spawner = RetainedSpawner::default();
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher),
+            Arc::new(spawner.clone()),
+        );
+        let scope = app
+            .create_workspace_scope(
+                crate::resource::ScopeKey::from_u128(0x2510),
+                "replaceable scoped Task",
+            )
+            .unwrap();
+        let _ = app.install_extension(build(0)).unwrap();
+        let old_child = app
+            .runtime()
+            .extensions
+            .borrow()
+            .child_session_owners_for_scope(scope)
+            .unwrap()[0];
+        assert_eq!(spawner.driver_count(), 1);
+
+        let mut replacement = app.begin_replace_extension(build(1)).unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut replacement),
+            Poll::Pending
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert!(app.poll_async_work().made_progress());
+        let change = match app.poll_extension_transaction(&mut replacement) {
+            Poll::Ready(Ok(change)) => change,
+            _ => {
+                panic!("scoped Task replacement did not continue after old-driver acknowledgement")
+            }
+        };
+        let new_child = app
+            .runtime()
+            .extensions
+            .borrow()
+            .child_session_owners_for_scope(scope)
+            .unwrap()[0];
+
+        assert_eq!(change.replaced(), [extension]);
+        assert_ne!(new_child, old_child);
+        assert!(matches!(
+            app.owner_state(old_child),
+            Err(crate::owner::OwnerError::Stale { owner }) if owner == old_child
+        ));
+        assert_eq!(spawner.driver_count(), 1);
+        assert_eq!(app.extension_restart_reason(), None);
+        assert!(app.user_dispatch_open());
     }
 
     #[test]

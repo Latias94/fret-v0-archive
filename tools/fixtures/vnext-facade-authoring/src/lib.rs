@@ -2,13 +2,13 @@ use fret::authoring::{
     ActionFailure, ActivateOutcome, AuthoringError, EitherElement, ElementKey, Fragment,
     ParentElement,
 };
-use fret::sources::{ByteChannelSender, byte_channel};
 use fret::extension::{
     Controller, ExtensionId, InstallOutcome, LocalContributionKey, Operation, OperationKind,
     PollOutcome, RecoveryRequired, RejectedChange, ReplaceOutcome, ReplacementPolicy,
-    UninstallOutcome, Version, handler, point, scoped_resource, subscription, task,
+    UninstallOutcome, Version, handler, point, scoped_resource, scoped_task, subscription, task,
 };
 use fret::resource::{ResourceId, ResourceScopes};
+use fret::sources::{ByteChannelSender, byte_channel};
 use fret::{
     ComponentCx, Entity, Extension, ExtensionPoint, IntoElement, RenderOnce, Resource,
     Subscription, Task, UpdateCx, View, ViewCx,
@@ -137,6 +137,10 @@ const FIXTURE_WORKSPACE_RESOURCE_KEY: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_000a);
 const FIXTURE_WINDOW_RESOURCE_KEY: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_000b);
+const FIXTURE_WORKSPACE_TASK: LocalContributionKey =
+    LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_000e);
+const FIXTURE_WINDOW_TASK: LocalContributionKey =
+    LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_000f);
 const FIXTURE_POINT_OWNER: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0007);
 const FIXTURE_POINT_ENTRY: LocalContributionKey =
@@ -192,6 +196,20 @@ pub fn managed_extension_definition(
         .expect("the facade fixture declares one fresh Resource per Window")
         .bind(scoped_resource::provide(|| Ok(0)))
         .expect("the Window Resource recipe belongs to its declared slot");
+    builder
+        .each_workspace_task(FIXTURE_WORKSPACE_TASK)
+        .expect("the facade fixture declares one runtime-owned Task per Workspace")
+        .bind(scoped_task::run("facade Workspace Task", || {
+            Ok(|_cancellation| async move {})
+        }))
+        .expect("the Workspace Task recipe belongs to its declared slot");
+    builder
+        .each_window_task(FIXTURE_WINDOW_TASK)
+        .expect("the facade fixture declares one runtime-owned Task per Window")
+        .bind(scoped_task::run("facade Window Task", || {
+            Ok(|_cancellation| async move {})
+        }))
+        .expect("the Window Task recipe belongs to its declared slot");
     builder
         .extension_point(FIXTURE_POINT_OWNER, FIXTURE_POINT)
         .expect("the facade fixture declares one typed ExtensionPoint");

@@ -69,7 +69,7 @@ mod entity_allocation_tests;
 mod entity_subscription;
 pub(crate) use entity_subscription::PreparedExtensionSubscription;
 mod entity_task;
-pub(crate) use entity_task::PreparedExtensionTask;
+pub(crate) use entity_task::{PreparedExtensionTask, PreparedManagedTask};
 mod legacy_element_state;
 mod legacy_global_id;
 mod ui_services;
@@ -3875,7 +3875,7 @@ impl RuntimeInner {
     fn prepare_task_record_drop(&self, record: &crate::task::TaskRecord) {
         self.extensions
             .borrow_mut()
-            .release_task_capability(record.id);
+            .release_task_capability(record.id, record.origin);
         if record.unexpected_extension_session_exit() {
             self.request_restart(RuntimeRestartReason::TaskDriverFailed {
                 owner: record.origin.owner(),
