@@ -307,7 +307,7 @@ fn validate_handler_scope(
 ) -> Result<(), EntityError> {
     if app.scope_kind(scope.scope) != Ok(ScopeKind::Window)
         || app.ensure_scope_open(scope.scope).is_err()
-        || app.validate_origin_for_activation(scope.origin).is_err()
+        || app.validate_origin(scope.origin).is_err()
     {
         Err(EntityError::InvalidInvocationScope)
     } else {
@@ -426,7 +426,7 @@ fn validate_handler_resource_scope(
         .into());
     }
     app.ensure_scope_open(scope.scope)?;
-    app.validate_origin_for_activation(scope.origin)?;
+    app.validate_origin(scope.origin)?;
     Ok(())
 }
 
@@ -485,7 +485,6 @@ mod tests {
     use std::cell::Cell;
 
     use crate::handler::{HandlerCategory, HandlerProtocolId};
-    use crate::owner::OwnerKind;
     use crate::resource::ScopeKey;
 
     use super::*;
@@ -516,10 +515,7 @@ mod tests {
     #[test]
     fn handler_scope_preserves_the_executing_extension_lifetime_domain() {
         let mut app = Application::new();
-        let root = app.owner();
-        let extension = app
-            .create_owner_internal(OwnerKind::Extension, Some(root))
-            .unwrap();
+        let extension = app.create_active_extension_root_for_test();
         let extension_origin = app.owner_origin(extension).unwrap();
         let window = app
             .create_window_scope(ScopeKey::from_u128(0x3410_0002), "window", None)

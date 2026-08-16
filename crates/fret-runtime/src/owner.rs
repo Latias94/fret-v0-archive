@@ -230,6 +230,14 @@ impl OwnerArena {
             .map(|record| CodeOrigin::new(owner, record.epoch))
     }
 
+    pub(crate) fn parent(&self, owner: OwnerId) -> Result<Option<OwnerId>, OwnerError> {
+        self.record(owner).map(|record| {
+            record
+                .parent
+                .map(|parent| OwnerId::new(self.runtime, parent))
+        })
+    }
+
     pub(crate) fn nearest_extension_ancestor(
         &self,
         owner: OwnerId,

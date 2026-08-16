@@ -3039,6 +3039,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             | ExtensionError::OwnerMappingMissing { .. }
             | ExtensionError::StaleActivation { .. }
             | ExtensionError::ActivationDeadlineExceeded { .. }
+            | ExtensionError::ChildActivationIncomplete { .. }
             | ExtensionError::CapabilityAlreadyActivated { .. }
             | ExtensionError::CapabilityNotReserved { .. }
             | ExtensionError::LifecycleShutdownInvariant

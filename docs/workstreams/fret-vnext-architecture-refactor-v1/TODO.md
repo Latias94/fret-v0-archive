@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-15
+Last updated: 2026-08-16
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -207,9 +207,10 @@ select `Reject` or destructive `Reset`, with `Reject` as the default. Typed `Mig
 remains low-level until exact codec and route declarations exist. Runtime-owned fail-closed custody
 also prevents an unexpected install/replace preflight panic or uncertain cleanup from exposing or
 dropping uncounted author values after transfer. Authenticated deadline/shutdown teardown removes
-every carrier before destroying the settled code-free Extension shells. This is not yet a complete
-third-party product path: dependency authoring, exact child sessions and
-`EachWorkspace`/`EachWindow` factories, and Test/native/web startup adapters remain open.
+every carrier before destroying the settled code-free Extension shells. The exact child-session
+kernel is landed, but this is not yet a complete third-party product path: dependency authoring,
+persistent `EachWorkspace`/`EachWindow` factories, child managed-work authoring, future-scope and
+scope-close integration, and Test/native/web startup adapters remain open.
 
 View and View-nested Component authoring now observe typed ExtensionPoints through the exact
 placement scope. Resolution is Window -> attached Workspace -> App; known-empty visibility is a
@@ -295,8 +296,9 @@ This remains fake-port lifecycle evidence, not the public startup product. The a
 startup transaction now consumes this owner, and one sealed recursive static family drives an
 arbitrary finite set of concrete root types through that same transaction. The public heterogeneous
 application spec and its U15a tuple/arity spelling, controller acquisition from that final spec,
-Extension-owned startup roots, exact child sessions/factories, renderer release
-acknowledgement, host scheduler integration, and Test/native/web adapters remain open.
+Extension-owned startup roots, persistent child-session factory authoring and future-scope
+integration, renderer release acknowledgement, host scheduler integration, and Test/native/web
+adapters remain open.
 
 The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
 without looping the already-committing single-Window lifecycle API or borrowing Extension
@@ -550,13 +552,20 @@ sealing, across reconstruction, candidate construction, admission, publication, 
 and the final kernel-ready reaper. Attachment ABA fails closed without reattachment. Active IME
 preedit is now an explicit restart-only blocker before an exact retirement target can be consumed;
 this does not claim host-mediated text-state transfer.
-U8a still owns the remainder of the third-party Extension product path: dependency authoring, exact
-child sessions/factories, and per-scope factory authoring. The focused builder, provider-local
-keys, explicit replacement policy, runtime-private activation slots, managed root
-Handler/Task/Subscription sessions, lifecycle-owned install/replace/uninstall path, and focused
-facade controller are landed. Controller acquisition still belongs to the final heterogeneous
-application/root specification and Test/native/web adapters rather than a temporary public
-constructor.
+U8a now also has the exact child-session kernel. Every child identity is the exact
+`(ExtensionId, LocalContributionKey, ScopeId)` tuple; only the runtime can create its direct
+Extension-root descendant owner after validating the live scope kind and generation. Root
+activation remains pending until the complete runtime-declared cohort is active. The persistent
+factory registry still owns authoritative enumeration of every current matching scope. Extension departure
+claims children in deterministic factory/local-scope order, retires their owner subtree before
+consuming the move-only close claims, and removes every reverse index before graph commit; FinalExit
+may recover only the exact previously claimed Closing generation. Lifecycle terminal proof counts
+all child-session maps. This kernel is not yet ordinary-author reachable. Persistent code-free
+factory descriptors and counted factories, `EachWorkspace`/`EachWindow` builder authoring, exact
+child managed work and scoped context, future-scope activation/rollback, scope-close integration,
+dependency authoring, and typed migration authoring remain open. Controller acquisition still
+belongs to the final heterogeneous application/root specification and Test/native/web adapters
+rather than a temporary public constructor.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root-only handlers use explicit runtime-root
@@ -671,8 +680,10 @@ into the U14a/U14b owners.
    policy, atomic multi-Window UI/source startup with homogeneous and sealed recursive static root
    families,
    and the focused borrowed Extension controller with exact move-only pending identities are now
-   landed. Typed migration authoring remains open. Next add exact child-session/observation paths
-   and the public heterogeneous application/root specification before
+   landed. The exact child-session ownership, activation-barrier, and departure kernel is now
+   landed. Next attach it to persistent code-free factory descriptors, counted
+   `EachWorkspace`/`EachWindow` factories, exact child managed work, future-scope rollback, and
+   scope-close coordination, then add the public heterogeneous application/root specification before
    connecting the real scheduler, renderer, Test, native, or web adapters. Do not build a second
    lifecycle in those adapters.
    U8a must teach the

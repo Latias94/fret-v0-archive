@@ -639,7 +639,7 @@ impl Application {
         update: impl FnOnce(&mut T, &mut UpdateCx<'_, T>) -> R,
     ) -> Result<R, EntityError> {
         if let Some(execution_origin) = execution_origin {
-            self.validate_origin_for_activation(execution_origin)?;
+            self.validate_origin(execution_origin)?;
         }
         let runtime = Rc::clone(self.runtime());
         let (mut value, origin, _revision, active) = runtime.take_entity::<T>(entity, label)?;

@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-15
+Last updated: 2026-08-16
 
 The authoritative unit contract is the vNext plan. This file is only a compact phase view; current
 work belongs in `TODO.md` and observed results belong in `EVIDENCE_AND_GATES.md`.
@@ -48,9 +48,14 @@ projects synchronous install plus exact move-only replace/uninstall operations w
 host type, raw lifecycle, deadline, transaction, or recovery reason. Placement-scoped typed
 ExtensionPoint observation now resolves Window -> attached Workspace -> App, retains exact provider
 leases through synchronous lowering, records code-free ordered dependency stamps, and invalidates
-current heads on exact graph or attachment drift. Heterogeneous application/root specifications and
-controller acquisition from them, typed migration authoring, exact child sessions/factories,
-renderer/host integration, and Test/native/web adapters remain open. The
+current heads on exact graph or attachment drift. The exact child-session kernel now binds each
+provider-local factory and exact scope generation to a runtime-created descendant owner, holds root
+activation behind the complete runtime-declared cohort, closes children in deterministic order before
+graph commit, and includes every reverse index in terminal proof. It is not yet ordinary-author
+reachable. Heterogeneous application/root specifications and controller acquisition from them,
+typed migration authoring, persistent factory descriptors/registry, `EachWorkspace`/`EachWindow`
+authoring, future-scope/scope-close integration, renderer/host integration, and Test/native/web
+adapters remain open. The
 activation path canonicalizes receiving-control and returned requests against the exact target,
 routes pointer and accessibility focus requests through the same active focus-layer policy,
 binds runtime recovery to the actual Entity/Resource/Task/Subscription operation and admitted

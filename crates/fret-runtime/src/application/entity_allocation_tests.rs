@@ -5,7 +5,7 @@ use std::rc::Rc;
 use super::Application;
 use crate::entity::{Entity, EntityError, EntityReclaim};
 use crate::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
-use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind};
+use crate::owner::{CodeOrigin, OwnerError, OwnerId};
 
 struct DropProbe(Rc<Cell<usize>>);
 
@@ -18,8 +18,11 @@ impl Drop for DropProbe {
 struct RejectedValue(Rc<()>);
 
 fn create_extension_domain(app: &mut Application, parent: OwnerId) -> OwnerId {
-    app.create_owner_internal(OwnerKind::Extension, Some(parent))
-        .unwrap()
+    if parent == app.owner() {
+        app.create_active_extension_root_for_test()
+    } else {
+        app.create_active_extension_child_for_test(parent)
+    }
 }
 
 fn create_entity_in_domain<T: 'static>(

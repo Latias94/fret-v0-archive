@@ -617,8 +617,12 @@ pub struct LifecycleRuntimeShutdownState {
     pub(crate) extension_topology_entries: usize,
     pub(crate) extension_owner_mappings: usize,
     pub(crate) extension_capability_sets: usize,
-    pub(crate) extension_sessions: usize,
-    pub(crate) extension_reverse_owner_mappings: usize,
+    pub(crate) extension_root_sessions: usize,
+    pub(crate) extension_child_sessions: usize,
+    pub(crate) extension_root_reverse_owner_mappings: usize,
+    pub(crate) extension_child_reverse_owner_mappings: usize,
+    pub(crate) extension_child_scope_mappings: usize,
+    pub(crate) extension_child_extension_mappings: usize,
     pub(crate) extension_transactions: usize,
     pub(crate) extension_owners: usize,
     pub(crate) departing_extension_owners: usize,
@@ -645,8 +649,12 @@ impl LifecycleRuntimeShutdownState {
             && self.extension_topology_entries == 0
             && self.extension_owner_mappings == 0
             && self.extension_capability_sets == 0
-            && self.extension_sessions == 0
-            && self.extension_reverse_owner_mappings == 0
+            && self.extension_root_sessions == 0
+            && self.extension_child_sessions == 0
+            && self.extension_root_reverse_owner_mappings == 0
+            && self.extension_child_reverse_owner_mappings == 0
+            && self.extension_child_scope_mappings == 0
+            && self.extension_child_extension_mappings == 0
             && self.extension_transactions == 0
             && self.extension_owners == 0
             && self.departing_extension_owners == 0
@@ -934,10 +942,11 @@ impl Application {
 
     pub(crate) fn validate_origin(&self, origin: CodeOrigin) -> Result<(), OwnerError> {
         self.validate_origin_for_activation(origin)?;
+        let kind = self.owner_kind(origin.owner())?;
         self.inner
             .extensions
             .borrow()
-            .validate_session_admission(origin.owner())
+            .validate_session_admission(origin.owner(), kind)
     }
 
     pub(crate) fn validate_origin_for_activation(
@@ -948,6 +957,32 @@ impl Application {
             .owners
             .borrow()
             .validate_user_origin(origin, self.code_epoch())
+    }
+
+    pub(crate) fn validate_unbound_opening_extension_origin(
+        &self,
+        origin: CodeOrigin,
+    ) -> Result<(), OwnerError> {
+        let owner = origin.owner();
+        {
+            let owners = self.inner.owners.borrow();
+            owners.validate_user_origin(origin, self.code_epoch())?;
+            if owners.kind(owner)? != OwnerKind::Extension
+                || owners.parent(owner)? != Some(self.owner())
+            {
+                return Err(OwnerError::Poisoned { owner });
+            }
+        }
+        if self
+            .inner
+            .extensions
+            .borrow()
+            .extension_for_owner(owner)
+            .is_some()
+        {
+            return Err(OwnerError::Poisoned { owner });
+        }
+        Ok(())
     }
 
     pub(crate) fn begin_extension_close_guard(
@@ -1007,6 +1042,14 @@ impl Application {
 
     pub fn owner_state(&self, owner: OwnerId) -> Result<OwnerState, OwnerError> {
         self.inner.owners.borrow().state(owner)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn owner_parent_for_test(
+        &self,
+        owner: OwnerId,
+    ) -> Result<Option<OwnerId>, OwnerError> {
+        self.inner.owners.borrow().parent(owner)
     }
 
     pub(crate) fn begin_owner_close_internal(&mut self, owner: OwnerId) -> Result<(), OwnerError> {
@@ -1582,8 +1625,12 @@ impl Application {
             extension_topology_entries: extension_ledger.topology_entries,
             extension_owner_mappings: extension_ledger.owner_mappings,
             extension_capability_sets: extension_ledger.activated_capability_sets,
-            extension_sessions: extension_ledger.sessions,
-            extension_reverse_owner_mappings: extension_ledger.reverse_owner_mappings,
+            extension_root_sessions: extension_ledger.root_sessions,
+            extension_child_sessions: extension_ledger.child_sessions,
+            extension_root_reverse_owner_mappings: extension_ledger.root_reverse_owner_mappings,
+            extension_child_reverse_owner_mappings: extension_ledger.child_reverse_owner_mappings,
+            extension_child_scope_mappings: extension_ledger.child_scope_mappings,
+            extension_child_extension_mappings: extension_ledger.child_extension_mappings,
             extension_transactions: extension_transactions.len(),
             extension_owners: owners.count_kind(OwnerKind::Extension),
             departing_extension_owners,
@@ -1661,7 +1708,13 @@ impl Application {
         target_origin: CodeOrigin,
         execution_origin: CodeOrigin,
     ) -> Result<OwnerId, EntityError> {
-        let (target_domain, execution_domain, lifetime_domain) = {
+        let (
+            target_domain,
+            target_domain_kind,
+            execution_domain,
+            execution_domain_kind,
+            lifetime_domain,
+        ) = {
             let owners = self.inner.owners.borrow();
             owners.validate_user_origin(target_origin, self.code_epoch())?;
             owners.validate_user_origin(execution_origin, self.code_epoch())?;
@@ -1670,17 +1723,25 @@ impl Application {
             }
             let target_domain = owners.lifetime_domain(target_origin.owner())?;
             let execution_domain = owners.lifetime_domain(execution_origin.owner())?;
+            let target_domain_kind = owners.kind(target_domain)?;
+            let execution_domain_kind = owners.kind(execution_domain)?;
             let lifetime_domain = owners
                 .most_restrictive_comparable_lifetime_domain(
                     target_origin.owner(),
                     execution_origin.owner(),
                 )?
                 .ok_or(EntityError::IncomparableLifetimeDomains)?;
-            (target_domain, execution_domain, lifetime_domain)
+            (
+                target_domain,
+                target_domain_kind,
+                execution_domain,
+                execution_domain_kind,
+                lifetime_domain,
+            )
         };
         let extensions = self.inner.extensions.borrow();
-        extensions.validate_session_admission(target_domain)?;
-        extensions.validate_session_admission(execution_domain)?;
+        extensions.validate_session_admission(target_domain, target_domain_kind)?;
+        extensions.validate_session_admission(execution_domain, execution_domain_kind)?;
         Ok(lifetime_domain)
     }
 
@@ -4267,18 +4328,23 @@ impl RuntimeInner {
     }
 
     fn validate_handler_origin(&self, handler: HandlerId) -> Result<(), HandlerError> {
-        self.owners
-            .borrow()
-            .validate_user_origin(handler.origin(), self.epoch.get())
-            .map_err(|error| match error {
-                OwnerError::Stale { .. } | OwnerError::EpochMismatch { .. } => {
-                    HandlerError::Stale { handler }
-                }
-                error => HandlerError::Owner(error),
-            })?;
+        let kind = {
+            let owners = self.owners.borrow();
+            owners
+                .validate_user_origin(handler.origin(), self.epoch.get())
+                .map_err(|error| match error {
+                    OwnerError::Stale { .. } | OwnerError::EpochMismatch { .. } => {
+                        HandlerError::Stale { handler }
+                    }
+                    error => HandlerError::Owner(error),
+                })?;
+            owners
+                .kind(handler.origin().owner())
+                .map_err(HandlerError::Owner)?
+        };
         self.extensions
             .borrow()
-            .validate_session_admission(handler.origin().owner())
+            .validate_session_admission(handler.origin().owner(), kind)
             .map_err(HandlerError::Owner)
     }
 
@@ -6650,7 +6716,7 @@ mod entity_task_completion_tests {
         FutureSpawnRejectReason, FutureSpawnRejected, FutureSpawner, LocalDriver,
         LocalDriverPermit, Runnable, SendDriver, SendDriverPermit,
     };
-    use crate::owner::{OwnerId, OwnerKind};
+    use crate::owner::OwnerId;
     use crate::task::{TASK_COMPLETION_BATCH_LIMIT, Task, TaskError, TaskStatus};
 
     #[derive(Default)]
@@ -6778,8 +6844,8 @@ mod entity_task_completion_tests {
     }
 
     fn create_extension_domain(app: &mut Application, parent: OwnerId) -> OwnerId {
-        app.create_owner_internal(OwnerKind::Extension, Some(parent))
-            .unwrap()
+        assert_eq!(parent, app.owner());
+        app.create_active_extension_root_for_test()
     }
 
     #[test]

@@ -343,6 +343,21 @@ impl ScopeArena {
         self.open_record(scope).map(|_| ())
     }
 
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "U8a per-scope factory activation validates exact scopes"
+        )
+    )]
+    pub(crate) fn validate_child_session_scope(
+        &self,
+        scope: ScopeId,
+        expected: ScopeKind,
+    ) -> Result<(), ScopeError> {
+        self.open_scope_of_kind(scope, expected).map(|_| ())
+    }
+
     pub(crate) fn key(&self, scope: ScopeId) -> Result<ScopeKey, ScopeError> {
         self.committed_record(scope).map(|record| record.key)
     }

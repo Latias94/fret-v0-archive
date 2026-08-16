@@ -610,9 +610,6 @@ impl RuntimeInner {
         self.validate_origin(entry.origin)
             .map_err(|_| unavailable())?;
         let ledger = self.extensions.borrow();
-        ledger
-            .validate_session_admission(entry.origin.owner())
-            .map_err(|_| unavailable())?;
         ledger.live.snapshot.validate_retained_point_entry(
             entry,
             scope_kind,

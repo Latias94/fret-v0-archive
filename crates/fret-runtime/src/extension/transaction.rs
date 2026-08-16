@@ -38,7 +38,10 @@ use crate::window_publication::{
     WindowUiProductDeparture,
 };
 
-use super::ledger::{ExtensionRecord, ExtensionSnapshot, LiveExtensionState};
+use super::ledger::{
+    ExtensionChildSessionCloseAdmission, ExtensionChildSessionCloseClaim, ExtensionRecord,
+    ExtensionSnapshot, LiveExtensionState,
+};
 use super::registrar::{StagedContribution, StagedResource};
 use super::{
     Cascade, ContributionMode, Extension, ExtensionCommit, ExtensionConflictIdentity,
@@ -631,6 +634,7 @@ struct RuntimeExtensionTransaction {
     prepared: Option<PreparedExtensionTransaction>,
     opening_owners: Vec<(ExtensionId, OwnerId)>,
     opening_origins: BTreeMap<ExtensionId, CodeOrigin>,
+    departing_child_sessions: Vec<ExtensionChildSessionCloseClaim>,
     resource_migration: Option<SealedResourceMigration>,
     window_ui_epoch: ExtensionWindowUiEpochState,
     pending_commit: Option<PendingExtensionCommit>,
@@ -2287,7 +2291,26 @@ impl Application {
     fn begin_departing_extension_owners(
         &mut self,
         departing: &[ExtensionId],
+        child_sessions: &mut Vec<ExtensionChildSessionCloseClaim>,
     ) -> Result<(), Box<(ExtensionRestartReason, ExtensionError)>> {
+        if child_sessions.is_empty() {
+            let claimed = self.claim_extension_child_sessions_for_extensions(
+                departing,
+                ExtensionChildSessionCloseAdmission::Fresh,
+            );
+            match claimed {
+                Ok(claimed) => *child_sessions = claimed,
+                Err(_) => {
+                    let reason = ExtensionRestartReason::ChildSessionTeardownIncomplete {
+                        extensions: departing.to_vec(),
+                    };
+                    return Err(Box::new((
+                        reason.clone(),
+                        ExtensionError::RestartRequired { reason },
+                    )));
+                }
+            }
+        }
         for extension in departing.iter().copied() {
             let owner_result = { self.runtime().extensions.borrow().owner(extension) };
             let owner = match owner_result {
@@ -2317,7 +2340,26 @@ impl Application {
     fn begin_final_exit_departing_extension_owners(
         &mut self,
         departing: &[ExtensionId],
+        child_sessions: &mut Vec<ExtensionChildSessionCloseClaim>,
     ) -> Result<(), Box<(ExtensionRestartReason, ExtensionError)>> {
+        if child_sessions.is_empty() {
+            let claimed = self.claim_extension_child_sessions_for_extensions(
+                departing,
+                ExtensionChildSessionCloseAdmission::FinalExitRecovery,
+            );
+            match claimed {
+                Ok(claimed) => *child_sessions = claimed,
+                Err(_) => {
+                    let reason = ExtensionRestartReason::ChildSessionTeardownIncomplete {
+                        extensions: departing.to_vec(),
+                    };
+                    return Err(Box::new((
+                        reason.clone(),
+                        ExtensionError::RestartRequired { reason },
+                    )));
+                }
+            }
+        }
         for extension in departing.iter().copied() {
             let owner_result = { self.runtime().extensions.borrow().owner(extension) };
             let owner = match owner_result {
@@ -2370,7 +2412,7 @@ impl Application {
                     .map_err(ExtensionError::Owner)?;
                 opening_owners.push((extension, owner));
                 let origin = self.owner_origin(owner).map_err(ExtensionError::Owner)?;
-                self.validate_origin(origin)
+                self.validate_unbound_opening_extension_origin(origin)
                     .map_err(ExtensionError::Owner)?;
                 let Some(owner_slot) = prepared.owners.get_mut(&extension) else {
                     return Err(ExtensionError::Owner(OwnerError::Stale { owner }));
@@ -2490,16 +2532,21 @@ impl Application {
         } else {
             None
         };
+        let mut departing_child_sessions = Vec::new();
         let window_ui_epoch = match prepared.window_ui_retirement.take() {
             Some(plan) => ExtensionWindowUiEpochState::RetirementRequestAvailable(plan),
             None => {
                 let departing = match admission {
-                    ExtensionTransactionAdmission::Ordinary => {
-                        self.begin_departing_extension_owners(&prepared.departing)
-                    }
-                    ExtensionTransactionAdmission::FinalExit => {
-                        self.begin_final_exit_departing_extension_owners(&prepared.departing)
-                    }
+                    ExtensionTransactionAdmission::Ordinary => self
+                        .begin_departing_extension_owners(
+                            &prepared.departing,
+                            &mut departing_child_sessions,
+                        ),
+                    ExtensionTransactionAdmission::FinalExit => self
+                        .begin_final_exit_departing_extension_owners(
+                            &prepared.departing,
+                            &mut departing_child_sessions,
+                        ),
                 };
                 if let Err(error) = departing {
                     let (reason, error) = *error;
@@ -2544,6 +2591,7 @@ impl Application {
             prepared: Some(prepared),
             opening_owners,
             opening_origins,
+            departing_child_sessions,
             resource_migration,
             window_ui_epoch,
             pending_commit: None,
@@ -2695,7 +2743,10 @@ impl Application {
             transaction.window_ui_epoch,
             ExtensionWindowUiEpochState::RetirementProofAccepted(_)
         ) {
-            if let Err(error) = self.begin_departing_extension_owners(&departing) {
+            if let Err(error) = self.begin_departing_extension_owners(
+                &departing,
+                &mut transaction.departing_child_sessions,
+            ) {
                 let (reason, error) = *error;
                 return Poll::Ready(Err(self.fail_extension_transaction(
                     transaction,
@@ -2826,6 +2877,55 @@ impl Application {
                     )));
                 }
             }
+            let mut child_index = 0;
+            while child_index < transaction.departing_child_sessions.len() {
+                if transaction.departing_child_sessions[child_index].extension() != extension {
+                    child_index += 1;
+                    continue;
+                }
+                let claim = transaction.departing_child_sessions.remove(child_index);
+                if self.finish_extension_child_session_close(claim).is_err() {
+                    let reason = ExtensionRestartReason::ChildSessionTeardownIncomplete {
+                        extensions: vec![extension],
+                    };
+                    return Poll::Ready(Err(self.fail_extension_transaction(
+                        transaction,
+                        reason.clone(),
+                        ExtensionError::RestartRequired { reason },
+                    )));
+                }
+            }
+        }
+
+        if !transaction.departing_child_sessions.is_empty() {
+            let reason = ExtensionRestartReason::ChildSessionTeardownIncomplete {
+                extensions: departing.clone(),
+            };
+            return Poll::Ready(Err(self.fail_extension_transaction(
+                transaction,
+                reason.clone(),
+                ExtensionError::RestartRequired { reason },
+            )));
+        }
+        let child_index_valid = {
+            let prepared = transaction
+                .prepared
+                .as_ref()
+                .expect("an active Extension transaction retains its preparation");
+            self.runtime()
+                .extensions
+                .borrow()
+                .child_sessions_match_owner_index(&prepared.owners)
+        };
+        if !child_index_valid {
+            let reason = ExtensionRestartReason::ChildSessionTeardownIncomplete {
+                extensions: departing.clone(),
+            };
+            return Poll::Ready(Err(self.fail_extension_transaction(
+                transaction,
+                reason.clone(),
+                ExtensionError::RestartRequired { reason },
+            )));
         }
 
         if let Some(migration) = transaction.resource_migration.take() {
@@ -4602,10 +4702,46 @@ mod tests {
             app.runtime()
                 .extensions
                 .borrow()
-                .validate_session_admission(owner)
+                .validate_session_admission(owner, OwnerKind::Extension)
                 .is_ok()
         );
         assert_eq!(app.next_quiescence_deadline(), None);
+    }
+
+    #[test]
+    fn uninstall_retires_child_session_owners_and_indexes_before_graph_commit() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let root = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let child = app.create_active_extension_child_for_test(root);
+        let before = app.runtime().extensions.borrow().lifecycle_shutdown_state();
+        assert_eq!(before.child_sessions, 1);
+        assert_eq!(before.child_reverse_owner_mappings, 1);
+        assert_eq!(before.child_scope_mappings, 1);
+        assert_eq!(before.child_extension_mappings, 1);
+
+        let mut transaction = app.begin_uninstall_extension(EXTENSION).unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Ok(_))
+        ));
+
+        assert!(matches!(
+            app.owner_state(child),
+            Err(OwnerError::Stale { owner }) if owner == child
+        ));
+        assert!(matches!(
+            app.owner_state(root),
+            Err(OwnerError::Stale { owner }) if owner == root
+        ));
+        let after = app.runtime().extensions.borrow().lifecycle_shutdown_state();
+        assert_eq!(after.graph_extensions, 0);
+        assert_eq!(after.root_sessions, 0);
+        assert_eq!(after.child_sessions, 0);
+        assert_eq!(after.root_reverse_owner_mappings, 0);
+        assert_eq!(after.child_reverse_owner_mappings, 0);
+        assert_eq!(after.child_scope_mappings, 0);
+        assert_eq!(after.child_extension_mappings, 0);
     }
 
     #[test]
@@ -4937,6 +5073,7 @@ mod tests {
             prepared: None,
             opening_owners: vec![(extension, owner)],
             opening_origins: BTreeMap::from([(extension, origin)]),
+            departing_child_sessions: Vec::new(),
             resource_migration: None,
             window_ui_epoch: ExtensionWindowUiEpochState::Complete,
             pending_commit: Some(PendingExtensionCommit {
@@ -5052,6 +5189,7 @@ mod tests {
             prepared: None,
             opening_owners,
             opening_origins: opening_origins.clone(),
+            departing_child_sessions: Vec::new(),
             resource_migration: None,
             window_ui_epoch: ExtensionWindowUiEpochState::Complete,
             pending_commit: Some(PendingExtensionCommit {

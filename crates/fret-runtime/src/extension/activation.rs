@@ -15,6 +15,9 @@ use crate::subscription::source::Source;
 use crate::subscription::{Subscription, SubscriptionError, SubscriptionId};
 use crate::task::{Task, TaskError, TaskId, TaskTicket, dispose_panic_payload};
 
+use super::ledger::{
+    CurrentExtensionChildSessionRequest, ExtensionChildSessionError, OpeningExtensionChildSession,
+};
 use super::{
     ActivationSlot, ExtensionContributionKind, ExtensionError, ExtensionFailure, ExtensionId,
     ExtensionSessionCx, HandlerSlot, LocalContributionKey, ManagedHandlerRecipe,
@@ -83,6 +86,39 @@ pub struct ExtensionActivationCx<'a> {
     registered: Vec<ActivatedRuntimeCapability>,
 }
 
+pub(super) struct CurrentExtensionChildSessionAdmission {
+    extension: ExtensionId,
+    origin: CodeOrigin,
+    revision: u64,
+}
+
+impl CurrentExtensionChildSessionAdmission {
+    pub(super) const fn extension(&self) -> ExtensionId {
+        self.extension
+    }
+
+    pub(super) const fn origin(&self) -> CodeOrigin {
+        self.origin
+    }
+
+    pub(super) const fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    #[cfg(test)]
+    pub(super) const fn for_test(
+        extension: ExtensionId,
+        origin: CodeOrigin,
+        revision: u64,
+    ) -> Self {
+        Self {
+            extension,
+            origin,
+            revision,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum ExtensionActivationEntry {
     User,
@@ -130,6 +166,34 @@ impl ExtensionActivationCx<'_> {
     #[cfg(test)]
     pub(crate) fn user_dispatch_open_for_test(&self) -> bool {
         self.app.user_dispatch_open()
+    }
+
+    #[allow(
+        dead_code,
+        reason = "U8a per-scope factory activation calls this coordinator"
+    )]
+    pub(super) fn begin_current_child_sessions(
+        &mut self,
+        requests: &[CurrentExtensionChildSessionRequest],
+    ) -> Result<Vec<OpeningExtensionChildSession>, ExtensionChildSessionError> {
+        let admission = CurrentExtensionChildSessionAdmission {
+            extension: self.extension,
+            origin: self.origin,
+            revision: self.revision,
+        };
+        self.app
+            .begin_current_extension_child_sessions(&admission, requests)
+    }
+
+    #[allow(
+        dead_code,
+        reason = "U8a per-scope factory activation consumes this authority"
+    )]
+    pub(super) fn activate_child_session(
+        &mut self,
+        opening: OpeningExtensionChildSession,
+    ) -> Result<(), ExtensionChildSessionError> {
+        self.app.activate_extension_child_session(opening)
     }
 
     pub fn register_handler(
