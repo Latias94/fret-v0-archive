@@ -132,6 +132,7 @@ chart = ["dep:delinea", "dep:fret-chart"]
 
 [dependencies]
 thiserror.workspace = true
+slotmap.workspace = true
 
 # Re-exported stable surface for kernel/backends (advanced assembly surface).
 fret-framework = { version = "0.1.0", path = "../../crates/fret-framework", package = "fret-framework", optional = true, default-features = false }

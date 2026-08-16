@@ -327,6 +327,33 @@ def main() -> None:
             "E0277",
             "CustomWindows: application::initial_windows_sealed::Sealed",
         ),
+        (
+            "case-testing-test-app-clone",
+            "testing_test_app_clone",
+            (
+                FIXTURE_ROOT / "cases" / "testing_test_app_clone.rs"
+            ).resolve(),
+            "E0599",
+            "no method named `clone` found for struct `TestApp`",
+        ),
+        (
+            "case-testing-test-exit-clone",
+            "testing_test_exit_clone",
+            (
+                FIXTURE_ROOT / "cases" / "testing_test_exit_clone.rs"
+            ).resolve(),
+            "E0599",
+            "no method named `clone` found for struct `TestExit`",
+        ),
+        (
+            "case-testing-test-window-construct",
+            "testing_test_window_construct",
+            (
+                FIXTURE_ROOT / "cases" / "testing_test_window_construct.rs"
+            ).resolve(),
+            "E0451",
+            "fields `key` and `id` of struct `TestWindow` are private",
+        ),
     )
     for feature, binary, source, error_code, expected in negative_cases:
         rejected = run_cargo(

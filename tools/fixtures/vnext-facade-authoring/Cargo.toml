@@ -28,6 +28,9 @@ case-application-nine-windows = []
 case-application-startup-context-new = []
 case-application-prebuilt-entity-root = []
 case-application-initial-windows-impl = []
+case-testing-test-app-clone = []
+case-testing-test-exit-clone = []
+case-testing-test-window-construct = []
 
 [[bin]]
 name = "root_leaks"
@@ -118,6 +121,21 @@ required-features = ["case-application-prebuilt-entity-root"]
 name = "application_initial_windows_impl"
 path = "cases/application_initial_windows_impl.rs"
 required-features = ["case-application-initial-windows-impl"]
+
+[[bin]]
+name = "testing_test_app_clone"
+path = "cases/testing_test_app_clone.rs"
+required-features = ["case-testing-test-app-clone"]
+
+[[bin]]
+name = "testing_test_exit_clone"
+path = "cases/testing_test_exit_clone.rs"
+required-features = ["case-testing-test-exit-clone"]
+
+[[bin]]
+name = "testing_test_window_construct"
+path = "cases/testing_test_window_construct.rs"
+required-features = ["case-testing-test-window-construct"]
 
 [workspace]
 resolver = "3"

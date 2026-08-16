@@ -8,11 +8,15 @@ use std::marker::PhantomData;
 
 use fret_core::{AppWindowId, Rect};
 use fret_runtime::lifecycle::{
-    LifecycleInitialWindowRequest, LifecycleInitialWindowStaticBatch, LifecycleWindowRequest,
+    LifecycleInitialWindowBatchPublishAuthorization, LifecycleInitialWindowRequest,
+    LifecycleInitialWindowStaticBatch, LifecycleInitialWindowStaticPublishOutcome,
+    LifecyclePortError, LifecycleWindowRequest,
 };
 use fret_runtime::resource::{ScopeId, ScopeKey};
 use fret_ui::View;
-use fret_ui::publication::{InitialWindowUiBatchMember, InitialWindowUiStaticBatch};
+use fret_ui::publication::{
+    InitialWindowUiBatchMember, InitialWindowUiStaticBatch, LifecycleWindowUiStore,
+};
 
 use crate::Extension;
 
@@ -59,6 +63,14 @@ impl<F> Spec<F> {
     #[allow(dead_code)]
     pub(crate) fn into_parts(self) -> (Vec<Extension>, F) {
         (self.extensions, self.factory)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn from_parts(extensions: Vec<Extension>, factory: F) -> Self {
+        Self {
+            factory,
+            extensions,
+        }
     }
 }
 
@@ -152,17 +164,29 @@ mod initial_windows_sealed {
 /// Windows. Empty tuples, dynamic vectors, erased Views, and prebuilt root Entities are rejected
 /// by the type system.
 #[doc(hidden)]
-pub trait InitialWindows: initial_windows_sealed::Sealed {}
+pub trait InitialWindows: initial_windows_sealed::Sealed {
+    /// Exact author values that remain available after a committed startup failure.
+    ///
+    /// This associated type is adapter plumbing, not an additional authoring concept. Each
+    /// position is `Some(Window<V>)` only when the lifecycle authenticated complete reclamation of
+    /// that uncommitted member.
+    #[doc(hidden)]
+    type Recovery;
+}
 
 impl<V: View> initial_windows_sealed::Sealed for Window<V> {}
 
-impl<V: View> InitialWindows for Window<V> {}
+impl<V: View> InitialWindows for Window<V> {
+    type Recovery = Option<Window<V>>;
+}
 
 macro_rules! impl_initial_windows_tuple {
     ($($view:ident),+ $(,)?) => {
         impl<$($view: View),+> initial_windows_sealed::Sealed for ($(Window<$view>,)+) {}
 
-        impl<$($view: View),+> InitialWindows for ($(Window<$view>,)+) {}
+        impl<$($view: View),+> InitialWindows for ($(Window<$view>,)+) {
+            type Recovery = ($(Option<Window<$view>>,)+);
+        }
     };
 }
 
@@ -176,6 +200,7 @@ impl_initial_windows_tuple!(A, B, C, D, E, F, G, H);
 
 /// Adapter-owned coordinates paired with one public Window before lifecycle intake.
 #[allow(dead_code)]
+#[derive(Clone)]
 pub(crate) struct InitialWindowBinding {
     platform_window: AppWindowId,
     scope_key: ScopeKey,
@@ -201,9 +226,24 @@ impl InitialWindowBinding {
 }
 
 #[allow(dead_code)]
+#[derive(Clone)]
 pub(crate) struct InitialWindowMetadata {
     key: WindowKey,
+    title: String,
     binding: InitialWindowBinding,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InitialWindowSpecError {
+    EmptyKey {
+        member: usize,
+    },
+    DuplicateKey {
+        key: WindowKey,
+        first_member: usize,
+        duplicate_member: usize,
+    },
 }
 
 #[allow(dead_code)]
@@ -213,7 +253,13 @@ pub(crate) trait InitialWindowListAdapter {
             RuntimeBatch = Self::RuntimeBatch,
             Roots = <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Roots,
         >;
-    type Metadata;
+    type Metadata: Clone;
+    type Windows;
+    type Recovery;
+
+    const LEN: usize;
+
+    fn collect_keys(&self, keys: &mut Vec<WindowKey>);
 
     fn into_runtime_batch(
         self,
@@ -225,12 +271,32 @@ pub(crate) trait InitialWindowListAdapter {
         metadata: Self::Metadata,
         roots: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Roots,
     ) -> Self::UiBatch;
+
+    fn rebuild(
+        metadata: Self::Metadata,
+        values: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Values,
+    ) -> Self::Windows;
+
+    fn rebuild_recovery(
+        metadata: Self::Metadata,
+        values: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::RecoveryValues,
+    ) -> Self::Recovery;
+
+    fn empty_recovery() -> Self::Recovery;
 }
 
 impl<V: View> InitialWindowListAdapter for Window<V> {
     type RuntimeBatch = LifecycleInitialWindowRequest<V>;
     type UiBatch = InitialWindowUiBatchMember<V>;
     type Metadata = InitialWindowMetadata;
+    type Windows = Window<V>;
+    type Recovery = Option<Window<V>>;
+
+    const LEN: usize = 1;
+
+    fn collect_keys(&self, keys: &mut Vec<WindowKey>) {
+        keys.push(self.key);
+    }
 
     fn into_runtime_batch(
         self,
@@ -249,7 +315,11 @@ impl<V: View> InitialWindowListAdapter for Window<V> {
         );
         (
             LifecycleInitialWindowRequest::new(request, root),
-            InitialWindowMetadata { key, binding },
+            InitialWindowMetadata {
+                key,
+                title,
+                binding,
+            },
         )
     }
 
@@ -264,6 +334,26 @@ impl<V: View> InitialWindowListAdapter for Window<V> {
             roots,
         )
     }
+
+    fn rebuild(metadata: Self::Metadata, value: V) -> Self::Windows {
+        Window {
+            key: metadata.key,
+            title: metadata.title,
+            root: value,
+        }
+    }
+
+    fn rebuild_recovery(metadata: Self::Metadata, value: Option<V>) -> Self::Recovery {
+        value.map(|root| Window {
+            key: metadata.key,
+            title: metadata.title,
+            root,
+        })
+    }
+
+    fn empty_recovery() -> Self::Recovery {
+        None
+    }
 }
 
 impl<H, T> InitialWindowListAdapter for (Window<H>, T)
@@ -274,6 +364,15 @@ where
     type RuntimeBatch = (LifecycleInitialWindowRequest<H>, T::RuntimeBatch);
     type UiBatch = (InitialWindowUiBatchMember<H>, T::UiBatch);
     type Metadata = (InitialWindowMetadata, T::Metadata);
+    type Windows = (Window<H>, T::Windows);
+    type Recovery = (Option<Window<H>>, T::Recovery);
+
+    const LEN: usize = 1 + T::LEN;
+
+    fn collect_keys(&self, keys: &mut Vec<WindowKey>) {
+        self.0.collect_keys(keys);
+        self.1.collect_keys(keys);
+    }
 
     fn into_runtime_batch(
         self,
@@ -298,6 +397,34 @@ where
             T::into_ui_batch(tail_metadata, tail_roots),
         )
     }
+
+    fn rebuild(
+        metadata: Self::Metadata,
+        values: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Values,
+    ) -> Self::Windows {
+        let (head_metadata, tail_metadata) = metadata;
+        let (head_value, tail_values) = values;
+        (
+            <Window<H> as InitialWindowListAdapter>::rebuild(head_metadata, head_value),
+            T::rebuild(tail_metadata, tail_values),
+        )
+    }
+
+    fn rebuild_recovery(
+        metadata: Self::Metadata,
+        values: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::RecoveryValues,
+    ) -> Self::Recovery {
+        let (head_metadata, tail_metadata) = metadata;
+        let (head_value, tail_values) = values;
+        (
+            <Window<H> as InitialWindowListAdapter>::rebuild_recovery(head_metadata, head_value),
+            T::rebuild_recovery(tail_metadata, tail_values),
+        )
+    }
+
+    fn empty_recovery() -> Self::Recovery {
+        (None, T::empty_recovery())
+    }
 }
 
 /// Private adapter from conventional facade tuples to the runtime/UI recursive static family.
@@ -305,13 +432,19 @@ where
 /// Test, native, and web owners use this same conversion. It is intentionally not part of the
 /// ordinary author interface.
 #[allow(dead_code)]
-pub(crate) trait InitialWindowsAdapter: InitialWindows {
+pub(crate) trait InitialWindowsAdapter {
     type RuntimeBatch: LifecycleInitialWindowStaticBatch;
     type UiBatch: InitialWindowUiStaticBatch<
             RuntimeBatch = Self::RuntimeBatch,
             Roots = <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Roots,
         >;
-    type Metadata;
+    type Metadata: Clone;
+    type Windows;
+    type Recovery;
+
+    const LEN: usize;
+
+    fn validate(&self) -> Result<Vec<WindowKey>, InitialWindowSpecError>;
 
     fn into_runtime_batch(
         self,
@@ -322,12 +455,41 @@ pub(crate) trait InitialWindowsAdapter: InitialWindows {
         metadata: Self::Metadata,
         roots: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Roots,
     ) -> Self::UiBatch;
+
+    fn publish_ui_batch(
+        store: &mut LifecycleWindowUiStore,
+        authorization: LifecycleInitialWindowBatchPublishAuthorization<'_>,
+        members: Self::UiBatch,
+        error: LifecyclePortError,
+    ) -> LifecycleInitialWindowStaticPublishOutcome<Self::RuntimeBatch>;
+
+    fn rebuild(
+        metadata: Self::Metadata,
+        values: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Values,
+    ) -> Self::Windows;
+
+    fn rebuild_recovery(
+        metadata: Self::Metadata,
+        values: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::RecoveryValues,
+    ) -> Self::Recovery;
+
+    fn empty_recovery() -> Self::Recovery;
 }
 
 impl<V: View> InitialWindowsAdapter for Window<V> {
     type RuntimeBatch = <Self as InitialWindowListAdapter>::RuntimeBatch;
     type UiBatch = <Self as InitialWindowListAdapter>::UiBatch;
     type Metadata = <Self as InitialWindowListAdapter>::Metadata;
+    type Windows = <Self as InitialWindowListAdapter>::Windows;
+    type Recovery = <Self as InitialWindowListAdapter>::Recovery;
+
+    const LEN: usize = <Self as InitialWindowListAdapter>::LEN;
+
+    fn validate(&self) -> Result<Vec<WindowKey>, InitialWindowSpecError> {
+        let mut keys = Vec::with_capacity(<Self as InitialWindowsAdapter>::LEN);
+        self.collect_keys(&mut keys);
+        validate_initial_window_keys(keys)
+    }
 
     fn into_runtime_batch(
         self,
@@ -341,6 +503,35 @@ impl<V: View> InitialWindowsAdapter for Window<V> {
         roots: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Roots,
     ) -> Self::UiBatch {
         <Self as InitialWindowListAdapter>::into_ui_batch(metadata, roots)
+    }
+
+    fn publish_ui_batch(
+        store: &mut LifecycleWindowUiStore,
+        authorization: LifecycleInitialWindowBatchPublishAuthorization<'_>,
+        members: Self::UiBatch,
+        error: LifecyclePortError,
+    ) -> LifecycleInitialWindowStaticPublishOutcome<Self::RuntimeBatch> {
+        store
+            .publish_initial_window_static_batch(authorization, members)
+            .into_lifecycle_outcome(|_| error)
+    }
+
+    fn rebuild(
+        metadata: Self::Metadata,
+        values: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Values,
+    ) -> Self::Windows {
+        <Self as InitialWindowListAdapter>::rebuild(metadata, values)
+    }
+
+    fn rebuild_recovery(
+        metadata: Self::Metadata,
+        values: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::RecoveryValues,
+    ) -> Self::Recovery {
+        <Self as InitialWindowListAdapter>::rebuild_recovery(metadata, values)
+    }
+
+    fn empty_recovery() -> Self::Recovery {
+        <Self as InitialWindowListAdapter>::empty_recovery()
     }
 }
 
@@ -368,6 +559,17 @@ macro_rules! impl_initial_windows_adapter {
             type RuntimeBatch = <right_nested_type!($(Window<$view>),+) as InitialWindowListAdapter>::RuntimeBatch;
             type UiBatch = <right_nested_type!($(Window<$view>),+) as InitialWindowListAdapter>::UiBatch;
             type Metadata = <right_nested_type!($(Window<$view>),+) as InitialWindowListAdapter>::Metadata;
+            type Windows = ($(Window<$view>,)+);
+            type Recovery = ($(Option<Window<$view>>,)+);
+
+            const LEN: usize = <right_nested_type!($(Window<$view>),+) as InitialWindowListAdapter>::LEN;
+
+            fn validate(&self) -> Result<Vec<WindowKey>, InitialWindowSpecError> {
+                let ($($value,)+) = self;
+                let mut keys = Vec::with_capacity(<Self as InitialWindowsAdapter>::LEN);
+                $(keys.push($value.key());)+
+                validate_initial_window_keys(keys)
+            }
 
             fn into_runtime_batch(
                 self,
@@ -390,8 +592,77 @@ macro_rules! impl_initial_windows_adapter {
                     roots,
                 )
             }
+
+            fn publish_ui_batch(
+                store: &mut LifecycleWindowUiStore,
+                authorization: LifecycleInitialWindowBatchPublishAuthorization<'_>,
+                members: Self::UiBatch,
+                error: LifecyclePortError,
+            ) -> LifecycleInitialWindowStaticPublishOutcome<Self::RuntimeBatch> {
+                store
+                    .publish_initial_window_static_batch(authorization, members)
+                    .into_lifecycle_outcome(|_| error)
+            }
+
+            fn rebuild(
+                metadata: Self::Metadata,
+                values: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::Values,
+            ) -> Self::Windows {
+                let nested = <right_nested_type!($(Window<$view>),+) as InitialWindowListAdapter>::rebuild(
+                    metadata,
+                    values,
+                );
+                let right_nested_pattern!($($value),+) = nested;
+                ($($value,)+)
+            }
+
+            fn rebuild_recovery(
+                metadata: Self::Metadata,
+                values: <Self::RuntimeBatch as LifecycleInitialWindowStaticBatch>::RecoveryValues,
+            ) -> Self::Recovery {
+                let nested = <right_nested_type!($(Window<$view>),+) as InitialWindowListAdapter>::rebuild_recovery(
+                    metadata,
+                    values,
+                );
+                let right_nested_pattern!($($value),+) = nested;
+                ($($value,)+)
+            }
+
+            fn empty_recovery() -> Self::Recovery {
+                ($(None::<Window<$view>>,)+)
+            }
         }
     };
+}
+
+macro_rules! right_nested_pattern {
+    ($single:pat) => {
+        $single
+    };
+    ($head:pat, $($tail:pat),+ $(,)?) => {
+        ($head, right_nested_pattern!($($tail),+))
+    };
+}
+
+fn validate_initial_window_keys(
+    keys: Vec<WindowKey>,
+) -> Result<Vec<WindowKey>, InitialWindowSpecError> {
+    for (member, key) in keys.iter().copied().enumerate() {
+        if key.as_str().is_empty() {
+            return Err(InitialWindowSpecError::EmptyKey { member });
+        }
+        if let Some(first_member) = keys[..member]
+            .iter()
+            .position(|candidate| *candidate == key)
+        {
+            return Err(InitialWindowSpecError::DuplicateKey {
+                key,
+                first_member,
+                duplicate_member: member,
+            });
+        }
+    }
+    Ok(keys)
 }
 
 impl_initial_windows_adapter!(A: a, B: b);

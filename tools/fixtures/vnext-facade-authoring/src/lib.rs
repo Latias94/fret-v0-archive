@@ -11,6 +11,7 @@ use fret::extension::{
 };
 use fret::resource::{CodecError, Migration, ResourceId, ResourceSchema, ResourceScopes};
 use fret::sources::{ByteChannelSender, byte_channel};
+use fret::testing::{TestApp, TestExitOutcome, TestPollOutcome, TestWindowCloseOutcome};
 use fret::{
     ComponentCx, Entity, Extension, ExtensionPoint, IntoElement, RenderOnce, Resource,
     Subscription, Task, UpdateCx, View, ViewCx,
@@ -111,6 +112,31 @@ fn facade_application_spec_supports_the_frozen_eight_window_arity() {
             cx.window(WindowKey::new("eight"), ExampleView),
         )
     });
+}
+
+#[allow(dead_code)]
+fn facade_test_app_consumes_the_same_application_spec() {
+    let spec = application::new(|cx| {
+        (
+            cx.window(WindowKey::new("main"), ExampleView)
+                .title("Fret"),
+            cx.window(WindowKey::new("extensions"), ExtensionPointView),
+        )
+    });
+    let mut app = match TestApp::start(spec) {
+        Ok(app) => app,
+        Err(_) => return,
+    };
+    let _ = app.poll() == TestPollOutcome::Idle;
+    let main = app
+        .window(WindowKey::new("main"))
+        .expect("the initial Window is available by its stable author key");
+    let close = app.close_window(main);
+    if matches!(close, TestWindowCloseOutcome::Pending) {
+        let _ = app.poll_window_close(main);
+    }
+    let mut exit = app.begin_final_exit();
+    let _ = matches!(exit.poll(), TestExitOutcome::Pending { .. });
 }
 
 #[allow(dead_code)]

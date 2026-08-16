@@ -118,6 +118,7 @@ dependencies = [
  "fret-ui",
  "fret-ui-headless",
  "fret-ui-kit",
+ "slotmap",
  "thiserror",
  "time",
 ]

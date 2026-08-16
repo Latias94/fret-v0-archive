@@ -353,13 +353,17 @@ pending owner-reap, and transaction state empty. Dropping an unresolved ordinary
 final-exit typestate still requests recovery and forgets the connected state rather than violating
 release order.
 
-This remains fake-port lifecycle evidence, not the public startup product. The atomic multi-Window
-startup transaction now consumes this owner, and one sealed recursive static family drives an
-arbitrary finite set of concrete root types through that same transaction. The public heterogeneous
-application specification and its flat one-through-eight Window spelling now exist, but no public
-Test/native/web adapter consumes it yet. Public controller acquisition, Extension-owned startup
-roots, richer scoped context, per-scope Resource migration, renderer release acknowledgement, and
-host scheduler integration remain open.
+The atomic multi-Window startup transaction now consumes this owner, and one sealed recursive
+static family drives an arbitrary finite set of concrete root types through that same transaction.
+The public heterogeneous application specification and its flat one-through-eight Window spelling
+now feed the first public `fret::testing::TestApp` adapter. That adapter owns only a deterministic
+cooperative executor and fail-safe target/UI port over the shared lifecycle: it publishes and
+closes multiple Windows, preserves complete public Window values on reversible rejection, exposes
+the same borrowed Extension controller, runs managed Task/Subscription work, and reaches consuming
+final exit. This is the first public Test slice, not U15a completion. A real press-created child
+Entity, scoped Resource mutation, Dialog, the standalone public corpus, defaults/diagnostics,
+vNext-only facade deletion, native/web adapters, Extension-owned startup roots, per-scope Resource
+migration, renderer release acknowledgement, and target scheduler integration remain open.
 
 The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
 without looping the already-committing single-Window lifecycle API or borrowing Extension
@@ -783,10 +787,13 @@ into the U14a/U14b owners.
    exact source-schema routes, value-and-recipe preserving rejection, and the existing transactional
    `Migrate` path. The public heterogeneous application/root specification is also landed with one
    root factory, ordered startup Extensions, stable Window keys, and a sealed flat one-through-eight
-   Window family mapped privately into the existing lifecycle batch. Next add per-scope migration
-   only if a concrete product requires it, plus only the narrow scoped context those products
-   require. Then connect the public Test adapter before the real scheduler, renderer, native, or web
-   adapters. Do not build a second lifecycle in those adapters.
+   Window family mapped privately into the existing lifecycle batch. The initial public Test
+   adapter is now connected to that same owner and proves deterministic multi-Window startup,
+   Extension Task/Subscription scheduling, close, and final exit without raw runtime escape. Next
+   deepen that adapter with the real press-created Entity/Resource/Dialog corpus while adding
+   per-scope migration only if a concrete product requires it and only the narrow scoped context
+   those products require. The real scheduler, renderer, native, and web adapters must reuse this
+   lifecycle rather than build a second one.
    U8a must teach the
    two-mode Extension
    outcome honestly: UI-free and complete disjoint transactions may finish in-process, while

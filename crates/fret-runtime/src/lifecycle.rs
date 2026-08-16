@@ -19,7 +19,7 @@ use crate::application::{
     LifecycleWindowUiShutdownState, RuntimeInner,
 };
 use crate::entity::{Entity, EntityError, EntityId, EntityReclaim, EntityReclaimError};
-use crate::execution::{DispatcherHandle, FutureSpawnerHandle};
+use crate::execution::{AsyncWorkPoll, DispatcherHandle, FutureSpawnerHandle};
 use crate::extension::{
     Change as ExtensionControllerChange, Controller as ExtensionController,
     ControllerBackend as ExtensionControllerBackend, Extension, ExtensionCommit, ExtensionError,
@@ -2333,6 +2333,26 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleBootstrap<P> {
         }
         .begin_final_exit())
     }
+
+    /// Cancel a healthy pre-UI startup through the ordinary final-exit state machine.
+    ///
+    /// Owner adapters use this only after they have decided not to continue startup, for example
+    /// after a reversible Extension rejection or a failed UI-authority acquisition. Unlike
+    /// [`Self::begin_final_exit`], this path does not claim that recovery was already required and
+    /// does not acquire UI authority merely to tear the pristine Application back down.
+    #[doc(hidden)]
+    pub fn begin_cancelled_final_exit(mut self) -> ApplicationLifecycleFinalExit<P> {
+        ApplicationLifecycle {
+            windows: HashMap::new(),
+            quarantined_targets: HashMap::new(),
+            extension_operation: None,
+            next_retirement_token: 0,
+            port: self.port.take(),
+            authority: None,
+            app: self.app.take(),
+        }
+        .begin_final_exit()
+    }
 }
 
 impl<P: ApplicationLifecyclePort> Drop for ApplicationLifecycleBootstrap<P> {
@@ -2400,6 +2420,19 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
     #[doc(hidden)]
     pub fn extension_controller(&mut self) -> ExtensionController<'_> {
         ExtensionController::new(self)
+    }
+
+    /// Advance the runtime-owned async fixed point for an owner adapter.
+    ///
+    /// This is deliberately an integration-only method. The public facade maps the compact
+    /// result to its own test/native/web scheduler outcome and never exposes the runtime
+    /// `Application` or executor handles.
+    #[doc(hidden)]
+    pub fn poll_async_work(&mut self) -> AsyncWorkPoll {
+        self.app
+            .as_mut()
+            .expect("an active lifecycle retains its Application")
+            .poll_async_work()
     }
 
     /// Install one builder-complete Extension through the running lifecycle owner.
@@ -9908,6 +9941,15 @@ mod tests {
 
         let lifecycle = attach_bootstrap(bootstrap);
         let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn healthy_bootstrap_can_be_explicitly_cancelled_without_acquiring_ui_authority() {
+        let bootstrap = ApplicationLifecycleBootstrap::new(FakePort::default());
+
+        let mut exit = bootstrap.begin_cancelled_final_exit();
+
         assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
     }
 

@@ -21,6 +21,10 @@ pub use fret_ui::{ComponentCx, IntoElement, RenderOnce, View, ViewCx};
 
 pub mod application;
 
+/// Deterministic test adapter over the host-neutral lifecycle that native and web adapters must
+/// also consume.
+pub mod testing;
+
 /// Focused composition helpers for vNext declarative authoring.
 pub mod authoring {
     pub use fret_ui::{
