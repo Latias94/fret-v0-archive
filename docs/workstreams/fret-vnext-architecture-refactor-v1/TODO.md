@@ -411,6 +411,16 @@ replacement remains fail-forward as `RecoveryRequired` while the product is reta
 Window Resources keep Runtime authority. Production Window reconstruction and native/web startup
 adapters remain separate open work.
 
+On 2026-08-17 the first U14a slice froze the minimum design-system-neutral structural vocabulary in
+`fret-ui-primitives`: Container, Flex, Grid, Text, Scroll, and Pressable. One three-column workspace
+shell composes them through the sole `RenderOnce`/`IntoElement` path with fixed, keyed, optional, and
+either children; a real press invokes one typed listener, focuses its stable `test_id`, and emits the
+exact Window command effect. The new owner has no `fret-ui-kit`, host, erased-child, raw
+`ElementContext`, or recipe-token dependency. U14a remains open: the next slice must establish the
+Dialog state machine in `fret-ui-headless`, publication-owned overlay-root composition in `fret-ui`,
+neutral Dialog composition in `fret-ui-primitives`, and one shadcn recipe with nested topmost
+dismissal, modal inertness, focus trap/restore/fallback, semantics, and stable-selector evidence.
+
 The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
 without looping the already-committing single-Window lifecycle API or borrowing Extension
 reconstruction authority. An owned homogeneous-root candidate releases the single-Window
@@ -836,7 +846,7 @@ into the U14a/U14b owners.
    Window family mapped privately into the existing lifecycle batch. The initial public Test
    adapter is now connected to that same owner and proves deterministic multi-Window startup,
    Extension Task/Subscription scheduling, close, and final exit without raw runtime escape. Next
-   deepen that adapter with the real press-created Entity/Resource/Dialog corpus while adding
+   deepen that adapter with the remaining Dialog corpus while adding
    per-scope migration only if a concrete product requires it and only the narrow scoped context
    those products require. The real scheduler, renderer, native, and web adapters must reuse this
    lifecycle rather than build a second one.
@@ -848,10 +858,11 @@ into the U14a/U14b owners.
    frame-local placement rendering and code-free `VirtualWindowProduct`; make keep-alive a bounded
    placement/list-binding bucket, then close the 10k identity scan and ready-queue debt. U9b later
    deletes the migration-only retained path after consumer zero.
-5. Then land U10a, U12, U13, U11a, U14a, U15a, and U15b. U15a first retargets unmigrated
-   consumers to existing legacy owner crates and removes the old generation from packaged `fret`;
-   U24a then proves TestApp, a real native startup/restart executable, and a third-party Extension
-   from package archives.
+5. Continue U14a from the landed structural base with the complete Dialog
+   headless-to-primitive-to-recipe slice, then land U10a, U12, U13, U11a, U15a, and U15b. U15a
+   first retargets unmigrated consumers to existing legacy owner crates and removes the old
+   generation from packaged `fret`; U24a then proves TestApp, a real native startup/restart
+   executable, and a third-party Extension from package archives.
 6. After U24a passes, U25 may implement artifact manifests while U19/U14b/U15c close web startup
    and complete ordinary cross-target interaction parity. U10b starts only after U9c, U14b, and U25
    have closed; it then implements the shared conditional all-Window coordinator with fake
