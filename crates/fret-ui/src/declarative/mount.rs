@@ -1669,6 +1669,125 @@ pub(crate) fn mount_detached_root(
     Ok((root_node, scroll_bindings))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DetachedOverlayRootKind {
+    Backdrop,
+    Interaction,
+}
+
+/// Mount one detached publication-owned overlay root into the candidate layer forest.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mount_detached_overlay_root(
+    ui: &mut UiTree,
+    window: AppWindowId,
+    bounds: Rect,
+    root_id: GlobalElementId,
+    frame_id: FrameId,
+    window_state: &mut crate::elements::WindowElementState,
+    accessibility_hook_kinds: AccessibilityHookKinds,
+    window_frame: &mut WindowFrame,
+    mut children: Vec<AnyElement>,
+    theme: &crate::ThemeSnapshot,
+    kind: DetachedOverlayRootKind,
+    options: crate::tree::OverlayRootOptions,
+    wants_outside_press: bool,
+    wants_escape_dismiss: bool,
+) -> Result<
+    (
+        NodeId,
+        crate::tree::UiLayerId,
+        Vec<crate::declarative::frame::ScrollHandleBinding>,
+    ),
+    DetachedMountIdentityError,
+> {
+    validate_detached_element_tree_ids(root_id, &children)?;
+
+    ui.set_window(window);
+    ui.begin_debug_frame_if_needed(frame_id);
+    prepare_window_frame_for_frame(window_frame, frame_id);
+
+    let (record_kind, instance) = match kind {
+        DetachedOverlayRootKind::Backdrop => (
+            KernelElementKind::Stack,
+            ElementInstance::Stack(crate::element::StackProps::default()),
+        ),
+        DetachedOverlayRootKind::Interaction => (
+            KernelElementKind::LayerInteractionRoot,
+            ElementInstance::LayerInteractionRoot(LayerInteractionRootProps::default()),
+        ),
+    };
+    let root_record = ElementRecord::new(root_id, record_kind);
+    let root_node = ui.create_element_node(root_record);
+    window_state.set_node_entry(
+        root_id,
+        NodeEntry {
+            node: root_node,
+            last_seen_frame: frame_id,
+            root: root_id,
+        },
+    );
+
+    let replaced = window_frame.instances.insert(
+        root_node,
+        FrameElementRecord {
+            element: root_id,
+            instance,
+            inherited_foreground: None,
+            inherited_text_style: None,
+            semantics_decoration: None,
+            key_context: None,
+            layout_direction: fret_core::LayoutDirection::default(),
+        },
+    );
+    debug_assert!(
+        replaced.is_none(),
+        "a detached overlay root must start from a fresh frame"
+    );
+    window_frame.revision = window_frame.revision.saturating_add(1);
+    ui.set_node_paint_passthrough(
+        root_node,
+        Some(crate::tree::NodePaintPassthrough {
+            paint_children: true,
+            clip: false,
+            clip_corner_radii: None,
+            foreground: None,
+        }),
+    );
+
+    let mut pending_invalidations = ui.take_scratch_pending_invalidations();
+    pending_invalidations.clear();
+    let mut scroll_bindings = Vec::new();
+    let mut mounted_children = Vec::with_capacity(children.len());
+    for child in children.drain(..) {
+        mounted_children.push(mount_element(
+            ui,
+            window,
+            root_id,
+            frame_id,
+            window_state,
+            accessibility_hook_kinds,
+            window_frame,
+            child,
+            None,
+            1.0,
+            theme,
+            &mut scroll_bindings,
+            &mut pending_invalidations,
+        ));
+    }
+    ui.set_children(root_node, mounted_children);
+    sync_window_frame_children(window_frame, root_node, ui.children_ref(root_node));
+    apply_pending_invalidations(ui, &mut pending_invalidations);
+    ui.restore_scratch_pending_invalidations(pending_invalidations);
+    window_state.set_root_bounds(root_id, bounds);
+
+    let layer = ui.push_overlay_root_with_options(root_node, options);
+    ui.set_layer_wants_pointer_down_outside_events(layer, wants_outside_press);
+    ui.set_layer_consume_pointer_down_outside_events(layer, wants_outside_press);
+    ui.set_layer_wants_escape_dismiss(layer, wants_escape_dismiss);
+    Ok((root_node, layer, scroll_bindings))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn mount_element(
     ui: &mut UiTree,

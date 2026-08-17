@@ -199,6 +199,7 @@ fn outside_press_observer_trusts_authoritative_hit_layer_root() {
     let input_ctx = InputContext::default();
     let active_layer_roots = ui.active_pointer_down_outside_layer_roots(None);
     let mut invalidation_visited = std::collections::HashMap::new();
+    let mut phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
     let outcome = ui.dispatch_pointer_down_outside(
         &mut app,
         &mut services,
@@ -221,6 +222,7 @@ fn outside_press_observer_trusts_authoritative_hit_layer_root() {
             }),
         },
         &mut invalidation_visited,
+        &mut phase,
     );
 
     assert!(

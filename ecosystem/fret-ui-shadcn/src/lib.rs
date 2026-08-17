@@ -91,6 +91,7 @@ mod date_range_picker;
 mod date_range_selection_model;
 mod date_vec_model;
 mod dialog;
+mod dialog_vnext;
 mod direction;
 mod drawer;
 mod dropdown_menu;
@@ -159,6 +160,14 @@ mod toggle_group;
 mod tooltip;
 mod typography;
 mod u8_value_model;
+
+/// Source-breaking vNext recipes built exclusively on the typed publication path.
+pub mod vnext {
+    pub mod dialog {
+        pub use crate::dialog_vnext::{Dialog, DialogTokens, dialog};
+        pub use fret_ui_primitives::DialogDismissReason;
+    }
+}
 
 #[cfg(feature = "app-integration")]
 pub mod advanced;

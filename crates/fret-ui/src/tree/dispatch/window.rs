@@ -1227,6 +1227,7 @@ impl UiTree {
                                 event,
                             },
                             &mut invalidation_visited,
+                            phase,
                         );
                         if pointer_down_outside.dispatched {
                             needs_redraw = true;

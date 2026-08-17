@@ -22,6 +22,24 @@ pub(super) fn handle_layer_interaction_root_observer(
             pointer_type,
             ..
         }) => {
+            if let Some(binding) = cx.overlay_dismiss_handler {
+                let result = binding.invoke_overlay_dismiss_in_phase(
+                    &mut *cx.app,
+                    cx.phase.reborrow(),
+                    window,
+                    this.record.element(),
+                    crate::authoring::OverlayDismissReason::OutsidePress,
+                    None,
+                );
+                if let Err(error) = result {
+                    cx.phase.reject_dispatch(error);
+                    cx.prevent_default(fret_runtime::DefaultAction::ClearFocusOnOutsidePress);
+                }
+                cx.invalidate_self(Invalidation::Paint);
+                cx.request_redraw();
+                return;
+            }
+
             let hook = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,

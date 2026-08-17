@@ -150,6 +150,7 @@ impl UiTree {
             pointer_occlusion: PointerOcclusion::None,
             wants_pointer_down_outside_events: false,
             consume_pointer_down_outside_events: false,
+            wants_escape_dismiss: false,
             pointer_down_outside_branches: Vec::new(),
             scroll_observer_elements: Vec::new(),
             wants_pointer_move_events: false,
@@ -184,6 +185,7 @@ impl UiTree {
             pointer_occlusion: PointerOcclusion::None,
             wants_pointer_down_outside_events: false,
             consume_pointer_down_outside_events: false,
+            wants_escape_dismiss: false,
             pointer_down_outside_branches: Vec::new(),
             scroll_observer_elements: Vec::new(),
             wants_pointer_move_events: false,
@@ -426,6 +428,17 @@ impl UiTree {
         self.request_post_layout_window_runtime_snapshot_refine_if_layout_active();
     }
 
+    pub(crate) fn set_layer_wants_escape_dismiss(&mut self, layer: UiLayerId, wants: bool) {
+        let Some(layer) = self.layers.get_mut(layer) else {
+            return;
+        };
+        layer.wants_escape_dismiss = wants;
+    }
+
+    pub(crate) fn active_focus_layer_roots_for_publication(&self) -> Vec<NodeId> {
+        self.active_focus_layers().0
+    }
+
     pub fn set_layer_pointer_down_outside_branches(
         &mut self,
         layer: UiLayerId,
@@ -484,6 +497,12 @@ impl UiTree {
             .iter()
             .copied()
             .filter(|id| self.layers.get(*id).is_some_and(|l| l.visible))
+    }
+
+    pub(crate) fn visible_layer_roots_in_paint_order(&self) -> Vec<NodeId> {
+        self.visible_layers_in_paint_order()
+            .filter_map(|layer| self.layers.get(layer).map(|layer| layer.root))
+            .collect()
     }
 
     pub(in crate::tree) fn topmost_pointer_occlusion_layer(

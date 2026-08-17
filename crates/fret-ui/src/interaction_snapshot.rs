@@ -430,6 +430,8 @@ pub(crate) struct InteractionSnapshot {
     ime_preedit: ImePreeditDisposition,
     view_placements: Arc<[ViewPlacementOccurrence]>,
     focus: Option<StableInteractionTarget>,
+    focus_fallback: Option<StableInteractionTarget>,
+    focus_fallback_to_active_layer: bool,
     scroll: Arc<[StableScrollTarget]>,
 }
 
@@ -442,6 +444,8 @@ impl InteractionSnapshot {
             ime_preedit,
             view_placements,
             focus,
+            focus_fallback,
+            focus_fallback_to_active_layer: _,
             scroll,
         } = self;
         ime_preedit.retained_product_is_code_free()
@@ -449,6 +453,9 @@ impl InteractionSnapshot {
                 .iter()
                 .all(ViewPlacementOccurrence::retained_product_is_code_free)
             && focus
+                .as_ref()
+                .is_none_or(StableInteractionTarget::retained_product_is_code_free)
+            && focus_fallback
                 .as_ref()
                 .is_none_or(StableInteractionTarget::retained_product_is_code_free)
             && scroll
@@ -462,11 +469,20 @@ impl InteractionSnapshot {
         source_publication: WindowPublicationId,
         ime_preedit: ImePreeditDisposition,
         focus: Option<(GlobalElementId, KernelElementKind)>,
+        focus_fallback: Option<(GlobalElementId, KernelElementKind)>,
+        focus_fallback_to_active_layer: bool,
         targets: &InteractionTargetCatalog,
         view_placements: impl IntoIterator<Item = (GlobalElementId, EntityId, ViewPlacementId)>,
         scroll: impl IntoIterator<Item = (StableInteractionTarget, ScrollAxis, Point)>,
     ) -> Self {
         let focus = focus.and_then(|(element, kind)| {
+            Some(StableInteractionTarget {
+                provenance: targets.transferable_provenance(element)?,
+                element,
+                kind,
+            })
+        });
+        let focus_fallback = focus_fallback.and_then(|(element, kind)| {
             Some(StableInteractionTarget {
                 provenance: targets.transferable_provenance(element)?,
                 element,
@@ -514,6 +530,8 @@ impl InteractionSnapshot {
             ime_preedit,
             view_placements: Arc::from(view_placements),
             focus,
+            focus_fallback,
+            focus_fallback_to_active_layer,
             scroll: Arc::from(scroll),
         }
     }
@@ -570,6 +588,36 @@ impl InteractionSnapshot {
         target.remap_view_placements(&|source| {
             self.replacement_view_placement(source, &candidate_view_placements)
         })
+    }
+
+    pub(crate) fn focus_fallback_for_candidate(
+        &self,
+        target_window: AppWindowId,
+        target_scope: ScopeId,
+        target_publication: WindowPublicationId,
+        candidate_view_placements: impl IntoIterator<
+            Item = (GlobalElementId, EntityId, ViewPlacementId),
+        >,
+    ) -> Option<StableInteractionTarget> {
+        let target = self
+            .candidate_coordinate_matches(target_window, target_scope, target_publication)
+            .then(|| self.focus_fallback.clone())
+            .flatten()?;
+        let candidate_view_placements = candidate_view_placements
+            .into_iter()
+            .map(|(element, entity, placement)| ViewPlacementOccurrence {
+                element,
+                entity,
+                placement,
+            })
+            .collect::<Vec<_>>();
+        target.remap_view_placements(&|source| {
+            self.replacement_view_placement(source, &candidate_view_placements)
+        })
+    }
+
+    pub(crate) const fn should_fallback_focus_to_active_layer(&self) -> bool {
+        self.focus_fallback_to_active_layer
     }
 
     pub(crate) fn scroll_for_candidate(
@@ -756,6 +804,8 @@ mod tests {
             source,
             ImePreeditDisposition::Idle,
             None,
+            None,
+            false,
             &InteractionTargetCatalog::default(),
             [],
             [],

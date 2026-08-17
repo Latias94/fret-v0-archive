@@ -18,6 +18,7 @@ pub mod carousel;
 pub mod checked_state;
 pub mod cmdk_score;
 pub mod cmdk_selection;
+pub mod dialog;
 pub mod easing;
 pub mod embla;
 pub mod entry_focus;

@@ -531,6 +531,7 @@ pub struct UiTree {
     nodes: SlotMap<NodeId, Node>,
     element_node_index: ElementNodeIndex,
     activation_handlers: HashMap<GlobalElementId, crate::authoring::UiHandlerBinding>,
+    overlay_dismiss_handlers: HashMap<GlobalElementId, crate::authoring::UiHandlerBinding>,
     live_topology: LiveTopologyIndex,
     layers: SlotMap<UiLayerId, UiLayer>,
     layer_order: Vec<UiLayerId>,
@@ -702,6 +703,7 @@ impl UiTree {
             nodes,
             element_node_index,
             activation_handlers,
+            overlay_dismiss_handlers,
             live_topology,
             layers,
             layer_order: _,
@@ -863,6 +865,9 @@ impl UiTree {
             && !debug_retained_state_ever_used
             && element_node_index.retained_product_is_code_free()
             && activation_handlers
+                .values()
+                .all(crate::authoring::UiHandlerBinding::retained_product_is_code_free)
+            && overlay_dismiss_handlers
                 .values()
                 .all(crate::authoring::UiHandlerBinding::retained_product_is_code_free)
             && live_topology.retained_product_is_code_free()

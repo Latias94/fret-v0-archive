@@ -7,13 +7,17 @@ impl UiTree {
         bindings: &[fret_runtime::window_publication::PreparedWindowHandlerBinding],
     ) -> Result<(), crate::authoring::AuthoringError> {
         use crate::authoring::{
-            ACTIVATE_HANDLER_KIND, AuthoringError, UiHandlerBinding, UiHandlerKind,
+            ACTIVATE_HANDLER_KIND, AuthoringError, OVERLAY_DISMISS_HANDLER_KIND, UiHandlerBinding,
+            UiHandlerKind,
         };
 
         if advertisements.len() != bindings.len() {
             return Err(AuthoringError::HandlerBindingMismatch);
         }
         self.try_reserve_activation_handlers(advertisements.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        self.overlay_dismiss_handlers
+            .try_reserve(advertisements.len())
             .map_err(|_| AuthoringError::PublicationCapacity)?;
         let mut bindings_by_site = HashMap::with_capacity(bindings.len());
         for prepared in bindings.iter().copied() {
@@ -30,12 +34,17 @@ impl UiTree {
             };
             let expected_kind = match advertisement.kind {
                 UiHandlerKind::Activate => ACTIVATE_HANDLER_KIND,
+                UiHandlerKind::OverlayDismiss => OVERLAY_DISMISS_HANDLER_KIND,
             };
             if prepared.binding().kind() != expected_kind {
                 return Err(AuthoringError::HandlerBindingMismatch);
             }
             let bound = match advertisement.kind {
                 UiHandlerKind::Activate => self.bind_activation_handler(
+                    advertisement.element,
+                    UiHandlerBinding::from_prepared(prepared, advertisement.element),
+                ),
+                UiHandlerKind::OverlayDismiss => self.bind_overlay_dismiss_handler(
                     advertisement.element,
                     UiHandlerBinding::from_prepared(prepared, advertisement.element),
                 ),
@@ -82,6 +91,35 @@ impl UiTree {
         }
         let element = self.node_element(node)?;
         self.activation_handlers.get(&element).copied()
+    }
+
+    pub(crate) fn bind_overlay_dismiss_handler(
+        &mut self,
+        element: GlobalElementId,
+        binding: crate::authoring::UiHandlerBinding,
+    ) -> bool {
+        let Some(node) = self.resolve_live_attached_node_for_element_seeded(element, None) else {
+            return false;
+        };
+        if self.node_element_record(node).map(|record| record.kind())
+            != Some(crate::declarative::KernelElementKind::LayerInteractionRoot)
+        {
+            return false;
+        }
+        self.overlay_dismiss_handlers
+            .insert(element, binding)
+            .is_none()
+    }
+
+    pub(crate) fn overlay_dismiss_handler_for_node(
+        &self,
+        node: NodeId,
+    ) -> Option<crate::authoring::UiHandlerBinding> {
+        if self.overlay_dismiss_handlers.is_empty() {
+            return None;
+        }
+        let element = self.node_element(node)?;
+        self.overlay_dismiss_handlers.get(&element).copied()
     }
 
     pub fn cleanup_subtree(&mut self, services: &mut dyn UiServices, root: NodeId) {

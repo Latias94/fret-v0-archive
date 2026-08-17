@@ -3209,6 +3209,7 @@ dependencies = [
  "fret-ui",
  "fret-ui-headless",
  "fret-ui-kit",
+ "fret-ui-primitives",
  "serde",
  "serde_json",
  "slotmap",

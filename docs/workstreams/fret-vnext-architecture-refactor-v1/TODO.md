@@ -392,7 +392,7 @@ separate from the code-free retained product. Reversible authoring rejection res
 invalidation for retry; a failing rebuild that already changed its head or panicked becomes
 recovery-required. The dynamic child proof now observes visible `test_id` order across create,
 insert, reorder, and delete, while a second regression proves the same rejected frame succeeds on
-retry. This is still not U15a completion. Dialog, the standalone public corpus,
+retry. This is still not U15a completion. The standalone public corpus and its Dialog coverage,
 defaults/diagnostics, vNext-only facade deletion, native/web adapters, per-scope Resource migration,
 renderer release acknowledgement, and target scheduler integration remain open. On 2026-08-17 the
 default `desktop + app` profile stopped inheriting
@@ -411,15 +411,17 @@ replacement remains fail-forward as `RecoveryRequired` while the product is reta
 Window Resources keep Runtime authority. Production Window reconstruction and native/web startup
 adapters remain separate open work.
 
-On 2026-08-17 the first U14a slice froze the minimum design-system-neutral structural vocabulary in
-`fret-ui-primitives`: Container, Flex, Grid, Text, Scroll, and Pressable. One three-column workspace
-shell composes them through the sole `RenderOnce`/`IntoElement` path with fixed, keyed, optional, and
-either children; a real press invokes one typed listener, focuses its stable `test_id`, and emits the
-exact Window command effect. The new owner has no `fret-ui-kit`, host, erased-child, raw
-`ElementContext`, or recipe-token dependency. U14a remains open: the next slice must establish the
-Dialog state machine in `fret-ui-headless`, publication-owned overlay-root composition in `fret-ui`,
-neutral Dialog composition in `fret-ui-primitives`, and one shadcn recipe with nested topmost
-dismissal, modal inertness, focus trap/restore/fallback, semantics, and stable-selector evidence.
+On 2026-08-17 U14a's implementation scenarios closed from the minimum structural vocabulary through
+one complete Dialog vertical slice. `fret-ui-primitives` owns Container, Flex, Grid, Text, Scroll,
+Pressable, and neutral Dialog composition; `fret-ui-headless` owns the pure controlled Dialog state
+machine; `fret-ui` owns publication-local overlay roots, typed Escape/outside-dismiss HandlerIds,
+modal barriers, and focus handoff; and `fret-ui-shadcn::vnext` owns the first visual recipe. Nested
+Dialog evidence proves topmost-only Escape and outside press, pointer/keyboard/focus/accessibility
+inertness, one modal trap stack, trigger restore plus disabled-trigger fallback, stable selectors and
+semantics, exact handler-census retirement, and stale-handler rejection after republication. The new
+modules add no `fret-ui-kit`, host, erased-child, raw `ElementContext`, or recipe-token dependency.
+The U14a checklist remains formally open only because its declared U8a dependency is not yet marked
+complete; no Dialog implementation or behavior scenario remains open in this unit.
 
 The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
 without looping the already-committing single-Window lifecycle API or borrowing Extension
@@ -846,7 +848,7 @@ into the U14a/U14b owners.
    Window family mapped privately into the existing lifecycle batch. The initial public Test
    adapter is now connected to that same owner and proves deterministic multi-Window startup,
    Extension Task/Subscription scheduling, close, and final exit without raw runtime escape. Next
-   deepen that adapter with the remaining Dialog corpus while adding
+   add the landed Dialog path to the standalone public corpus while adding
    per-scope migration only if a concrete product requires it and only the narrow scoped context
    those products require. The real scheduler, renderer, native, and web adapters must reuse this
    lifecycle rather than build a second one.
@@ -858,8 +860,8 @@ into the U14a/U14b owners.
    frame-local placement rendering and code-free `VirtualWindowProduct`; make keep-alive a bounded
    placement/list-binding bucket, then close the 10k identity scan and ready-queue debt. U9b later
    deletes the migration-only retained path after consumer zero.
-5. Continue U14a from the landed structural base with the complete Dialog
-   headless-to-primitive-to-recipe slice, then land U10a, U12, U13, U11a, U15a, and U15b. U15a
+5. Treat U14a's implementation and behavior scenarios as closed, while leaving its formal checklist
+   gate dependent on U8a completion; then land U10a, U12, U13, U11a, U15a, and U15b. U15a
    first retargets unmigrated consumers to existing legacy owner crates and removes the old
    generation from packaged `fret`; U24a then proves TestApp, a real native startup/restart
    executable, and a third-party Extension from package archives.

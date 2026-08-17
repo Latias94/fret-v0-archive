@@ -25,15 +25,17 @@ use crate::view::{View, ViewCx, ViewRenderCore};
 
 mod activation;
 mod handler;
+#[doc(hidden)]
+pub mod overlay;
 mod pressable;
 
 pub use crate::element_key::{ElementKey, IntoElementKey};
 pub use activation::{ActionFailure, ActivateOutcome};
-pub use handler::Listener;
 pub(crate) use handler::{
-    ACTIVATE_HANDLER_KIND, StatelessActionInvocation, UiHandlerAdvertisement, UiHandlerBinding,
-    UiHandlerKind,
+    ACTIVATE_HANDLER_KIND, OVERLAY_DISMISS_HANDLER_KIND, StatelessActionInvocation,
+    UiHandlerAdvertisement, UiHandlerBinding, UiHandlerKind,
 };
+pub use handler::{Listener, OverlayDismissReason};
 pub use pressable::{Pressable, pressable};
 
 /// Failure while building or resolving one detached Window UI publication.
@@ -206,12 +208,23 @@ impl ViewPlacementBinding {
 
 pub(crate) struct WindowLoweringProduct {
     pub(crate) elements: Vec<AnyElement>,
+    pub(crate) overlays: Vec<WindowOverlayLowering>,
     pub(crate) placements: HashMap<GlobalElementId, ViewPlacementBinding>,
     pub(crate) interaction_targets: InteractionTargetCatalog,
     pub(crate) attempts: Vec<SealedViewRenderAttempt>,
     pub(crate) pending_handlers: Vec<PendingWindowHandler>,
     pub(crate) pending_subscriptions: Vec<PendingWindowSubscription>,
     pub(crate) handler_advertisements: Vec<UiHandlerAdvertisement>,
+}
+
+pub(crate) struct WindowOverlayLowering {
+    pub(crate) backdrop_root: GlobalElementId,
+    pub(crate) backdrop_elements: Vec<AnyElement>,
+    pub(crate) content_root: GlobalElementId,
+    pub(crate) content_elements: Vec<AnyElement>,
+    pub(crate) restore_focus_scope: GlobalElementId,
+    pub(crate) dismiss_on_escape: bool,
+    pub(crate) dismiss_on_outside_press: bool,
 }
 
 struct ViewBuildState<'draft> {
@@ -226,6 +239,7 @@ struct ViewBuildState<'draft> {
     pending_subscriptions: Vec<PendingWindowSubscription>,
     handler_advertisements: Vec<UiHandlerAdvertisement>,
     handler_keys: HashSet<(GlobalElementId, UiHandlerKind)>,
+    overlays: Vec<WindowOverlayLowering>,
     initial_root: Option<InitialWindowRootLowering>,
     error: Option<AuthoringError>,
 }
@@ -307,6 +321,7 @@ impl<'draft> ViewBuildState<'draft> {
             pending_subscriptions: Vec::new(),
             handler_advertisements: Vec::new(),
             handler_keys: HashSet::new(),
+            overlays: Vec::new(),
             initial_root: None,
             error: None,
         }
@@ -540,6 +555,21 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
         self.bind_listener(listener, UiHandlerKind::Activate, |listener| {
             listener.bind_activate()
         })
+    }
+
+    pub(crate) fn bind_overlay_dismiss_listener(
+        &mut self,
+        listener: Listener<OverlayDismissReason, Result<ActivateOutcome, ActionFailure>>,
+    ) -> bool {
+        self.bind_listener(listener, UiHandlerKind::OverlayDismiss, |listener| {
+            listener.bind_overlay_dismiss()
+        })
+    }
+
+    pub(crate) fn reserve_overlay(&mut self, overlay: WindowOverlayLowering) -> usize {
+        let index = self.build.overlays.len();
+        self.build.overlays.push(overlay);
+        index
     }
 
     fn bind_listener<P: 'static, R: 'static>(
@@ -1272,6 +1302,7 @@ where
     let interaction_targets = elements.take_interaction_target_catalog();
     Ok(WindowLoweringProduct {
         elements: lowered,
+        overlays: build.overlays,
         placements: build.candidate_placements,
         interaction_targets,
         attempts: build.attempts,
@@ -1348,6 +1379,7 @@ where
     let interaction_targets = elements.take_interaction_target_catalog();
     Ok(WindowLoweringProduct {
         elements: lowered,
+        overlays: build.overlays,
         placements: build.candidate_placements,
         interaction_targets,
         attempts: build.attempts,

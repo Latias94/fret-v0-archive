@@ -9,6 +9,7 @@ pub(in crate::tree) struct ObserverDispatchOutcome {
 }
 
 impl UiTree {
+    #[cfg(test)]
     pub(in crate::tree) fn dispatch_event_to_node_chain_observer(
         &mut self,
         app: &mut fret_runtime::Application,
@@ -63,6 +64,8 @@ impl UiTree {
             for (node_id, event_for_node) in chain {
                 let (invalidations, notify_requested, notify_requested_location) = self
                     .with_node_kernel_mut(node_id, |widget, tree| {
+                        let overlay_dismiss_handler =
+                            tree.overlay_dismiss_handler_for_node(node_id);
                         let (children, bounds) = tree
                             .nodes
                             .get(node_id)
@@ -87,6 +90,7 @@ impl UiTree {
                             notify_requested: false,
                             notify_requested_location: None,
                             prevented_default_actions: Default::default(),
+                            overlay_dismiss_handler,
                         };
                         widget.event_observer(&mut cx, &event_for_node);
                         if node_id == start {
@@ -142,6 +146,7 @@ impl UiTree {
         loop {
             let (invalidations, notify_requested, notify_requested_location) = self
                 .with_node_kernel_mut(node_id, |widget, tree| {
+                    let overlay_dismiss_handler = tree.overlay_dismiss_handler_for_node(node_id);
                     let (children, bounds) = tree
                         .nodes
                         .get(node_id)
@@ -166,6 +171,7 @@ impl UiTree {
                         notify_requested: false,
                         notify_requested_location: None,
                         prevented_default_actions: Default::default(),
+                        overlay_dismiss_handler,
                     };
                     widget.event_observer(&mut cx, event);
                     if node_id == start {

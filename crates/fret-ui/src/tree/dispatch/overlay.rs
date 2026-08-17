@@ -21,6 +21,24 @@ impl UiTree {
             let Some(root_element) = self.nodes.get(layer.root).and_then(|n| n.element) else {
                 continue;
             };
+            let binding = if layer.wants_escape_dismiss {
+                self.overlay_dismiss_handler_for_node(layer.root)
+            } else {
+                None
+            };
+            if let Some(binding) = binding {
+                if let Err(error) = binding.invoke_overlay_dismiss_in_phase(
+                    app,
+                    phase.reborrow(),
+                    window,
+                    root_element,
+                    crate::authoring::OverlayDismissReason::Escape,
+                    None,
+                ) {
+                    phase.reject_dispatch(error);
+                }
+                return true;
+            }
             let hook = phase.with_element_state(
                 app,
                 window,

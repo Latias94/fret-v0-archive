@@ -14,10 +14,23 @@ use crate::authoring::AuthoringError;
 use super::activation::{ActionFailure, ActivateOutcome};
 pub(crate) const ACTIVATE_HANDLER_KIND: WindowHandlerKindId =
     WindowHandlerKindId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0001);
+pub(crate) const OVERLAY_DISMISS_HANDLER_KIND: WindowHandlerKindId =
+    WindowHandlerKindId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0002);
 const ACTIVATE_HANDLER_PROTOCOL: HandlerProtocolId =
     HandlerProtocolId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0004);
 const STATELESS_ACTIVATE_HANDLER_PROTOCOL: HandlerProtocolId =
     HandlerProtocolId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0005);
+const OVERLAY_DISMISS_HANDLER_PROTOCOL: HandlerProtocolId =
+    HandlerProtocolId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0006);
+const STATELESS_OVERLAY_DISMISS_HANDLER_PROTOCOL: HandlerProtocolId =
+    HandlerProtocolId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0007);
+
+/// Why one publication-owned overlay requested dismissal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverlayDismissReason {
+    Escape,
+    OutsidePress,
+}
 
 pub(crate) struct StatelessActionInvocation<P> {
     payload: P,
@@ -103,9 +116,27 @@ impl Listener<ActivateReason, Result<ActivateOutcome, ActionFailure>> {
     }
 }
 
+impl Listener<OverlayDismissReason, Result<ActivateOutcome, ActionFailure>> {
+    pub(crate) fn bind_overlay_dismiss(self) -> PendingWindowHandler {
+        match self.membership {
+            ListenerMembership::Entity(pending) => pending.bind(
+                OVERLAY_DISMISS_HANDLER_KIND,
+                HandlerCategory::Event,
+                OVERLAY_DISMISS_HANDLER_PROTOCOL,
+            ),
+            ListenerMembership::WindowRoot(pending) => pending.bind(
+                OVERLAY_DISMISS_HANDLER_KIND,
+                HandlerCategory::Event,
+                STATELESS_OVERLAY_DISMISS_HANDLER_PROTOCOL,
+            ),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum UiHandlerKind {
     Activate,
+    OverlayDismiss,
 }
 
 const fn window_handler_binding_retained_product_is_code_free(
@@ -210,6 +241,143 @@ impl UiHandlerBinding {
         )
     }
 
+    pub(crate) fn invoke_overlay_dismiss_in_phase<'a>(
+        self,
+        app: &'a mut Application,
+        phase: crate::window_phase::WindowUiPhase<'a>,
+        window: AppWindowId,
+        target: GlobalElementId,
+        reason: OverlayDismissReason,
+        requested_focus_target: Option<&mut Option<GlobalElementId>>,
+    ) -> Result<(), AuthoringError> {
+        let mut pre_admission = self.validate_invocation_admission(
+            app,
+            &phase,
+            window,
+            target,
+            OVERLAY_DISMISS_HANDLER_KIND,
+        )?;
+        let invocation: Result<Result<ActivateOutcome, ActionFailure>, WindowPublicationError> =
+            match self.invocation {
+                PreparedWindowHandlerInvocation::Entity => app
+                    .invoke_window_typed_handler_with_admission(
+                        self.runtime,
+                        OVERLAY_DISMISS_HANDLER_KIND,
+                        &mut pre_admission,
+                        reason,
+                    ),
+                PreparedWindowHandlerInvocation::WindowRoot => app
+                    .invoke_window_typed_handler_with_admission(
+                        self.runtime,
+                        OVERLAY_DISMISS_HANDLER_KIND,
+                        &mut pre_admission,
+                        StatelessActionInvocation::new(reason, window, self.target),
+                    ),
+            };
+        let response = match invocation {
+            Ok(response) => response,
+            Err(error) => {
+                if let Some(failure) = pre_admission.runtime_failure() {
+                    return Err(runtime_failure_error(
+                        failure,
+                        window,
+                        pre_admission.publication_id(),
+                        target,
+                    ));
+                }
+                return Err(error.into());
+            }
+        };
+
+        if let Some(failure) = pre_admission.runtime_failure() {
+            return Err(runtime_failure_error(
+                failure,
+                window,
+                pre_admission.publication_id(),
+                target,
+            ));
+        }
+
+        let admission = self.validate_invocation_admission(
+            app,
+            &phase,
+            window,
+            target,
+            OVERLAY_DISMISS_HANDLER_KIND,
+        )?;
+        let outcome = response.map_err(|failure| AuthoringError::ActionFailed {
+            window,
+            publication: admission.publication_id(),
+            target,
+            failure,
+        })?;
+        let requests = outcome
+            .merge_for_target(target, ActivateOutcome::none())
+            .map_err(|failure| AuthoringError::ActionFailed {
+                window,
+                publication: admission.publication_id(),
+                target,
+                failure,
+            })?;
+        if let Some(command) = requests.command {
+            let drained = crate::action::record_pending_command_dispatch_source_if_enabled(
+                app,
+                window,
+                target,
+                &command,
+                match reason {
+                    OverlayDismissReason::Escape => ActivateReason::Keyboard,
+                    OverlayDismissReason::OutsidePress => ActivateReason::Pointer,
+                },
+                None,
+            ) && app
+                .emit_effect(
+                    app.origin(),
+                    Effect::Command {
+                        window: Some(window),
+                        command,
+                    },
+                )
+                .is_ok();
+            if !drained {
+                fret_runtime::ui_integration::request_handler_request_drain_restart(
+                    app, &admission,
+                );
+                return Err(AuthoringError::ActionRequestDrainRestartRequired {
+                    window,
+                    publication: admission.publication_id(),
+                    target,
+                });
+            }
+        }
+        if let Some(focus) = requests.focus {
+            let Some(requested_focus_target) = requested_focus_target else {
+                return Err(AuthoringError::ActionFailed {
+                    window,
+                    publication: admission.publication_id(),
+                    target,
+                    failure: ActionFailure::new(
+                        "activation.focus-unavailable",
+                        "outside-press preview cannot accept an immediate focus request",
+                    ),
+                });
+            };
+            if phase
+                .current_published_node_for_element(window, focus)
+                .is_none()
+            {
+                return Err(AuthoringError::ActionFailed {
+                    window,
+                    publication: admission.publication_id(),
+                    target,
+                    failure: ActionFailure::focus_target_unavailable(focus),
+                });
+            }
+            *requested_focus_target = Some(focus);
+        }
+        Ok(())
+    }
+
     #[cfg(test)]
     pub(crate) fn invoke_activate_in_phase_with_test_drain_probe<'a>(
         self,
@@ -245,7 +413,8 @@ impl UiHandlerBinding {
         requested_focus_target: &mut Option<GlobalElementId>,
         after_command_effect: impl FnOnce(&mut Application) -> Result<(), ()>,
     ) -> Result<(), AuthoringError> {
-        let mut pre_admission = self.validate_invocation_admission(app, &phase, window, target)?;
+        let mut pre_admission =
+            self.validate_invocation_admission(app, &phase, window, target, ACTIVATE_HANDLER_KIND)?;
         let invocation: Result<Result<ActivateOutcome, ActionFailure>, WindowPublicationError> =
             match self.invocation {
                 PreparedWindowHandlerInvocation::Entity => app
@@ -287,7 +456,8 @@ impl UiHandlerBinding {
             ));
         }
 
-        let admission = self.validate_invocation_admission(app, &phase, window, target)?;
+        let admission =
+            self.validate_invocation_admission(app, &phase, window, target, ACTIVATE_HANDLER_KIND)?;
         let outcome = match response {
             Ok(outcome) => outcome,
             Err(failure) => {
@@ -376,6 +546,7 @@ impl UiHandlerBinding {
         phase: &crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         target: GlobalElementId,
+        kind: WindowHandlerKindId,
     ) -> Result<fret_runtime::ui_integration::HandlerRequestAdmission, AuthoringError> {
         if target != self.target {
             return Err(WindowPublicationError::StaleHandlerBinding {
@@ -386,7 +557,7 @@ impl UiHandlerBinding {
         let admission = fret_runtime::ui_integration::validate_handler_request_admission(
             app,
             self.runtime,
-            ACTIVATE_HANDLER_KIND,
+            kind,
         )
         .map_err(AuthoringError::from)?;
         if !phase.matches_publication(window, admission.publication_id())

@@ -32,8 +32,8 @@ use fret_runtime::{Application, Entity};
 
 use crate::authoring::{
     AuthoringError, Element, ElementLoweringCx, ElementOutput, IntoElement, UiHandlerAdvertisement,
-    ViewPlacementBinding, WindowLoweringProduct, lower_initial_window_root_at,
-    lower_window_root_at,
+    ViewPlacementBinding, WindowLoweringProduct, WindowOverlayLowering,
+    lower_initial_window_root_at, lower_window_root_at,
 };
 #[cfg(feature = "diagnostics")]
 use crate::declarative::frame::{ElementInstance, layout_style_for_instance};
@@ -60,6 +60,7 @@ struct WindowUiPublication {
     root: NodeId,
     placements: HashMap<crate::GlobalElementId, ViewPlacementBinding>,
     interaction_targets: InteractionTargetCatalog,
+    overlay_focus_restores: Vec<OverlayFocusRestore>,
     _element_state: WindowElementState,
     scroll_bindings: Vec<ScrollHandleBinding>,
     retention: WindowUiRetention,
@@ -75,6 +76,7 @@ struct DetachedWindowUiPublication {
     root: NodeId,
     placements: HashMap<crate::GlobalElementId, ViewPlacementBinding>,
     interaction_targets: InteractionTargetCatalog,
+    overlay_focus_restores: Vec<OverlayFocusRestore>,
     element_state: WindowElementState,
     scroll_bindings: Vec<ScrollHandleBinding>,
 }
@@ -113,11 +115,29 @@ enum WindowUiProductInventoryGap {
     LegacyTypedState,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct OverlayFocusRestore {
+    content_root: NodeId,
+    restore_focus_scope: crate::GlobalElementId,
+}
+
+impl OverlayFocusRestore {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            content_root,
+            restore_focus_scope,
+        } = self;
+        let _ = (content_root, restore_focus_scope);
+        true
+    }
+}
+
 fn retained_product_inventory(
     tree: &UiTree,
     frame: &WindowFrame,
     placements: &HashMap<crate::GlobalElementId, ViewPlacementBinding>,
     interaction_targets: &InteractionTargetCatalog,
+    overlay_focus_restores: &[OverlayFocusRestore],
     element_state: &WindowElementState,
     scroll_bindings: &[ScrollHandleBinding],
 ) -> WindowUiProductInventory {
@@ -142,6 +162,9 @@ fn retained_product_inventory(
         .values()
         .all(ViewPlacementBinding::retained_product_is_code_free)
         || !interaction_targets.retained_product_is_code_free()
+        || !overlay_focus_restores
+            .iter()
+            .all(OverlayFocusRestore::retained_product_is_code_free)
         || !scroll_bindings
             .iter()
             .all(ScrollHandleBinding::retained_product_is_code_free)
@@ -163,6 +186,7 @@ impl DetachedWindowUiPublication {
             root,
             placements,
             interaction_targets,
+            overlay_focus_restores,
             element_state,
             scroll_bindings,
         } = self;
@@ -174,6 +198,7 @@ impl DetachedWindowUiPublication {
             frame,
             placements,
             interaction_targets,
+            overlay_focus_restores,
             element_state,
             scroll_bindings,
         )
@@ -190,6 +215,7 @@ impl DetachedWindowUiPublication {
             root,
             placements,
             interaction_targets,
+            overlay_focus_restores,
             element_state,
             scroll_bindings,
         } = self;
@@ -203,6 +229,7 @@ impl DetachedWindowUiPublication {
             root,
             placements,
             interaction_targets,
+            overlay_focus_restores,
             _element_state: element_state,
             scroll_bindings,
             retention,
@@ -273,6 +300,7 @@ impl DetachedWindowUiBuild {
         root: NodeId,
         placements: HashMap<crate::GlobalElementId, ViewPlacementBinding>,
         interaction_targets: InteractionTargetCatalog,
+        overlay_focus_restores: Vec<OverlayFocusRestore>,
         scroll_bindings: Vec<ScrollHandleBinding>,
     ) {
         debug_assert!(self.product.is_none());
@@ -289,6 +317,7 @@ impl DetachedWindowUiBuild {
             root,
             placements,
             interaction_targets,
+            overlay_focus_restores,
             element_state: self
                 .element_state
                 .take()
@@ -488,6 +517,7 @@ impl WindowUiPublication {
             root,
             placements,
             interaction_targets,
+            overlay_focus_restores,
             _element_state: element_state,
             scroll_bindings,
             retention,
@@ -501,6 +531,7 @@ impl WindowUiPublication {
             frame,
             placements,
             interaction_targets,
+            overlay_focus_restores,
             element_state,
             scroll_bindings,
         )
@@ -517,6 +548,7 @@ impl WindowUiPublication {
             root,
             placements,
             interaction_targets,
+            overlay_focus_restores,
             _element_state: element_state,
             scroll_bindings,
             retention,
@@ -532,6 +564,7 @@ impl WindowUiPublication {
                 root,
                 placements,
                 interaction_targets,
+                overlay_focus_restores,
                 element_state,
                 scroll_bindings,
             },
@@ -545,24 +578,18 @@ impl WindowUiPublication {
         source_scope: fret_runtime::resource::ScopeId,
         source_publication: WindowPublicationId,
     ) -> InteractionSnapshot {
-        let focus = self.candidate.tree.focus().and_then(|node| {
-            let retained = self.candidate.tree.node_element_record(node)?;
-            let frame_record = self.candidate.frame.instances.get(node)?;
-            if frame_record.element != retained.element()
-                || frame_record.instance.kernel_kind() != retained.kind()
-                || self
-                    .candidate
-                    .frame
-                    .instances
-                    .node_for_element(retained.element())
-                    != Some(node)
-                || !frame_record
-                    .instance
-                    .allows_focus_only_interaction_patch_target()
-            {
-                return None;
-            }
-            Some((retained.element(), retained.kind()))
+        let focused_node = self.candidate.tree.focus();
+        let focus = focused_node.and_then(|node| self.candidate.exact_focus_target_at_node(node));
+        let restore = focused_node.and_then(|focus| {
+            self.overlay_focus_restores.iter().rev().find(|restore| {
+                self.candidate
+                    .tree
+                    .is_descendant(restore.content_root, focus)
+            })
+        });
+        let focus_fallback = restore.and_then(|restore| {
+            self.candidate
+                .stable_focusable_descendant_for_scope(restore.restore_focus_scope)
         });
         let scroll = publication_owned_scroll_targets(
             &self.candidate,
@@ -584,6 +611,8 @@ impl WindowUiPublication {
             source_publication,
             ImePreeditDisposition::from_active(self.candidate.tree.ime_preedit_active()),
             focus,
+            focus_fallback,
+            restore.is_some(),
             &self.interaction_targets,
             self.placements
                 .iter()
@@ -708,6 +737,91 @@ fn prepare_exact_publication_scroll_target(
 }
 
 impl DetachedWindowUiCandidate {
+    fn detached_focus_traversal_state(&self, node: NodeId) -> (bool, bool) {
+        if let Some(record) = self.frame.instances.get(node) {
+            let focusable = match &record.instance {
+                crate::declarative::frame::ElementInstance::TextInput(_)
+                | crate::declarative::frame::ElementInstance::TextArea(_)
+                | crate::declarative::frame::ElementInstance::TextInputRegion(_) => true,
+                crate::declarative::frame::ElementInstance::Pressable(props) => {
+                    props.enabled && props.focusable
+                }
+                crate::declarative::frame::ElementInstance::Semantics(props) => {
+                    props.focusable && !props.disabled && !props.hidden
+                }
+                _ => false,
+            };
+            let traverse_children = match &record.instance {
+                crate::declarative::frame::ElementInstance::Pressable(props) => props.enabled,
+                crate::declarative::frame::ElementInstance::InteractivityGate(props) => {
+                    props.present && props.interactive
+                }
+                crate::declarative::frame::ElementInstance::Spinner(_) => false,
+                _ => true,
+            };
+            return (focusable, traverse_children);
+        }
+
+        (false, true)
+    }
+
+    fn first_focusable_descendant_in_detached_frame(&self, root: NodeId) -> Option<NodeId> {
+        let mut stack = vec![root];
+        while let Some(node) = stack.pop() {
+            let (focusable, traverse_children) = self.detached_focus_traversal_state(node);
+            if focusable {
+                return Some(node);
+            }
+            if traverse_children {
+                stack.extend(self.tree.children_ref(node).iter().rev().copied());
+            }
+        }
+        None
+    }
+
+    fn first_focusable_in_active_focus_layers(&self) -> Option<NodeId> {
+        self.tree
+            .active_focus_layer_roots_for_publication()
+            .into_iter()
+            .find_map(|root| self.first_focusable_descendant_in_detached_frame(root))
+    }
+
+    fn exact_focus_target_at_node(
+        &self,
+        node: NodeId,
+    ) -> Option<(
+        crate::GlobalElementId,
+        crate::declarative::KernelElementKind,
+    )> {
+        if !self.tree.node_is_attached_to_layer_tree(node) {
+            return None;
+        }
+        let retained = self.tree.node_element_record(node)?;
+        let frame_record = self.frame.instances.get(node)?;
+        if frame_record.element != retained.element()
+            || frame_record.instance.kernel_kind() != retained.kind()
+            || self.frame.instances.node_for_element(retained.element()) != Some(node)
+            || !frame_record
+                .instance
+                .allows_focus_only_interaction_patch_target()
+        {
+            return None;
+        }
+        Some((retained.element(), retained.kind()))
+    }
+
+    fn stable_focusable_descendant_for_scope(
+        &self,
+        scope: crate::GlobalElementId,
+    ) -> Option<(
+        crate::GlobalElementId,
+        crate::declarative::KernelElementKind,
+    )> {
+        let scope = self.frame.instances.node_for_element(scope)?;
+        let focus = self.first_focusable_descendant_in_detached_frame(scope)?;
+        self.exact_focus_target_at_node(focus)
+    }
+
     fn prepare_exact_focus_target(
         &mut self,
         targets: &InteractionTargetCatalog,
@@ -760,8 +874,13 @@ struct PreparedInteractionPatch<'product> {
     _target_scope: fret_runtime::resource::ScopeId,
     _target_publication: WindowPublicationId,
     product: &'product mut DetachedWindowUiPublication,
-    focus: Option<NodeId>,
+    focus: PreparedFocusPatch,
     scroll: Vec<PreparedScrollWrite>,
+}
+
+enum PreparedFocusPatch {
+    PreserveCandidate,
+    Set(Option<NodeId>),
 }
 
 struct PreparedScrollWrite {
@@ -798,6 +917,30 @@ impl<'product> PreparedInteractionPatch<'product> {
                     .candidate
                     .prepare_exact_focus_target(&product.interaction_targets, target)
             });
+        let focus = if let Some(focus) = focus {
+            PreparedFocusPatch::Set(Some(focus))
+        } else if let Some(fallback) = snapshot
+            .focus_fallback_for_candidate(
+                target_window,
+                target_scope,
+                target_publication,
+                product
+                    .placements
+                    .iter()
+                    .map(|(element, binding)| (*element, binding.entity, binding.placement)),
+            )
+            .and_then(|target| {
+                product
+                    .candidate
+                    .prepare_exact_focus_target(&product.interaction_targets, target)
+            })
+        {
+            PreparedFocusPatch::Set(Some(fallback))
+        } else if snapshot.should_fallback_focus_to_active_layer() {
+            PreparedFocusPatch::Set(product.candidate.first_focusable_in_active_focus_layers())
+        } else {
+            PreparedFocusPatch::PreserveCandidate
+        };
         let source_scroll = snapshot.scroll_for_candidate(
             target_window,
             target_scope,
@@ -849,10 +992,14 @@ impl<'product> PreparedInteractionPatch<'product> {
                 "a prepared publication-local Scroll receiver remains in the exclusively borrowed product"
             );
         }
-        self.product
-            .candidate
-            .tree
-            .set_focus_unchecked(self.focus, "prepared interaction patch");
+        match self.focus {
+            PreparedFocusPatch::PreserveCandidate => {}
+            PreparedFocusPatch::Set(focus) => self
+                .product
+                .candidate
+                .tree
+                .set_focus_unchecked(focus, "prepared interaction patch"),
+        }
     }
 }
 
@@ -2365,6 +2512,100 @@ impl WindowShutdownStatus {
 }
 
 #[allow(clippy::too_many_arguments)]
+fn mount_detached_window_lowering(
+    build: &mut DetachedWindowUiBuild,
+    window: AppWindowId,
+    bounds: Rect,
+    root_name: &str,
+    frame_id: FrameId,
+    accessibility_hook_kinds: crate::declarative::AccessibilityHookKinds,
+    lowered_elements: Vec<crate::element::AnyElement>,
+    overlays: Vec<WindowOverlayLowering>,
+    theme: &crate::ThemeSnapshot,
+) -> Result<(NodeId, Vec<OverlayFocusRestore>, Vec<ScrollHandleBinding>), AuthoringError> {
+    let (candidate, element_state) = build.mount_parts();
+    let (mounted_root, mut scroll_bindings) = crate::declarative::mount_detached_root(
+        &mut candidate.tree,
+        window,
+        bounds,
+        root_name,
+        frame_id,
+        element_state,
+        accessibility_hook_kinds,
+        &mut candidate.frame,
+        lowered_elements,
+        theme,
+    )
+    .map_err(|error| AuthoringError::DuplicateElementId {
+        element: error.element,
+    })?;
+
+    let mut focus_restores = Vec::with_capacity(overlays.len());
+    for overlay in overlays {
+        let WindowOverlayLowering {
+            backdrop_root,
+            backdrop_elements,
+            content_root,
+            content_elements,
+            restore_focus_scope,
+            dismiss_on_escape,
+            dismiss_on_outside_press,
+        } = overlay;
+        let (_, _, backdrop_scroll) = crate::declarative::mount_detached_overlay_root(
+            &mut candidate.tree,
+            window,
+            bounds,
+            backdrop_root,
+            frame_id,
+            element_state,
+            accessibility_hook_kinds,
+            &mut candidate.frame,
+            backdrop_elements,
+            theme,
+            crate::declarative::DetachedOverlayRootKind::Backdrop,
+            crate::tree::OverlayRootOptions::new(true),
+            false,
+            false,
+        )
+        .map_err(|error| AuthoringError::DuplicateElementId {
+            element: error.element,
+        })?;
+        scroll_bindings.extend(backdrop_scroll);
+
+        let (content_root, _, content_scroll) = crate::declarative::mount_detached_overlay_root(
+            &mut candidate.tree,
+            window,
+            bounds,
+            content_root,
+            frame_id,
+            element_state,
+            accessibility_hook_kinds,
+            &mut candidate.frame,
+            content_elements,
+            theme,
+            crate::declarative::DetachedOverlayRootKind::Interaction,
+            crate::tree::OverlayRootOptions::new(false),
+            dismiss_on_outside_press,
+            dismiss_on_escape,
+        )
+        .map_err(|error| AuthoringError::DuplicateElementId {
+            element: error.element,
+        })?;
+        scroll_bindings.extend(content_scroll);
+        focus_restores.push(OverlayFocusRestore {
+            content_root,
+            restore_focus_scope,
+        });
+        let focus = candidate.first_focusable_descendant_in_detached_frame(content_root);
+        candidate
+            .tree
+            .set_focus_unchecked(focus, "publication overlay initial focus");
+    }
+
+    Ok((mounted_root, focus_restores, scroll_bindings))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn build_detached_window_ui<R>(
     app: &mut Application,
     draft: &WindowPublicationDraft,
@@ -2408,6 +2649,7 @@ where
 
     let WindowLoweringProduct {
         elements: lowered_elements,
+        overlays,
         placements,
         interaction_targets,
         attempts,
@@ -2422,24 +2664,17 @@ where
         handler_advertisements,
     );
     let accessibility_hook_kinds = crate::declarative::AccessibilityHookKinds::from_app(app);
-    let (mounted_root, scroll_bindings) = {
-        let (candidate, element_state) = build.mount_parts();
-        crate::declarative::mount_detached_root(
-            &mut candidate.tree,
-            window,
-            bounds,
-            root_name,
-            frame_id,
-            element_state,
-            accessibility_hook_kinds,
-            &mut candidate.frame,
-            lowered_elements,
-            &theme,
-        )
-        .map_err(|error| AuthoringError::DuplicateElementId {
-            element: error.element,
-        })?
-    };
+    let (mounted_root, overlay_focus_restores, scroll_bindings) = mount_detached_window_lowering(
+        &mut build,
+        window,
+        bounds,
+        root_name,
+        frame_id,
+        accessibility_hook_kinds,
+        lowered_elements,
+        overlays,
+        &theme,
+    )?;
     build.finish_product(
         publication,
         window,
@@ -2449,6 +2684,7 @@ where
         mounted_root,
         placements,
         interaction_targets,
+        overlay_focus_restores,
         scroll_bindings,
     );
     Ok(build)
@@ -2487,6 +2723,7 @@ where
 
     let WindowLoweringProduct {
         elements: lowered_elements,
+        overlays,
         placements,
         interaction_targets,
         attempts,
@@ -2501,24 +2738,17 @@ where
         handler_advertisements,
     );
     let accessibility_hook_kinds = crate::declarative::AccessibilityHookKinds::from_app(app);
-    let (mounted_root, scroll_bindings) = {
-        let (candidate, element_state) = build.mount_parts();
-        crate::declarative::mount_detached_root(
-            &mut candidate.tree,
-            window,
-            bounds,
-            root_name,
-            frame_id,
-            element_state,
-            accessibility_hook_kinds,
-            &mut candidate.frame,
-            lowered_elements,
-            &theme,
-        )
-        .map_err(|error| AuthoringError::DuplicateElementId {
-            element: error.element,
-        })?
-    };
+    let (mounted_root, overlay_focus_restores, scroll_bindings) = mount_detached_window_lowering(
+        &mut build,
+        window,
+        bounds,
+        root_name,
+        frame_id,
+        accessibility_hook_kinds,
+        lowered_elements,
+        overlays,
+        &theme,
+    )?;
     build.finish_product(
         publication,
         window,
@@ -2528,6 +2758,7 @@ where
         mounted_root,
         placements,
         interaction_targets,
+        overlay_focus_restores,
         scroll_bindings,
     );
     Ok((build, root_placement))
@@ -3656,7 +3887,8 @@ fn current_snapshot(
 }
 
 fn published_test_ids(product: &WindowUiPublication) -> Vec<Arc<str>> {
-    let mut pending = vec![product.root];
+    let mut pending = product.candidate.tree.visible_layer_roots_in_paint_order();
+    pending.reverse();
     let mut test_ids = Vec::new();
     while let Some(node) = pending.pop() {
         if let Some(test_id) = product
@@ -4268,7 +4500,14 @@ impl WindowUiRuntime {
         let Some(product) = self.current_product(app, window)? else {
             return Ok(None);
         };
-        let roots = product.candidate.tree.children(product.root);
+        let tree = &product.candidate.tree;
+        let base_root = tree.base_root();
+        let mut roots = tree.children(product.root);
+        roots.extend(
+            tree.visible_layer_roots_in_paint_order()
+                .into_iter()
+                .filter(|root| Some(*root) != base_root),
+        );
         let mut nodes = HashMap::with_capacity(product.candidate.frame.instances.len());
         for (node, record) in product.candidate.frame.instances.iter() {
             let children = product
@@ -4527,6 +4766,7 @@ fn destroy_detached_ui_publication(publication: DetachedWindowUiPublication) -> 
         root: _,
         placements,
         interaction_targets,
+        overlay_focus_restores,
         mut element_state,
         scroll_bindings,
     } = publication;
@@ -4535,6 +4775,7 @@ fn destroy_detached_ui_publication(publication: DetachedWindowUiPublication) -> 
     drop_ui_publication_field(tree, &mut panicked);
     drop_ui_publication_field(placements, &mut panicked);
     drop_ui_publication_field(interaction_targets, &mut panicked);
+    drop_ui_publication_field(overlay_focus_restores, &mut panicked);
     drop_ui_publication_field(frame, &mut panicked);
     panicked |= element_state.drop_legacy_typed_values_isolated();
     drop_ui_publication_field(element_state, &mut panicked);
@@ -4691,6 +4932,7 @@ mod tests {
             root: NodeId::default(),
             placements: HashMap::new(),
             interaction_targets: InteractionTargetCatalog::default(),
+            overlay_focus_restores: Vec::new(),
             element_state,
             scroll_bindings: Vec::new(),
         }
@@ -9735,6 +9977,7 @@ mod tests {
             HashMap::new(),
             InteractionTargetCatalog::default(),
             Vec::new(),
+            Vec::new(),
         );
 
         let placement = app.create_view_placement(&draft, entity.id()).unwrap();
@@ -10103,6 +10346,7 @@ mod tests {
             root: NodeId::default(),
             placements: HashMap::new(),
             interaction_targets: Default::default(),
+            overlay_focus_restores: Vec::new(),
             _element_state: element_state,
             scroll_bindings: Vec::new(),
             retention,

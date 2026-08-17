@@ -5,6 +5,7 @@
 
 mod aspect_ratio;
 mod container;
+mod dialog;
 mod flex;
 mod grid;
 mod node;
@@ -15,6 +16,7 @@ mod visually_hidden;
 
 pub use aspect_ratio::AspectRatio;
 pub use container::{Container, container};
+pub use dialog::{Dialog, DialogDismissReason, dialog};
 pub use flex::{Flex, column, row};
 pub use grid::{Grid, grid};
 pub use pressable::{Pressable, pressable};

@@ -457,6 +457,7 @@ pub struct ObserverCx<'a> {
     pub notify_requested: bool,
     pub notify_requested_location: Option<UiSourceLocation>,
     pub(crate) prevented_default_actions: DefaultActionSet,
+    pub(crate) overlay_dismiss_handler: Option<crate::authoring::UiHandlerBinding>,
 }
 
 impl<'a> ObserverCx<'a> {

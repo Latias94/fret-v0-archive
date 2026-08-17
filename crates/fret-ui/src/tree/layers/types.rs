@@ -45,6 +45,7 @@ pub(in crate::tree) struct UiLayer {
     pub(in crate::tree) pointer_occlusion: PointerOcclusion,
     pub(in crate::tree) wants_pointer_down_outside_events: bool,
     pub(in crate::tree) consume_pointer_down_outside_events: bool,
+    pub(in crate::tree) wants_escape_dismiss: bool,
     pub(in crate::tree) pointer_down_outside_branches: Vec<NodeId>,
     /// Elements observed by this layer's scroll hook when they are inside the scroll-event target.
     ///
@@ -66,6 +67,7 @@ impl UiLayer {
             pointer_occlusion,
             wants_pointer_down_outside_events,
             consume_pointer_down_outside_events,
+            wants_escape_dismiss,
             pointer_down_outside_branches,
             scroll_observer_elements,
             wants_pointer_move_events,
@@ -78,6 +80,7 @@ impl UiLayer {
         let _: &bool = hit_testable;
         let _: &bool = wants_pointer_down_outside_events;
         let _: &bool = consume_pointer_down_outside_events;
+        let _: &bool = wants_escape_dismiss;
         let _: &bool = wants_pointer_move_events;
         let _: &bool = wants_timer_events;
 
@@ -118,6 +121,7 @@ mod tests {
             pointer_occlusion: PointerOcclusion::BlockMouseExceptScroll,
             wants_pointer_down_outside_events: true,
             consume_pointer_down_outside_events: true,
+            wants_escape_dismiss: true,
             pointer_down_outside_branches: vec![node(2), node(3)],
             scroll_observer_elements: vec![crate::GlobalElementId(0x1e_01)],
             wants_pointer_move_events: true,

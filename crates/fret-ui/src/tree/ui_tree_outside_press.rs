@@ -7,6 +7,7 @@ impl UiTree {
         services: &mut dyn UiServices,
         params: PointerDownOutsideParams<'_>,
         invalidation_visited: &mut impl InvalidationVisited,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
     ) -> PointerDownOutsideOutcome {
         let hit = params.hit;
 
@@ -140,7 +141,7 @@ impl UiTree {
                     self.focus(),
                 );
             }
-            let observer_outcome = self.dispatch_event_to_node_chain_observer(
+            let observer_outcome = self.dispatch_event_to_node_chain_observer_in_phase(
                 app,
                 services,
                 params.input_ctx,
@@ -148,6 +149,7 @@ impl UiTree {
                 params.event,
                 Some(&snapshot),
                 invalidation_visited,
+                phase,
             );
             // Match Radix/web outcomes: clicking outside a layer interaction overlay should clear focus
             // from the overlay subtree. If policy prevents default dismissal, keep focus stable.
