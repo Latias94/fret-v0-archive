@@ -32,7 +32,6 @@ ui-app-driver = [
   "launch",
   "dep:fret-perf",
   "dep:fret-ui",
-  "fret-ui/diagnostics",
   "dep:fret-ui-kit",
 ]
 ui-app-command-palette = ["ui-app-driver"]
@@ -40,7 +39,12 @@ ui-app-command-palette-shadcn = ["ui-app-command-palette", "dep:fret-ui-shadcn"]
 window-style-profiles = ["dep:fret-window-style-profiles"]
 tracing = ["dep:tracing", "dep:tracing-subscriber"]
 tracy = ["tracing", "dep:tracing-tracy"]
-diagnostics = ["launch", "tracing", "fret-launch/diag-screenshots"]
+diagnostics = [
+  "launch",
+  "tracing",
+  "fret-launch/diag-screenshots",
+  "fret-ui?/diagnostics",
+]
 diagnostics-canvas = ["diagnostics", "dep:fret-canvas"]
 diagnostics-ws = ["diagnostics", "dep:fret-diag-ws"]
 

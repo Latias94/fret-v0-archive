@@ -395,7 +395,10 @@ insert, reorder, and delete, while a second regression proves the same rejected 
 retry. This is still not U15a completion. Dialog, the standalone public corpus,
 defaults/diagnostics, vNext-only facade deletion, native/web adapters, Extension-owned startup roots,
 per-scope Resource migration, renderer release acknowledgement, and target scheduler integration
-remain open.
+remain open. On 2026-08-17 the default `desktop + app` profile stopped inheriting
+`fret-ui/diagnostics` through `fret-bootstrap/ui-app-driver`; explicit diagnostics still forwards
+that feature and remains conservatively `TreeField`-incomplete. This closes the accidental default
+feature coupling, not the remaining diagnostics ownership/extraction or final-defaults work.
 
 The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
 without looping the already-committing single-Window lifecycle API or borrowing Extension

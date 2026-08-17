@@ -1361,9 +1361,12 @@ mod tests {
             ] {
                 if !ids.iter().any(|id| id == expected) {
                     let cache_roots = ui.debug_cache_root_stats();
-                    let removed = ui.debug_removed_subtrees();
+                    #[cfg(feature = "diagnostics")]
+                    let removed = format!("{:?}", ui.debug_removed_subtrees());
+                    #[cfg(not(feature = "diagnostics"))]
+                    let removed = String::from("<diagnostics disabled>");
                     failures.push(format!(
-                        "frame{frame_id} should keep {expected} after runtime cache-enable transition; ids={ids:?}; cache_roots={cache_roots:?}; removed={removed:?}"
+                        "frame{frame_id} should keep {expected} after runtime cache-enable transition; ids={ids:?}; cache_roots={cache_roots:?}; removed={removed}"
                     ));
                 }
             }
