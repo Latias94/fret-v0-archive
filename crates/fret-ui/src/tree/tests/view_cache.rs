@@ -827,6 +827,8 @@ fn seed_boundary_frame_products(ui: &mut UiTree, boundary: NodeId) {
             len: 1,
             items_revision: 0,
             measure_mode: crate::element::VirtualListMeasureMode::Fixed,
+            render_extent_revision: 0,
+            extent_revision: 0,
             overscan: 0,
             estimate_row_height: Px(10.0),
             gap: Px(0.0),

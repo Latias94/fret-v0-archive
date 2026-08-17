@@ -4793,7 +4793,7 @@ impl<'a> ElementContext<'a> {
         mut item_key_at: impl FnMut(usize) -> crate::ItemKey,
         range_extractor: impl FnOnce(crate::virtual_list::VirtualRange) -> Vec<usize>,
         f: F,
-    ) -> (AnyElement, Option<crate::virtual_list::VirtualRange>)
+    ) -> (AnyElement, Option<crate::virtual_list::VirtualRange>, u64)
     where
         F: FnOnce(&mut Self, &[crate::virtual_list::VirtualItem]) -> I,
         I: IntoIterator<Item = AnyElement>,
@@ -4812,19 +4812,27 @@ impl<'a> ElementContext<'a> {
                 crate::element::VirtualListMeasureMode::Known => options.key_cache,
             };
             let render_seed = placement.and_then(|placement| {
-                cx.virtual_window_render_seeds?
-                    .get(&id)
-                    .copied()?
-                    .compatible_range(id, placement, len, &options, key_cache)
+                let seed = cx.virtual_window_render_seeds?.get(&id).cloned()?;
+                Some((placement, seed))
             });
 
             struct VirtualListRangeSelection {
                 range: Option<crate::virtual_list::VirtualRange>,
                 effective_overscan: usize,
                 deferred_overscan_catchup: bool,
+                extent_revision: u64,
             }
 
             let range_selection = cx.with_virtual_list_state(|state| {
+                let had_render_seed = render_seed.is_some();
+                let render_seed = render_seed.and_then(|(placement, seed)| {
+                    if !seed.matches_spec(id, placement, len, &options, key_cache)
+                        || !state.adopt_extent_snapshot(seed.extent_snapshot())
+                    {
+                        return None;
+                    }
+                    Some((placement, seed))
+                });
                 let axis = options.axis;
                 let (viewport, offset) = match axis {
                     fret_core::Axis::Vertical => (state.viewport_h, state.offset_y),
@@ -4979,6 +4987,17 @@ impl<'a> ElementContext<'a> {
                     );
                 }
 
+                let render_seed = render_seed.as_ref().and_then(|(placement, seed)| {
+                    seed.compatible_range(
+                        id,
+                        *placement,
+                        len,
+                        &options,
+                        key_cache,
+                        state.metrics.extent_revision(),
+                    )
+                });
+
                 let viewport = Px(viewport.0.max(0.0));
                 let offset = state.metrics.clamp_offset(offset, viewport);
 
@@ -4989,14 +5008,14 @@ impl<'a> ElementContext<'a> {
                     overscan_for_range = render_seed.overscan;
                     deferred_overscan_catchup = overscan_for_range < options.overscan;
                 }
-                if range.is_none() {
+                if range.is_none() && !had_render_seed {
                     range = state.render_window_range.filter(|r| {
                         r.count == len
                             && r.overscan == overscan_for_range
                             && r.start_index <= r.end_index
                     });
                 }
-                if range.is_none() {
+                if range.is_none() && !had_render_seed {
                     range = state.window_range.filter(|r| {
                         r.count == len
                             && r.overscan == overscan_for_range
@@ -5132,6 +5151,7 @@ impl<'a> ElementContext<'a> {
                     range,
                     effective_overscan: overscan_for_range,
                     deferred_overscan_catchup,
+                    extent_revision: state.metrics.extent_revision(),
                 }
             });
 
@@ -5194,7 +5214,7 @@ impl<'a> ElementContext<'a> {
                 }),
                 children,
             );
-            (element, rendered_range)
+            (element, rendered_range, range_selection.extent_revision)
         })
     }
 

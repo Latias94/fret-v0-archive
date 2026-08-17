@@ -1180,6 +1180,146 @@ fn next_normal_render_consumes_the_exact_prepaint_requested_window() {
 }
 
 #[test]
+fn measured_prepaint_seed_requires_the_exact_extent_revision() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from_iter(0..1_000),
+        Rc::clone(&row_renders),
+    );
+    list_view.options = VirtualListOptions::new(Px(20.0), 0);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list: list.clone(),
+            show_second: false,
+        })
+        .unwrap();
+
+    let (_, binding, requested) = publish_and_request_deep_virtual_window(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        "measured-prepaint-extent-revision",
+        &root,
+        &scroll,
+        Px(10_000.0),
+    );
+    assert!(requested.start_index > 100);
+    let (virtual_window, output, extent) = {
+        let product = current_product(&windows, &app, window);
+        let virtual_window = product
+            .candidate
+            .virtual_windows
+            .get(&binding.element)
+            .expect("the current publication owns the measured virtual Window")
+            .clone();
+        let node = product
+            .candidate
+            .frame
+            .instances
+            .node_for_element(binding.element)
+            .expect("the measured list element remains indexed");
+        let output = *product
+            .candidate
+            .tree
+            .virtual_list_prepaint_window(node)
+            .expect("prepaint publishes the measured extent revision");
+        let extent = product
+            ._element_state
+            .virtual_list_state(binding.element)
+            .expect("the measured list retains its exact extent authority")
+            .extent_snapshot();
+        (virtual_window, output, extent)
+    };
+    assert_eq!(output.binding, Some(binding));
+    assert_eq!(
+        output.render_extent_revision,
+        virtual_window.geometry.extent_revision
+    );
+    assert_ne!(output.extent_revision, output.render_extent_revision);
+
+    let options = list
+        .read(&app, |list| list.options.clone())
+        .expect("the measured list remains live");
+    let seed = virtual_window.render_seed(output.window_range, extent);
+    assert_eq!(
+        seed.compatible_range(
+            binding.element,
+            binding.placement,
+            1_000,
+            &options,
+            crate::element::VirtualListKeyCacheMode::AllKeys,
+            output.extent_revision,
+        ),
+        output.window_range
+    );
+
+    let drifted_extent_revision = windows
+        .current_product_mut(&app, window)
+        .unwrap()
+        .unwrap()
+        ._element_state
+        .with_virtual_list_state(binding.element, |state| {
+            assert!(state.metrics.set_measured_height(0, Px(100_000.0)));
+            state.metrics.extent_revision()
+        });
+    assert_ne!(drifted_extent_revision, output.extent_revision);
+    assert!(
+        seed.compatible_range(
+            binding.element,
+            binding.placement,
+            1_000,
+            &options,
+            crate::element::VirtualListKeyCacheMode::AllKeys,
+            drifted_extent_revision,
+        )
+        .is_none()
+    );
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "measured-prepaint-extent-revision",
+            root.clone(),
+        )
+        .unwrap();
+    let replacement = current_product(&windows, &app, window)
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the replacement owns one measured virtual Window product");
+    assert_eq!(
+        replacement.geometry.extent_revision,
+        drifted_extent_revision
+    );
+    assert_eq!(
+        current_product(&windows, &app, window)
+            ._element_state
+            .virtual_list_state(binding.element)
+            .expect("the replacement adopts the exact measured extent authority")
+            .metrics
+            .height_at(0),
+        Px(100_000.0)
+    );
+    assert_ne!(replacement.geometry.rendered_range, Some(requested));
+    assert_eq!(
+        replacement
+            .geometry
+            .rendered_range
+            .map(|range| range.start_index),
+        Some(0)
+    );
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
 fn changed_items_revision_rejects_a_prepaint_render_seed() {
     let (mut app, window, mut windows, bounds) = setup();
     let row_renders = Rc::new(Cell::new(0));

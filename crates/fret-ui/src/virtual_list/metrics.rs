@@ -139,6 +139,10 @@ impl IndexedMeasurements {
         self.replace_keys(keys.iter().copied());
     }
 
+    pub(super) fn keys_match(&self, keys: &[ItemKey]) -> bool {
+        self.keys == keys
+    }
+
     pub(super) fn replace_keys(&mut self, keys: impl IntoIterator<Item = ItemKey>) {
         let count = self.count();
         self.keys.clear();

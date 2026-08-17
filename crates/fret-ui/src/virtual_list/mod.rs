@@ -57,6 +57,7 @@ pub(crate) struct VirtualWindowGeometry {
     pub(crate) axis: fret_core::Axis,
     pub(crate) measure_mode: VirtualListMeasureMode,
     pub(crate) key_cache: VirtualListKeyCacheMode,
+    pub(crate) extent_revision: u64,
     pub(crate) requested_overscan: usize,
     pub(crate) rendered_range: Option<VirtualRange>,
     pub(crate) estimate_row_height: Px,
@@ -70,6 +71,7 @@ impl VirtualWindowGeometry {
             axis: _,
             measure_mode,
             key_cache,
+            extent_revision: _,
             requested_overscan: _,
             rendered_range: _,
             estimate_row_height: _,
@@ -94,41 +96,98 @@ pub(crate) struct VirtualWindowProduct {
     pub(crate) active: Arc<[VirtualRowMembership]>,
 }
 
+/// Code-free extent authority transferred from the exact current publication into its candidate
+/// replacement.
+///
+/// The indexed measurements are shared immutably across the detached build and use copy-on-write
+/// only if the candidate mutates them before the old publication retires.
+#[derive(Debug, Clone)]
+pub(crate) struct VirtualExtentSnapshot {
+    metrics: VirtualListMetrics,
+    items_revision: u64,
+    key_cache: VirtualListKeyCacheMode,
+}
+
+impl VirtualExtentSnapshot {
+    pub(crate) fn new(
+        metrics: VirtualListMetrics,
+        items_revision: u64,
+        key_cache: VirtualListKeyCacheMode,
+    ) -> Self {
+        Self {
+            metrics,
+            items_revision,
+            key_cache,
+        }
+    }
+
+    pub(crate) fn extent_revision(&self) -> u64 {
+        self.metrics.extent_revision()
+    }
+
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            metrics,
+            items_revision: _,
+            key_cache,
+        } = self;
+        metrics.retained_product_is_code_free() && key_cache.retained_product_is_code_free()
+    }
+}
+
 /// Code-free handoff from one current publication into the next normal View render.
 ///
 /// The seed never retains row construction code or tree nodes. It is useful only while the exact
 /// element, placement, data revision, and author specification still match.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone)]
 pub(crate) struct VirtualWindowRenderSeed {
     binding: VirtualListBinding,
     items_revision: u64,
     item_count: usize,
     keep_alive_budget: usize,
     geometry: VirtualWindowGeometry,
+    extent: VirtualExtentSnapshot,
     requested_range: Option<VirtualRange>,
 }
 
 impl VirtualWindowRenderSeed {
-    pub(crate) fn compatible_range(
-        self,
+    pub(crate) fn matches_spec(
+        &self,
         element: crate::GlobalElementId,
         placement: ViewPlacementId,
         item_count: usize,
         options: &crate::element::VirtualListOptions,
         key_cache: VirtualListKeyCacheMode,
+    ) -> bool {
+        self.binding.element == element
+            && self.binding.placement == placement
+            && self.items_revision == options.items_revision
+            && self.item_count == item_count
+            && self.keep_alive_budget == options.keep_alive
+            && self.geometry.axis == options.axis
+            && self.geometry.measure_mode == options.measure_mode
+            && self.geometry.key_cache == key_cache
+            && self.geometry.requested_overscan == options.overscan
+            && self.geometry.estimate_row_height == options.estimate_row_height
+            && self.geometry.gap == options.gap
+            && self.geometry.scroll_margin == options.scroll_margin
+    }
+
+    pub(crate) fn extent_snapshot(&self) -> &VirtualExtentSnapshot {
+        &self.extent
+    }
+
+    pub(crate) fn compatible_range(
+        &self,
+        element: crate::GlobalElementId,
+        placement: ViewPlacementId,
+        item_count: usize,
+        options: &crate::element::VirtualListOptions,
+        key_cache: VirtualListKeyCacheMode,
+        extent_revision: u64,
     ) -> Option<VirtualRange> {
-        if self.binding.element != element
-            || self.binding.placement != placement
-            || self.items_revision != options.items_revision
-            || self.item_count != item_count
-            || self.keep_alive_budget != options.keep_alive
-            || self.geometry.axis != options.axis
-            || self.geometry.measure_mode != options.measure_mode
-            || self.geometry.key_cache != key_cache
-            || self.geometry.requested_overscan != options.overscan
-            || self.geometry.estimate_row_height != options.estimate_row_height
-            || self.geometry.gap != options.gap
-            || self.geometry.scroll_margin != options.scroll_margin
+        if !self.matches_spec(element, placement, item_count, options, key_cache)
+            || self.extent.extent_revision() != extent_revision
         {
             return None;
         }
@@ -147,7 +206,9 @@ impl VirtualWindowProduct {
     pub(crate) fn render_seed(
         &self,
         requested_range: Option<VirtualRange>,
+        extent: VirtualExtentSnapshot,
     ) -> VirtualWindowRenderSeed {
+        debug_assert!(extent.retained_product_is_code_free());
         let requested_range = requested_range
             .filter(|range| {
                 range.count == self.item_count
@@ -163,6 +224,7 @@ impl VirtualWindowProduct {
             item_count: self.item_count,
             keep_alive_budget: self.keep_alive_budget,
             geometry: self.geometry,
+            extent,
             requested_range,
         }
     }
@@ -593,9 +655,10 @@ pub struct VirtualListMetrics {
     gap: Px,
     scroll_margin: Px,
     mode: VirtualListMeasureMode,
-    inner: IndexedMeasurements,
+    inner: Arc<IndexedMeasurements>,
     measured_cross_extent_units: u32,
     fixed: FixedMetrics,
+    extent_revision: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -613,7 +676,7 @@ impl Default for VirtualListMetrics {
             gap: Px(0.0),
             scroll_margin: Px(0.0),
             mode: VirtualListMeasureMode::Measured,
-            inner: IndexedMeasurements::default(),
+            inner: Arc::new(IndexedMeasurements::default()),
             measured_cross_extent_units: 0,
             fixed: FixedMetrics {
                 count: 0,
@@ -621,6 +684,7 @@ impl Default for VirtualListMetrics {
                 gap_units: 0,
                 padding_start_units: 0,
             },
+            extent_revision: 0,
         }
     }
 }
@@ -635,8 +699,17 @@ impl VirtualListMetrics {
             inner,
             measured_cross_extent_units: _,
             fixed,
+            extent_revision: _,
         } = self;
         inner.retained_product_is_code_free() && fixed.retained_product_is_code_free()
+    }
+
+    fn advance_extent_revision(&mut self) {
+        self.extent_revision = self.extent_revision.wrapping_add(1);
+    }
+
+    pub(crate) fn extent_revision(&self) -> u64 {
+        self.extent_revision
     }
 
     pub fn ensure_with_mode(
@@ -689,6 +762,7 @@ impl VirtualListMetrics {
             gap_units: px_to_units_u32(gap),
             padding_start_units: px_to_units_u32(scroll_margin),
         };
+        self.advance_extent_revision();
     }
 
     fn ensure_indexed(
@@ -718,21 +792,26 @@ impl VirtualListMetrics {
         self.gap = gap;
         self.scroll_margin = scroll_margin;
 
-        self.inner.configure(
+        Arc::make_mut(&mut self.inner).configure(
             len,
             px_to_units_u32(estimate),
             px_to_units_u32(gap),
             px_to_units_u32(scroll_margin),
             retain_keyed_measurements,
         );
+        self.advance_extent_revision();
     }
 
     pub fn sync_keys(&mut self, keys: &[crate::ItemKey], _items_revision: u64) {
-        if self.mode == VirtualListMeasureMode::Fixed {
-            self.inner.replace_keys_without_index(keys.iter().copied());
-        } else {
-            self.inner.sync_keys(keys);
+        if self.inner.keys_match(keys) {
+            return;
         }
+        if self.mode == VirtualListMeasureMode::Fixed {
+            Arc::make_mut(&mut self.inner).replace_keys_without_index(keys.iter().copied());
+        } else {
+            Arc::make_mut(&mut self.inner).sync_keys(keys);
+        }
+        self.advance_extent_revision();
     }
 
     pub(crate) fn reconfigure_key_cache(
@@ -766,9 +845,9 @@ impl VirtualListMetrics {
                 gap_units: px_to_units_u32(gap),
                 padding_start_units: px_to_units_u32(scroll_margin),
             };
-            self.inner.replace_keys_without_index(keys);
+            Arc::make_mut(&mut self.inner).replace_keys_without_index(keys);
         } else {
-            self.inner.configure_with_keys(
+            Arc::make_mut(&mut self.inner).configure_with_keys(
                 len,
                 px_to_units_u32(estimate),
                 px_to_units_u32(gap),
@@ -777,6 +856,7 @@ impl VirtualListMetrics {
                 keys,
             );
         }
+        self.advance_extent_revision();
     }
 
     pub(crate) fn reconfigure_known_key_cache(
@@ -795,7 +875,7 @@ impl VirtualListMetrics {
         self.estimate = estimate;
         self.gap = gap;
         self.scroll_margin = scroll_margin;
-        self.inner.configure_with_keyed_measurements(
+        Arc::make_mut(&mut self.inner).configure_with_keyed_measurements(
             len,
             px_to_units_u32(estimate),
             px_to_units_u32(gap),
@@ -803,6 +883,7 @@ impl VirtualListMetrics {
             |index| (key_cache == VirtualListKeyCacheMode::AllKeys).then(|| key_at(index)),
             |index| px_to_units_u32(height_at(index)),
         );
+        self.advance_extent_revision();
     }
 
     pub(crate) fn cached_key(&self, index: usize) -> Option<crate::ItemKey> {
@@ -895,7 +976,8 @@ impl VirtualListMetrics {
         }
 
         self.measured_cross_extent_units = units;
-        self.inner.reset_measurements();
+        Arc::make_mut(&mut self.inner).reset_measurements();
+        self.advance_extent_revision();
         true
     }
 
@@ -1054,7 +1136,8 @@ impl VirtualListMetrics {
             return false;
         }
 
-        self.inner.measure(index, height_units);
+        Arc::make_mut(&mut self.inner).measure(index, height_units);
+        self.advance_extent_revision();
         true
     }
 
@@ -1163,7 +1246,7 @@ impl VirtualListMetrics {
         self.estimate = estimate;
         self.gap = gap;
         self.scroll_margin = scroll_margin;
-        self.inner.configure_with_measurements(
+        Arc::make_mut(&mut self.inner).configure_with_measurements(
             len,
             px_to_units_u32(estimate),
             px_to_units_u32(gap),
@@ -1176,6 +1259,7 @@ impl VirtualListMetrics {
                     .then(|| px_to_units_u32(height))
             }),
         );
+        self.advance_extent_revision();
     }
 
     pub fn rebuild_from_known_heights(
@@ -1192,7 +1276,7 @@ impl VirtualListMetrics {
         self.estimate = estimate;
         self.gap = gap;
         self.scroll_margin = scroll_margin;
-        self.inner.configure_with_measurements(
+        Arc::make_mut(&mut self.inner).configure_with_measurements(
             len,
             px_to_units_u32(estimate),
             px_to_units_u32(gap),
@@ -1201,6 +1285,7 @@ impl VirtualListMetrics {
                 .into_iter()
                 .map(|height| Some(px_to_units_u32(height))),
         );
+        self.advance_extent_revision();
     }
 }
 
@@ -1692,6 +1777,83 @@ mod tests {
         metrics.ensure_with_mode(VirtualListMeasureMode::Fixed, 1, Px(7.0), Px(0.0), Px(0.0));
         assert_eq!(metrics.count(), 1);
         assert_eq!(metrics.total_height(), Px(7.0));
+    }
+
+    #[test]
+    fn virtual_list_extent_revision_advances_only_for_geometry_changes() {
+        let mut metrics = VirtualListMetrics::default();
+        assert_eq!(metrics.extent_revision(), 0);
+
+        metrics.ensure_with_mode(VirtualListMeasureMode::Fixed, 3, Px(10.0), Px(1.0), Px(2.0));
+        let fixed_revision = metrics.extent_revision();
+        assert_ne!(fixed_revision, 0);
+        metrics.ensure_with_mode(VirtualListMeasureMode::Fixed, 3, Px(10.0), Px(1.0), Px(2.0));
+        assert_eq!(metrics.extent_revision(), fixed_revision);
+
+        metrics.sync_keys(&[10, 20, 30], 1);
+        let keyed_revision = metrics.extent_revision();
+        assert_ne!(keyed_revision, fixed_revision);
+        metrics.sync_keys(&[10, 20, 30], 2);
+        assert_eq!(metrics.extent_revision(), keyed_revision);
+
+        metrics.ensure_with_mode(
+            VirtualListMeasureMode::Measured,
+            3,
+            Px(10.0),
+            Px(1.0),
+            Px(2.0),
+        );
+        let measured_revision = metrics.extent_revision();
+        assert_ne!(measured_revision, keyed_revision);
+
+        assert!(metrics.set_measured_height(1, Px(25.0)));
+        let measurement_revision = metrics.extent_revision();
+        assert_ne!(measurement_revision, measured_revision);
+        assert!(!metrics.set_measured_height(1, Px(25.0)));
+        assert_eq!(metrics.extent_revision(), measurement_revision);
+
+        assert!(metrics.reset_measured_cache_if_cross_extent_changed(Px(300.0)));
+        let cross_extent_revision = metrics.extent_revision();
+        assert_ne!(cross_extent_revision, measurement_revision);
+        assert!(!metrics.reset_measured_cache_if_cross_extent_changed(Px(300.0)));
+        assert_eq!(metrics.extent_revision(), cross_extent_revision);
+    }
+
+    #[test]
+    fn virtual_list_extent_snapshot_shares_until_the_candidate_mutates() {
+        let mut current = VirtualListMetrics::default();
+        current.ensure(10_000, Px(20.0), Px(1.0), Px(0.0));
+        assert!(current.set_measured_height(500, Px(35.0)));
+
+        let mut candidate = current.clone();
+        assert!(Arc::ptr_eq(&current.inner, &candidate.inner));
+        assert_eq!(candidate.extent_revision(), current.extent_revision());
+        assert_eq!(candidate.height_at(500), Px(35.0));
+
+        assert!(candidate.set_measured_height(500, Px(40.0)));
+        assert!(!Arc::ptr_eq(&current.inner, &candidate.inner));
+        assert_eq!(current.height_at(500), Px(35.0));
+        assert_eq!(candidate.height_at(500), Px(40.0));
+    }
+
+    #[test]
+    fn virtual_list_state_adopts_a_stable_extent_snapshot_before_rendering() {
+        let mut current = VirtualListState::default();
+        current.metrics.ensure(8, Px(20.0), Px(1.0), Px(0.0));
+        assert!(current.metrics.set_measured_height(3, Px(31.0)));
+        current.items_revision = 9;
+        current.key_cache = VirtualListKeyCacheMode::AllKeys;
+        let snapshot = current.extent_snapshot();
+
+        let mut candidate = VirtualListState::default();
+        assert!(candidate.adopt_extent_snapshot(&snapshot));
+        assert_eq!(candidate.items_revision, 9);
+        assert_eq!(candidate.key_cache, VirtualListKeyCacheMode::AllKeys);
+        assert_eq!(
+            candidate.metrics.extent_revision(),
+            snapshot.extent_revision()
+        );
+        assert_eq!(candidate.metrics.height_at(3), Px(31.0));
     }
 
     #[test]

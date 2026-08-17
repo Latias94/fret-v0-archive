@@ -1775,6 +1775,8 @@ mod boundary_frame_products_tests {
                 len: 3,
                 items_revision: 1,
                 measure_mode: crate::element::VirtualListMeasureMode::Fixed,
+                render_extent_revision: 0,
+                extent_revision: 0,
                 overscan: 1,
                 estimate_row_height: Px(10.0),
                 gap: Px(0.0),

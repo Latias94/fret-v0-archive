@@ -1761,6 +1761,8 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
             len: 200,
             items_revision: 0,
             measure_mode: crate::element::VirtualListMeasureMode::Fixed,
+            render_extent_revision: 0,
+            extent_revision: 0,
             overscan: 0,
             estimate_row_height: Px(10.0),
             gap: Px(0.0),

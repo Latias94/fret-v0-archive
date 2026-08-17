@@ -2,7 +2,7 @@ use fret_core::{NodeId, Px, Rect};
 
 use crate::element::VirtualListKeyCacheMode;
 
-use super::{VirtualListMetrics, VirtualRange};
+use super::{VirtualExtentSnapshot, VirtualListMetrics, VirtualRange};
 
 /// Sealed cross-frame kernel state for a virtual list.
 #[derive(Debug, Default, Clone)]
@@ -42,6 +42,29 @@ impl VirtualListLayoutScratch {
 }
 
 impl VirtualListState {
+    pub(crate) fn extent_snapshot(&self) -> VirtualExtentSnapshot {
+        VirtualExtentSnapshot::new(self.metrics.clone(), self.items_revision, self.key_cache)
+    }
+
+    /// Adopts the exact extent authority of the current publication into a fresh detached build.
+    ///
+    /// A non-fresh state is never overwritten: that would let a duplicate element occurrence or
+    /// stale seed replace geometry already established by the candidate itself.
+    pub(crate) fn adopt_extent_snapshot(&mut self, snapshot: &VirtualExtentSnapshot) -> bool {
+        if self.metrics.extent_revision() != 0
+            || self.metrics.count() != 0
+            || self.window_range.is_some()
+            || self.render_window_range.is_some()
+        {
+            return false;
+        }
+
+        self.metrics = snapshot.metrics.clone();
+        self.items_revision = snapshot.items_revision;
+        self.key_cache = snapshot.key_cache;
+        true
+    }
+
     pub(crate) fn retained_product_is_code_free(&self) -> bool {
         let Self {
             offset_x: _,

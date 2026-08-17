@@ -10,7 +10,7 @@ memory lives under `docs/knowledge/engineering/`.
 
 ### Current slice amendment — 2026-08-17
 
-The first five U9c production slices are now present. `ViewCx::virtual_list` validates the complete
+The first six U9c production slices are now present. `ViewCx::virtual_list` validates the complete
 key and extent specification before any row code, lowers one deterministic bounded active window
 through the exact placement render attempt, and retains only a code-free `VirtualWindowProduct`
 bound to the publication, placement, and list element. That immutable product now owns the rendered
@@ -29,7 +29,13 @@ range only when element, placement, item revision/count, keep-alive, and geometr
 match. Item-revision drift and replacement placement reject the seed before row construction, while
 a seeded row panic leaves the old publication current under structured recovery. This closes the
 prepaint-to-normal-render handoff through Window-level republication, not final isolated placement
-rerender or measured-extent authority.
+rerender. The sixth slice makes measured extent authority explicit: `VirtualListMetrics` advances a
+code-free extent revision only for geometry changes, indexed measurements use a shared copy-on-write
+snapshot, and the current publication captures the exact measurement index together with the seed.
+The next detached draft adopts that snapshot before row construction; a prepaint revision drift
+rejects the stale requested range while preserving the newer measured index and revision for the
+replacement. This closes the measured-extent handoff, not the complete mutation/keep-alive matrix
+or final isolated placement rerender.
 Ordinary `ViewCache` hits now replay exact build-time element membership through seeded live-element
 point lookups. The complete membership is validated before any observation, layout-query,
 environment, action, retention, nested-cache, or scroll product is restored; missing or stale
@@ -37,7 +43,7 @@ membership rebuilds the exact root without a topology-scan fallback or partial-p
 Ordinary nested, layout-query, and VirtualList cache-hit tests retain zero legacy membership-scan
 counters. Explicit `view_cache_keep_alive` remains the migration-only path that revalidates and
 prunes stale recorded members, while retained walks now report their real scan cost. U9c remains open:
-detached keep-alive/eviction, measured-extent authority and the complete warmed 10k
+detached keep-alive/eviction and the complete warmed 10k
 insert/remove/reorder/pin/measurement matrix, final placement-local rerender, and physical deletion
 of the migration-only retained
 callback/mini-reconcile path are not yet implemented. The existing ready-source queue already proves
@@ -70,7 +76,7 @@ prove topmost-only Escape/outside dismissal, pointer/keyboard/focus/accessibilit
 restore and deterministic fallback, semantics, stable selectors, exact census retirement, and stale
 handler rejection. U8a now satisfies the declared dependency, so U14a is complete.
 
-The current full-package gates are 1,048 `fret-runtime` tests and 1,604 `fret-ui` tests (2,652
+The current full-package gates are 1,048 `fret-runtime` tests and 1,608 `fret-ui` tests (2,656
 total), with the default-feature `fret` facade at 124/124 and the defaults-disabled facade at
 86/86. The default `desktop + app` profile no longer inherits `fret-ui/diagnostics` through
 `fret-bootstrap/ui-app-driver`; the explicit `diagnostics` feature still forwards that dependency
@@ -159,7 +165,8 @@ default-profile failure.
 | Reconstruction declaration cleanup lifetime | `cargo nextest run -p fret-runtime -E 'test(/(loose_pending|closed_reconstruction_attempt|clean_pending_handler|later_candidate_cleanup|raw_reconstruction_target_drop|failed_reconstruction_batch|forgotten_checked_out_target|multiple_reconstruction_candidates|rejected_handler_cleanup|rejected_subscription_cleanup)/)' --test-threads=1 --no-fail-fast` | Pass: 13 tests. Draft, render attempt, pending Handler/Subscription declarations, and prepared runtime candidate share one exact cleanup barrier. Closing the draft rejects late declarations before carrier registration and returns their original values. The infallible assertion path releases rejected Handler/Subscription siblings under one owner-reap deferral, runs one final reaper only after all sibling values finish, preserves callback-before-source destructor faults, and does not replace a final owner-reaper first fault. Bound participant/request abandonment and an earlier clean candidate wait for all checked-out targets, preserving a later precise cleanup fault; a poisoned batch cannot accept or seal success. Raw target Drop remains panic-isolated and its restart reason survives gate-borrow contention; a forgotten checked-out holder reaches the bounded transaction deadline rather than reopening dispatch |
 | Inactive Window sibling ownership and owner-reap checkpoints | `cargo nextest run -p fret-runtime -p fret-ui -E 'test(/(handler_seal_failure_destroys_sibling_ui_before_runtime_candidate|prepare_failure_destroys_view_sibling_before_pending_handler_and_subscription|registration_rejection_destroys_inactive_view_sibling_before_runtime_code|owner_reap_checkpoint_rejects_candidate_before_head_publication|reconstruction_owns_a_complete_inactive_sibling_until_clean_abort|reconstruction_owner_render_can_read_an_admitted_entity_dependency|inactive_sibling_cleanup_preserves_later_precise_fault_and_finishes_the_batch|reconstruction_error_reaps_sibling_released_entity_before_generic_failure|registration_fault_after_root_carrier_drops_sibling_before_rollback|registration_fault_after_product_insert_drops_sibling_before_rollback|reused_source_cleans_unused_activator_only_after_commit_and_reports_reaper_failure|owner_reap_flush_preserves_a_nested_guard_created_by_user_drop)/)' --test-threads=1 --no-fail-fast` | Pass: 12 tests. Detached UI builds and runtime preparations share one exact cleanup guard. Handler sealing, preparation, registration rejection, and faults after root-carrier or product-index mutation all destroy UI first and leave no double-unregister residue. Explicit checkpoints reject owner-reaper failure before reachability, preserve a nested deferral created by user Drop, and allow `ExtensionClosing` only through the exact reconstruction guard. Reconstruction abort destroys UI fields before retention/runtime cleanup and continues later candidates after a precise fault. Equal-descriptor source reuse retains its unused activator through commit and returns committed restart-required if final cleanup/reaping fails |
 | Compound callback teardown | `cargo nextest run -p fret-runtime --test resource_epoch_migration --test resource_observation --test entity_lifecycle --test task_lifecycle --test entity_task_authoring --test-threads=1 --no-fail-fast`; `cargo nextest run -p fret-runtime application::panic_tests::compound_execution_accounting_fault_preserves_primary_and_skips_reaper --test-threads=1` | Pass: 84 integration tests plus the focused accounting test. Entity and Resource preserve callback panic across a final reaper fault; Task and Entity-Task no-reap unregister their outer lease, retain incomplete Task records, skip reaping, and keep the precise callback restart reason |
-| Runtime and UI all tests | `cargo nextest run -j 1 -p fret-runtime -p fret-ui --no-fail-fast` | Pass: 2,652 tests (1,048 runtime, 1,604 UI) |
+| U9c measured extent authority | `cargo nextest run -j 1 -p fret-ui -E 'test(measured_prepaint_seed_requires_the_exact_extent_revision) or test(virtual_list_extent_revision_advances_only_for_geometry_changes) or test(virtual_list_extent_snapshot_shares_until_the_candidate_mutates) or test(virtual_list_state_adopts_a_stable_extent_snapshot_before_rendering)' --no-fail-fast` | Pass: 4 focused tests. `VirtualListMetrics` advances a code-free extent revision only when geometry changes. Indexed measurements are shared by detached candidates and copy-on-write on mutation. The current publication captures the exact extent snapshot; the next normal render adopts it before row construction. A prepaint/current-state revision mismatch rejects the stale requested range, while the replacement retains the newer measured heights and revision. |
+| Runtime and UI all tests | `cargo nextest run -j 1 -p fret-runtime -p fret-ui --no-fail-fast` | Pass: 2,656 tests (1,048 runtime, 1,608 UI) |
 | Frozen legacy launch blocker | `cargo nextest run -p fret-launch --test-threads=1 --no-fail-fast`; `cargo check -p fret-launch --target wasm32-unknown-unknown` | Pass: 115 native tests plus the wasm32 build at the current checkpoint. The desktop behavior test proves escaped Application/driver state and every later runtime remain process-blocked once the old runner is constructed. The wasm build proves the web constructor compiles with the same pre-reachability registration call; it is compiler-wiring evidence, not a browser lifetime test. |
 | Runtime, UI, and facade lint | `cargo clippy -p fret-runtime -p fret-ui -p fret --all-targets -- -D warnings` | Pass |
 | Facade without defaults | `cargo check -p fret --no-default-features` | Pass |

@@ -881,45 +881,46 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
         let mut active = Vec::new();
         let elements = &mut *self.elements;
         let build = &mut *self.build;
-        let (list, rendered_range) = elements.virtual_list_with_layout_and_keys_and_window(
-            crate::element::LayoutStyle::default(),
-            item_count,
-            options,
-            &scroll_handle,
-            Some(placement),
-            Some(initial_window_item_count),
-            move |index| keys_for_lookup[index],
-            crate::virtual_list::default_range_extractor,
-            |elements, items| {
-                let mut lowering = ElementLoweringCx::new(elements, build);
-                let mut prepared = Vec::with_capacity(items.len());
-                for (visible_index, item) in items.iter().copied().enumerate() {
-                    let key = item.key.into_element_key();
-                    let Some(prepared_key) =
-                        lowering.prepare_keyed_at(callsite, key, visible_index)
-                    else {
-                        return Vec::new();
-                    };
-                    prepared.push((prepared_key, item));
-                }
-
-                let mut rows = Vec::with_capacity(prepared.len());
-                active.reserve(prepared.len());
-                for (prepared_key, item) in prepared {
-                    active.push(crate::virtual_list::VirtualRowMembership {
-                        key: item.key,
-                        index: item.index,
-                        element: prepared_key.element,
-                    });
-                    let value = row(item.index, item.key);
-                    lowering.lower_prepared_keyed_at(callsite, prepared_key, value, &mut rows);
-                    if lowering.has_failed() {
-                        break;
+        let (list, rendered_range, extent_revision) = elements
+            .virtual_list_with_layout_and_keys_and_window(
+                crate::element::LayoutStyle::default(),
+                item_count,
+                options,
+                &scroll_handle,
+                Some(placement),
+                Some(initial_window_item_count),
+                move |index| keys_for_lookup[index],
+                crate::virtual_list::default_range_extractor,
+                |elements, items| {
+                    let mut lowering = ElementLoweringCx::new(elements, build);
+                    let mut prepared = Vec::with_capacity(items.len());
+                    for (visible_index, item) in items.iter().copied().enumerate() {
+                        let key = item.key.into_element_key();
+                        let Some(prepared_key) =
+                            lowering.prepare_keyed_at(callsite, key, visible_index)
+                        else {
+                            return Vec::new();
+                        };
+                        prepared.push((prepared_key, item));
                     }
-                }
-                rows
-            },
-        );
+
+                    let mut rows = Vec::with_capacity(prepared.len());
+                    active.reserve(prepared.len());
+                    for (prepared_key, item) in prepared {
+                        active.push(crate::virtual_list::VirtualRowMembership {
+                            key: item.key,
+                            index: item.index,
+                            element: prepared_key.element,
+                        });
+                        let value = row(item.index, item.key);
+                        lowering.lower_prepared_keyed_at(callsite, prepared_key, value, &mut rows);
+                        if lowering.has_failed() {
+                            break;
+                        }
+                    }
+                    rows
+                },
+            );
         if build.error.is_some() {
             return;
         }
@@ -941,6 +942,7 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
                 axis: props.axis,
                 measure_mode: props.measure_mode,
                 key_cache: props.key_cache,
+                extent_revision,
                 requested_overscan: props.overscan,
                 rendered_range,
                 estimate_row_height: props.estimate_row_height,

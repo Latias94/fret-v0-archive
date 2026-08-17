@@ -40,6 +40,7 @@ impl UiTree {
                                     len: props.len,
                                     items_revision: props.items_revision,
                                     measure_mode: props.measure_mode,
+                                    render_extent_revision: 0,
                                     overscan: props.effective_overscan,
                                     estimate_row_height: props.estimate_row_height,
                                     gap: props.gap,
@@ -79,6 +80,7 @@ impl UiTree {
                 inputs.len = product.item_count;
                 inputs.items_revision = product.items_revision;
                 inputs.measure_mode = product.geometry.measure_mode;
+                inputs.render_extent_revision = product.geometry.extent_revision;
                 inputs.overscan = product
                     .geometry
                     .rendered_range
@@ -365,6 +367,7 @@ impl UiTree {
                     window_range,
                     membership_covers_requested_range,
                     membership_index_lookups,
+                    extent_revision: state.metrics.extent_revision(),
                     viewport,
                     offset: offset_axis,
                     deferred_scroll_to_item,
@@ -432,6 +435,8 @@ impl UiTree {
                 len: inputs.len,
                 items_revision: inputs.items_revision,
                 measure_mode: inputs.measure_mode,
+                render_extent_revision: inputs.render_extent_revision,
+                extent_revision: update.extent_revision,
                 overscan: inputs.overscan,
                 estimate_row_height: inputs.estimate_row_height,
                 gap: inputs.gap,

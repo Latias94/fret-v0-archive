@@ -545,7 +545,23 @@ impl WindowUiPublication {
             {
                 continue;
             }
-            let requested_range = self
+            let Some(extent) = self
+                ._element_state
+                .virtual_list_state(element)
+                .filter(|state| {
+                    state.items_revision == product.items_revision
+                        && state.key_cache == product.geometry.key_cache
+                        && state.metrics.mode() == product.geometry.measure_mode
+                        && state.metrics.count() == product.item_count
+                        && state.metrics.estimate() == product.geometry.estimate_row_height
+                        && state.metrics.gap() == product.geometry.gap
+                        && state.metrics.scroll_margin() == product.geometry.scroll_margin
+                })
+                .map(crate::virtual_list::VirtualListState::extent_snapshot)
+            else {
+                continue;
+            };
+            let output = self
                 .candidate
                 .frame
                 .instances
@@ -563,14 +579,17 @@ impl WindowUiPublication {
                         && output.len == product.item_count
                         && output.items_revision == product.items_revision
                         && output.measure_mode == product.geometry.measure_mode
+                        && output.render_extent_revision == product.geometry.extent_revision
+                        && output.extent_revision == extent.extent_revision()
                         && output.overscan == expected_effective_overscan
                         && output.estimate_row_height == product.geometry.estimate_row_height
                         && output.gap == product.geometry.gap
                         && output.scroll_margin == product.geometry.scroll_margin
                         && output.rendered_range == product.geometry.rendered_range
                 })
-                .and_then(|output| output.window_range);
-            seeds.insert(element, product.render_seed(requested_range));
+                .copied();
+            let requested_range = output.and_then(|output| output.window_range);
+            seeds.insert(element, product.render_seed(requested_range, extent));
         }
         Ok(seeds)
     }
