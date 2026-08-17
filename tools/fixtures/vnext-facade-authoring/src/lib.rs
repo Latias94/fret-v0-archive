@@ -102,6 +102,7 @@ fn facade_application_spec_uses_one_root_factory_and_a_flat_tuple() {
             cx.window(WindowKey::new("extensions"), ExtensionPointView),
         )
     })
+    .resource(FIXTURE_RUNTIME_APP_RESOURCE, "runtime app".to_owned())
     .extension(migrating_extension_definition());
 }
 
@@ -130,10 +131,17 @@ fn facade_application_spec_supports_the_frozen_eight_window_arity() {
 fn facade_test_app_consumes_the_same_application_spec() {
     let spec = application::new(|cx| {
         (
-            cx.window(WindowKey::new("main"), ExampleView).title("Fret"),
+            cx.window(
+                WindowKey::new("main"),
+                ResourceView {
+                    resource: FIXTURE_RUNTIME_APP_RESOURCE,
+                },
+            )
+            .title("Fret"),
             cx.window(WindowKey::new("extensions"), ExtensionPointView),
         )
-    });
+    })
+    .resource(FIXTURE_RUNTIME_APP_RESOURCE, "runtime app".to_owned());
     let mut app = match TestApp::start(spec) {
         Ok(app) => app,
         Err(_) => return,
@@ -264,6 +272,11 @@ const FIXTURE_RUNTIME_WINDOW_RESOURCE: Resource<usize> = Resource::transient(
     ResourceId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0012),
     "facade-runtime-window-resource",
     ResourceScopes::WINDOW,
+);
+const FIXTURE_RUNTIME_APP_RESOURCE: Resource<String> = Resource::transient(
+    ResourceId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0013),
+    "facade-runtime-app-resource",
+    ResourceScopes::APP,
 );
 const FIXTURE_POINT: ExtensionPoint<String> = ExtensionPoint::new(
     point::Id::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0009),

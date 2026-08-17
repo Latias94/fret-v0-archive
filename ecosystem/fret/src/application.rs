@@ -9,10 +9,11 @@ use std::marker::PhantomData;
 use fret_core::{AppWindowId, Rect};
 use fret_runtime::Resource;
 use fret_runtime::lifecycle::{
-    LifecycleInitialWindowBatchPublishAuthorization, LifecycleInitialWindowRequest,
-    LifecycleInitialWindowResourceRootAdapter, LifecycleInitialWindowResources,
-    LifecycleInitialWindowStaticBatch, LifecycleInitialWindowStaticPublishOutcome,
-    LifecycleInitialWindowValue, LifecyclePortError, LifecycleWindowRequest,
+    LifecycleInitialApplicationResources, LifecycleInitialWindowBatchPublishAuthorization,
+    LifecycleInitialWindowRequest, LifecycleInitialWindowResourceRootAdapter,
+    LifecycleInitialWindowResources, LifecycleInitialWindowStaticBatch,
+    LifecycleInitialWindowStaticPublishOutcome, LifecycleInitialWindowValue, LifecyclePortError,
+    LifecycleWindowRequest,
 };
 use fret_runtime::resource::{ScopeId, ScopeKey};
 use fret_ui::View;
@@ -35,6 +36,7 @@ where
     Spec {
         factory,
         extensions: Vec::new(),
+        resources: LifecycleInitialApplicationResources::default(),
     }
 }
 
@@ -47,6 +49,7 @@ where
 pub struct Spec<F> {
     factory: F,
     extensions: Vec<Extension>,
+    resources: LifecycleInitialApplicationResources,
 }
 
 impl<F> Spec<F> {
@@ -62,16 +65,30 @@ impl<F> Spec<F> {
         self
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn into_parts(self) -> (Vec<Extension>, F) {
-        (self.extensions, self.factory)
+    /// Provide one Runtime-owned Resource at the exact Application scope.
+    ///
+    /// The value remains part of the move-only specification until the shared lifecycle accepts
+    /// the startup batch. A reversible startup rejection returns it with the specification intact.
+    pub fn resource<T: 'static>(mut self, resource: Resource<T>, value: T) -> Self {
+        self.resources.push(resource, value);
+        self
     }
 
     #[allow(dead_code)]
-    pub(crate) fn from_parts(extensions: Vec<Extension>, factory: F) -> Self {
+    pub(crate) fn into_parts(self) -> (LifecycleInitialApplicationResources, Vec<Extension>, F) {
+        (self.resources, self.extensions, self.factory)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn from_parts(
+        resources: LifecycleInitialApplicationResources,
+        extensions: Vec<Extension>,
+        factory: F,
+    ) -> Self {
         Self {
             factory,
             extensions,
+            resources,
         }
     }
 }
@@ -945,7 +962,7 @@ mod tests {
                 cx.window(WindowKey::new("logs"), SecondView),
             )
         });
-        let (extensions, factory) = spec.into_parts();
+        let (_resources, extensions, factory) = spec.into_parts();
         assert!(extensions.is_empty());
 
         let mut cx = StartupCx::new();
@@ -1086,7 +1103,7 @@ mod tests {
         })
         .extension(extension);
 
-        let (extensions, factory) = spec.into_parts();
+        let (_resources, extensions, factory) = spec.into_parts();
         let mut bootstrap = ApplicationLifecycleBootstrap::new(TestPort::new(&prepared_targets));
         assert!(matches!(
             bootstrap.install_extensions(extensions),

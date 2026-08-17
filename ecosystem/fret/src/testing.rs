@@ -24,10 +24,11 @@ use fret_runtime::execution::{
 };
 use fret_runtime::lifecycle::{
     ApplicationLifecycle, ApplicationLifecycleBootstrap, ApplicationLifecycleFinalExit,
-    ApplicationLifecycleInputPort, ApplicationLifecyclePort, LifecycleExtensionBatchInstallOutcome,
-    LifecycleFinalExitOutcome, LifecycleInitialWindowStaticOpenOutcome, LifecyclePortError,
-    LifecycleWindowEventOutcome, LifecycleWindowFrameOutcome, LifecycleWindowId,
-    LifecycleWindowPublication, LifecycleWindowRetirement, LifecycleWindowRetirementToken,
+    ApplicationLifecycleInputPort, ApplicationLifecyclePort, LifecycleApplicationStartupError,
+    LifecycleApplicationStartupOutcome, LifecycleFinalExitOutcome,
+    LifecycleInitialWindowStaticOpenOutcome, LifecyclePortError, LifecycleWindowEventOutcome,
+    LifecycleWindowFrameOutcome, LifecycleWindowId, LifecycleWindowPublication,
+    LifecycleWindowRetirement, LifecycleWindowRetirementToken,
 };
 use fret_runtime::resource::ScopeKey;
 use fret_runtime::window_publication::WindowUiAuthority;
@@ -59,6 +60,8 @@ pub enum TestStartError {
     },
     ExtensionRejected,
     ExtensionRecoveryRequired,
+    ApplicationResourceRejected,
+    ApplicationResourceRecoveryRequired,
     UiAuthorityRejected,
     RootFactoryPanicked,
     WindowRejected {
@@ -73,8 +76,9 @@ pub enum TestStartError {
 /// Typed value/custody disposition for one failed [`TestApp::start`] attempt.
 #[must_use = "a failed TestApp startup retains a value or an explicit final-exit handle"]
 pub enum TestStartFailure<F, W: InitialWindows> {
-    /// The Extension batch was rejected before graph mutation. The complete author specification
-    /// can be retried unchanged after the returned exit reaches a terminal state.
+    /// The App Resource or Extension startup batch was rejected before committed mutation. The
+    /// complete author specification can be retried unchanged after the returned exit reaches a
+    /// terminal state.
     RejectedSpec {
         spec: Spec<F>,
         error: TestStartError,
@@ -90,6 +94,8 @@ pub enum TestStartFailure<F, W: InitialWindows> {
     /// A committed or otherwise uncertain boundary requires explicit final-exit teardown. Only
     /// values authenticated as still unowned are returned; missing positions remain absent.
     RecoveryRequired {
+        /// The complete specification when every startup value remained caller-owned.
+        spec: Option<Box<Spec<F>>>,
         factory: Option<F>,
         extensions: Vec<Extension>,
         windows: W::Recovery,
@@ -804,7 +810,7 @@ impl TestApp {
         W: InitialWindows
             + InitialWindowsAdapter<Windows = W, Recovery = <W as InitialWindows>::Recovery>,
     {
-        let (extensions, factory) = spec.into_parts();
+        let (resources, extensions, factory) = spec.into_parts();
         let executor = TestExecutor::new();
         let (port, observations) = TestPort::new();
         let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
@@ -812,28 +818,67 @@ impl TestApp {
             executor.dispatcher(),
             executor.spawner(),
         );
-        if !extensions.is_empty() {
-            match bootstrap.install_extensions(extensions) {
-                LifecycleExtensionBatchInstallOutcome::Rejected { extensions, .. } => {
-                    let spec = Spec::from_parts(extensions, factory);
-                    let exit = TestExit::from_bootstrap(bootstrap, executor, Vec::new());
-                    return Err(TestStartFailure::RejectedSpec {
-                        spec,
-                        error: TestStartError::ExtensionRejected,
-                        exit: Box::new(exit),
-                    });
-                }
-                LifecycleExtensionBatchInstallOutcome::Installed { .. } => {}
-                LifecycleExtensionBatchInstallOutcome::RecoveryRequired { extensions, .. } => {
-                    let exit = TestExit::from_recovery_bootstrap(bootstrap, executor, Vec::new());
-                    return Err(TestStartFailure::RecoveryRequired {
-                        factory: Some(factory),
-                        extensions,
-                        windows: <W as InitialWindowsAdapter>::empty_recovery(),
-                        error: TestStartError::ExtensionRecoveryRequired,
-                        exit: Box::new(exit),
-                    });
-                }
+        match bootstrap.install_application_resources_and_extensions(resources, extensions) {
+            LifecycleApplicationStartupOutcome::Rejected {
+                resources,
+                extensions,
+                error,
+            } => {
+                let error = match error {
+                    LifecycleApplicationStartupError::Resource(_) => {
+                        TestStartError::ApplicationResourceRejected
+                    }
+                    LifecycleApplicationStartupError::Extension(_) => {
+                        TestStartError::ExtensionRejected
+                    }
+                    LifecycleApplicationStartupError::ResourcePanic => {
+                        TestStartError::ApplicationResourceRecoveryRequired
+                    }
+                    LifecycleApplicationStartupError::ExtensionPanic => {
+                        TestStartError::ExtensionRecoveryRequired
+                    }
+                };
+                let spec = Spec::from_parts(resources, extensions, factory);
+                let exit = TestExit::from_bootstrap(bootstrap, executor, Vec::new());
+                return Err(TestStartFailure::RejectedSpec {
+                    spec,
+                    error,
+                    exit: Box::new(exit),
+                });
+            }
+            LifecycleApplicationStartupOutcome::Installed { .. } => {}
+            LifecycleApplicationStartupOutcome::RecoveryRequired {
+                resources,
+                extensions,
+                error,
+            } => {
+                let mapped_error = match error {
+                    LifecycleApplicationStartupError::Resource(_)
+                    | LifecycleApplicationStartupError::ResourcePanic => {
+                        TestStartError::ApplicationResourceRecoveryRequired
+                    }
+                    LifecycleApplicationStartupError::Extension(_)
+                    | LifecycleApplicationStartupError::ExtensionPanic => {
+                        TestStartError::ExtensionRecoveryRequired
+                    }
+                };
+                let (spec, factory, extensions) = match resources {
+                    Some(resources) => (
+                        Some(Box::new(Spec::from_parts(resources, extensions, factory))),
+                        None,
+                        Vec::new(),
+                    ),
+                    None => (None, Some(factory), extensions),
+                };
+                let exit = TestExit::from_recovery_bootstrap(bootstrap, executor, Vec::new());
+                return Err(TestStartFailure::RecoveryRequired {
+                    spec,
+                    factory,
+                    extensions,
+                    windows: <W as InitialWindowsAdapter>::empty_recovery(),
+                    error: mapped_error,
+                    exit: Box::new(exit),
+                });
             }
         }
 
@@ -843,6 +888,7 @@ impl TestApp {
                 let (bootstrap, _) = failure.into_parts();
                 let exit = TestExit::from_bootstrap(bootstrap, executor, Vec::new());
                 return Err(TestStartFailure::RecoveryRequired {
+                    spec: None,
                     factory: Some(factory),
                     extensions: Vec::new(),
                     windows: <W as InitialWindowsAdapter>::empty_recovery(),
@@ -861,6 +907,7 @@ impl TestApp {
                 mem::forget(payload);
                 let exit = TestExit::from_lifecycle(lifecycle, executor, Vec::new());
                 return Err(TestStartFailure::RecoveryRequired {
+                    spec: None,
                     factory: None,
                     extensions: Vec::new(),
                     windows: <W as InitialWindowsAdapter>::empty_recovery(),
@@ -956,6 +1003,7 @@ impl TestApp {
                     .collect();
                 let exit = TestExit::from_lifecycle(lifecycle, executor, exit_windows);
                 Err(TestStartFailure::RecoveryRequired {
+                    spec: None,
                     factory: None,
                     extensions: Vec::new(),
                     windows: recovery,
@@ -975,6 +1023,7 @@ impl TestApp {
                         .collect();
                     let exit = TestExit::from_lifecycle(lifecycle, executor, exit_windows);
                     return Err(TestStartFailure::RecoveryRequired {
+                        spec: None,
                         factory: None,
                         extensions: Vec::new(),
                         windows: <W as InitialWindowsAdapter>::empty_recovery(),
@@ -1320,6 +1369,11 @@ mod tests {
         "test-app-window-counter",
         ResourceScopes::WINDOW,
     );
+    const APP_COUNTER: Resource<u64> = Resource::transient(
+        ResourceId::from_u128(0x5445_5354_0000_0000_0000_0000_0000_0023),
+        "test-app-shared-counter",
+        ResourceScopes::APP,
+    );
 
     struct CountingView {
         renders: Rc<Cell<usize>>,
@@ -1505,24 +1559,24 @@ mod tests {
         }
     }
 
-    struct ScopedResourceView {
+    struct RuntimeResourceView {
+        resource: Resource<u64>,
+        test_id_prefix: &'static str,
         renders: Rc<RefCell<Vec<u64>>>,
         presses: Rc<RefCell<Vec<u64>>>,
     }
 
-    impl View for ScopedResourceView {
+    impl View for RuntimeResourceView {
         fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
-            let current = cx.read_resource(WINDOW_COUNTER, |value| *value)?;
+            let current = cx.read_resource(self.resource, |value| *value)?;
             self.renders.borrow_mut().push(current);
             let mut props = test_pressable_props();
-            props.a11y.test_id = Some(Arc::from(format!(
-                "test.workspace.window-counter.{current}"
-            )));
+            props.a11y.test_id = Some(Arc::from(format!("{}.{current}", self.test_id_prefix)));
             Ok(pressable(props)
                 .on_activate(cx.listener(|view, reason, cx| {
                     assert_eq!(reason, ActivateReason::Pointer);
                     let updated = cx
-                        .update_resource(WINDOW_COUNTER, |value| {
+                        .update_resource(view.resource, |value| {
                             *value = value.saturating_add(1);
                             *value
                         })
@@ -1858,7 +1912,9 @@ mod tests {
                 (
                     cx.window(
                         WindowKey::new("main"),
-                        ScopedResourceView {
+                        RuntimeResourceView {
+                            resource: WINDOW_COUNTER,
+                            test_id_prefix: "test.workspace.window-counter",
                             renders: main_renders,
                             presses: main_presses,
                         },
@@ -1866,7 +1922,9 @@ mod tests {
                     .resource(WINDOW_COUNTER, 10),
                     cx.window(
                         WindowKey::new("secondary"),
-                        ScopedResourceView {
+                        RuntimeResourceView {
+                            resource: WINDOW_COUNTER,
+                            test_id_prefix: "test.workspace.window-counter",
                             renders: secondary_renders,
                             presses: secondary_presses,
                         },
@@ -1913,6 +1971,80 @@ mod tests {
             app.published_test_ids(secondary),
             [Arc::from("test.workspace.window-counter.11")]
         );
+
+        assert_clean_exit(app.begin_final_exit());
+    }
+
+    #[test]
+    fn real_press_mutates_the_shared_application_resource_for_every_window() {
+        let main_renders = Rc::new(RefCell::new(Vec::new()));
+        let main_presses = Rc::new(RefCell::new(Vec::new()));
+        let secondary_renders = Rc::new(RefCell::new(Vec::new()));
+        let secondary_presses = Rc::new(RefCell::new(Vec::new()));
+        let spec = new({
+            let main_renders = Rc::clone(&main_renders);
+            let main_presses = Rc::clone(&main_presses);
+            let secondary_renders = Rc::clone(&secondary_renders);
+            let secondary_presses = Rc::clone(&secondary_presses);
+            move |cx| {
+                (
+                    cx.window(
+                        WindowKey::new("main"),
+                        RuntimeResourceView {
+                            resource: APP_COUNTER,
+                            test_id_prefix: "test.workspace.app-counter",
+                            renders: main_renders,
+                            presses: main_presses,
+                        },
+                    ),
+                    cx.window(
+                        WindowKey::new("secondary"),
+                        RuntimeResourceView {
+                            resource: APP_COUNTER,
+                            test_id_prefix: "test.workspace.app-counter",
+                            renders: secondary_renders,
+                            presses: secondary_presses,
+                        },
+                    ),
+                )
+            }
+        })
+        .resource(APP_COUNTER, 10);
+        let mut app = TestApp::start(spec)
+            .unwrap_or_else(|failure| panic!("App Resource startup failed: {failure:?}"));
+        let window = app
+            .window(WindowKey::new("main"))
+            .expect("the App Resource Window is lifecycle-owned");
+        let secondary = app
+            .window(WindowKey::new("secondary"))
+            .expect("the second App Resource Window is lifecycle-owned");
+
+        assert_eq!(&*main_renders.borrow(), &[10]);
+        assert_eq!(&*secondary_renders.borrow(), &[10]);
+
+        assert_eq!(app.press_at(window, 24.0, 24.0), TestPressOutcome::Pressed);
+        assert_eq!(&*main_presses.borrow(), &[11]);
+        assert!(secondary_presses.borrow().is_empty());
+        assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 2 });
+        assert_eq!(&*main_renders.borrow(), &[10, 11]);
+        assert_eq!(&*secondary_renders.borrow(), &[10, 11]);
+        assert_eq!(
+            app.published_test_ids(window),
+            [Arc::from("test.workspace.app-counter.11")]
+        );
+        assert_eq!(
+            app.published_test_ids(secondary),
+            [Arc::from("test.workspace.app-counter.11")]
+        );
+
+        assert_eq!(
+            app.press_at(secondary, 24.0, 24.0),
+            TestPressOutcome::Pressed
+        );
+        assert_eq!(&*secondary_presses.borrow(), &[12]);
+        assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 2 });
+        assert_eq!(&*main_renders.borrow(), &[10, 11, 12]);
+        assert_eq!(&*secondary_renders.borrow(), &[10, 11, 12]);
 
         assert_clean_exit(app.begin_final_exit());
     }
@@ -2046,7 +2178,7 @@ mod tests {
             } => (spec, exit),
             failure => panic!("unexpected Extension rejection disposition: {failure:?}"),
         };
-        let (extensions, factory) = spec.into_parts();
+        let (_resources, extensions, factory) = spec.into_parts();
         assert_eq!(extensions.len(), 2);
         assert_eq!(factory_calls.get(), 0);
         drop(extensions);

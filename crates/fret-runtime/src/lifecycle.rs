@@ -379,6 +379,42 @@ impl LifecycleInitialWindowResources {
     }
 }
 
+/// Startup-only, move-only Runtime Resource values attached to the Application scope.
+///
+/// This wrapper intentionally shares the exact slot/carrier custody protocol with initial Window
+/// Resources while keeping the author-facing target explicit. It never enters an Extension graph or
+/// a pending lifecycle operation.
+#[doc(hidden)]
+#[derive(Default)]
+pub struct LifecycleInitialApplicationResources {
+    inner: LifecycleInitialWindowResources,
+}
+
+impl LifecycleInitialApplicationResources {
+    pub fn push<T: 'static>(&mut self, resource: Resource<T>, value: T) {
+        self.inner.push(resource, value);
+    }
+
+    fn preflight(&self, app: &Application) -> Result<(), ResourceError> {
+        self.inner.preflight(app, app.app_scope())
+    }
+
+    fn install_prevalidated(&mut self, app: &mut Application) -> Result<(), ResourceError> {
+        self.inner.install_prevalidated(app, app.app_scope())
+    }
+
+    fn reclaim(
+        &mut self,
+        app: &mut Application,
+    ) -> Result<Option<RuntimeRestartReason>, ResourceError> {
+        self.inner.reclaim(app)
+    }
+
+    fn commit(&self, app: &Application) -> Result<(), ResourceError> {
+        self.inner.commit(app)
+    }
+}
+
 fn initial_window_resource_open_error(
     error: ResourceError,
 ) -> LifecycleWindowOpenError<LifecyclePortError> {
@@ -2015,6 +2051,35 @@ pub enum LifecycleExtensionBatchInstallOutcome {
     },
 }
 
+/// Failure while combining startup Runtime App Resource custody with the Extension batch.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LifecycleApplicationStartupError {
+    Resource(ResourceError),
+    ResourcePanic,
+    Extension(LifecycleExtensionBatchInstallError),
+    ExtensionPanic,
+}
+
+/// Atomic pre-UI outcome for Runtime App Resources plus the ordered startup Extension batch.
+#[doc(hidden)]
+#[must_use = "startup custody must be accepted, retried, or handed to final-exit recovery"]
+pub enum LifecycleApplicationStartupOutcome {
+    Rejected {
+        resources: LifecycleInitialApplicationResources,
+        extensions: Vec<Extension>,
+        error: LifecycleApplicationStartupError,
+    },
+    Installed {
+        change: Option<LifecycleExtensionChange>,
+    },
+    RecoveryRequired {
+        resources: Option<LifecycleInitialApplicationResources>,
+        extensions: Vec<Extension>,
+        error: LifecycleApplicationStartupError,
+    },
+}
+
 fn extension_batch_identity_mismatch(
     expected: &[ExtensionId],
     returned: &[Extension],
@@ -2531,9 +2596,292 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleBootstrap<P> {
         }
     }
 
+    fn mark_startup_resource_recovery(&mut self) {
+        if let Some(app) = self.app.as_ref() {
+            app.runtime()
+                .request_restart_no_unwind(RuntimeRestartReason::AsyncWorkAccounting {
+                    owner: app.owner(),
+                });
+        }
+        self.recovery_required = true;
+    }
+
     #[cfg(test)]
     fn from_application_for_test(app: Application, port: P) -> Self {
         Self::from_application(app, port)
+    }
+
+    /// Install Runtime-owned App Resources and the ordered startup Extension batch atomically.
+    ///
+    /// App Resource values remain unannounced until the Extension batch has either been accepted or
+    /// the runtime has classified the operation as committed recovery. A clean rejection returns
+    /// both exact inputs for retry; an uncertain carrier, cleanup, or commit boundary retains the
+    /// runtime-owned state and returns `RecoveryRequired`.
+    #[doc(hidden)]
+    pub fn install_application_resources_and_extensions(
+        &mut self,
+        mut resources: LifecycleInitialApplicationResources,
+        extensions: Vec<Extension>,
+    ) -> LifecycleApplicationStartupOutcome {
+        let preflight = catch_unwind(AssertUnwindSafe(|| {
+            resources.preflight(
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle bootstrap retains its Application"),
+            )
+        }));
+        match preflight {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                return LifecycleApplicationStartupOutcome::Rejected {
+                    resources,
+                    extensions,
+                    error: LifecycleApplicationStartupError::Resource(error),
+                };
+            }
+            Err(panic) => {
+                std::mem::forget(resources);
+                self.mark_startup_resource_recovery();
+                let _ = crate::task::dispose_panic_payload(panic);
+                return LifecycleApplicationStartupOutcome::RecoveryRequired {
+                    resources: None,
+                    extensions,
+                    error: LifecycleApplicationStartupError::ResourcePanic,
+                };
+            }
+        }
+
+        let install = catch_unwind(AssertUnwindSafe(|| {
+            resources.install_prevalidated(
+                self.app
+                    .as_mut()
+                    .expect("an active lifecycle bootstrap retains its Application"),
+            )
+        }));
+        match install {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                let recovery = matches!(
+                    error,
+                    ResourceError::Runtime(RuntimeEntryError::RestartPending { .. })
+                );
+                if recovery {
+                    self.recovery_required = true;
+                    return LifecycleApplicationStartupOutcome::RecoveryRequired {
+                        resources: Some(resources),
+                        extensions,
+                        error: LifecycleApplicationStartupError::Resource(error),
+                    };
+                }
+                return LifecycleApplicationStartupOutcome::Rejected {
+                    resources,
+                    extensions,
+                    error: LifecycleApplicationStartupError::Resource(error),
+                };
+            }
+            Err(panic) => {
+                std::mem::forget(resources);
+                self.mark_startup_resource_recovery();
+                let _ = crate::task::dispose_panic_payload(panic);
+                return LifecycleApplicationStartupOutcome::RecoveryRequired {
+                    resources: None,
+                    extensions,
+                    error: LifecycleApplicationStartupError::ResourcePanic,
+                };
+            }
+        }
+
+        if extensions.is_empty() {
+            let commit = catch_unwind(AssertUnwindSafe(|| {
+                resources.commit(
+                    self.app
+                        .as_ref()
+                        .expect("an active lifecycle bootstrap retains its Application"),
+                )
+            }));
+            return match commit {
+                Ok(Ok(())) => LifecycleApplicationStartupOutcome::Installed { change: None },
+                Ok(Err(error)) => {
+                    std::mem::forget(resources);
+                    self.mark_startup_resource_recovery();
+                    LifecycleApplicationStartupOutcome::RecoveryRequired {
+                        resources: None,
+                        extensions: Vec::new(),
+                        error: LifecycleApplicationStartupError::Resource(error),
+                    }
+                }
+                Err(panic) => {
+                    std::mem::forget(resources);
+                    self.mark_startup_resource_recovery();
+                    let _ = crate::task::dispose_panic_payload(panic);
+                    LifecycleApplicationStartupOutcome::RecoveryRequired {
+                        resources: None,
+                        extensions: Vec::new(),
+                        error: LifecycleApplicationStartupError::ResourcePanic,
+                    }
+                }
+            };
+        }
+
+        let installed = catch_unwind(AssertUnwindSafe(|| self.install_extensions(extensions)));
+        let installed = match installed {
+            Ok(outcome) => outcome,
+            Err(panic) => {
+                std::mem::forget(resources);
+                self.mark_startup_resource_recovery();
+                let _ = crate::task::dispose_panic_payload(panic);
+                return LifecycleApplicationStartupOutcome::RecoveryRequired {
+                    resources: None,
+                    extensions: Vec::new(),
+                    error: LifecycleApplicationStartupError::ExtensionPanic,
+                };
+            }
+        };
+
+        match installed {
+            LifecycleExtensionBatchInstallOutcome::Installed { change } => {
+                let commit = catch_unwind(AssertUnwindSafe(|| {
+                    resources.commit(
+                        self.app
+                            .as_ref()
+                            .expect("an active lifecycle bootstrap retains its Application"),
+                    )
+                }));
+                match commit {
+                    Ok(Ok(())) => LifecycleApplicationStartupOutcome::Installed {
+                        change: Some(change),
+                    },
+                    Ok(Err(error)) => {
+                        std::mem::forget(resources);
+                        self.mark_startup_resource_recovery();
+                        LifecycleApplicationStartupOutcome::RecoveryRequired {
+                            resources: None,
+                            extensions: Vec::new(),
+                            error: LifecycleApplicationStartupError::Resource(error),
+                        }
+                    }
+                    Err(panic) => {
+                        std::mem::forget(resources);
+                        self.mark_startup_resource_recovery();
+                        let _ = crate::task::dispose_panic_payload(panic);
+                        LifecycleApplicationStartupOutcome::RecoveryRequired {
+                            resources: None,
+                            extensions: Vec::new(),
+                            error: LifecycleApplicationStartupError::ResourcePanic,
+                        }
+                    }
+                }
+            }
+            LifecycleExtensionBatchInstallOutcome::Rejected { extensions, error } => self
+                .reclaim_startup_resources(
+                    resources,
+                    extensions,
+                    LifecycleApplicationStartupError::Extension(error),
+                    false,
+                ),
+            LifecycleExtensionBatchInstallOutcome::RecoveryRequired { extensions, error } => {
+                if extensions.is_empty() {
+                    let commit = catch_unwind(AssertUnwindSafe(|| {
+                        resources.commit(
+                            self.app
+                                .as_ref()
+                                .expect("an active lifecycle bootstrap retains its Application"),
+                        )
+                    }));
+                    match commit {
+                        Ok(Ok(())) => LifecycleApplicationStartupOutcome::RecoveryRequired {
+                            resources: None,
+                            extensions,
+                            error: LifecycleApplicationStartupError::Extension(error),
+                        },
+                        Ok(Err(_)) => {
+                            std::mem::forget(resources);
+                            self.mark_startup_resource_recovery();
+                            LifecycleApplicationStartupOutcome::RecoveryRequired {
+                                resources: None,
+                                extensions,
+                                error: LifecycleApplicationStartupError::Extension(error),
+                            }
+                        }
+                        Err(panic) => {
+                            std::mem::forget(resources);
+                            self.mark_startup_resource_recovery();
+                            let _ = crate::task::dispose_panic_payload(panic);
+                            LifecycleApplicationStartupOutcome::RecoveryRequired {
+                                resources: None,
+                                extensions,
+                                error: LifecycleApplicationStartupError::Extension(error),
+                            }
+                        }
+                    }
+                } else {
+                    self.reclaim_startup_resources(
+                        resources,
+                        extensions,
+                        LifecycleApplicationStartupError::Extension(error),
+                        true,
+                    )
+                }
+            }
+        }
+    }
+
+    fn reclaim_startup_resources(
+        &mut self,
+        mut resources: LifecycleInitialApplicationResources,
+        extensions: Vec<Extension>,
+        error: LifecycleApplicationStartupError,
+        recovery: bool,
+    ) -> LifecycleApplicationStartupOutcome {
+        let reclaimed = catch_unwind(AssertUnwindSafe(|| {
+            resources.reclaim(
+                self.app
+                    .as_mut()
+                    .expect("an active lifecycle bootstrap retains its Application"),
+            )
+        }));
+        match reclaimed {
+            Ok(Ok(Some(_))) => {
+                self.recovery_required = true;
+                LifecycleApplicationStartupOutcome::RecoveryRequired {
+                    resources: Some(resources),
+                    extensions,
+                    error,
+                }
+            }
+            Ok(Ok(None)) if !recovery => LifecycleApplicationStartupOutcome::Rejected {
+                resources,
+                extensions,
+                error,
+            },
+            Ok(Ok(None)) => {
+                self.recovery_required = true;
+                LifecycleApplicationStartupOutcome::RecoveryRequired {
+                    resources: Some(resources),
+                    extensions,
+                    error,
+                }
+            }
+            Ok(Err(resource_error)) => {
+                std::mem::forget(resources);
+                self.mark_startup_resource_recovery();
+                LifecycleApplicationStartupOutcome::RecoveryRequired {
+                    resources: None,
+                    extensions,
+                    error: LifecycleApplicationStartupError::Resource(resource_error),
+                }
+            }
+            Err(panic) => {
+                std::mem::forget(resources);
+                self.mark_startup_resource_recovery();
+                let _ = crate::task::dispose_panic_payload(panic);
+                LifecycleApplicationStartupOutcome::RecoveryRequired {
+                    resources: None,
+                    extensions,
+                    error: LifecycleApplicationStartupError::ResourcePanic,
+                }
+            }
+        }
     }
 
     /// Install one complete builder-owned Extension set before Window startup consumes the
@@ -8397,6 +8745,13 @@ mod tests {
         ResourceRetention::Transient,
     )
     .provided_by_extension(MANAGED_EXTENSION);
+    const RUNTIME_APP_RESOURCE: Resource<u32> = Resource::new(
+        ResourceId::from_u128(0x1a17),
+        "lifecycle-runtime-app-resource",
+        ResourceSchema::new("lifecycle-runtime-app-resource", 1),
+        ResourceScopes::APP,
+        ResourceRetention::Transient,
+    );
     const SECOND_MANAGED_RESOURCE: Resource<CountedExtensionValue> = Resource::new(
         ResourceId::from_u128(0x1a16),
         "lifecycle-managed-counted-resource",
@@ -10856,6 +11211,80 @@ mod tests {
         let lifecycle = attach_bootstrap(bootstrap);
         assert_eq!(lifecycle.app().extension_graph_revision(), 0);
         assert!(lifecycle.app().restart_reason().is_none());
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn bootstrap_app_resource_survives_extension_rejection_and_commits_on_retry() {
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            MANAGED_EXTENSION,
+            "raw-maintainer-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        registrar
+            .declare_owned_capability(RAW_CAPABILITY_KEY, ExtensionContributionKind::Subscription)
+            .unwrap();
+        let mut resources = LifecycleInitialApplicationResources::default();
+        resources.push(RUNTIME_APP_RESOURCE, 73);
+        let mut bootstrap = ApplicationLifecycleBootstrap::new(FakePort::default());
+
+        let (resources, extensions) = match bootstrap
+            .install_application_resources_and_extensions(resources, vec![registrar.finish()])
+        {
+            LifecycleApplicationStartupOutcome::Rejected {
+                resources,
+                extensions,
+                error,
+            } => {
+                assert!(matches!(
+                    error,
+                    LifecycleApplicationStartupError::Extension(
+                        LifecycleExtensionBatchInstallError::UnmanagedAuthoring {
+                            member: 0,
+                            extension: MANAGED_EXTENSION,
+                        }
+                    )
+                ));
+                (resources, extensions)
+            }
+            _ => panic!("a maintainer Extension must return the complete startup intake"),
+        };
+        assert_eq!(extensions.len(), 1);
+        assert_eq!(extensions[0].id(), MANAGED_EXTENSION);
+        drop(extensions);
+        assert!(
+            bootstrap
+                .app
+                .as_ref()
+                .expect("bootstrap retains its Application")
+                .read_resource(
+                    bootstrap
+                        .app
+                        .as_ref()
+                        .expect("bootstrap retains its Application")
+                        .app_scope(),
+                    RUNTIME_APP_RESOURCE,
+                    |value| *value,
+                )
+                .is_err()
+        );
+
+        assert!(matches!(
+            bootstrap.install_application_resources_and_extensions(resources, Vec::new()),
+            LifecycleApplicationStartupOutcome::Installed { change: None }
+        ));
+        let lifecycle = attach_bootstrap(bootstrap);
+        assert_eq!(
+            lifecycle
+                .app()
+                .read_resource(lifecycle.app().app_scope(), RUNTIME_APP_RESOURCE, |value| {
+                    *value
+                },)
+                .unwrap(),
+            73
+        );
         let mut exit = lifecycle.begin_final_exit();
         assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
     }
