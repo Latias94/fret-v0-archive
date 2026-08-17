@@ -970,6 +970,8 @@ pub struct PreparedLifecycleWindowUiRetirement {
     expected_head: WindowPublicationId,
     publications: Vec<WindowPublicationId>,
     runtime_started: bool,
+    ui_products_released: bool,
+    recovery_required: bool,
     completed: bool,
 }
 
@@ -2617,6 +2619,70 @@ impl LifecycleWindowUiStore {
         }
     }
 
+    /// Layout the current lifecycle-owned Window publication through the exact shared authority.
+    #[doc(hidden)]
+    pub fn layout_window(
+        &mut self,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        window: AppWindowId,
+        services: &mut dyn UiServices,
+        bounds: Rect,
+        scale_factor: f32,
+    ) -> Result<(), AuthoringError> {
+        let laid_out = with_current_product_phase(
+            &mut self.publications,
+            app,
+            authority,
+            window,
+            UiWindowExecutionPhase::Layout,
+            |tree, app, phase| {
+                tree.layout_all_in_phase(app, services, phase, bounds, scale_factor);
+            },
+        )?;
+        if laid_out.is_some()
+            && let Some(product) =
+                current_product_mut(&mut self.publications, app, authority, window)?
+        {
+            product.bounds = bounds;
+        }
+        Ok(())
+    }
+
+    /// Dispatch one event only through the current lifecycle-owned Window publication.
+    #[doc(hidden)]
+    pub fn dispatch_window_event(
+        &mut self,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        window: AppWindowId,
+        services: &mut dyn UiServices,
+        event: &Event,
+    ) -> Result<(), AuthoringError> {
+        with_current_product_phase(
+            &mut self.publications,
+            app,
+            authority,
+            window,
+            UiWindowExecutionPhase::Dispatch,
+            |tree, app, phase| {
+                tree.dispatch_event_in_phase(app, services, event, phase);
+            },
+        )?;
+        Ok(())
+    }
+
+    /// Return code-free inspection data for the current lifecycle-owned Window publication.
+    #[doc(hidden)]
+    pub fn current_snapshot(
+        &self,
+        app: &Application,
+        authority: &WindowUiAuthority,
+        window: AppWindowId,
+    ) -> Result<Option<WindowUiSnapshot>, AuthoringError> {
+        current_snapshot(&self.publications, app, authority, window)
+    }
+
     /// Publishes an initial homogeneous Window batch through the lifecycle-owned authority.
     #[doc(hidden)]
     pub fn publish_initial_window_batch<V>(
@@ -2770,6 +2836,8 @@ impl LifecycleWindowUiStore {
             expected_head,
             publications,
             runtime_started: false,
+            ui_products_released: false,
+            recovery_required: false,
             completed: false,
         })
     }
@@ -2837,11 +2905,30 @@ impl LifecycleWindowUiStore {
                 if window == prepared.window_scope =>
             {
                 prepared.runtime_started = true;
+                self.release_lifecycle_window_ui_products(app, prepared)?;
                 return Ok(None);
             }
             Err(error) => return Err(error.into()),
         }
         prepared.runtime_started = true;
+        self.release_lifecycle_window_ui_products(app, prepared)?;
+        prepared.completed = true;
+        prepared.recovery_required |= app.restart_reason().is_some();
+        Ok(Some(WindowCloseStatus {
+            retired_publications: prepared.publications.len(),
+            recovery_required: prepared.recovery_required,
+        }))
+    }
+
+    fn release_lifecycle_window_ui_products(
+        &mut self,
+        app: &Application,
+        prepared: &mut PreparedLifecycleWindowUiRetirement,
+    ) -> Result<(), AuthoringError> {
+        if prepared.ui_products_released {
+            prepared.recovery_required |= app.restart_reason().is_some();
+            return Ok(());
+        }
 
         let mut recovery_required = app.restart_reason().is_some();
         for publication in &prepared.publications {
@@ -2865,12 +2952,9 @@ impl LifecycleWindowUiStore {
             }
             recovery_required |= restart_required;
         }
-        prepared.completed = true;
-        recovery_required |= app.restart_reason().is_some();
-        Ok(Some(WindowCloseStatus {
-            retired_publications: prepared.publications.len(),
-            recovery_required,
-        }))
+        prepared.ui_products_released = true;
+        prepared.recovery_required |= recovery_required || app.restart_reason().is_some();
+        Ok(())
     }
 
     #[doc(hidden)]
@@ -3178,6 +3262,143 @@ impl Drop for LifecycleWindowUiStore {
     }
 }
 
+fn current_publication_id(
+    app: &Application,
+    authority: &WindowUiAuthority,
+    window: AppWindowId,
+) -> Result<Option<WindowPublicationId>, AuthoringError> {
+    authority.validate(app)?;
+    let window_scope = app.window_scope_for_platform_window(window)?;
+    app.window_publication_head(window_scope)
+        .map_err(Into::into)
+}
+
+fn current_product<'a>(
+    publications: &'a HashMap<WindowPublicationId, WindowUiPublication>,
+    app: &Application,
+    authority: &WindowUiAuthority,
+    window: AppWindowId,
+) -> Result<Option<&'a WindowUiPublication>, AuthoringError> {
+    let Some(publication) = current_publication_id(app, authority, window)? else {
+        return Ok(None);
+    };
+    let product = publications
+        .get(&publication)
+        .ok_or(AuthoringError::MissingWindowPublication { publication })?;
+    Ok(Some(product))
+}
+
+fn current_product_mut<'a>(
+    publications: &'a mut HashMap<WindowPublicationId, WindowUiPublication>,
+    app: &Application,
+    authority: &WindowUiAuthority,
+    window: AppWindowId,
+) -> Result<Option<&'a mut WindowUiPublication>, AuthoringError> {
+    let Some(publication) = current_publication_id(app, authority, window)? else {
+        return Ok(None);
+    };
+    let product = publications
+        .get_mut(&publication)
+        .ok_or(AuthoringError::MissingWindowPublication { publication })?;
+    Ok(Some(product))
+}
+
+fn current_snapshot(
+    publications: &HashMap<WindowPublicationId, WindowUiPublication>,
+    app: &Application,
+    authority: &WindowUiAuthority,
+    window: AppWindowId,
+) -> Result<Option<WindowUiSnapshot>, AuthoringError> {
+    let Some(product) = current_product(publications, app, authority, window)? else {
+        return Ok(None);
+    };
+    let children = product.candidate.tree.children(product.root);
+    let child_elements = children
+        .iter()
+        .map(|node| product.candidate.tree.debug_node_element(*node))
+        .collect();
+    Ok(Some(WindowUiSnapshot {
+        publication: product.id,
+        root: product.root,
+        children,
+        child_elements,
+    }))
+}
+
+fn with_current_product_phase<R>(
+    publications: &mut HashMap<WindowPublicationId, WindowUiPublication>,
+    app: &mut Application,
+    authority: &WindowUiAuthority,
+    window: AppWindowId,
+    execution_phase: UiWindowExecutionPhase,
+    run: impl FnOnce(&mut UiTree, &mut Application, &mut crate::window_phase::WindowUiPhase<'_>) -> R,
+) -> Result<Option<R>, AuthoringError> {
+    let window_scope = app.window_scope_for_platform_window(window)?;
+    let Some(publication) = app.window_publication_head(window_scope)? else {
+        return Ok(None);
+    };
+    let first_fault = authority.begin_current_head_execution_first_fault(
+        app,
+        window_scope,
+        publication,
+        execution_phase,
+    )?;
+    let (result, dispatch_error, first_fault) = {
+        let product = publications
+            .get_mut(&publication)
+            .ok_or(AuthoringError::MissingWindowPublication { publication })?;
+        let WindowUiPublication {
+            id,
+            window_scope: product_window_scope,
+            candidate,
+            _element_state: elements,
+            ..
+        } = product;
+        let DetachedWindowUiCandidate { tree, frame } = candidate;
+        debug_assert_eq!(*id, publication);
+        debug_assert_eq!(*product_window_scope, window_scope);
+        let mut dispatch_error = None;
+        let result = {
+            let mut phase = crate::window_phase::WindowUiPhase::published(
+                window,
+                publication,
+                frame,
+                elements,
+                &mut dispatch_error,
+            );
+            catch_unwind(AssertUnwindSafe(|| {
+                phase.prepare_for_execution(app.frame_id());
+                run(tree, app, &mut phase)
+            }))
+        };
+        if result.is_err() {
+            first_fault.commit_captured_primary();
+        }
+        (result, dispatch_error, first_fault)
+    };
+    let inventory_result = {
+        let product = publications
+            .get_mut(&publication)
+            .ok_or(AuthoringError::MissingWindowPublication { publication })?;
+        if product.retained_field_inventory() == WindowUiProductInventory::Complete {
+            Ok(())
+        } else {
+            product.retention.mark_incomplete()
+        }
+    };
+    let _first_fault = first_fault;
+    match result {
+        Ok(value) => {
+            inventory_result?;
+            match dispatch_error {
+                Some(error) => Err(error),
+                None => Ok(Some(value)),
+            }
+        }
+        Err(primary) => resume_unwind(primary),
+    }
+}
+
 impl WindowUiRuntime {
     #[allow(clippy::too_many_arguments)]
     pub fn publish_window<R>(
@@ -3415,8 +3636,14 @@ impl WindowUiRuntime {
         bounds: Rect,
         scale_factor: f32,
     ) -> Result<(), AuthoringError> {
-        let laid_out = self.with_current_product_phase(
+        let authority = self
+            .authority
+            .as_ref()
+            .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        let laid_out = with_current_product_phase(
+            &mut self.publications,
             app,
+            authority,
             window,
             UiWindowExecutionPhase::Layout,
             |tree, app, phase| {
@@ -3442,8 +3669,14 @@ impl WindowUiRuntime {
         scene: &mut fret_core::Scene,
         scale_factor: f32,
     ) -> Result<(), AuthoringError> {
-        self.with_current_product_phase(
+        let authority = self
+            .authority
+            .as_ref()
+            .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        with_current_product_phase(
+            &mut self.publications,
             app,
+            authority,
             window,
             UiWindowExecutionPhase::Paint,
             |tree, app, phase| {
@@ -3462,8 +3695,14 @@ impl WindowUiRuntime {
         services: &mut dyn UiServices,
         event: &Event,
     ) -> Result<(), AuthoringError> {
-        self.with_current_product_phase(
+        let authority = self
+            .authority
+            .as_ref()
+            .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        with_current_product_phase(
+            &mut self.publications,
             app,
+            authority,
             window,
             UiWindowExecutionPhase::Dispatch,
             |tree, app, phase| {
@@ -3483,8 +3722,14 @@ impl WindowUiRuntime {
         scale_factor: f32,
         query: &fret_runtime::PlatformTextInputQuery,
     ) -> Result<Option<fret_runtime::PlatformTextInputQueryResult>, AuthoringError> {
-        self.with_current_product_phase(
+        let authority = self
+            .authority
+            .as_ref()
+            .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        with_current_product_phase(
+            &mut self.publications,
             app,
+            authority,
             window,
             UiWindowExecutionPhase::PlatformTextInput,
             |tree, app, phase| {
@@ -3504,8 +3749,14 @@ impl WindowUiRuntime {
         range: fret_runtime::Utf16Range,
         text: &str,
     ) -> Result<Option<bool>, AuthoringError> {
-        self.with_current_product_phase(
+        let authority = self
+            .authority
+            .as_ref()
+            .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        with_current_product_phase(
+            &mut self.publications,
             app,
+            authority,
             window,
             UiWindowExecutionPhase::PlatformTextInput,
             |tree, app, phase| {
@@ -3535,8 +3786,14 @@ impl WindowUiRuntime {
         marked: Option<fret_runtime::Utf16Range>,
         selected: Option<fret_runtime::Utf16Range>,
     ) -> Result<Option<bool>, AuthoringError> {
-        self.with_current_product_phase(
+        let authority = self
+            .authority
+            .as_ref()
+            .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        with_current_product_phase(
+            &mut self.publications,
             app,
+            authority,
             window,
             UiWindowExecutionPhase::PlatformTextInput,
             |tree, app, phase| {
@@ -3562,8 +3819,14 @@ impl WindowUiRuntime {
         window: AppWindowId,
         request: fret_core::SemanticsActionRequest,
     ) -> Result<Option<fret_core::SemanticsActionOutcome>, AuthoringError> {
-        self.with_current_product_phase(
+        let authority = self
+            .authority
+            .as_ref()
+            .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        with_current_product_phase(
+            &mut self.publications,
             app,
+            authority,
             window,
             UiWindowExecutionPhase::Dispatch,
             |tree, app, phase| tree.dispatch_accessibility_action_in_phase(app, phase, request),
@@ -3605,20 +3868,11 @@ impl WindowUiRuntime {
         app: &Application,
         window: AppWindowId,
     ) -> Result<Option<WindowUiSnapshot>, AuthoringError> {
-        let Some(product) = self.current_product(app, window)? else {
-            return Ok(None);
-        };
-        let children = product.candidate.tree.children(product.root);
-        let child_elements = children
-            .iter()
-            .map(|node| product.candidate.tree.debug_node_element(*node))
-            .collect();
-        Ok(Some(WindowUiSnapshot {
-            publication: product.id,
-            root: product.root,
-            children,
-            child_elements,
-        }))
+        let authority = self
+            .authority
+            .as_ref()
+            .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        current_snapshot(&self.publications, app, authority, window)
     }
 
     /// Inspect the current typed element tree without exposing retained callbacks or runtime state.
@@ -3669,14 +3923,11 @@ impl WindowUiRuntime {
         app: &Application,
         window: AppWindowId,
     ) -> Result<Option<&'a WindowUiPublication>, AuthoringError> {
-        let Some(publication) = self.current_publication_id(app, window)? else {
-            return Ok(None);
-        };
-        let product = self
-            .publications
-            .get(&publication)
-            .ok_or(AuthoringError::MissingWindowPublication { publication })?;
-        Ok(Some(product))
+        let authority = self
+            .authority
+            .as_ref()
+            .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        current_product(&self.publications, app, authority, window)
     }
 
     fn current_product_mut<'a>(
@@ -3684,112 +3935,11 @@ impl WindowUiRuntime {
         app: &Application,
         window: AppWindowId,
     ) -> Result<Option<&'a mut WindowUiPublication>, AuthoringError> {
-        let Some(publication) = self.current_publication_id(app, window)? else {
-            return Ok(None);
-        };
-        let product = self
-            .publications
-            .get_mut(&publication)
-            .ok_or(AuthoringError::MissingWindowPublication { publication })?;
-        Ok(Some(product))
-    }
-
-    fn current_publication_id(
-        &self,
-        app: &Application,
-        window: AppWindowId,
-    ) -> Result<Option<WindowPublicationId>, AuthoringError> {
         let authority = self
             .authority
             .as_ref()
             .ok_or(AuthoringError::UiRuntimeShutdown)?;
-        authority.validate(app)?;
-        let window_scope = app.window_scope_for_platform_window(window)?;
-        app.window_publication_head(window_scope)
-            .map_err(Into::into)
-    }
-
-    fn with_current_product_phase<R>(
-        &mut self,
-        app: &mut Application,
-        window: AppWindowId,
-        execution_phase: UiWindowExecutionPhase,
-        run: impl FnOnce(
-            &mut UiTree,
-            &mut Application,
-            &mut crate::window_phase::WindowUiPhase<'_>,
-        ) -> R,
-    ) -> Result<Option<R>, AuthoringError> {
-        let authority = self
-            .authority
-            .as_ref()
-            .ok_or(AuthoringError::UiRuntimeShutdown)?;
-        let window_scope = app.window_scope_for_platform_window(window)?;
-        let Some(publication) = app.window_publication_head(window_scope)? else {
-            return Ok(None);
-        };
-        let first_fault = authority.begin_current_head_execution_first_fault(
-            app,
-            window_scope,
-            publication,
-            execution_phase,
-        )?;
-        let (result, dispatch_error, first_fault) = {
-            let product = self
-                .publications
-                .get_mut(&publication)
-                .ok_or(AuthoringError::MissingWindowPublication { publication })?;
-            let WindowUiPublication {
-                id,
-                window_scope: product_window_scope,
-                candidate,
-                _element_state: elements,
-                ..
-            } = product;
-            let DetachedWindowUiCandidate { tree, frame } = candidate;
-            debug_assert_eq!(*id, publication);
-            debug_assert_eq!(*product_window_scope, window_scope);
-            let mut dispatch_error = None;
-            let result = {
-                let mut phase = crate::window_phase::WindowUiPhase::published(
-                    window,
-                    publication,
-                    frame,
-                    elements,
-                    &mut dispatch_error,
-                );
-                catch_unwind(AssertUnwindSafe(|| {
-                    phase.prepare_for_execution(app.frame_id());
-                    run(tree, app, &mut phase)
-                }))
-            };
-            if result.is_err() {
-                first_fault.commit_captured_primary();
-            }
-            (result, dispatch_error, first_fault)
-        };
-        let inventory_result = {
-            let product = self
-                .publications
-                .get_mut(&publication)
-                .ok_or(AuthoringError::MissingWindowPublication { publication })?;
-            if product.retained_field_inventory() == WindowUiProductInventory::Complete {
-                Ok(())
-            } else {
-                product.retention.mark_incomplete()
-            }
-        };
-        let _first_fault = first_fault;
-        match result {
-            Ok(value) => {
-                inventory_result?;
-                match dispatch_error {
-                    Some(error) => Err(error),
-                    None => Ok(Some(value)),
-                }
-            }
-            Err(primary) => resume_unwind(primary),
-        }
+        current_product_mut(&mut self.publications, app, authority, window)
     }
 
     pub fn close_window(
@@ -4097,7 +4247,7 @@ mod tests {
         PreparedDetachedWindowUiBuild, PreparedLifecycleWindowUiRetirement,
         WindowUiProductInventory, WindowUiProductInventoryGap, WindowUiPublication,
         WindowUiRetentionFinish, WindowUiRuntime, drop_ui_publication, drop_ui_publication_field,
-        publish_initial_window_batch_into,
+        publish_initial_window_batch_into, with_current_product_phase,
     };
 
     fn handler_tree(
@@ -7935,41 +8085,46 @@ mod tests {
         let applied_prefix = Rc::new(RefCell::new(Vec::new()));
 
         let applied_prefix_for_probe = Rc::clone(&applied_prefix);
-        let (error, requested_focus_target) = windows
-            .with_current_product_phase(
-                &mut app,
-                window,
-                UiWindowExecutionPhase::Dispatch,
-                |tree, app, phase| {
-                    let node = phase
-                        .current_published_node_for_element(window, element)
-                        .expect("the current frame must contain the Pressable");
-                    let binding = tree
-                        .activation_handler_for_node(node)
-                        .expect("the Pressable must retain its activation binding");
-                    let mut requested_focus_target = None;
-                    let error = binding
-                        .invoke_activate_in_phase_with_test_drain_probe(
-                            app,
-                            phase.reborrow(),
-                            window,
-                            element,
-                            ActivateReason::Pointer,
-                            ActivateOutcome::none(),
-                            &mut requested_focus_target,
-                            move |app| {
-                                applied_prefix_for_probe
-                                    .borrow_mut()
-                                    .extend(app.flush_effects());
-                                Err(())
-                            },
-                        )
-                        .unwrap_err();
-                    (error, requested_focus_target)
-                },
-            )
-            .unwrap()
-            .unwrap();
+        let authority = windows
+            .authority
+            .as_ref()
+            .expect("the active Window UI runtime retains its authority");
+        let (error, requested_focus_target) = with_current_product_phase(
+            &mut windows.publications,
+            &mut app,
+            authority,
+            window,
+            UiWindowExecutionPhase::Dispatch,
+            |tree, app, phase| {
+                let node = phase
+                    .current_published_node_for_element(window, element)
+                    .expect("the current frame must contain the Pressable");
+                let binding = tree
+                    .activation_handler_for_node(node)
+                    .expect("the Pressable must retain its activation binding");
+                let mut requested_focus_target = None;
+                let error = binding
+                    .invoke_activate_in_phase_with_test_drain_probe(
+                        app,
+                        phase.reborrow(),
+                        window,
+                        element,
+                        ActivateReason::Pointer,
+                        ActivateOutcome::none(),
+                        &mut requested_focus_target,
+                        move |app| {
+                            applied_prefix_for_probe
+                                .borrow_mut()
+                                .extend(app.flush_effects());
+                            Err(())
+                        },
+                    )
+                    .unwrap_err();
+                (error, requested_focus_target)
+            },
+        )
+        .unwrap()
+        .unwrap();
 
         assert!(matches!(
             error,
@@ -8311,8 +8466,14 @@ mod tests {
             .unwrap();
 
         let panic = catch_unwind(AssertUnwindSafe(|| {
-            let _ = windows.with_current_product_phase(
+            let authority = windows
+                .authority
+                .as_ref()
+                .expect("the active Window UI runtime retains its authority");
+            let _ = with_current_product_phase(
+                &mut windows.publications,
                 &mut app,
+                authority,
                 window,
                 UiWindowExecutionPhase::Paint,
                 move |_tree, _app, _phase| -> () {
@@ -8396,8 +8557,14 @@ mod tests {
         drop(entity);
 
         let panic = catch_unwind(AssertUnwindSafe(|| {
-            let _ = windows.with_current_product_phase(
+            let authority = windows
+                .authority
+                .as_ref()
+                .expect("the active Window UI runtime retains its authority");
+            let _ = with_current_product_phase(
+                &mut windows.publications,
                 &mut app,
+                authority,
                 window,
                 UiWindowExecutionPhase::Dispatch,
                 |_tree, app, _phase| {

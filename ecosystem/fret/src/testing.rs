@@ -10,7 +10,11 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Wake, Waker};
 
-use fret_core::{AppWindowId, Point, Px, Rect, Size};
+use fret_core::{
+    AppWindowId, Event, MaterialDescriptor, MaterialId, MaterialRegistrationError, MouseButton,
+    PathCommand, PathConstraints, PathId, PathMetrics, PathStyle, Point, PointerEvent, PointerId,
+    PointerType, Px, Rect, Size, SvgId, TextBlobId, TextConstraints, TextInput, TextMetrics,
+};
 use fret_runtime::execution::{
     DispatchPriority, Dispatcher, DispatcherHandle, FutureDrain, FutureDrainClaimed,
     FutureDriverFailure, FutureSpawnRejectReason, FutureSpawnRejected, FutureSpawner,
@@ -18,9 +22,10 @@ use fret_runtime::execution::{
 };
 use fret_runtime::lifecycle::{
     ApplicationLifecycle, ApplicationLifecycleBootstrap, ApplicationLifecycleFinalExit,
-    ApplicationLifecyclePort, LifecycleExtensionBatchInstallOutcome, LifecycleFinalExitOutcome,
-    LifecycleInitialWindowStaticOpenOutcome, LifecyclePortError, LifecycleWindowId,
-    LifecycleWindowPublication, LifecycleWindowRetirement, LifecycleWindowRetirementToken,
+    ApplicationLifecycleInputPort, ApplicationLifecyclePort, LifecycleExtensionBatchInstallOutcome,
+    LifecycleFinalExitOutcome, LifecycleInitialWindowStaticOpenOutcome, LifecyclePortError,
+    LifecycleWindowEventOutcome, LifecycleWindowId, LifecycleWindowPublication,
+    LifecycleWindowRetirement, LifecycleWindowRetirementToken,
 };
 use fret_runtime::resource::ScopeKey;
 use fret_runtime::window_publication::WindowUiAuthority;
@@ -140,6 +145,15 @@ pub enum TestPollOutcome {
     RecoveryRequired,
 }
 
+/// Compact result of one complete pointer press routed through the current Window publication.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TestPressOutcome {
+    Pressed,
+    Rejected,
+    RecoveryRequired,
+}
+
 /// Compact result of one Window close request or retry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -179,8 +193,65 @@ struct TestRetirement {
     prepared: PreparedLifecycleWindowUiRetirement,
 }
 
+struct TestUiServices;
+
+impl fret_core::TextService for TestUiServices {
+    fn prepare(
+        &mut self,
+        _input: &TextInput,
+        _constraints: TextConstraints,
+    ) -> (TextBlobId, TextMetrics) {
+        (
+            TextBlobId::default(),
+            TextMetrics {
+                size: Size::new(Px(10.0), Px(10.0)),
+                baseline: Px(8.0),
+            },
+        )
+    }
+
+    fn release(&mut self, _blob: TextBlobId) {}
+}
+
+impl fret_core::PathService for TestUiServices {
+    fn prepare(
+        &mut self,
+        _commands: &[PathCommand],
+        _style: PathStyle,
+        _constraints: PathConstraints,
+    ) -> (PathId, PathMetrics) {
+        (PathId::default(), PathMetrics::default())
+    }
+
+    fn release(&mut self, _path: PathId) {}
+}
+
+impl fret_core::SvgService for TestUiServices {
+    fn register_svg(&mut self, _bytes: &[u8]) -> SvgId {
+        SvgId::default()
+    }
+
+    fn unregister_svg(&mut self, _svg: SvgId) -> bool {
+        false
+    }
+}
+
+impl fret_core::MaterialService for TestUiServices {
+    fn register_material(
+        &mut self,
+        _descriptor: MaterialDescriptor,
+    ) -> Result<MaterialId, MaterialRegistrationError> {
+        Err(MaterialRegistrationError::Unsupported)
+    }
+
+    fn unregister_material(&mut self, _material: MaterialId) -> bool {
+        false
+    }
+}
+
 struct TestPort {
     ui: LifecycleWindowUiStore,
+    services: TestUiServices,
     retirements: HashMap<u64, TestRetirement>,
 }
 
@@ -188,6 +259,7 @@ impl TestPort {
     fn new() -> Self {
         Self {
             ui: LifecycleWindowUiStore::new(),
+            services: TestUiServices,
             retirements: HashMap::new(),
         }
     }
@@ -291,6 +363,57 @@ impl ApplicationLifecyclePort for TestPort {
                 LifecycleWindowRetirement::RecoveryRequired(LifecyclePortError::new(0x5445_0007))
             }
         }
+    }
+}
+
+impl ApplicationLifecycleInputPort for TestPort {
+    fn dispatch_window_event(
+        &mut self,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        target: &mut Self::WindowTarget,
+        window: LifecycleWindowId,
+        publication: LifecycleWindowPublication,
+        event: &Event,
+    ) -> Result<(), LifecyclePortError> {
+        if target.platform_window != window.platform_window() {
+            return Err(LifecyclePortError::new(0x5445_0008));
+        }
+        authority
+            .validate(app)
+            .map_err(|_| LifecyclePortError::new(0x5445_0009))?;
+        let LifecycleWindowPublication::Known(expected_publication) = publication else {
+            return Err(LifecyclePortError::new(0x5445_000a));
+        };
+        let current = self
+            .ui
+            .current_snapshot(app, authority, window.platform_window())
+            .map_err(|_| LifecyclePortError::new(0x5445_000b))?;
+        if current.as_ref().map(|snapshot| snapshot.publication_id()) != Some(expected_publication)
+        {
+            return Err(LifecyclePortError::new(0x5445_000c));
+        }
+        if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
+            self.ui
+                .layout_window(
+                    app,
+                    authority,
+                    window.platform_window(),
+                    &mut self.services,
+                    TEST_WINDOW_BOUNDS,
+                    1.0,
+                )
+                .map_err(|_| LifecyclePortError::new(0x5445_000d))?;
+        }
+        self.ui
+            .dispatch_window_event(
+                app,
+                authority,
+                window.platform_window(),
+                &mut self.services,
+                event,
+            )
+            .map_err(|_| LifecyclePortError::new(0x5445_000e))
     }
 }
 
@@ -557,6 +680,7 @@ pub struct TestApp {
     lifecycle: ApplicationLifecycle<TestPort>,
     executor: TestExecutor,
     windows: Vec<TestWindow>,
+    next_pointer_id: u64,
 }
 
 /// Consuming final-exit handle for [`TestApp`].
@@ -762,6 +886,7 @@ impl TestApp {
                     lifecycle,
                     executor,
                     windows,
+                    next_pointer_id: 1,
                 })
             }
         }
@@ -796,6 +921,48 @@ impl TestApp {
             TestPollOutcome::Progress { needs_repoll }
         } else {
             TestPollOutcome::Idle
+        }
+    }
+
+    /// Dispatch one complete primary-button press at a logical-pixel position.
+    ///
+    /// Both pointer events traverse the current published UI product. The adapter performs the
+    /// deterministic layout required for hit testing before the pointer-down event.
+    pub fn press_at(&mut self, window: TestWindow, x: f32, y: f32) -> TestPressOutcome {
+        if !x.is_finite() || !y.is_finite() {
+            return TestPressOutcome::Rejected;
+        }
+        let pointer_id = PointerId(self.next_pointer_id);
+        self.next_pointer_id = self.next_pointer_id.wrapping_add(1).max(1);
+        let position = Point::new(Px(x), Px(y));
+        let down = Event::Pointer(PointerEvent::Down {
+            pointer_id,
+            position,
+            button: MouseButton::Left,
+            modifiers: Default::default(),
+            click_count: 1,
+            pointer_type: PointerType::Mouse,
+        });
+        match self.lifecycle.dispatch_window_event(window.id, &down) {
+            LifecycleWindowEventOutcome::Dispatched => {}
+            LifecycleWindowEventOutcome::Rejected => return TestPressOutcome::Rejected,
+            LifecycleWindowEventOutcome::RecoveryRequired => {
+                return TestPressOutcome::RecoveryRequired;
+            }
+        }
+        let up = Event::Pointer(PointerEvent::Up {
+            pointer_id,
+            position,
+            button: MouseButton::Left,
+            modifiers: Default::default(),
+            is_click: true,
+            click_count: 1,
+            pointer_type: PointerType::Mouse,
+        });
+        match self.lifecycle.dispatch_window_event(window.id, &up) {
+            LifecycleWindowEventOutcome::Dispatched => TestPressOutcome::Pressed,
+            LifecycleWindowEventOutcome::Rejected => TestPressOutcome::Rejected,
+            LifecycleWindowEventOutcome::RecoveryRequired => TestPressOutcome::RecoveryRequired,
         }
     }
 
@@ -927,21 +1094,43 @@ impl TestExit {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::future::poll_fn;
     use std::rc::Rc;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::task::Poll;
 
+    use fret_core::Px;
+    use fret_runtime::Entity;
+    use fret_runtime::entity::EntityId;
+    use fret_ui::action::ActivateReason;
+    use fret_ui::authoring::pressable;
+    use fret_ui::element::{LayoutStyle, Length, PressableProps, SizeStyle, TextProps};
+    use fret_ui::{ActivateOutcome, ParentElement};
+
     use super::{
-        TestApp, TestExit, TestExitOutcome, TestPollOutcome, TestStartError, TestStartFailure,
-        TestWindowCloseOutcome,
+        LifecycleFinalExitOutcome, TestApp, TestExit, TestExitOutcome, TestPollOutcome,
+        TestPressOutcome, TestStartError, TestStartFailure, TestWindowCloseOutcome,
     };
     use crate::application::{WindowKey, new};
-    use crate::extension::{ExtensionId, LocalContributionKey, Version, subscription, task};
+    use crate::extension::{
+        ExtensionId, LocalContributionKey, Version, scoped_resource, subscription, task,
+    };
+    use crate::resource::{ResourceId, ResourceScopes};
     use crate::sources::{SourceSubmitErrorKind, byte_channel};
-    use crate::{Extension, IntoElement, View, ViewCx};
+    use crate::{Extension, IntoElement, Resource, View, ViewCx};
+
+    const SCOPED_RESOURCE_EXTENSION: ExtensionId =
+        ExtensionId::from_u128(0x5445_5354_0000_0000_0000_0000_0000_0020);
+    const SCOPED_RESOURCE_FACTORY: LocalContributionKey =
+        LocalContributionKey::from_u128(0x5445_5354_0000_0000_0000_0000_0000_0021);
+    const WINDOW_COUNTER: Resource<u64> = Resource::transient(
+        ResourceId::from_u128(0x5445_5354_0000_0000_0000_0000_0000_0022),
+        "test-app-window-counter",
+        ResourceScopes::WINDOW,
+    )
+    .provided_by_extension(SCOPED_RESOURCE_EXTENSION);
 
     struct CountingView {
         renders: Rc<Cell<usize>>,
@@ -970,6 +1159,112 @@ mod tests {
         }
     }
 
+    struct DynamicTabView {
+        label: u64,
+        drops: Rc<Cell<usize>>,
+    }
+
+    impl Drop for DynamicTabView {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get().saturating_add(1));
+        }
+    }
+
+    impl View for DynamicTabView {
+        fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            TextProps::new(format!("tab {}", self.label))
+        }
+    }
+
+    struct DynamicWorkspaceView {
+        tabs: Vec<Entity<DynamicTabView>>,
+        next_label: u64,
+        operation: usize,
+        snapshots: Rc<RefCell<Vec<Vec<EntityId>>>>,
+        child_drops: Rc<Cell<usize>>,
+    }
+
+    fn test_pressable_props() -> PressableProps {
+        PressableProps {
+            layout: LayoutStyle {
+                size: SizeStyle {
+                    width: Length::Px(Px(120.0)),
+                    height: Length::Px(Px(48.0)),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    impl View for DynamicWorkspaceView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            pressable(test_pressable_props())
+                .on_activate(cx.listener(|view, reason, cx| {
+                    assert_eq!(reason, ActivateReason::Pointer);
+                    match view.operation {
+                        0 | 1 => {
+                            let label = view.next_label;
+                            view.next_label = view.next_label.saturating_add(1);
+                            let tab = cx
+                                .try_new_entity(DynamicTabView {
+                                    label,
+                                    drops: Rc::clone(&view.child_drops),
+                                })
+                                .expect("the owner-bound press can allocate one child Entity");
+                            view.tabs.push(tab);
+                        }
+                        2 => view.tabs.swap(0, 1),
+                        3 => {
+                            drop(view.tabs.remove(1));
+                        }
+                        _ => {}
+                    }
+                    view.snapshots
+                        .borrow_mut()
+                        .push(view.tabs.iter().map(Entity::id).collect());
+                    view.operation = view.operation.saturating_add(1);
+                    Ok(ActivateOutcome::none())
+                }))
+                .child(TextProps::new("mutate tabs"))
+        }
+    }
+
+    struct PanickingPressView;
+
+    impl View for PanickingPressView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            pressable(test_pressable_props())
+                .on_activate(cx.listener(|_, _, _| -> Result<ActivateOutcome, _> {
+                    panic!("test press handler panicked")
+                }))
+                .child(TextProps::new("panic"))
+        }
+    }
+
+    struct ScopedResourceView {
+        renders: Rc<RefCell<Vec<u64>>>,
+        presses: Rc<RefCell<Vec<u64>>>,
+    }
+
+    impl View for ScopedResourceView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            let current = cx.read_resource(WINDOW_COUNTER, |value| *value)?;
+            self.renders.borrow_mut().push(current);
+            Ok(pressable(test_pressable_props())
+                .on_activate(cx.listener(|view, reason, cx| {
+                    assert_eq!(reason, ActivateReason::Pointer);
+                    let current = cx
+                        .read_resource(WINDOW_COUNTER, |value| *value)
+                        .map_err(fret_ui::ActionFailure::from_resource_error)?;
+                    view.presses.borrow_mut().push(current);
+                    Ok(ActivateOutcome::none())
+                }))
+                .child(TextProps::new(format!("counter {current}"))))
+        }
+    }
+
     struct TaskFutureDropProbe(Arc<AtomicBool>);
 
     impl Drop for TaskFutureDropProbe {
@@ -983,6 +1278,23 @@ mod tests {
             match exit.poll() {
                 TestExitOutcome::Pending { .. } => {}
                 TestExitOutcome::Exited => return,
+                TestExitOutcome::RetainedAtProcessBoundary { .. } => {
+                    let detail = exit
+                        .lifecycle
+                        .as_mut()
+                        .expect("a retained TestExit keeps the shared lifecycle")
+                        .poll();
+                    match detail {
+                        LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                            first_failure,
+                            runtime_blocker,
+                            ..
+                        } => panic!(
+                            "expected a clean TestApp exit, got first failure {first_failure:?} and runtime blocker {runtime_blocker:?}"
+                        ),
+                        _ => unreachable!("a terminal retained exit remains stable"),
+                    }
+                }
                 outcome => panic!("expected a clean TestApp exit, got {outcome:?}"),
             }
         }
@@ -1037,6 +1349,120 @@ mod tests {
         assert!(matches!(close, TestWindowCloseOutcome::Closed));
         assert!(app.window(WindowKey::new("main")).is_none());
         assert_eq!(app.windows().len(), 1);
+        assert_eq!(app.press_at(main, 24.0, 24.0), TestPressOutcome::Rejected);
+
+        assert_clean_exit(app.begin_final_exit());
+    }
+
+    #[test]
+    fn real_press_creates_reorders_and_releases_dynamic_child_entities() {
+        let snapshots = Rc::new(RefCell::new(Vec::new()));
+        let child_drops = Rc::new(Cell::new(0));
+        let spec = new({
+            let snapshots = Rc::clone(&snapshots);
+            let child_drops = Rc::clone(&child_drops);
+            move |cx| {
+                cx.window(
+                    WindowKey::new("main"),
+                    DynamicWorkspaceView {
+                        tabs: Vec::new(),
+                        next_label: 1,
+                        operation: 0,
+                        snapshots,
+                        child_drops,
+                    },
+                )
+            }
+        });
+        let mut app = TestApp::start(spec)
+            .unwrap_or_else(|failure| panic!("dynamic TestApp startup failed: {failure:?}"));
+        let window = app
+            .window(WindowKey::new("main"))
+            .expect("the dynamic workspace Window is lifecycle-owned");
+
+        for _ in 0..4 {
+            assert_eq!(app.press_at(window, 24.0, 24.0), TestPressOutcome::Pressed);
+        }
+
+        let snapshots = snapshots.borrow();
+        assert_eq!(snapshots.len(), 4);
+        assert_eq!(snapshots[0].len(), 1);
+        assert_eq!(snapshots[1].len(), 2);
+        assert_eq!(snapshots[1][0], snapshots[0][0]);
+        assert_eq!(snapshots[2], vec![snapshots[1][1], snapshots[1][0]]);
+        assert_eq!(snapshots[3], vec![snapshots[1][1]]);
+        drop(snapshots);
+        assert_eq!(child_drops.get(), 1);
+
+        assert_clean_exit(app.begin_final_exit());
+        assert_eq!(child_drops.get(), 2);
+    }
+
+    #[test]
+    fn press_handler_panic_enters_recovery_without_escaping_test_app() {
+        let spec = new(|cx| cx.window(WindowKey::new("main"), PanickingPressView));
+        let mut app = TestApp::start(spec)
+            .unwrap_or_else(|failure| panic!("panicking TestApp startup failed: {failure:?}"));
+        let window = app
+            .window(WindowKey::new("main"))
+            .expect("the panicking Window is lifecycle-owned");
+
+        assert_eq!(
+            app.press_at(window, 24.0, 24.0),
+            TestPressOutcome::RecoveryRequired
+        );
+
+        let mut exit = app.begin_final_exit();
+        for _ in 0..32 {
+            match exit.poll() {
+                TestExitOutcome::Pending { .. } => {}
+                TestExitOutcome::ExitedWithFailure {
+                    leaked_unknown_targets: 0,
+                } => return,
+                outcome => panic!("expected a contained recovery exit, got {outcome:?}"),
+            }
+        }
+        panic!("recovery final exit did not reach a terminal state");
+    }
+
+    #[test]
+    fn real_press_observes_the_exact_window_scoped_resource() {
+        let renders = Rc::new(RefCell::new(Vec::new()));
+        let presses = Rc::new(RefCell::new(Vec::new()));
+        let mut builder = Extension::builder(
+            SCOPED_RESOURCE_EXTENSION,
+            "test-app-scoped-resource",
+            Version::new(1, 0, 0),
+        )
+        .expect("the scoped Resource Extension identity is valid");
+        builder
+            .each_window_resource(SCOPED_RESOURCE_FACTORY, WINDOW_COUNTER)
+            .expect("the Extension declares one EachWindow Resource")
+            .bind(scoped_resource::provide(|| Ok(10)))
+            .expect("the scoped Resource recipe belongs to its declaration");
+        let extension = builder
+            .finish()
+            .expect("the scoped Resource declaration is fully bound");
+        let spec = new({
+            let renders = Rc::clone(&renders);
+            let presses = Rc::clone(&presses);
+            move |cx| {
+                cx.window(
+                    WindowKey::new("main"),
+                    ScopedResourceView { renders, presses },
+                )
+            }
+        })
+        .extension(extension);
+        let mut app = TestApp::start(spec)
+            .unwrap_or_else(|failure| panic!("scoped Resource startup failed: {failure:?}"));
+        let window = app
+            .window(WindowKey::new("main"))
+            .expect("the scoped Resource Window is lifecycle-owned");
+
+        assert_eq!(&*renders.borrow(), &[10]);
+        assert_eq!(app.press_at(window, 24.0, 24.0), TestPressOutcome::Pressed);
+        assert_eq!(&*presses.borrow(), &[10]);
 
         assert_clean_exit(app.begin_final_exit());
     }

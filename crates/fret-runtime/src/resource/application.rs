@@ -450,10 +450,19 @@ impl Application {
             .flat_map(|target| target.close.close_order().iter().copied())
             .collect::<Vec<_>>();
         if let Err(error) = self.continue_extension_scope_child_close(&child_scopes) {
-            let pending_async = matches!(
-                error,
-                ExtensionChildSessionError::Owner(OwnerError::QuiescencePending { .. })
-            );
+            let pending_async = match error {
+                ExtensionChildSessionError::Owner(OwnerError::QuiescencePending { .. }) => true,
+                // Runtime publication retirement already removed the exact heads. The sibling UI
+                // owner may now destroy those products and release their child-origin receipts;
+                // the same close claim is retried afterwards, so any unrelated carrier still
+                // fails closed instead of being mistaken for UI cleanup.
+                ExtensionChildSessionError::Owner(OwnerError::ActiveCarriers { owner }) => self
+                    .runtime()
+                    .window_ui_products
+                    .borrow()
+                    .retains_owner_for_windows(owner, &pending.windows),
+                _ => false,
+            };
             let window = pending
                 .targets
                 .first()

@@ -8,13 +8,15 @@ use crate::extension::{
     ExtensionScopeTarget, ExtensionVersion, LocalContributionKey, ScopeFactorySelector,
 };
 use crate::resource::ResourceScopes;
+use crate::window_publication::authority::WindowUiRetentionRegistration;
 use crate::window_publication::transaction::{
     InitialWindowPublicationBatchCommitOutcome, PreparedInitialWindowPublication,
     PreparedInitialWindowPublicationBatch,
 };
 use crate::window_publication::{
     InitialWindowRootReifier, UnpublishedWindowUiCleanupFinish, WindowPublicationDraft,
-    WindowPublicationFrameScope, WindowPublicationPostCommit, WindowUiAuthority, WindowUiRetention,
+    WindowPublicationFrameScope, WindowPublicationPostCommit, WindowUiAuthority,
+    WindowUiProductAttribution, WindowUiRetention, WindowUiRetentionFinish,
     WindowUiRetirementFinish,
 };
 use serde::{Deserialize, Serialize};
@@ -385,6 +387,7 @@ fn ui_managed_window_shutdown_retires_its_exact_extension_child_session() {
         .expect("the EachWindow factory creates one exact child owner");
     let (candidate, reifier) =
         prepared_initial_window_candidate(&mut app, &authority, window, 7_u64);
+    let publication = candidate.id();
     let batch = PreparedInitialWindowPublicationBatch::new(candidate, Vec::new())
         .unwrap_or_else(|rejected| panic!("initial batch rejected: {}", rejected.reason()));
     let accepted = match batch
@@ -413,6 +416,33 @@ fn ui_managed_window_shutdown_retires_its_exact_extension_child_session() {
     .pop()
     .unwrap();
 
+    let mut attribution = WindowUiProductAttribution::from_runtime_origins(
+        app.runtime(),
+        window,
+        publication,
+        [app.owner_origin(child).unwrap()],
+    )
+    .unwrap();
+    // SAFETY: this runtime-only sibling product retains no code-bearing field besides its exact
+    // child-origin retention receipt.
+    unsafe { attribution.mark_complete() };
+    let (registration, retention) = unsafe {
+        WindowUiRetentionRegistration::register(app.runtime(), window, publication, attribution)
+            .unwrap()
+    };
+    registration.mark_published().unwrap();
+
+    assert!(matches!(
+        app.shutdown_ui_managed_window_scopes(&authority, &[window]),
+        Err(WindowPublicationError::UiWindowRetirementPending { window: pending })
+            if pending == window
+    ));
+    assert_eq!(app.restart_reason(), None);
+    assert_eq!(
+        // SAFETY: the simulated sibling product has no fields beyond this receipt.
+        unsafe { retention.release_after_cleanup() },
+        WindowUiRetentionFinish::Released
+    );
     app.shutdown_ui_managed_window_scopes(&authority, &[window])
         .unwrap();
 

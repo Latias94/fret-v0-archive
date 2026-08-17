@@ -360,10 +360,16 @@ now feed the first public `fret::testing::TestApp` adapter. That adapter owns on
 cooperative executor and fail-safe target/UI port over the shared lifecycle: it publishes and
 closes multiple Windows, preserves complete public Window values on reversible rejection, exposes
 the same borrowed Extension controller, runs managed Task/Subscription work, and reaches consuming
-final exit. This is the first public Test slice, not U15a completion. A real press-created child
-Entity, scoped Resource mutation, Dialog, the standalone public corpus, defaults/diagnostics,
-vNext-only facade deletion, native/web adapters, Extension-owned startup roots, per-scope Resource
-migration, renderer release acknowledgement, and target scheduler integration remain open.
+final exit. Lifecycle-owned input now validates the exact current target/publication, performs
+layout before Pointer Down, and routes one real press through the shared UI store. That press can
+create, reorder, and release exact child Entities; a separate exact EachWindow Extension Resource
+slice proves both render-time and handler-time observation. Window close also hands an exact
+retained UI product back to the same pending child-session close claim after head retirement, so UI
+retention no longer self-blocks the child owner. This is still not U15a completion. Republishing and
+visually composing those dynamic children, scoped Resource mutation, command/focus outcomes,
+Dialog, the standalone public corpus, defaults/diagnostics, vNext-only facade deletion, native/web
+adapters, Extension-owned startup roots, per-scope Resource migration, renderer release
+acknowledgement, and target scheduler integration remain open.
 
 The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
 without looping the already-committing single-Window lifecycle API or borrowing Extension

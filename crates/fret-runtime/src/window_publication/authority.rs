@@ -1505,6 +1505,19 @@ impl WindowUiProductIndex {
         true
     }
 
+    /// Reports whether an exact external UI product in the retiring Window set still retains the
+    /// owner. The caller must retry owner retirement after the sibling product releases its
+    /// receipt; any unrelated carrier remains visible and fails that retry.
+    pub(crate) fn retains_owner_for_windows(&self, owner: OwnerId, windows: &[ScopeId]) -> bool {
+        self.products.values().any(|record| {
+            windows.contains(&record.window)
+                && record
+                    .origins
+                    .iter()
+                    .any(|origin| origin.origin.owner() == owner)
+        })
+    }
+
     pub(crate) fn mark_incomplete(
         &mut self,
         window: ScopeId,
