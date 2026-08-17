@@ -53,7 +53,8 @@ pub(crate) use point::{
     ExtensionPointDependency, ExtensionPointDescriptor, ExtensionPointViewDecodeError,
 };
 pub use registrar::{
-    Extension, ExtensionRegistrar, ExtensionStageError, RejectedResourceContribution,
+    Extension, ExtensionRegistrar, ExtensionStageError, ExtensionStartupWindowOwner,
+    RejectedResourceContribution,
 };
 pub use scope::ExtensionScopeTarget;
 pub(crate) use scope_factory::{

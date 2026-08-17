@@ -1360,11 +1360,19 @@ impl Application {
         self.create_entity_in_lifetime_domain(lifetime_domain, value)
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn new_lifecycle_root_entity<T: 'static>(
         &mut self,
         value: T,
     ) -> Result<(Entity<T>, OwnerId), Box<RejectedEntity<T>>> {
-        let lifetime_domain = self.owner();
+        self.new_lifecycle_root_entity_in_lifetime_domain(self.owner(), value)
+    }
+
+    pub(crate) fn new_lifecycle_root_entity_in_lifetime_domain<T: 'static>(
+        &mut self,
+        lifetime_domain: OwnerId,
+        value: T,
+    ) -> Result<(Entity<T>, OwnerId), Box<RejectedEntity<T>>> {
         let mut value = FailClosedApplicationTransfer::new(value);
         if let Err(error) = self.require_entity_allocation_admission(lifetime_domain) {
             return Err(Box::new(RejectedEntity::new(error, value.take())));

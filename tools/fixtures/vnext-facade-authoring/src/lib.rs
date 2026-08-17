@@ -120,6 +120,24 @@ fn facade_application_spec_supports_one_window() {
 }
 
 #[allow(dead_code)]
+fn facade_application_spec_supports_an_extension_owned_startup_window() {
+    let mut builder = Extension::builder(
+        ExtensionId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0014),
+        "facade-extension-startup-window",
+        Version::new(1, 0, 0),
+    )
+    .expect("the facade fixture uses a valid Extension identity");
+    let extension = builder
+        .finish()
+        .expect("the empty Extension has no activation recipes");
+    let owner = extension.startup_window_owner();
+    let _spec = application::new(move |cx| {
+        cx.extension_window(owner, WindowKey::new("extension"), ExampleView)
+    })
+    .extension(extension);
+}
+
+#[allow(dead_code)]
 fn facade_application_spec_supports_the_frozen_eight_window_arity() {
     let _spec = application::new(|cx| {
         (

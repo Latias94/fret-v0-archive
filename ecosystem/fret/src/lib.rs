@@ -46,8 +46,9 @@ pub mod extension {
     pub use fret_runtime::{
         DeclaredSlot, ExtensionBuildError, ExtensionBuilder,
         ExtensionBuilderReplacementPolicy as ReplacementPolicy, ExtensionFailure, ExtensionId,
-        ExtensionSessionCx, ExtensionVersion as Version, ExtensionVersionReq as VersionRequirement,
-        HandlerSlot, LocalContributionKey, RejectedActivation, RejectedExtensionMigratableResource,
+        ExtensionSessionCx, ExtensionStartupWindowOwner as StartupWindowOwner,
+        ExtensionVersion as Version, ExtensionVersionReq as VersionRequirement, HandlerSlot,
+        LocalContributionKey, RejectedActivation, RejectedExtensionMigratableResource,
         RejectedExtensionResource, ScopeResourceMutationSlot, ScopeResourceSlot,
         ScopeSubscriptionSlot, ScopeTaskSlot, SubscriptionSlot, TaskSlot,
     };

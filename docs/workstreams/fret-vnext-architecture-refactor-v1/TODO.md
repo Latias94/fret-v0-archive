@@ -393,12 +393,23 @@ invalidation for retry; a failing rebuild that already changed its head or panic
 recovery-required. The dynamic child proof now observes visible `test_id` order across create,
 insert, reorder, and delete, while a second regression proves the same rejected frame succeeds on
 retry. This is still not U15a completion. Dialog, the standalone public corpus,
-defaults/diagnostics, vNext-only facade deletion, native/web adapters, Extension-owned startup roots,
-per-scope Resource migration, renderer release acknowledgement, and target scheduler integration
-remain open. On 2026-08-17 the default `desktop + app` profile stopped inheriting
+defaults/diagnostics, vNext-only facade deletion, native/web adapters, per-scope Resource migration,
+renderer release acknowledgement, and target scheduler integration remain open. On 2026-08-17 the
+default `desktop + app` profile stopped inheriting
 `fret-ui/diagnostics` through `fret-bootstrap/ui-app-driver`; explicit diagnostics still forwards
 that feature and remains conservatively `TreeField`-incomplete. This closes the accidental default
 feature coupling, not the remaining diagnostics ownership/extraction or final-defaults work.
+
+On 2026-08-17 a focused U8a lifecycle/facade slice closed Extension-owned startup Window roots
+without adding a broad public controller. `Extension::startup_window_owner` issues a code-free token
+with no public constructor, and `StartupCx::extension_window` binds that token to one typed Window.
+Before any target, scope, Resource, or Entity mutation, the lifecycle resolves the declaration to
+the exact active Extension root session and allocates the root Entity in that lifetime domain. A
+missing Extension returns the complete Window value with no host side effect; an installed
+Extension-owned Window contributes exact product attribution, so ordinary in-process uninstall or
+replacement remains fail-forward as `RecoveryRequired` while the product is retained. Runtime-owned
+Window Resources keep Runtime authority. Production Window reconstruction and native/web startup
+adapters remain separate open work.
 
 The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
 without looping the already-committing single-Window lifecycle API or borrowing Extension

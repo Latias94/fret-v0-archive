@@ -23,7 +23,7 @@ use crate::execution::{AsyncWorkPoll, DispatcherHandle, FutureSpawnerHandle};
 use crate::extension::{
     Change as ExtensionControllerChange, Controller as ExtensionController,
     ControllerBackend as ExtensionControllerBackend, Extension, ExtensionCommit, ExtensionError,
-    ExtensionId, ExtensionRestartReason, ExtensionTransaction,
+    ExtensionId, ExtensionRestartReason, ExtensionStartupWindowOwner, ExtensionTransaction,
     InstallOutcome as ExtensionControllerInstallOutcome,
     InvalidOperation as InvalidExtensionControllerOperation,
     InvalidOperationReason as InvalidExtensionControllerOperationReason,
@@ -189,7 +189,14 @@ pub struct LifecycleWindowRequest {
 pub struct LifecycleInitialWindowRequest<R, A = LifecycleTypedInitialWindowRoot<R>> {
     request: LifecycleWindowRequest,
     root: Option<R>,
+    root_extension: Option<ExtensionId>,
     _adapter: std::marker::PhantomData<fn() -> A>,
+}
+
+#[derive(Clone, Copy)]
+enum LifecycleInitialWindowRootDomainError {
+    MissingExtension,
+    InvalidExtensionSession,
 }
 
 impl<R, A> LifecycleInitialWindowRequest<R, A> {
@@ -197,6 +204,20 @@ impl<R, A> LifecycleInitialWindowRequest<R, A> {
         Self {
             request,
             root: Some(root),
+            root_extension: None,
+            _adapter: std::marker::PhantomData,
+        }
+    }
+
+    pub fn new_for_extension(
+        request: LifecycleWindowRequest,
+        root: R,
+        owner: ExtensionStartupWindowOwner,
+    ) -> Self {
+        Self {
+            request,
+            root: Some(root),
+            root_extension: Some(owner.extension_id()),
             _adapter: std::marker::PhantomData,
         }
     }
@@ -465,6 +486,7 @@ pub trait LifecycleInitialWindowRootAdapter<R>: initial_window_root_adapter_seal
     fn allocate(
         app: &mut Application,
         scope: ScopeId,
+        lifetime_domain: OwnerId,
         value: R,
     ) -> LifecycleInitialWindowRootAllocation<R, Self::Root, Self::State>;
 
@@ -509,9 +531,10 @@ impl<R: 'static> LifecycleInitialWindowRootAdapter<R> for LifecycleTypedInitialW
     fn allocate(
         app: &mut Application,
         _scope: ScopeId,
+        lifetime_domain: OwnerId,
         value: R,
     ) -> LifecycleInitialWindowRootAllocation<R, Self::Root, Self::State> {
-        app.new_lifecycle_root_entity(value)
+        app.new_lifecycle_root_entity_in_lifetime_domain(lifetime_domain, value)
             .map(|(root, owner)| (root, owner, ()))
             .map_err(|rejected| {
                 let (error, value) = rejected.into_parts();
@@ -575,6 +598,7 @@ impl<R: 'static> LifecycleInitialWindowRootAdapter<LifecycleInitialWindowValue<R
     fn allocate(
         app: &mut Application,
         scope: ScopeId,
+        lifetime_domain: OwnerId,
         value: LifecycleInitialWindowValue<R>,
     ) -> LifecycleInitialWindowRootAllocation<LifecycleInitialWindowValue<R>, Self::Root, Self::State>
     {
@@ -593,7 +617,7 @@ impl<R: 'static> LifecycleInitialWindowRootAdapter<LifecycleInitialWindowValue<R
                 LifecycleInitialWindowValue::new(root_value.take(), resources.take()),
             ));
         }
-        match app.new_lifecycle_root_entity(root_value.take()) {
+        match app.new_lifecycle_root_entity_in_lifetime_domain(lifetime_domain, root_value.take()) {
             Ok((root, owner)) => Ok((root, owner, resources.take())),
             Err(rejected) => {
                 let (error, root_value) = rejected.into_parts();
@@ -742,6 +766,7 @@ where
     fn allocate(
         app: &mut Application,
         scope: ScopeId,
+        lifetime_domain: OwnerId,
         value: LifecycleInitialWindowChoiceValue<H, T>,
     ) -> LifecycleInitialWindowRootAllocation<
         LifecycleInitialWindowChoiceValue<H, T>,
@@ -749,24 +774,32 @@ where
         Self::State,
     > {
         match value {
-            LifecycleInitialWindowChoiceValue::Head(value) => HA::allocate(app, scope, value)
-                .map(|(root, owner, state)| {
-                    (
-                        LifecycleInitialWindowChoiceRoot::Head(root),
-                        owner,
-                        LifecycleInitialWindowChoiceState::Head(state),
-                    )
-                })
-                .map_err(|(error, value)| (error, LifecycleInitialWindowChoiceValue::Head(value))),
-            LifecycleInitialWindowChoiceValue::Tail(value) => TA::allocate(app, scope, value)
-                .map(|(root, owner, state)| {
-                    (
-                        LifecycleInitialWindowChoiceRoot::Tail(root),
-                        owner,
-                        LifecycleInitialWindowChoiceState::Tail(state),
-                    )
-                })
-                .map_err(|(error, value)| (error, LifecycleInitialWindowChoiceValue::Tail(value))),
+            LifecycleInitialWindowChoiceValue::Head(value) => {
+                { HA::allocate(app, scope, lifetime_domain, value) }
+                    .map(|(root, owner, state)| {
+                        (
+                            LifecycleInitialWindowChoiceRoot::Head(root),
+                            owner,
+                            LifecycleInitialWindowChoiceState::Head(state),
+                        )
+                    })
+                    .map_err(|(error, value)| {
+                        (error, LifecycleInitialWindowChoiceValue::Head(value))
+                    })
+            }
+            LifecycleInitialWindowChoiceValue::Tail(value) => {
+                { TA::allocate(app, scope, lifetime_domain, value) }
+                    .map(|(root, owner, state)| {
+                        (
+                            LifecycleInitialWindowChoiceRoot::Tail(root),
+                            owner,
+                            LifecycleInitialWindowChoiceState::Tail(state),
+                        )
+                    })
+                    .map_err(|(error, value)| {
+                        (error, LifecycleInitialWindowChoiceValue::Tail(value))
+                    })
+            }
         }
     }
 
@@ -977,22 +1010,36 @@ where
 
     fn into_requests(self) -> Vec<LifecycleInitialWindowRequest<Self::Value, Self::Adapter>> {
         let (head, tail) = self;
-        let LifecycleInitialWindowRequest { request, root, .. } = head;
-        let mut requests = Vec::with_capacity(Self::LEN);
-        requests.push(LifecycleInitialWindowRequest::new(
+        let LifecycleInitialWindowRequest {
             request,
-            LifecycleInitialWindowChoiceValue::Head(
+            root,
+            root_extension,
+            ..
+        } = head;
+        let mut requests = Vec::with_capacity(Self::LEN);
+        requests.push(LifecycleInitialWindowRequest {
+            request,
+            root: Some(LifecycleInitialWindowChoiceValue::Head(
                 root.expect("an unstaged initial Window head retains its root"),
-            ),
-        ));
+            )),
+            root_extension,
+            _adapter: std::marker::PhantomData,
+        });
         requests.extend(T::into_requests(tail).into_iter().map(|request| {
-            let LifecycleInitialWindowRequest { request, root, .. } = request;
-            LifecycleInitialWindowRequest::new(
+            let LifecycleInitialWindowRequest {
                 request,
-                LifecycleInitialWindowChoiceValue::Tail(
+                root,
+                root_extension,
+                ..
+            } = request;
+            LifecycleInitialWindowRequest {
+                request,
+                root: Some(LifecycleInitialWindowChoiceValue::Tail(
                     root.expect("an unstaged initial Window tail retains its root"),
-                ),
-            )
+                )),
+                root_extension,
+                _adapter: std::marker::PhantomData,
+            }
         }));
         requests
     }
@@ -1355,6 +1402,9 @@ pub enum LifecycleProtocolError {
         platform_window: AppWindowId,
     },
     ExtensionOperationPending {
+        extension: ExtensionId,
+    },
+    ExtensionRootUnavailable {
         extension: ExtensionId,
     },
     FinalExitStateNotEmpty {
@@ -4252,12 +4302,14 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
         let mut values = Vec::new();
         let mut staged = Vec::new();
         let mut committed_windows = Vec::new();
+        let mut root_lifetime_domains = Vec::new();
         let mut membership_members = Vec::new();
         let mut membership_exact = Vec::new();
         let mut authorized_members = Vec::new();
         let capacity_ready = values.try_reserve_exact(count).is_ok()
             && staged.try_reserve_exact(count).is_ok()
             && committed_windows.try_reserve_exact(count).is_ok()
+            && root_lifetime_domains.try_reserve_exact(count).is_ok()
             && membership_members.try_reserve_exact(count).is_ok()
             && membership_exact.try_reserve_exact(count).is_ok()
             && authorized_members.try_reserve_exact(count).is_ok()
@@ -4371,6 +4423,93 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                     LifecycleWindowOpenError::RuntimeRecovery(reason),
                 ),
             };
+        }
+
+        for index in 0..count {
+            let Some(extension) = requests[index].root_extension else {
+                root_lifetime_domains.push(
+                    self.app
+                        .as_ref()
+                        .expect("an active lifecycle retains its Application")
+                        .owner(),
+                );
+                continue;
+            };
+            let resolved = catch_unwind(AssertUnwindSafe(|| {
+                let app = self
+                    .app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application");
+                let owner = match app.runtime().extensions.borrow().owner(extension) {
+                    Ok(owner) => owner,
+                    Err(ExtensionError::MissingExtension { .. }) => {
+                        return Err(LifecycleInitialWindowRootDomainError::MissingExtension);
+                    }
+                    Err(_) => {
+                        return Err(LifecycleInitialWindowRootDomainError::InvalidExtensionSession);
+                    }
+                };
+                let origin = app
+                    .owner_origin(owner)
+                    .map_err(|_| LifecycleInitialWindowRootDomainError::InvalidExtensionSession)?;
+                app.validate_origin(origin)
+                    .map_err(|_| LifecycleInitialWindowRootDomainError::InvalidExtensionSession)?;
+                Ok(owner)
+            }));
+            match resolved {
+                Ok(Ok(owner)) => root_lifetime_domains.push(owner),
+                Ok(Err(LifecycleInitialWindowRootDomainError::MissingExtension)) => {
+                    for (value_index, request) in requests.iter_mut().enumerate() {
+                        values[value_index] = request.root.take();
+                    }
+                    return LifecycleInitialWindowBatchOpenOutcome::Rejected {
+                        values: take_complete_initial_window_values(values),
+                        error: LifecycleInitialWindowBatchOpenError::new(
+                            Some(index),
+                            LifecycleWindowOpenError::Protocol(
+                                LifecycleProtocolError::ExtensionRootUnavailable { extension },
+                            ),
+                        ),
+                    };
+                }
+                Ok(Err(LifecycleInitialWindowRootDomainError::InvalidExtensionSession)) => {
+                    for (value_index, request) in requests.iter_mut().enumerate() {
+                        values[value_index] = request.root.take();
+                    }
+                    let reason = self
+                        .app
+                        .as_ref()
+                        .expect("an active lifecycle retains its Application")
+                        .request_ui_placement_work_restart_no_unwind();
+                    return LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
+                        windows: committed_windows,
+                        values,
+                        error: LifecycleInitialWindowBatchOpenError::new(
+                            Some(index),
+                            LifecycleWindowOpenError::RuntimeRecovery(reason),
+                        ),
+                    };
+                }
+                Err(panic) => {
+                    for (value_index, request) in requests.iter_mut().enumerate() {
+                        values[value_index] = request.root.take();
+                    }
+                    let reason = self
+                        .app
+                        .as_ref()
+                        .expect("an active lifecycle retains its Application")
+                        .request_ui_placement_work_restart_no_unwind();
+                    let _ = crate::task::dispose_panic_payload(panic);
+                    return LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired {
+                        windows: committed_windows,
+                        values,
+                        error: LifecycleInitialWindowBatchOpenError::new(
+                            Some(index),
+                            LifecycleWindowOpenError::RuntimeRecovery(reason),
+                        ),
+                    };
+                }
+            }
         }
 
         for index in 0..count {
@@ -4601,6 +4740,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                         .as_mut()
                         .expect("an active lifecycle retains its Application"),
                     window,
+                    root_lifetime_domains[index],
                     root,
                 )
             }));
@@ -10004,6 +10144,127 @@ mod tests {
             lifecycle.close_window(window),
             LifecycleWindowCloseOutcome::Closed { window: closed } if closed == window
         ));
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn extension_startup_window_root_uses_exact_active_session_lifetime_domain() {
+        let extension = managed_extension(MANAGED_EXTENSION, None);
+        let startup_owner = extension.startup_window_owner();
+        let mut bootstrap = ApplicationLifecycleBootstrap::new(FakePort::default());
+        assert!(matches!(
+            bootstrap.install_extension(extension),
+            LifecycleExtensionInstallOutcome::Installed { .. }
+        ));
+        let mut lifecycle = attach_bootstrap(bootstrap);
+        let extension_owner = lifecycle
+            .app()
+            .runtime()
+            .extensions
+            .borrow()
+            .owner(MANAGED_EXTENSION)
+            .expect("the installed Extension retains one exact root owner");
+
+        let outcome = lifecycle.open_initial_window_batch(
+            vec![LifecycleInitialWindowRequest::new_for_extension(
+                request(71),
+                71_u64,
+                startup_owner,
+            )],
+            commit_initial_root_batch,
+        );
+        let window = match outcome {
+            LifecycleInitialWindowBatchOpenOutcome::Committed { mut windows } => {
+                assert_eq!(windows.len(), 1);
+                windows.remove(0)
+            }
+            _ => panic!("an active Extension startup root must commit"),
+        };
+        let root = lifecycle
+            .window(window.platform_window())
+            .and_then(|window| window.root.as_ref())
+            .expect("the committed lifecycle Window retains its root Entity");
+        let entity_owner = lifecycle
+            .app()
+            .entity_origin(root.id())
+            .expect("the committed root retains an exact code origin")
+            .owner();
+
+        assert_eq!(
+            lifecycle
+                .app()
+                .runtime()
+                .lifetime_domain(entity_owner)
+                .unwrap(),
+            extension_owner
+        );
+        assert_eq!(
+            lifecycle
+                .app()
+                .runtime()
+                .nearest_extension_ancestor(entity_owner)
+                .unwrap(),
+            Some(extension_owner)
+        );
+
+        assert!(matches!(
+            lifecycle.close_window(window),
+            LifecycleWindowCloseOutcome::Closed { window: closed } if closed == window
+        ));
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn missing_extension_startup_window_root_rejects_before_any_window_side_effect() {
+        let drops = Rc::new(Cell::new(0));
+        let extension = managed_extension(SECOND_MANAGED_EXTENSION, None);
+        let startup_owner = extension.startup_window_owner();
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        let root_census = lifecycle
+            .app()
+            .census()
+            .owner_total(lifecycle.app().owner());
+
+        let outcome = lifecycle.open_initial_window_batch(
+            vec![LifecycleInitialWindowRequest::new_for_extension(
+                request(72),
+                StaticBatchDecodeDropProbe(Rc::clone(&drops)),
+                startup_owner,
+            )],
+            |_| panic!("a missing Extension root must reject before publication"),
+        );
+        let values = match outcome {
+            LifecycleInitialWindowBatchOpenOutcome::Rejected { values, error } => {
+                assert_eq!(error.member(), Some(0));
+                assert!(matches!(
+                    error.cause(),
+                    LifecycleWindowOpenError::Protocol(
+                        LifecycleProtocolError::ExtensionRootUnavailable { extension }
+                    ) if *extension == SECOND_MANAGED_EXTENSION
+                ));
+                values
+            }
+            _ => panic!("a missing Extension startup root must be reversibly rejected"),
+        };
+
+        assert_eq!(values.len(), 1);
+        assert_eq!(drops.get(), 0);
+        assert_eq!(lifecycle.port().prepared, 0);
+        assert!(lifecycle.windows.is_empty());
+        assert_eq!(lifecycle.app().restart_reason(), None);
+        assert_eq!(
+            lifecycle
+                .app()
+                .census()
+                .owner_total(lifecycle.app().owner()),
+            root_census
+        );
+        drop(values);
+        assert_eq!(drops.get(), 1);
+
         let mut exit = lifecycle.begin_final_exit();
         assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
     }

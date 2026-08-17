@@ -21,7 +21,7 @@ use fret_ui::publication::{
     InitialWindowUiBatchMember, InitialWindowUiStaticBatch, LifecycleWindowUiStore,
 };
 
-use crate::Extension;
+use crate::{Extension, extension::StartupWindowOwner};
 
 /// Build the sole public application specification.
 ///
@@ -129,6 +129,29 @@ impl StartupCx<'_> {
             key,
             title: key.as_str().to_owned(),
             root,
+            startup_owner: None,
+            resources: LifecycleInitialWindowResources::default(),
+        }
+    }
+
+    /// Describe one stateful initial Window owned by an Extension's exact active session.
+    ///
+    /// The code-free owner token does not expose runtime or Extension-controller authority. The
+    /// lifecycle validates it before creating a target, scope, Resource, or root Entity.
+    pub fn extension_window<V>(
+        &mut self,
+        owner: StartupWindowOwner,
+        key: WindowKey,
+        root: V,
+    ) -> Window<V>
+    where
+        V: View,
+    {
+        Window {
+            key,
+            title: key.as_str().to_owned(),
+            root,
+            startup_owner: Some(owner),
             resources: LifecycleInitialWindowResources::default(),
         }
     }
@@ -151,6 +174,7 @@ pub struct Window<V: View> {
     key: WindowKey,
     title: String,
     root: V,
+    startup_owner: Option<StartupWindowOwner>,
     resources: LifecycleInitialWindowResources,
 }
 
@@ -179,8 +203,22 @@ impl<V: View> Window<V> {
     }
 
     #[allow(dead_code)]
-    pub(crate) fn into_parts(self) -> (WindowKey, String, V, LifecycleInitialWindowResources) {
-        (self.key, self.title, self.root, self.resources)
+    pub(crate) fn into_parts(
+        self,
+    ) -> (
+        WindowKey,
+        String,
+        V,
+        Option<StartupWindowOwner>,
+        LifecycleInitialWindowResources,
+    ) {
+        (
+            self.key,
+            self.title,
+            self.root,
+            self.startup_owner,
+            self.resources,
+        )
     }
 }
 
@@ -260,6 +298,7 @@ impl InitialWindowBinding {
 pub(crate) struct InitialWindowMetadata {
     key: WindowKey,
     title: String,
+    startup_owner: Option<StartupWindowOwner>,
     binding: InitialWindowBinding,
 }
 
@@ -342,7 +381,7 @@ impl<V: View> InitialWindowListAdapter for Window<V> {
         next_index: &mut usize,
         bind: &mut dyn FnMut(usize, WindowKey, &str) -> InitialWindowBinding,
     ) -> (Self::RuntimeBatch, Self::Metadata) {
-        let (key, title, root, resources) = self.into_parts();
+        let (key, title, root, startup_owner, resources) = self.into_parts();
         let index = *next_index;
         *next_index += 1;
         let binding = bind(index, key, &title);
@@ -352,14 +391,17 @@ impl<V: View> InitialWindowListAdapter for Window<V> {
             title.clone(),
             binding.workspace,
         );
+        let value = LifecycleInitialWindowValue::new(root, resources);
+        let request = match startup_owner {
+            Some(owner) => LifecycleInitialWindowRequest::new_for_extension(request, value, owner),
+            None => LifecycleInitialWindowRequest::new(request, value),
+        };
         (
-            LifecycleInitialWindowRequest::new(
-                request,
-                LifecycleInitialWindowValue::new(root, resources),
-            ),
+            request,
             InitialWindowMetadata {
                 key,
                 title,
+                startup_owner,
                 binding,
             },
         )
@@ -383,6 +425,7 @@ impl<V: View> InitialWindowListAdapter for Window<V> {
             key: metadata.key,
             title: metadata.title,
             root,
+            startup_owner: metadata.startup_owner,
             resources,
         }
     }
@@ -397,6 +440,7 @@ impl<V: View> InitialWindowListAdapter for Window<V> {
                 key: metadata.key,
                 title: metadata.title,
                 root,
+                startup_owner: metadata.startup_owner,
                 resources,
             }
         })
@@ -1177,5 +1221,127 @@ mod tests {
             }
         }
         panic!("the application-spec lifecycle did not reach final exit");
+    }
+
+    #[test]
+    fn extension_owned_startup_window_blocks_in_process_uninstall_until_recovery() {
+        const EXTENSION: ExtensionId =
+            ExtensionId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_1002);
+
+        struct ExtensionRootView(Rc<Cell<usize>>);
+
+        impl View for ExtensionRootView {
+            fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+                self.0.set(self.0.get().saturating_add(1));
+                "extension root"
+            }
+        }
+
+        let mut builder = Extension::builder(
+            EXTENSION,
+            "extension-startup-window",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        let extension = builder.finish().unwrap();
+        let startup_owner = extension.startup_window_owner();
+        let renders = Rc::new(Cell::new(0));
+        let spec = new({
+            let renders = Rc::clone(&renders);
+            move |cx| {
+                cx.extension_window(
+                    startup_owner,
+                    WindowKey::new("extension"),
+                    ExtensionRootView(renders),
+                )
+            }
+        })
+        .extension(extension);
+        let mut app = TestApp::start(spec).unwrap_or_else(|failure| {
+            panic!("the Extension startup Window must open: {failure:?}")
+        });
+
+        assert_eq!(renders.get(), 1);
+        match app.extensions().uninstall(EXTENSION) {
+            UninstallOutcome::RecoveryRequired(recovery) => {
+                assert_eq!(recovery.extension(), EXTENSION);
+            }
+            outcome => {
+                panic!("the retained Extension Window must require recovery: {outcome:?}")
+            }
+        }
+
+        let mut exit = app.begin_final_exit();
+        for _ in 0..32 {
+            match exit.poll() {
+                TestExitOutcome::Pending { .. } => {}
+                TestExitOutcome::ExitedWithFailure { .. } => return,
+                outcome => panic!("the recovery lifecycle must exit with failure: {outcome:?}"),
+            }
+        }
+        panic!("the recovery lifecycle did not reach final exit");
+    }
+
+    #[test]
+    fn missing_extension_startup_window_returns_the_exact_public_window_value() {
+        const EXTENSION: ExtensionId =
+            ExtensionId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_1003);
+
+        struct UninstalledExtensionRoot(Rc<Cell<usize>>);
+
+        impl Drop for UninstalledExtensionRoot {
+            fn drop(&mut self) {
+                self.0.set(self.0.get().saturating_add(1));
+            }
+        }
+
+        impl View for UninstalledExtensionRoot {
+            fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+                "uninstalled extension root"
+            }
+        }
+
+        let mut builder = Extension::builder(
+            EXTENSION,
+            "uninstalled-extension-startup-window",
+            ExtensionVersion::new(1, 0, 0),
+        )
+        .unwrap();
+        let extension = builder.finish().unwrap();
+        let startup_owner = extension.startup_window_owner();
+        let drops = Rc::new(Cell::new(0));
+        let spec = new({
+            let drops = Rc::clone(&drops);
+            move |cx| {
+                cx.extension_window(
+                    startup_owner,
+                    WindowKey::new("missing-extension"),
+                    UninstalledExtensionRoot(drops),
+                )
+                .title("Missing Extension")
+            }
+        });
+
+        let window = match TestApp::start(spec) {
+            Err(TestStartFailure::RejectedWindows {
+                windows,
+                error: TestStartError::WindowRejected { member: Some(0) },
+                exit,
+            }) => {
+                assert_test_exit(*exit);
+                windows
+            }
+            Ok(app) => {
+                assert_test_exit(app.begin_final_exit());
+                panic!("an uninstalled Extension owner must reject before publication")
+            }
+            Err(failure) => panic!("the missing Extension rejection must be clean: {failure:?}"),
+        };
+
+        assert_eq!(window.key(), WindowKey::new("missing-extension"));
+        assert_eq!(window.title_text(), "Missing Extension");
+        assert_eq!(drops.get(), 0);
+        drop(window);
+        assert_eq!(drops.get(), 1);
     }
 }

@@ -33,6 +33,23 @@ pub struct Extension {
     authoring: ExtensionAuthoring,
 }
 
+/// Code-free capability for assigning one startup Window root to an Extension session.
+///
+/// The value has no public constructor. It identifies only the stable Extension declaration; the
+/// lifecycle resolves and validates the exact active generation immediately before root
+/// allocation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use = "bind the startup owner to one Window or omit it intentionally"]
+pub struct ExtensionStartupWindowOwner {
+    extension: super::ExtensionId,
+}
+
+impl ExtensionStartupWindowOwner {
+    pub(crate) const fn extension_id(self) -> super::ExtensionId {
+        self.extension
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ExtensionAuthoring {
     MaintainerRegistrar,
@@ -50,6 +67,16 @@ impl Extension {
 
     pub const fn id(&self) -> super::ExtensionId {
         self.manifest.id()
+    }
+
+    /// Bind startup Window roots to this Extension's exact active session.
+    ///
+    /// The returned code-free capability is consumed only by the bounded application startup
+    /// context. It grants no runtime, controller, scope, or dynamic Entity allocation authority.
+    pub const fn startup_window_owner(&self) -> ExtensionStartupWindowOwner {
+        ExtensionStartupWindowOwner {
+            extension: self.id(),
+        }
     }
 
     pub(crate) const fn is_managed_builder_artifact(&self) -> bool {

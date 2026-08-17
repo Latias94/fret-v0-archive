@@ -28,6 +28,8 @@ case-application-nine-windows = []
 case-application-startup-context-new = []
 case-application-prebuilt-entity-root = []
 case-application-initial-windows-impl = []
+case-extension-startup-window-owner-construct = []
+case-extension-startup-window-raw-id = []
 case-testing-test-app-clone = []
 case-testing-test-exit-clone = []
 case-testing-test-window-construct = []
@@ -121,6 +123,16 @@ required-features = ["case-application-prebuilt-entity-root"]
 name = "application_initial_windows_impl"
 path = "cases/application_initial_windows_impl.rs"
 required-features = ["case-application-initial-windows-impl"]
+
+[[bin]]
+name = "extension_startup_window_owner_construct"
+path = "cases/extension_startup_window_owner_construct.rs"
+required-features = ["case-extension-startup-window-owner-construct"]
+
+[[bin]]
+name = "extension_startup_window_raw_id"
+path = "cases/extension_startup_window_raw_id.rs"
+required-features = ["case-extension-startup-window-raw-id"]
 
 [[bin]]
 name = "testing_test_app_clone"

@@ -328,6 +328,26 @@ def main() -> None:
             "CustomWindows: application::initial_windows_sealed::Sealed",
         ),
         (
+            "case-extension-startup-window-owner-construct",
+            "extension_startup_window_owner_construct",
+            (
+                FIXTURE_ROOT
+                / "cases"
+                / "extension_startup_window_owner_construct.rs"
+            ).resolve(),
+            "E0451",
+            "field `extension` of struct `StartupWindowOwner` is private",
+        ),
+        (
+            "case-extension-startup-window-raw-id",
+            "extension_startup_window_raw_id",
+            (
+                FIXTURE_ROOT / "cases" / "extension_startup_window_raw_id.rs"
+            ).resolve(),
+            "E0308",
+            "mismatched types",
+        ),
+        (
             "case-testing-test-app-clone",
             "testing_test_app_clone",
             (

@@ -166,10 +166,10 @@ pub use extension::{
     ExtensionMigrationFailurePhase, ExtensionPoint, ExtensionPointCardinality,
     ExtensionPointDecodeError, ExtensionPointEntry, ExtensionPointError, ExtensionPointId,
     ExtensionPointOrdering, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason,
-    ExtensionScopeTarget, ExtensionSessionCx, ExtensionStageError, ExtensionTransaction,
-    ExtensionVersion, ExtensionVersionReq, HandlerSlot, LocalContributionKey, RejectedActivation,
-    RejectedExtensionMigratableResource, RejectedExtensionResource, RejectedExtensions,
-    RejectedResourceContribution, ScopeResourceMutationSlot, ScopeResourceSlot,
+    ExtensionScopeTarget, ExtensionSessionCx, ExtensionStageError, ExtensionStartupWindowOwner,
+    ExtensionTransaction, ExtensionVersion, ExtensionVersionReq, HandlerSlot, LocalContributionKey,
+    RejectedActivation, RejectedExtensionMigratableResource, RejectedExtensionResource,
+    RejectedExtensions, RejectedResourceContribution, ScopeResourceMutationSlot, ScopeResourceSlot,
     ScopeSubscriptionSlot, ScopeTaskSlot, SubscriptionSlot, TaskSlot,
 };
 pub use font_bootstrap::{
