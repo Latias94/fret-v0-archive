@@ -2000,7 +2000,11 @@ impl<'a> ElementContext<'a> {
                 false
             };
 
-            let reuse = should_reuse && key_matches;
+            let replay_membership_ready = should_reuse
+                && cx
+                    .window_state
+                    .view_cache_has_recorded_subtree_membership(id);
+            let reuse = should_reuse && key_matches && replay_membership_ready;
 
             let children: Vec<AnyElement> = if reuse {
                 cx.window_state.mark_view_cache_reuse_root(id);
@@ -2072,8 +2076,12 @@ impl<'a> ElementContext<'a> {
                 .unwrap_or(1.0);
             let scale_bits = scale_factor.to_bits();
 
-            if keep_alive {
-                cx.window_state.mark_view_cache_reuse_root(id);
+            if keep_alive
+                && cx
+                    .window_state
+                    .view_cache_has_recorded_subtree_membership(id)
+            {
+                cx.window_state.mark_prunable_view_cache_reuse_root(id);
                 cx.window_state.inherit_view_cache_state_if_recorded(id);
                 cx.window_state
                     .touch_view_cache_layout_query_regions_if_recorded(id);

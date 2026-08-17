@@ -853,11 +853,19 @@ their named downstream units.
    requested window shifts, rejects a stale publication binding, and prevents the bound vNext path
    from falling through to retained mini-reconcile or nearest-cache-root invalidation. The current
    lifecycle still republishes at Window granularity after consuming the exact placement request.
-   U9c remains open for product-owned prepaint geometry/membership, detached keep-alive, exact
-   index/cache reuse, the warmed 10k zero-scan proof, final placement-local rerender, and physical
-   deletion of the migration-only retained callback and mini-reconcile path. The kernel ready-source
-   queue already has independent zero-idle-scan and exactly-once transition evidence, but that
-   substrate alone does not close the unit.
+   The third slice records exact build-time membership for ordinary `ViewCache` roots, re-resolves
+   every member through the seeded live-element index, validates the complete set before replaying
+   any cached product, and restores observation/layout/environment/action/retention/nested-cache/
+   scroll state without traversing the retained subtree. Missing or stale membership rebuilds the
+   exact cache root without a scan fallback or partial-prefix replay. Ordinary nested, layout-query,
+   and VirtualList cache-hit regressions keep the retained-membership scan counters at zero, while
+   explicit `view_cache_keep_alive` alone may prune stale recorded members and the migration-only
+   retained walks now increment those counters explicitly. U9c remains open for
+   product-owned prepaint geometry/membership, detached keep-alive, the placement-owned warmed 10k
+   zero-scan proof, final placement-local rerender, and physical deletion of the migration-only
+   retained callback and mini-reconcile path. The kernel ready-source queue already has independent
+   zero-idle-scan and exactly-once transition evidence, but these substrates alone do not close the
+   unit.
 5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land
    U10a, U12, U13, U11a, U15a, and U15b. U15a
    first retargets unmigrated consumers to existing legacy owner crates and removes the old

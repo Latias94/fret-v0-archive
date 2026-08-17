@@ -8,7 +8,7 @@ struct ProviderCacheProbeDirection(u8);
 #[test]
 fn view_cache_boundary_hints_drive_boundary_layout_dependency() {
     let mut app = TestHost::new();
-    let mut ui: UiTree = UiTree::new();
+    let mut ui: UiTree = Default::default();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -65,7 +65,7 @@ fn view_cache_boundary_hints_drive_boundary_layout_dependency() {
 #[test]
 fn view_cache_skips_child_render_when_clean_and_preserves_element_state() {
     let mut app = TestHost::new();
-    let mut ui: UiTree = UiTree::new();
+    let mut ui: UiTree = Default::default();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -142,6 +142,136 @@ fn view_cache_skips_child_render_when_clean_and_preserves_element_state() {
             "debug identity should survive cache-hit frames"
         );
     }
+}
+
+#[test]
+fn view_cache_hit_replays_recorded_membership_without_retained_topology_scans() {
+    let mut app = TestHost::new();
+    let mut ui: UiTree = Default::default();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+    ui.set_view_cache_enabled(true);
+    ui.set_debug_enabled(true);
+
+    let bounds = Rect::new(
+        fret_core::Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(240.0), Px(120.0)),
+    );
+    let mut services = FakeTextService::default();
+    let renders = Arc::new(AtomicUsize::new(0));
+
+    for _frame in 0..2 {
+        let renders = Arc::clone(&renders);
+        render_root_for_frame(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            "view-cache-exact-membership-replay",
+            move |cx| {
+                vec![
+                    cx.view_cache(crate::element::ViewCacheProps::default(), |cx| {
+                        renders.fetch_add(1, Ordering::SeqCst);
+                        vec![cx.stack(|cx| vec![cx.text("leaf-a"), cx.text("leaf-b")])]
+                    }),
+                ]
+            },
+        );
+        layout_frame(&mut ui, &mut app, &mut services, bounds);
+        app.advance_frame();
+    }
+
+    assert_eq!(renders.load(Ordering::SeqCst), 1);
+    let stats = ui.debug_stats();
+    assert_eq!(stats.view_cache_roots_reused, 1);
+    assert_eq!(
+        stats.retained_subtree_membership_scan_roots, 0,
+        "an ordinary cache hit must replay the recorded membership instead of walking retained roots"
+    );
+    assert_eq!(
+        stats.retained_subtree_membership_scan_nodes, 0,
+        "an ordinary cache hit must not visit retained topology nodes"
+    );
+}
+
+#[test]
+fn missing_view_cache_membership_forces_a_rebuild_without_fallback_scan() {
+    let mut app = TestHost::new();
+    let mut ui: UiTree = Default::default();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+    ui.set_view_cache_enabled(true);
+    ui.set_debug_enabled(true);
+
+    let bounds = Rect::new(
+        fret_core::Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(240.0), Px(120.0)),
+    );
+    let mut services = FakeTextService::default();
+    let renders = Arc::new(AtomicUsize::new(0));
+    let cache_root = Arc::new(std::sync::Mutex::new(None));
+
+    let render =
+        |ui: &mut _,
+         app: &mut TestHost,
+         services: &mut FakeTextService,
+         renders: Arc<AtomicUsize>,
+         cache_root: Arc<std::sync::Mutex<Option<crate::elements::GlobalElementId>>>| {
+            render_root_for_frame(
+                ui,
+                app,
+                services,
+                window,
+                bounds,
+                "view-cache-missing-membership-rebuild",
+                move |cx| {
+                    let cached = cx.view_cache(crate::element::ViewCacheProps::default(), |cx| {
+                        renders.fetch_add(1, Ordering::SeqCst);
+                        vec![cx.text("leaf")]
+                    });
+                    *cache_root.lock().expect("cache root") = Some(cached.id);
+                    vec![cached]
+                },
+            )
+        };
+
+    render(
+        &mut ui,
+        &mut app,
+        &mut services,
+        Arc::clone(&renders),
+        Arc::clone(&cache_root),
+    );
+    layout_frame(&mut ui, &mut app, &mut services, bounds);
+    app.advance_frame();
+
+    let cache_root_id = cache_root
+        .lock()
+        .expect("cache root")
+        .expect("captured cache root");
+    crate::elements::with_window_state(&mut app, window, |state| {
+        state.forget_view_cache_subtree_elements(cache_root_id);
+    });
+
+    render(
+        &mut ui,
+        &mut app,
+        &mut services,
+        Arc::clone(&renders),
+        Arc::clone(&cache_root),
+    );
+    layout_frame(&mut ui, &mut app, &mut services, bounds);
+
+    assert_eq!(
+        renders.load(Ordering::SeqCst),
+        2,
+        "missing replay membership must rebuild through the authoring closure"
+    );
+    let stats = ui.debug_stats();
+    assert_eq!(stats.view_cache_roots_reused, 0);
+    assert_eq!(stats.retained_subtree_membership_scan_roots, 0);
+    assert_eq!(stats.retained_subtree_membership_scan_nodes, 0);
 }
 
 #[test]

@@ -42,6 +42,6 @@ pub(crate) use access::{
     with_window_state,
 };
 pub(crate) use runtime::{
-    ActiveTextSelection, NodeEntry, TimerTarget, WindowCommandActionAvailabilityDemand,
-    drop_panic_payload_isolated,
+    ActiveTextSelection, NodeEntry, ResolvedViewCacheMember, TimerTarget,
+    WindowCommandActionAvailabilityDemand, drop_panic_payload_isolated,
 };

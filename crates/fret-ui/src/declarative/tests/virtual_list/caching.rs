@@ -261,6 +261,15 @@ fn virtual_list_triggers_visible_range_rerender_on_wheel_scroll_when_cached() {
         calls_before_wheel,
         "expected view-cache root to be a cache hit before wheel scroll"
     );
+    let stats = ui.debug_stats();
+    assert_eq!(
+        stats.retained_subtree_membership_scan_roots, 0,
+        "a steady virtual-list cache hit must replay exact membership"
+    );
+    assert_eq!(
+        stats.retained_subtree_membership_scan_nodes, 0,
+        "a steady virtual-list cache hit must not walk retained topology"
+    );
     let cache_node = ui.children(root)[0];
     let _list_node = ui.children(cache_node)[0];
 
@@ -371,6 +380,15 @@ fn virtual_list_triggers_visible_range_rerender_on_wheel_scroll_when_cached() {
         render_calls.load(Ordering::SeqCst),
         calls_after_settle,
         "expected view-cache root to return to cache-hit steady state"
+    );
+    let stats = ui.debug_stats();
+    assert_eq!(
+        stats.retained_subtree_membership_scan_roots, 0,
+        "the post-scroll steady hit must replay exact membership"
+    );
+    assert_eq!(
+        stats.retained_subtree_membership_scan_nodes, 0,
+        "the post-scroll steady hit must not walk retained topology"
     );
 }
 

@@ -275,6 +275,9 @@ struct ViewCacheBuildBoundaryStore {
     resolved_roots: HashSet<GlobalElementId>,
     key_mismatch_roots: HashSet<GlobalElementId>,
     reuse_roots: HashSet<GlobalElementId>,
+    // Explicit keep-alive remains a migration-only pruning path. Ordinary key-matched reuse must
+    // validate the complete recorded membership before replaying any retained product.
+    prunable_reuse_roots: HashSet<GlobalElementId>,
     stack: Vec<GlobalElementId>,
 }
 
@@ -804,6 +807,7 @@ impl ViewCacheBuildBoundaryStore {
             resolved_roots: _,
             key_mismatch_roots: _,
             reuse_roots: _,
+            prunable_reuse_roots: _,
             stack: _,
         } = self;
         rendered
@@ -828,6 +832,7 @@ impl ViewCacheBuildBoundaryStore {
         self.current_frame_state_accesses.clear();
         self.resolved_roots.clear();
         self.reuse_roots.clear();
+        self.prunable_reuse_roots.clear();
         self.stack.clear();
     }
 
@@ -996,6 +1001,15 @@ impl ViewCacheBuildBoundaryStore {
 
     fn mark_reuse_root(&mut self, root: GlobalElementId) {
         self.reuse_roots.insert(root);
+    }
+
+    fn mark_prunable_reuse_root(&mut self, root: GlobalElementId) {
+        self.reuse_roots.insert(root);
+        self.prunable_reuse_roots.insert(root);
+    }
+
+    fn reuse_root_allows_membership_pruning(&self, root: GlobalElementId) -> bool {
+        self.prunable_reuse_roots.contains(&root)
     }
 
     fn should_reuse_root(&self, root: GlobalElementId) -> bool {
@@ -1311,18 +1325,6 @@ impl ViewCacheBuildBoundaryStore {
         }
     }
 
-    fn next_elements_contains_root(&self, root: GlobalElementId) -> bool {
-        self.next
-            .get(&root)
-            .is_some_and(|frame| frame.elements.is_some())
-    }
-
-    fn rendered_elements(&self, root: GlobalElementId) -> Option<&Vec<GlobalElementId>> {
-        self.rendered
-            .get(&root)
-            .and_then(|frame| frame.elements.as_ref())
-    }
-
     fn elements_for_root(&self, root: GlobalElementId) -> Option<&[GlobalElementId]> {
         if let Some(elements) = self
             .next
@@ -1335,6 +1337,10 @@ impl ViewCacheBuildBoundaryStore {
             .get(&root)
             .and_then(|frame| frame.elements.as_ref())
             .map(|elements| elements.as_slice())
+    }
+
+    fn has_recorded_subtree_membership(&self, root: GlobalElementId) -> bool {
+        self.elements_for_root(root).is_some()
     }
 
     #[cfg(feature = "diagnostics")]
@@ -1656,6 +1662,12 @@ impl WindowCommandActionAvailabilityDemand {
 
 pub(super) struct LegacyTypedValue {
     value: Option<Box<dyn Any>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ResolvedViewCacheMember {
+    pub(crate) element: GlobalElementId,
+    pub(crate) node: NodeId,
 }
 
 impl LegacyTypedValue {
@@ -3237,6 +3249,11 @@ impl WindowElementState {
         self.view_cache_build_boundaries.mark_reuse_root(root);
     }
 
+    pub(crate) fn mark_prunable_view_cache_reuse_root(&mut self, root: GlobalElementId) {
+        self.view_cache_build_boundaries
+            .mark_prunable_reuse_root(root);
+    }
+
     pub(crate) fn should_reuse_view_cache_root(&self, root: GlobalElementId) -> bool {
         self.view_cache_build_boundaries.should_reuse_root(root)
     }
@@ -3488,41 +3505,48 @@ impl WindowElementState {
             .forget_subtree_elements(root);
     }
 
-    fn touch_view_cache_subtree_elements_if_recorded(
+    fn resolve_view_cache_subtree_elements_if_recorded(
         &mut self,
         root: GlobalElementId,
         frame_id: FrameId,
         root_id: GlobalElementId,
+        reject_missing_members: bool,
         mut resolve_live_attached_node: impl FnMut(GlobalElementId, Option<NodeId>) -> Option<NodeId>,
-    ) -> bool {
-        if self
-            .view_cache_build_boundaries
-            .next_elements_contains_root(root)
-        {
-            return true;
-        }
-
+    ) -> Option<Vec<ResolvedViewCacheMember>> {
         let Some(elements) = self
             .view_cache_build_boundaries
-            .rendered_elements(root)
-            .cloned()
+            .elements_for_root(root)
+            .map(<[GlobalElementId]>::to_vec)
         else {
-            return false;
+            return None;
         };
 
         let mut authoritative_nodes: Vec<(GlobalElementId, NodeId, GlobalElementId)> =
             Vec::with_capacity(elements.len());
         let mut authoritative_elements: Vec<GlobalElementId> = Vec::with_capacity(elements.len());
+        let mut resolved_members = Vec::with_capacity(elements.len());
         for &element in &elements {
             let seeded_entry = self.nodes.get(&element).copied();
             let Some(node) =
                 resolve_live_attached_node(element, seeded_entry.map(|entry| entry.node))
             else {
+                if reject_missing_members {
+                    self.view_cache_build_boundaries
+                        .forget_subtree_elements(root);
+                    return None;
+                }
                 continue;
             };
             let owner_root = seeded_entry.map(|entry| entry.root).unwrap_or(root_id);
             authoritative_elements.push(element);
             authoritative_nodes.push((element, node, owner_root));
+            resolved_members.push(ResolvedViewCacheMember { element, node });
+        }
+
+        if !authoritative_elements.contains(&root) {
+            self.view_cache_build_boundaries
+                .forget_subtree_elements(root);
+            return None;
         }
 
         self.view_cache_build_boundaries
@@ -3548,7 +3572,51 @@ impl WindowElementState {
             self.touch_debug_identity_for_element(frame_id, element);
         }
 
-        true
+        Some(resolved_members)
+    }
+
+    #[cfg(test)]
+    fn touch_view_cache_subtree_elements_if_recorded(
+        &mut self,
+        root: GlobalElementId,
+        frame_id: FrameId,
+        root_id: GlobalElementId,
+        resolve_live_attached_node: impl FnMut(GlobalElementId, Option<NodeId>) -> Option<NodeId>,
+    ) -> bool {
+        self.resolve_view_cache_subtree_elements_if_recorded(
+            root,
+            frame_id,
+            root_id,
+            false,
+            resolve_live_attached_node,
+        )
+        .is_some()
+    }
+
+    pub(crate) fn resolve_view_cache_subtree_and_touch_kernel_state_if_recorded(
+        &mut self,
+        root: GlobalElementId,
+        frame_id: FrameId,
+        root_id: GlobalElementId,
+        resolve_live_attached_node: impl FnMut(GlobalElementId, Option<NodeId>) -> Option<NodeId>,
+    ) -> Option<Vec<ResolvedViewCacheMember>> {
+        let reject_missing_members = !self
+            .view_cache_build_boundaries
+            .reuse_root_allows_membership_pruning(root);
+        let resolved = self.resolve_view_cache_subtree_elements_if_recorded(
+            root,
+            frame_id,
+            root_id,
+            reject_missing_members,
+            resolve_live_attached_node,
+        );
+        if resolved.is_some() {
+            self.touch_view_cache_kernel_state_if_recorded(root);
+        } else {
+            self.view_cache_build_boundaries
+                .set_next_kernel_state_memberships(root, HashSet::new());
+        }
+        resolved
     }
 
     pub(crate) fn revalidate_view_cache_subtree_and_touch_kernel_state_if_recorded(
@@ -3558,19 +3626,20 @@ impl WindowElementState {
         root_id: GlobalElementId,
         resolve_live_attached_node: impl FnMut(GlobalElementId, Option<NodeId>) -> Option<NodeId>,
     ) -> bool {
-        let touched = self.touch_view_cache_subtree_elements_if_recorded(
+        let resolved = self.resolve_view_cache_subtree_elements_if_recorded(
             root,
             frame_id,
             root_id,
+            false,
             resolve_live_attached_node,
         );
-        if touched {
+        if resolved.is_some() {
             self.touch_view_cache_kernel_state_if_recorded(root);
         } else {
             self.view_cache_build_boundaries
                 .set_next_kernel_state_memberships(root, HashSet::new());
         }
-        touched
+        resolved.is_some()
     }
 
     pub(crate) fn touch_retained_subtree_products_if_recorded(
@@ -3647,6 +3716,11 @@ impl WindowElementState {
         root: GlobalElementId,
     ) -> Option<&[GlobalElementId]> {
         self.view_cache_build_boundaries.elements_for_root(root)
+    }
+
+    pub(crate) fn view_cache_has_recorded_subtree_membership(&self, root: GlobalElementId) -> bool {
+        self.view_cache_build_boundaries
+            .has_recorded_subtree_membership(root)
     }
 
     #[cfg(test)]
@@ -6780,6 +6854,30 @@ mod tests {
                 .expect("global membership remains keyed by the view-cache root"),
             &[root, child]
         );
+    }
+
+    #[test]
+    fn exact_view_cache_membership_rejects_a_missing_descendant_without_pruning() {
+        let mut state = WindowElementState::default();
+        let root = GlobalElementId(1);
+        let child = GlobalElementId(2);
+        let root_node = NodeId::from(KeyData::from_ffi(21));
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.record_view_cache_subtree_elements(root, vec![root, child]);
+        state.prepare_for_frame(FrameId(2), 0);
+
+        let resolved = state.resolve_view_cache_subtree_and_touch_kernel_state_if_recorded(
+            root,
+            FrameId(2),
+            root,
+            |element, _| (element == root).then_some(root_node),
+        );
+
+        assert_eq!(resolved, None);
+        assert!(state.node_entry(root).is_none());
+        assert!(!state.authoring_identity_seen_in_current_frame(root));
+        assert!(!state.view_cache_has_recorded_subtree_membership(root));
     }
 
     #[test]

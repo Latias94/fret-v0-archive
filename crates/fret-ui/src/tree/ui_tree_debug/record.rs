@@ -438,6 +438,20 @@ impl UiTree {
         self.debug_retained_virtual_list_reconciles.push(record);
     }
 
+    pub(crate) fn debug_record_retained_subtree_membership_scan(&mut self, nodes: usize) {
+        if !self.debug_enabled {
+            return;
+        }
+        self.debug_stats.retained_subtree_membership_scan_roots = self
+            .debug_stats
+            .retained_subtree_membership_scan_roots
+            .saturating_add(1);
+        self.debug_stats.retained_subtree_membership_scan_nodes = self
+            .debug_stats
+            .retained_subtree_membership_scan_nodes
+            .saturating_add(nodes.min(u64::MAX as usize) as u64);
+    }
+
     pub(crate) fn debug_record_prepaint_action(&mut self, action: UiDebugPrepaintAction) {
         if !self.debug_enabled {
             return;

@@ -1915,18 +1915,6 @@ fn mount_element(
     );
     window_state.record_effective_opacity(id, effective_opacity);
 
-    if reuse_view_cache
-        && view_cache_root_needs_layout_for_deferred_scroll_requests(ui, window_frame, node)
-    {
-        // A deferred scroll request means we must run a contained relayout for this cache root,
-        // even when the child render closure was skipped (cache hit).
-        //
-        // Importantly, do *not* disable reuse here: when the render closure is skipped the
-        // declarative element list is intentionally empty, and treating that as authoritative would
-        // detach the retained subtree (breaking semantics + scripted interactions).
-        ui.invalidate(node, Invalidation::Layout);
-    }
-
     if view_cache_props.is_some() && tracing::enabled!(tracing::Level::TRACE) {
         span.record("node", tracing::field::debug(node));
     }
@@ -2133,14 +2121,20 @@ fn mount_element(
         }
 
         window_state.touch_view_cache_authoring_identities_if_recorded(id);
-        let touched = window_state
-            .revalidate_view_cache_subtree_and_touch_kernel_state_if_recorded(
-                id,
-                frame_id,
-                root_id,
-                |element, seeded| ui.resolve_live_attached_node_for_element_seeded(element, seeded),
-            );
-        if !touched {
+        let resolved = window_state.resolve_view_cache_subtree_and_touch_kernel_state_if_recorded(
+            id,
+            frame_id,
+            root_id,
+            |element, seeded| {
+                let node = ui.resolve_live_attached_node_for_element_seeded(element, seeded)?;
+                window_frame
+                    .instances
+                    .get(node)
+                    .is_some_and(|record| record.element == element)
+                    .then_some(node)
+            },
+        );
+        if resolved.is_none() {
             tracing::debug!(
                 element = ?id,
                 node = ?node,
@@ -2148,22 +2142,27 @@ fn mount_element(
                 "view-cache reuse skipped retained subtree membership touch because no build-time membership was recorded"
             );
         }
-        inherit_cached_products_for_existing_subtree(
-            ui,
-            window_state,
-            window_frame,
-            node,
-            frame_id,
-            root_id,
-            false,
-        );
-        collect_scroll_handle_bindings_for_existing_subtree(
-            ui,
-            window_state,
-            window_frame,
-            scroll_bindings,
-            node,
-        );
+        let replay = resolved.as_deref().and_then(|members| {
+            replay_cached_products_for_recorded_membership(
+                ui,
+                window_state,
+                window_frame,
+                id,
+                members,
+                frame_id,
+                root_id,
+                scroll_bindings,
+            )
+        });
+        if replay.is_none() {
+            ui.set_node_view_cache_needs_rerender(node, true);
+            ui.invalidate(node, Invalidation::Layout);
+        } else if replay.is_some_and(|replay| replay.needs_layout) {
+            // A deferred scroll request means we must run a contained relayout for this cache root,
+            // even when its authoring closure was skipped. The exact membership replay discovers
+            // the affected VirtualList without walking retained topology.
+            ui.invalidate(node, Invalidation::Layout);
+        }
         return node;
     }
 
@@ -3483,6 +3482,7 @@ struct ViewCacheFrameSubtreeMembership {
 }
 
 fn collect_view_cache_membership_for_frame_subtree(
+    ui: &mut UiTree,
     window_frame: &WindowFrame,
     root: NodeId,
 ) -> ViewCacheFrameSubtreeMembership {
@@ -3490,7 +3490,9 @@ fn collect_view_cache_membership_for_frame_subtree(
     let mut seen_elements: HashSet<GlobalElementId> = HashSet::new();
     let mut seen_regions: HashSet<GlobalElementId> = HashSet::new();
     let mut stack: Vec<NodeId> = vec![root];
+    let mut scanned_nodes = 0usize;
     while let Some(node) = stack.pop() {
+        scanned_nodes = scanned_nodes.saturating_add(1);
         if let Some(record) = window_frame.instances.get(node) {
             if seen_elements.insert(record.element) {
                 membership.elements.push(record.element);
@@ -3510,6 +3512,7 @@ fn collect_view_cache_membership_for_frame_subtree(
             }
         }
     }
+    ui.debug_record_retained_subtree_membership_scan(scanned_nodes);
     membership
 }
 
@@ -3526,7 +3529,8 @@ fn refresh_view_cache_membership_for_ancestor_roots(
             && matches!(record.instance, ElementInstance::ViewCache(_))
             && visited_roots.insert(record.element)
         {
-            let membership = collect_view_cache_membership_for_frame_subtree(window_frame, node);
+            let membership =
+                collect_view_cache_membership_for_frame_subtree(ui, window_frame, node);
             window_state.replace_view_cache_subtree_membership_from_frame(
                 record.element,
                 membership.elements,
@@ -3574,21 +3578,86 @@ fn collect_reachable_nodes_for_gc_in_place(
     }
 }
 
-fn collect_scroll_handle_bindings_for_existing_subtree(
-    ui: &UiTree,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ViewCacheMembershipReplay {
+    needs_layout: bool,
+}
+
+fn replay_cached_products_for_recorded_membership(
+    ui: &mut UiTree,
     window_state: &mut crate::elements::WindowElementState,
     window_frame: &WindowFrame,
+    root: GlobalElementId,
+    members: &[crate::elements::ResolvedViewCacheMember],
+    frame_id: FrameId,
+    root_id: GlobalElementId,
     out: &mut Vec<crate::declarative::frame::ScrollHandleBinding>,
-    root: NodeId,
-) {
-    let mut stack: Vec<NodeId> = vec![root];
-    while let Some(node) = stack.pop() {
-        if let Some(record) = window_frame.instances.get(node) {
-            collect_scroll_handle_bindings(record.element, &record.instance, window_state, out);
+) -> Option<ViewCacheMembershipReplay> {
+    // Validate the complete recorded membership before touching any retained product. A partial
+    // replay would make a later stale node look healthy for the rest of this frame and could leave
+    // observations, action roots, or scroll bindings from only a prefix of the cache boundary.
+    for member in members.iter().copied() {
+        let Some(record) = window_frame.instances.get(member.node) else {
+            return None;
+        };
+        if record.element != member.element {
+            return None;
         }
-
-        push_existing_subtree_children(ui, window_frame, node, &mut stack);
     }
+
+    let mut needs_layout = false;
+    for member in members.iter().copied() {
+        let element = member.element;
+        let node = member.node;
+        let record = window_frame
+            .instances
+            .get(node)
+            .expect("view-cache membership was prevalidated before replay");
+
+        window_state.mark_authoring_identity_seen(element);
+        window_state.touch_observed_models_for_element_if_recorded(element);
+        window_state.touch_observed_globals_for_element_if_recorded(element);
+        window_state.touch_observed_environment_for_element_if_recorded(element);
+        window_state.touch_observed_layout_queries_for_element_if_recorded(element);
+        window_state.touch_action_route_fallback_root_if_recorded(element);
+        if let Some(boundary) = window_state.touch_retained_subtree_boundary_if_recorded(element) {
+            inherit_retention_boundary_products(
+                ui,
+                window_state,
+                boundary,
+                frame_id,
+                root_id,
+                false,
+            );
+        }
+        if element != root && matches!(record.instance, ElementInstance::ViewCache(_)) {
+            window_state.touch_view_cache_key_if_recorded(element);
+            window_state.inherit_view_cache_state_if_recorded(element);
+            window_state.touch_view_cache_layout_query_regions_if_recorded(element);
+            window_state.touch_view_cache_authoring_identities_if_recorded(element);
+            let _ = window_state.revalidate_view_cache_subtree_and_touch_kernel_state_if_recorded(
+                element,
+                frame_id,
+                root_id,
+                |member, seeded| {
+                    let node = ui.resolve_live_attached_node_for_element_seeded(member, seeded)?;
+                    window_frame
+                        .instances
+                        .get(node)
+                        .is_some_and(|nested_record| nested_record.element == member)
+                        .then_some(node)
+                },
+            );
+        }
+        needs_layout |= matches!(
+            &record.instance,
+            ElementInstance::VirtualList(props)
+                if props.scroll_handle.deferred_scroll_to_item().is_some()
+        );
+        collect_scroll_handle_bindings(element, &record.instance, window_state, out);
+    }
+
+    Some(ViewCacheMembershipReplay { needs_layout })
 }
 
 #[cfg(test)]
@@ -3688,6 +3757,86 @@ mod tests {
             key_context: None,
             layout_direction: fret_core::LayoutDirection::default(),
         }
+    }
+
+    #[test]
+    fn legacy_retained_subtree_walk_records_membership_scan_cost() {
+        let mut ui = UiTree::new();
+        ui.set_window(AppWindowId::default());
+        ui.set_debug_enabled(true);
+
+        let root = ui.create_node(TestWidget);
+        let child = ui.create_node(TestWidget);
+        ui.set_root(root);
+        ui.add_child(root, child);
+
+        let root_element = GlobalElementId(80_901);
+        let child_element = GlobalElementId(80_902);
+        let mut window_frame = WindowFrame::default();
+        window_frame
+            .instances
+            .insert(root, test_element_record(root_element));
+        window_frame
+            .instances
+            .insert(child, test_element_record(child_element));
+
+        let mut window_state = crate::elements::WindowElementState::default();
+        inherit_cached_products_for_existing_subtree(
+            &mut ui,
+            &mut window_state,
+            &window_frame,
+            root,
+            FrameId(1),
+            root_element,
+            true,
+        );
+
+        let stats = ui.debug_stats();
+        assert_eq!(stats.retained_subtree_membership_scan_roots, 1);
+        assert_eq!(stats.retained_subtree_membership_scan_nodes, 2);
+    }
+
+    #[test]
+    fn stale_recorded_view_cache_member_rejects_before_replaying_a_prefix() {
+        let mut ui = UiTree::new();
+        ui.set_window(AppWindowId::default());
+
+        let live_node = ui.create_node(TestWidget);
+        let stale_node = ui.create_node(TestWidget);
+        let live_element = GlobalElementId(80_903);
+        let stale_element = GlobalElementId(80_904);
+        let mut live_record = test_element_record(live_element);
+        live_record.instance = ElementInstance::Scroll(crate::element::ScrollProps::default());
+
+        let mut window_frame = WindowFrame::default();
+        window_frame.instances.insert(live_node, live_record);
+        let members = [
+            crate::elements::ResolvedViewCacheMember {
+                element: live_element,
+                node: live_node,
+            },
+            crate::elements::ResolvedViewCacheMember {
+                element: stale_element,
+                node: stale_node,
+            },
+        ];
+        let mut window_state = crate::elements::WindowElementState::default();
+        let mut scroll_bindings = Vec::new();
+
+        let replay = replay_cached_products_for_recorded_membership(
+            &mut ui,
+            &mut window_state,
+            &window_frame,
+            live_element,
+            &members,
+            FrameId(1),
+            live_element,
+            &mut scroll_bindings,
+        );
+
+        assert_eq!(replay, None);
+        assert!(scroll_bindings.is_empty());
+        assert!(!window_state.authoring_identity_seen_in_current_frame(live_element));
     }
 
     #[test]
@@ -4041,25 +4190,6 @@ mod tests {
     }
 }
 
-fn view_cache_root_needs_layout_for_deferred_scroll_requests(
-    ui: &UiTree,
-    window_frame: &WindowFrame,
-    root: NodeId,
-) -> bool {
-    let mut stack: Vec<NodeId> = vec![root];
-    while let Some(node) = stack.pop() {
-        if let Some(record) = window_frame.instances.get(node)
-            && let ElementInstance::VirtualList(props) = &record.instance
-            && props.scroll_handle.deferred_scroll_to_item().is_some()
-        {
-            return true;
-        }
-
-        push_existing_subtree_children(ui, window_frame, node, &mut stack);
-    }
-    false
-}
-
 fn push_existing_subtree_children(
     ui: &UiTree,
     window_frame: &WindowFrame,
@@ -4097,7 +4227,9 @@ fn inherit_cached_products_for_existing_subtree(
     allow_detached: bool,
 ) {
     let mut stack: Vec<NodeId> = vec![root];
+    let mut scanned_nodes = 0usize;
     while let Some(node) = stack.pop() {
+        scanned_nodes = scanned_nodes.saturating_add(1);
         if let Some(record) = window_frame.instances.get(node) {
             let element = record.element;
             window_state.mark_authoring_identity_seen(element);
@@ -4144,6 +4276,7 @@ fn inherit_cached_products_for_existing_subtree(
 
         push_existing_subtree_children(ui, window_frame, node, &mut stack);
     }
+    ui.debug_record_retained_subtree_membership_scan(scanned_nodes);
 }
 
 fn inherit_retention_boundary_products(

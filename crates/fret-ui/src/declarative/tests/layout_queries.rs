@@ -10,6 +10,7 @@ fn layout_query_bounds_are_frame_lagged_and_invalidate_view_cache_next_frame() {
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
+    ui.set_debug_enabled(true);
 
     let bounds = Rect::new(
         fret_core::Point::new(Px(0.0), Px(0.0)),
@@ -324,6 +325,18 @@ fn cached_layout_query_region_replays_typed_membership_without_rebuilding() {
                     && entry.invalidation == Invalidation::Layout
             }));
         });
+
+        if matches!(frame, 1 | 3) {
+            let stats = ui.debug_stats();
+            assert_eq!(
+                stats.retained_subtree_membership_scan_roots, 0,
+                "typed cache replay must not scan retained topology on a cache hit"
+            );
+            assert_eq!(
+                stats.retained_subtree_membership_scan_nodes, 0,
+                "typed cache replay must not visit retained nodes on a cache hit"
+            );
+        }
 
         app.advance_frame();
     }
