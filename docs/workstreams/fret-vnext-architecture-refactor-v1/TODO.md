@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-16
+Last updated: 2026-08-17
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -363,10 +363,14 @@ the same borrowed Extension controller, runs managed Task/Subscription work, and
 final exit. Lifecycle-owned input now validates the exact current target/publication, performs
 layout before Pointer Down, and routes one real press through the shared UI store. That press can
 create, reorder, and release exact child Entities; a separate exact EachWindow Extension Resource
-slice proves both render-time and handler-time observation. Window close also hands an exact
-retained UI product back to the same pending child-session close claim after head retirement, so UI
-retention no longer self-blocks the child owner. This is still not U15a completion. Republishing and
-visually composing those dynamic children, scoped Resource mutation, command/focus outcomes,
+slice proves both render-time and handler-time observation. One accepted typed activation outcome
+mutates View state, emits one exact `CommandId`, and focuses the receiving control; TestApp observes
+that focus only through its stable `test_id`, not a raw element identity. A conflicting command pair
+returns ordinary `Rejected` after preserving the state mutation while committing neither command
+nor focus, and a handler panic remains a distinct structured recovery result. Window close also
+hands an exact retained UI product back to the same pending child-session close claim after head
+retirement, so UI retention no longer self-blocks the child owner. This is still not U15a
+completion. Republishing and visually composing those dynamic children, scoped Resource mutation,
 Dialog, the standalone public corpus, defaults/diagnostics, vNext-only facade deletion, native/web
 adapters, Extension-owned startup roots, per-scope Resource migration, renderer release
 acknowledgement, and target scheduler integration remain open.

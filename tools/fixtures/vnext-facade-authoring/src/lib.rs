@@ -131,6 +131,9 @@ fn facade_test_app_consumes_the_same_application_spec() {
     let main = app
         .window(WindowKey::new("main"))
         .expect("the initial Window is available by its stable author key");
+    let _: fret::testing::TestPressOutcome = app.press_at(main, 8.0, 8.0);
+    let _: Vec<fret::CommandId> = app.take_commands(main);
+    let _: Option<std::sync::Arc<str>> = app.focused_test_id(main);
     let close = app.close_window(main);
     if matches!(close, TestWindowCloseOutcome::Pending) {
         let _ = app.poll_window_close(main);

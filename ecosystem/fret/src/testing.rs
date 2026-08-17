@@ -3,10 +3,12 @@
 //! The adapter deliberately owns no second Application model. It only supplies a small
 //! cooperative scheduler and a fail-safe platform/UI port to the runtime lifecycle kernel.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::mem;
 use std::pin::Pin;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Wake, Waker};
 
@@ -29,7 +31,7 @@ use fret_runtime::lifecycle::{
 };
 use fret_runtime::resource::ScopeKey;
 use fret_runtime::window_publication::WindowUiAuthority;
-use fret_runtime::{Application, AsyncWorkState, Extension};
+use fret_runtime::{Application, AsyncWorkState, CommandId, Effect, Extension};
 use fret_ui::publication::{LifecycleWindowUiStore, PreparedLifecycleWindowUiRetirement};
 
 use crate::application::{
@@ -193,6 +195,12 @@ struct TestRetirement {
     prepared: PreparedLifecycleWindowUiRetirement,
 }
 
+#[derive(Default)]
+struct TestPortObservations {
+    commands: HashMap<AppWindowId, VecDeque<CommandId>>,
+    focused_test_ids: HashMap<AppWindowId, Arc<str>>,
+}
+
 struct TestUiServices;
 
 impl fret_core::TextService for TestUiServices {
@@ -253,15 +261,21 @@ struct TestPort {
     ui: LifecycleWindowUiStore,
     services: TestUiServices,
     retirements: HashMap<u64, TestRetirement>,
+    observations: Rc<RefCell<TestPortObservations>>,
 }
 
 impl TestPort {
-    fn new() -> Self {
-        Self {
-            ui: LifecycleWindowUiStore::new(),
-            services: TestUiServices,
-            retirements: HashMap::new(),
-        }
+    fn new() -> (Self, Rc<RefCell<TestPortObservations>>) {
+        let observations = Rc::new(RefCell::new(TestPortObservations::default()));
+        (
+            Self {
+                ui: LifecycleWindowUiStore::new(),
+                services: TestUiServices,
+                retirements: HashMap::new(),
+                observations: Rc::clone(&observations),
+            },
+            observations,
+        )
     }
 }
 
@@ -413,7 +427,41 @@ impl ApplicationLifecycleInputPort for TestPort {
                 &mut self.services,
                 event,
             )
-            .map_err(|_| LifecyclePortError::new(0x5445_000e))
+            .map_err(|_| LifecyclePortError::new(0x5445_000e))?;
+
+        let focused_test_id = self
+            .ui
+            .current_snapshot(app, authority, window.platform_window())
+            .map_err(|_| LifecyclePortError::new(0x5445_000f))?
+            .and_then(|snapshot| snapshot.focused_test_id().map(Arc::<str>::from));
+        let effects = app.flush_effects();
+        let mut observations = self.observations.borrow_mut();
+        match focused_test_id {
+            Some(test_id) => {
+                observations
+                    .focused_test_ids
+                    .insert(window.platform_window(), test_id);
+            }
+            None => {
+                observations
+                    .focused_test_ids
+                    .remove(&window.platform_window());
+            }
+        }
+        for effect in effects {
+            if let Effect::Command {
+                window: Some(window),
+                command,
+            } = effect
+            {
+                observations
+                    .commands
+                    .entry(window)
+                    .or_default()
+                    .push_back(command);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -680,6 +728,7 @@ pub struct TestApp {
     lifecycle: ApplicationLifecycle<TestPort>,
     executor: TestExecutor,
     windows: Vec<TestWindow>,
+    observations: Rc<RefCell<TestPortObservations>>,
     next_pointer_id: u64,
 }
 
@@ -702,8 +751,9 @@ impl TestApp {
     {
         let (extensions, factory) = spec.into_parts();
         let executor = TestExecutor::new();
+        let (port, observations) = TestPort::new();
         let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
-            TestPort::new(),
+            port,
             executor.dispatcher(),
             executor.spawner(),
         );
@@ -886,6 +936,7 @@ impl TestApp {
                     lifecycle,
                     executor,
                     windows,
+                    observations,
                     next_pointer_id: 1,
                 })
             }
@@ -966,6 +1017,33 @@ impl TestApp {
         }
     }
 
+    /// Drain commands observed while routing input for one live Window since the previous call.
+    pub fn take_commands(&mut self, window: TestWindow) -> Vec<CommandId> {
+        if !self.windows.contains(&window) {
+            return Vec::new();
+        }
+        self.observations
+            .borrow_mut()
+            .commands
+            .remove(&window.id.platform_window())
+            .map(|commands| commands.into_iter().collect())
+            .unwrap_or_default()
+    }
+
+    /// Return the stable `test_id` observed after the most recent routed input event.
+    ///
+    /// The adapter intentionally does not expose the underlying element identity.
+    pub fn focused_test_id(&self, window: TestWindow) -> Option<Arc<str>> {
+        if !self.windows.contains(&window) {
+            return None;
+        }
+        self.observations
+            .borrow()
+            .focused_test_ids
+            .get(&window.id.platform_window())
+            .cloned()
+    }
+
     pub fn close_window(&mut self, window: TestWindow) -> TestWindowCloseOutcome {
         let outcome = self.lifecycle.close_window(window.id);
         self.map_window_close(window, outcome)
@@ -994,6 +1072,7 @@ impl TestApp {
             }
             fret_runtime::lifecycle::LifecycleWindowCloseOutcome::Closed { .. } => {
                 self.windows.retain(|candidate| *candidate != window);
+                self.clear_window_observations(window);
                 TestWindowCloseOutcome::Closed
             }
             fret_runtime::lifecycle::LifecycleWindowCloseOutcome::RecoveryRequired {
@@ -1002,10 +1081,19 @@ impl TestApp {
             } => {
                 if closed {
                     self.windows.retain(|candidate| *candidate != window);
+                    self.clear_window_observations(window);
                 }
                 TestWindowCloseOutcome::RecoveryRequired { closed }
             }
         }
+    }
+
+    fn clear_window_observations(&self, window: TestWindow) {
+        let mut observations = self.observations.borrow_mut();
+        observations.commands.remove(&window.id.platform_window());
+        observations
+            .focused_test_ids
+            .remove(&window.id.platform_window());
     }
 }
 
@@ -1231,6 +1319,33 @@ mod tests {
         }
     }
 
+    struct StateCommandFocusView {
+        activations: Rc<Cell<usize>>,
+        conflicting_command: bool,
+    }
+
+    impl View for StateCommandFocusView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            let mut props = test_pressable_props();
+            // Disable default Pointer-Down focus so this test exercises `focus_self` itself.
+            props.focusable = false;
+            props.a11y.test_id = Some(Arc::from("test.workspace.receiver"));
+            pressable(props)
+                .on_activate(cx.listener(|view, reason, _cx| {
+                    assert_eq!(reason, ActivateReason::Pointer);
+                    view.activations
+                        .set(view.activations.get().saturating_add(1));
+                    let outcome = ActivateOutcome::dispatch("test.workspace.activate").focus_self();
+                    if view.conflicting_command {
+                        Ok(outcome.and_dispatch("test.workspace.conflict"))
+                    } else {
+                        Ok(outcome)
+                    }
+                }))
+                .child(TextProps::new("activate workspace"))
+        }
+    }
+
     struct PanickingPressView;
 
     impl View for PanickingPressView {
@@ -1350,6 +1465,8 @@ mod tests {
         assert!(app.window(WindowKey::new("main")).is_none());
         assert_eq!(app.windows().len(), 1);
         assert_eq!(app.press_at(main, 24.0, 24.0), TestPressOutcome::Rejected);
+        assert!(app.take_commands(main).is_empty());
+        assert_eq!(app.focused_test_id(main), None);
 
         assert_clean_exit(app.begin_final_exit());
     }
@@ -1396,6 +1513,88 @@ mod tests {
 
         assert_clean_exit(app.begin_final_exit());
         assert_eq!(child_drops.get(), 2);
+    }
+
+    #[test]
+    fn real_press_mutates_state_dispatches_command_and_focuses_receiver() {
+        let activations = Rc::new(Cell::new(0));
+        let spec = new({
+            let activations = Rc::clone(&activations);
+            move |cx| {
+                (
+                    cx.window(
+                        WindowKey::new("main"),
+                        StateCommandFocusView {
+                            activations,
+                            conflicting_command: false,
+                        },
+                    ),
+                    cx.window(
+                        WindowKey::new("logs"),
+                        CountingView {
+                            renders: Rc::new(Cell::new(0)),
+                        },
+                    ),
+                )
+            }
+        });
+        let mut app = TestApp::start(spec)
+            .unwrap_or_else(|failure| panic!("typed-outcome TestApp startup failed: {failure:?}"));
+        let window = app
+            .window(WindowKey::new("main"))
+            .expect("the typed-outcome Window is lifecycle-owned");
+        let logs = app
+            .window(WindowKey::new("logs"))
+            .expect("the disjoint Window is lifecycle-owned");
+
+        assert_eq!(activations.get(), 0);
+        assert!(app.take_commands(window).is_empty());
+        assert_eq!(app.focused_test_id(window), None);
+        assert_eq!(app.press_at(window, 24.0, 24.0), TestPressOutcome::Pressed);
+        assert_eq!(activations.get(), 1);
+
+        let commands = app.take_commands(window);
+        assert_eq!(commands.len(), 1);
+        assert_eq!(commands[0].as_str(), "test.workspace.activate");
+        assert!(app.take_commands(window).is_empty());
+        assert!(app.take_commands(logs).is_empty());
+        assert_eq!(
+            app.focused_test_id(window).as_deref(),
+            Some("test.workspace.receiver")
+        );
+        assert_eq!(app.focused_test_id(logs), None);
+
+        assert_clean_exit(app.begin_final_exit());
+    }
+
+    #[test]
+    fn typed_outcome_conflict_preserves_mutation_without_command_or_focus() {
+        let activations = Rc::new(Cell::new(0));
+        let spec = new({
+            let activations = Rc::clone(&activations);
+            move |cx| {
+                cx.window(
+                    WindowKey::new("main"),
+                    StateCommandFocusView {
+                        activations,
+                        conflicting_command: true,
+                    },
+                )
+            }
+        });
+        let mut app = TestApp::start(spec).unwrap_or_else(|failure| {
+            panic!("conflicting typed-outcome TestApp startup failed: {failure:?}")
+        });
+        let window = app
+            .window(WindowKey::new("main"))
+            .expect("the conflicting typed-outcome Window is lifecycle-owned");
+
+        assert_eq!(app.press_at(window, 24.0, 24.0), TestPressOutcome::Rejected);
+        assert_eq!(activations.get(), 1);
+        assert!(app.take_commands(window).is_empty());
+        assert_eq!(app.focused_test_id(window), None);
+
+        assert_clean_exit(app.begin_final_exit());
     }
 
     #[test]

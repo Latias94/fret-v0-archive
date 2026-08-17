@@ -858,6 +858,7 @@ pub struct WindowUiSnapshot {
     root: NodeId,
     children: Vec<NodeId>,
     child_elements: Vec<Option<crate::GlobalElementId>>,
+    focused_test_id: Option<Arc<str>>,
 }
 
 impl WindowUiSnapshot {
@@ -875,6 +876,11 @@ impl WindowUiSnapshot {
 
     pub fn child_elements(&self) -> &[Option<crate::GlobalElementId>] {
         &self.child_elements
+    }
+
+    /// Return the stable author-facing test identity of the focused element, when present.
+    pub fn focused_test_id(&self) -> Option<&str> {
+        self.focused_test_id.as_deref()
     }
 }
 
@@ -3317,11 +3323,19 @@ fn current_snapshot(
         .iter()
         .map(|node| product.candidate.tree.debug_node_element(*node))
         .collect();
+    let focused_test_id = product
+        .candidate
+        .tree
+        .focus()
+        .and_then(|node| product.candidate.frame.instances.get(node))
+        .and_then(crate::declarative::frame::effective_test_id_arc_for_record)
+        .cloned();
     Ok(Some(WindowUiSnapshot {
         publication: product.id,
         root: product.root,
         children,
         child_elements,
+        focused_test_id,
     }))
 }
 
@@ -7759,6 +7773,13 @@ mod tests {
                 .map(|node| product.candidate.tree.debug_node_element(*node))
                 .collect(),
             children,
+            focused_test_id: product
+                .candidate
+                .tree
+                .focus()
+                .and_then(|node| product.candidate.frame.instances.get(node))
+                .and_then(crate::declarative::frame::effective_test_id_arc_for_record)
+                .cloned(),
         };
         let after_focus = product
             .candidate
