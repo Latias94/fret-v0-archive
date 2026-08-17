@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_runtime::CommandId;
 use fret_runtime::entity::EntityError;
-use fret_runtime::resource::ResourceError;
+use fret_runtime::resource::{ResourceError, ResourceMutationError};
 use fret_runtime::subscription::SubscriptionError;
 use fret_runtime::task::TaskError;
 
@@ -56,6 +56,13 @@ impl ActionFailure {
     #[must_use]
     pub fn from_resource_error(error: ResourceError) -> Self {
         Self::new("activation.resource", error.to_string())
+    }
+
+    /// Convert one provider-defined scoped Resource mutation failure into an activation
+    /// diagnostic. Runtime recovery, when required, is recorded by the operation boundary itself.
+    #[must_use]
+    pub fn from_resource_mutation_error(error: ResourceMutationError) -> Self {
+        Self::new("activation.resource-mutation", error.to_string())
     }
 
     /// Convert one owner-bound Task operation failure into the activation failure protocol.
@@ -337,6 +344,18 @@ mod tests {
 
         assert_eq!(failure.code(), "activation.resource");
         assert_eq!(failure.message(), error.to_string());
+    }
+
+    #[test]
+    fn public_resource_mutation_error_conversion_is_diagnostic_only() {
+        let error = ResourceMutationError::InvalidProvider {
+            resource: ResourceId::from_u128(0x3410_a002),
+        };
+
+        let failure = ActionFailure::from_resource_mutation_error(error);
+
+        assert_eq!(failure.code(), "activation.resource-mutation");
+        assert!(failure.message().contains("not owned by an Extension"));
     }
 
     #[test]

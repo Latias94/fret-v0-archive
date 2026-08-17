@@ -9,7 +9,7 @@ mod store;
 
 use std::marker::PhantomData;
 
-use crate::extension::ExtensionId;
+use crate::extension::{ExtensionId, LocalContributionKey};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind};
 use crate::restart::RuntimeEntryError;
 
@@ -275,6 +275,48 @@ impl<T> PartialEq for Resource<T> {
 
 impl<T> Eq for Resource<T> {}
 
+/// A code-free, provider-defined operation for one exact scoped Resource factory.
+///
+/// The token carries only stable contribution coordinates and the checked Resource declaration.
+/// It does not retain a callback, owner, scope ID, registry slot, or runtime authority. The
+/// provider must declare the matching operation in its Extension builder; runtime invocation then
+/// resolves the current factory generation and child session before executing provider code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResourceMutation<T> {
+    local_key: LocalContributionKey,
+    factory_local_key: LocalContributionKey,
+    resource: Resource<T>,
+    _type: PhantomData<fn() -> T>,
+}
+
+impl<T> ResourceMutation<T> {
+    /// Create a stable operation token for one provider-local mutation declaration.
+    pub const fn new(
+        local_key: LocalContributionKey,
+        factory_local_key: LocalContributionKey,
+        resource: Resource<T>,
+    ) -> Self {
+        Self {
+            local_key,
+            factory_local_key,
+            resource,
+            _type: PhantomData,
+        }
+    }
+
+    pub const fn local_key(&self) -> LocalContributionKey {
+        self.local_key
+    }
+
+    pub const fn factory_local_key(&self) -> LocalContributionKey {
+        self.factory_local_key
+    }
+
+    pub const fn resource(&self) -> Resource<T> {
+        self.resource
+    }
+}
+
 /// A checked Resource operation failure.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -360,6 +402,27 @@ pub enum ResourceError {
     SnapshotNotAllowed { resource: ResourceId },
     #[error("Resource snapshot scope does not match target scope {scope:?}")]
     SnapshotScopeMismatch { scope: ScopeId },
+}
+
+/// A checked provider-defined scoped Resource operation failure.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ResourceMutationError {
+    #[error(transparent)]
+    Resource(#[from] ResourceError),
+    #[error(transparent)]
+    Provider(#[from] crate::extension::ExtensionFailure),
+    #[error("Resource {resource:?} is not owned by an Extension provider")]
+    InvalidProvider { resource: ResourceId },
+    #[error("Resource mutation {local_key} is unavailable for Extension {extension}")]
+    Unavailable {
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+    },
+    #[error("Resource mutation {local_key} has a stale committed descriptor")]
+    DescriptorMismatch { local_key: LocalContributionKey },
+    #[error("Resource mutation {local_key} is already executing")]
+    Busy { local_key: LocalContributionKey },
 }
 
 /// A Resource value that the runtime rejected before taking ownership.

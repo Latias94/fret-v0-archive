@@ -43,7 +43,7 @@ use super::ledger::{
     ExtensionChildSessionCloseAdmission, ExtensionChildSessionCloseClaim, ExtensionRecord,
     ExtensionSnapshot, LiveExtensionState,
 };
-use super::registrar::{StagedContribution, StagedResource};
+use super::registrar::{CapabilityContribution, StagedContribution, StagedResource};
 use super::{
     Cascade, ContributionMode, Extension, ExtensionCommit, ExtensionConflictIdentity,
     ExtensionContributionIdentity, ExtensionError, ExtensionGraphFingerprint, ExtensionId,
@@ -3988,6 +3988,7 @@ fn validate_snapshot(
     snapshot.topology = dependency_topology(&snapshot.extensions)?;
     validate_local_keys(snapshot)?;
     validate_resource_bindings(snapshot)?;
+    validate_scope_resource_mutation_descriptors(snapshot)?;
     validate_extension_points(app, snapshot)?;
     validate_commands(snapshot)?;
     validate_keymaps(snapshot)?;
@@ -4121,6 +4122,31 @@ fn validate_resource_bindings(snapshot: &ExtensionSnapshot) -> Result<(), Extens
                         target: resource.target,
                     }),
                     providers: vec![provider, *extension].into_boxed_slice(),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_scope_resource_mutation_descriptors(
+    snapshot: &ExtensionSnapshot,
+) -> Result<(), ExtensionError> {
+    for (extension, record) in &snapshot.extensions {
+        for capability in &record.capabilities {
+            let Some(mutation) = capability.scope_resource_mutation_descriptor() else {
+                continue;
+            };
+            let factory = record
+                .capabilities
+                .iter()
+                .find(|candidate| candidate.local_key() == mutation.factory_local_key())
+                .and_then(CapabilityContribution::scope_factory_descriptor);
+            if factory != Some(mutation.factory()) || mutation.factory().resource_output().is_none()
+            {
+                return Err(ExtensionError::ScopeResourceMutationDescriptorMismatch {
+                    extension: *extension,
+                    local_key: capability.local_key(),
                 });
             }
         }

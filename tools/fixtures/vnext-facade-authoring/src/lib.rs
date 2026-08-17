@@ -9,7 +9,7 @@ use fret::extension::{
     UninstallOutcome, Version, VersionRequirement, handler, point, scoped_resource,
     scoped_subscription, scoped_task, subscription, task,
 };
-use fret::resource::{CodecError, Migration, ResourceId, ResourceSchema, ResourceScopes};
+use fret::resource::{CodecError, Migration, Mutation, ResourceId, ResourceSchema, ResourceScopes};
 use fret::sources::{ByteChannelSender, byte_channel};
 use fret::testing::{
     TestApp, TestExitOutcome, TestFrameOutcome, TestPollOutcome, TestWindowCloseOutcome,
@@ -82,6 +82,14 @@ fn facade_update_context_mutates_the_admitted_scoped_resource(
         *value = value.saturating_add(1);
     })
     .map_err(ActionFailure::from_resource_error)
+}
+
+#[allow(dead_code)]
+fn facade_update_context_invokes_a_provider_defined_scoped_mutation(
+    cx: &mut UpdateCx<'_, ResourceView>,
+) -> Result<(), ActionFailure> {
+    cx.mutate_resource(FIXTURE_WINDOW_MUTATION)
+        .map_err(ActionFailure::from_resource_mutation_error)
 }
 
 pub struct Badge;
@@ -231,6 +239,11 @@ const FIXTURE_WORKSPACE_RESOURCE_KEY: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_000a);
 const FIXTURE_WINDOW_RESOURCE_KEY: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_000b);
+const FIXTURE_WINDOW_MUTATION: Mutation<usize> = Mutation::new(
+    LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0014),
+    FIXTURE_WINDOW_RESOURCE_KEY,
+    FIXTURE_WINDOW_RESOURCE,
+);
 const FIXTURE_WORKSPACE_TASK: LocalContributionKey =
     LocalContributionKey::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_000e);
 const FIXTURE_WINDOW_TASK: LocalContributionKey =
@@ -320,6 +333,13 @@ pub fn managed_extension_definition(
         .expect("the facade fixture declares one fresh Resource per Window")
         .bind(scoped_resource::provide(|| Ok(0)))
         .expect("the Window Resource recipe belongs to its declared slot");
+    builder
+        .resource_mutation(FIXTURE_WINDOW_MUTATION)
+        .expect("the facade fixture declares one provider-defined Window mutation")
+        .bind(scoped_resource::replace(|value: &usize| {
+            Ok(value.saturating_add(1))
+        }))
+        .expect("the Window mutation recipe belongs to its declared slot");
     builder
         .each_workspace_task(FIXTURE_WORKSPACE_TASK)
         .expect("the facade fixture declares one runtime-owned Task per Workspace")

@@ -22,7 +22,7 @@ use super::{
     ExtensionDependency, ExtensionManifest, ExtensionManifestError, ExtensionPoint,
     ExtensionPointCardinality, ExtensionPointDescriptor, ExtensionPointError, ExtensionScopeTarget,
     LocalContributionKey, ManagedActivationProgram, ScopeFactoryDescriptor,
-    StagedManagedActivationProgram,
+    ScopeResourceMutationDescriptor, StagedManagedActivationProgram,
 };
 
 /// A frozen Extension is an inert manifest plus staged data. It has no live Application handle.
@@ -559,6 +559,37 @@ impl ExtensionRegistrar {
         Ok(())
     }
 
+    /// Declare one provider-defined operation for an existing scoped Resource factory.
+    pub(crate) fn declare_scope_resource_mutation(
+        &mut self,
+        local_key: LocalContributionKey,
+        descriptor: ScopeResourceMutationDescriptor,
+    ) -> Result<(), ExtensionStageError> {
+        self.validate_local_key(local_key)?;
+        self.local_keys.insert(local_key);
+        self.contributions.push(StagedContribution::Capability(
+            CapabilityContribution::ScopeResourceMutation {
+                local_key,
+                descriptor,
+            },
+        ));
+        Ok(())
+    }
+
+    pub(crate) fn scope_factory_descriptor(
+        &self,
+        local_key: LocalContributionKey,
+    ) -> Option<&ScopeFactoryDescriptor> {
+        self.contributions.iter().find_map(|contribution| {
+            let StagedContribution::Capability(capability) = contribution else {
+                return None;
+            };
+            (capability.local_key() == local_key)
+                .then(|| capability.scope_factory_descriptor())
+                .flatten()
+        })
+    }
+
     pub fn finish(mut self) -> Extension {
         let declarations = self
             .contributions
@@ -940,6 +971,10 @@ pub(crate) enum CapabilityContribution {
         local_key: LocalContributionKey,
         descriptor: ScopeFactoryDescriptor,
     },
+    ScopeResourceMutation {
+        local_key: LocalContributionKey,
+        descriptor: ScopeResourceMutationDescriptor,
+    },
 }
 
 impl CapabilityContribution {
@@ -948,7 +983,8 @@ impl CapabilityContribution {
             Self::Handler { local_key, .. }
             | Self::Task { local_key }
             | Self::Subscription { local_key }
-            | Self::ScopeFactory { local_key, .. } => *local_key,
+            | Self::ScopeFactory { local_key, .. }
+            | Self::ScopeResourceMutation { local_key, .. } => *local_key,
         }
     }
 
@@ -957,21 +993,41 @@ impl CapabilityContribution {
             Self::Handler { .. } => ExtensionContributionKind::Handler,
             Self::Task { .. } => ExtensionContributionKind::Task,
             Self::Subscription { .. } => ExtensionContributionKind::Subscription,
-            Self::ScopeFactory { .. } => ExtensionContributionKind::Registry,
+            Self::ScopeFactory { .. } | Self::ScopeResourceMutation { .. } => {
+                ExtensionContributionKind::Registry
+            }
         }
     }
 
     pub(crate) const fn handler_category(&self) -> Option<HandlerCategory> {
         match self {
             Self::Handler { category, .. } => Some(*category),
-            Self::Task { .. } | Self::Subscription { .. } | Self::ScopeFactory { .. } => None,
+            Self::Task { .. }
+            | Self::Subscription { .. }
+            | Self::ScopeFactory { .. }
+            | Self::ScopeResourceMutation { .. } => None,
         }
     }
 
     pub(crate) const fn scope_factory_descriptor(&self) -> Option<&ScopeFactoryDescriptor> {
         match self {
             Self::ScopeFactory { descriptor, .. } => Some(descriptor),
-            Self::Handler { .. } | Self::Task { .. } | Self::Subscription { .. } => None,
+            Self::Handler { .. }
+            | Self::Task { .. }
+            | Self::Subscription { .. }
+            | Self::ScopeResourceMutation { .. } => None,
+        }
+    }
+
+    pub(crate) const fn scope_resource_mutation_descriptor(
+        &self,
+    ) -> Option<&ScopeResourceMutationDescriptor> {
+        match self {
+            Self::ScopeResourceMutation { descriptor, .. } => Some(descriptor),
+            Self::Handler { .. }
+            | Self::Task { .. }
+            | Self::Subscription { .. }
+            | Self::ScopeFactory { .. } => None,
         }
     }
 }

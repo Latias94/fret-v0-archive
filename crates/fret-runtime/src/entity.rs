@@ -9,7 +9,7 @@ use slotmap::SlotMap;
 use crate::application::{Application, OwnerReapDeferralGuard, RuntimeInner, remember_first_panic};
 use crate::census::{CarrierId, CodeLease};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, RuntimeId};
-use crate::resource::{Resource, ResourceError, ScopeId};
+use crate::resource::{Resource, ResourceError, ResourceMutation, ResourceMutationError, ScopeId};
 use crate::restart::RuntimeEntryError;
 use crate::restart::RuntimeRestartReason;
 use crate::subscription::source::Source;
@@ -996,6 +996,18 @@ impl<T> UpdateCx<'_, T> {
         result
     }
 
+    fn report_resource_mutation_result<R>(
+        &self,
+        result: Result<R, ResourceMutationError>,
+    ) -> Result<R, ResourceMutationError> {
+        if let (Some(recovery), Err(ResourceMutationError::Resource(error))) =
+            (&self.recovery, &result)
+        {
+            recovery.report_resource_error(error);
+        }
+        result
+    }
+
     fn report_task_result<R>(
         &self,
         restart_was_pending: bool,
@@ -1186,5 +1198,20 @@ impl<T> UpdateCx<'_, T> {
             |value, _| update(value),
         );
         self.report_resource_result(result)
+    }
+
+    /// Invoke one provider-defined operation on the scoped Resource resolved for this update.
+    ///
+    /// The operation token carries no callback or runtime handle. Fret resolves the current
+    /// provider generation and exact child session at the call boundary, executes only provider-
+    /// owned code, and commits one Resource revision only when the provider returns a replacement.
+    pub fn mutate_resource<U: 'static>(
+        &mut self,
+        mutation: ResourceMutation<U>,
+    ) -> Result<(), ResourceMutationError> {
+        let result =
+            self.app
+                .invoke_scope_resource_mutation(self.execution_origin, self.scope, mutation);
+        self.report_resource_mutation_result(result)
     }
 }

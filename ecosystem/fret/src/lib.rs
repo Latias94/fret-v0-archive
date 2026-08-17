@@ -48,8 +48,8 @@ pub mod extension {
         ExtensionBuilderReplacementPolicy as ReplacementPolicy, ExtensionFailure, ExtensionId,
         ExtensionSessionCx, ExtensionVersion as Version, ExtensionVersionReq as VersionRequirement,
         HandlerSlot, LocalContributionKey, RejectedActivation, RejectedExtensionMigratableResource,
-        RejectedExtensionResource, ScopeResourceSlot, ScopeSubscriptionSlot, ScopeTaskSlot,
-        SubscriptionSlot, TaskSlot,
+        RejectedExtensionResource, ScopeResourceMutationSlot, ScopeResourceSlot,
+        ScopeSubscriptionSlot, ScopeTaskSlot, SubscriptionSlot, TaskSlot,
     };
 
     pub mod handler {
@@ -70,7 +70,9 @@ pub mod extension {
     }
 
     pub mod scoped_resource {
-        pub use fret_runtime::extension::scoped_resource::{Recipe, provide};
+        pub use fret_runtime::extension::scoped_resource::{
+            MutationRecipe, Recipe, provide, replace,
+        };
     }
 
     pub mod scoped_task {
@@ -90,7 +92,8 @@ pub mod extension {
 pub mod resource {
     pub use fret_runtime::{
         ResourceCodecError as CodecError, ResourceId, ResourceMigration as Migration,
-        ResourceRetention, ResourceSchema, ResourceSchemaSnapshot, ResourceScopes,
+        ResourceMutation as Mutation, ResourceMutationError as MutationError, ResourceRetention,
+        ResourceSchema, ResourceSchemaSnapshot, ResourceScopes,
     };
 }
 

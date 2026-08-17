@@ -24,8 +24,9 @@ use super::scope_factory::{PreparedScopeFactoryWork, ScopeFactoryWorkError};
 use super::{
     ActivationSlot, ExtensionContributionKind, ExtensionError, ExtensionFailure, ExtensionId,
     ExtensionSessionCx, HandlerSlot, LocalContributionKey, ManagedHandlerRecipe,
-    ManagedScopeFactory, ManagedSubscriptionRecipe, ManagedTaskRecipe, ScopeFactoryId,
-    ScopeFactoryInvocationError, ScopeFactoryMetadata, ScopeFactorySlot, SubscriptionSlot,
+    ManagedScopeFactory, ManagedScopeResourceMutation, ManagedSubscriptionRecipe,
+    ManagedTaskRecipe, ScopeFactoryId, ScopeFactoryInvocationError, ScopeFactoryMetadata,
+    ScopeFactorySlot, ScopeResourceMutationDescriptor, ScopeResourceMutationSlot, SubscriptionSlot,
     TaskSlot,
 };
 
@@ -170,6 +171,13 @@ enum ActivatedRuntimeCapability {
         origin: CodeOrigin,
         factory: ScopeFactoryId,
     },
+    ScopeResourceMutation {
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+        origin: CodeOrigin,
+        factory: ScopeFactoryId,
+        attached: bool,
+    },
 }
 
 pub(crate) struct PreparedExtensionHandler {
@@ -186,6 +194,14 @@ pub(crate) struct PreparedExtensionScopeFactory {
     local_key: LocalContributionKey,
     descriptor: super::ScopeFactoryDescriptor,
     output_type: Option<TypeId>,
+}
+
+pub(crate) struct PreparedExtensionScopeResourceMutation {
+    local_key: LocalContributionKey,
+    descriptor: ScopeResourceMutationDescriptor,
+    type_id: TypeId,
+    factory: ScopeFactoryId,
+    tracking_index: usize,
 }
 
 impl ExtensionActivationCx<'_> {
@@ -323,6 +339,125 @@ impl ExtensionActivationCx<'_> {
                 origin: self.origin,
                 factory,
             });
+        Ok(())
+    }
+
+    pub(crate) fn prepare_scope_resource_mutation_slot<T: 'static>(
+        &mut self,
+        slot: ActivationSlot<ScopeResourceMutationSlot<T>>,
+        descriptor: ScopeResourceMutationDescriptor,
+        type_id: TypeId,
+    ) -> Result<PreparedExtensionScopeResourceMutation, ExtensionActivationError> {
+        assert_eq!(slot.extension(), self.extension);
+        assert_eq!(slot.revision(), self.revision);
+        assert_eq!(slot.origin(), self.origin);
+        if type_id != TypeId::of::<T>() || descriptor.factory().resource_output().is_none() {
+            return Err(ExtensionError::ScopeResourceMutationDescriptorMismatch {
+                extension: self.extension,
+                local_key: slot.local_key(),
+            }
+            .into());
+        }
+        self.registered.reserve(1);
+        let factory = self
+            .app
+            .runtime()
+            .extensions
+            .borrow_mut()
+            .claim_scope_resource_mutation_capability(
+                self.extension,
+                self.origin,
+                slot.local_key(),
+                &descriptor,
+            )?;
+        if factory.output_type() != Some(type_id) {
+            self.app
+                .runtime()
+                .extensions
+                .borrow_mut()
+                .release_unbound_capability(self.extension, self.origin, slot.local_key());
+            return Err(ExtensionError::ScopeResourceMutationDescriptorMismatch {
+                extension: self.extension,
+                local_key: slot.local_key(),
+            }
+            .into());
+        }
+        let tracking_index = self.registered.len();
+        self.registered
+            .push(ActivatedRuntimeCapability::ScopeResourceMutation {
+                extension: self.extension,
+                local_key: slot.local_key(),
+                origin: self.origin,
+                factory,
+                attached: false,
+            });
+        Ok(PreparedExtensionScopeResourceMutation {
+            local_key: slot.local_key(),
+            descriptor,
+            type_id,
+            factory,
+            tracking_index,
+        })
+    }
+
+    pub(crate) fn start_prepared_scope_resource_mutation_slot(
+        &mut self,
+        prepared: PreparedExtensionScopeResourceMutation,
+        mutation: ManagedScopeResourceMutation,
+    ) -> Result<(), ExtensionActivationError> {
+        if mutation.type_id() != prepared.type_id {
+            return Err(ExtensionError::ScopeResourceMutationDescriptorMismatch {
+                extension: self.extension,
+                local_key: prepared.local_key,
+            }
+            .into());
+        }
+        let runtime = self.app.runtime();
+        let entry = runtime
+            .scope_factories
+            .borrow_mut()
+            .take(prepared.factory.slot())
+            .map_err(|_| ExtensionError::StaleActivation {
+                extension: self.extension,
+            })?;
+        let exact = entry.origin == prepared.factory.origin()
+            && entry.metadata.extension == self.extension
+            && entry.metadata.local_key == prepared.descriptor.factory_local_key()
+            && entry.metadata.selector == prepared.descriptor.factory().selector();
+        let mut factory = entry.value;
+        let inserted = exact
+            && factory
+                .insert_resource_mutation(prepared.local_key, mutation)
+                .is_ok();
+        let restore = runtime
+            .scope_factories
+            .borrow_mut()
+            .restore(prepared.factory.slot(), factory);
+        if !inserted || restore.is_err() {
+            if let Err(error) = restore {
+                std::mem::forget(error.into_value());
+            }
+            return Err(ExtensionError::ScopeResourceMutationDescriptorMismatch {
+                extension: self.extension,
+                local_key: prepared.local_key,
+            }
+            .into());
+        }
+        runtime
+            .extensions
+            .borrow_mut()
+            .bind_scope_resource_mutation_capability(
+                self.extension,
+                self.origin,
+                prepared.local_key,
+                prepared.factory,
+            )?;
+        let ActivatedRuntimeCapability::ScopeResourceMutation { attached, .. } =
+            &mut self.registered[prepared.tracking_index]
+        else {
+            unreachable!("the prepared scoped Resource mutation retains its cleanup slot")
+        };
+        *attached = true;
         Ok(())
     }
 
@@ -1297,6 +1432,26 @@ impl Application {
                             removed.value,
                             crate::application::OwnerReapPolicy::Deferred,
                         );
+                    }
+                    self.runtime()
+                        .extensions
+                        .borrow_mut()
+                        .release_unbound_capability(extension, origin, local_key);
+                }
+                ActivatedRuntimeCapability::ScopeResourceMutation {
+                    extension,
+                    local_key,
+                    origin,
+                    factory,
+                    attached,
+                } => {
+                    if attached {
+                        self.runtime()
+                            .extensions
+                            .borrow_mut()
+                            .release_scope_resource_mutation_capability(
+                                extension, origin, local_key, factory,
+                            );
                     }
                     self.runtime()
                         .extensions

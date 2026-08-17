@@ -63,9 +63,11 @@ accepted state-plus-command/focus outcome through typed commands plus stable `te
 conflict and handler panic remain distinct rejection and recovery dispositions. Runtime-owned Window
 Resource startup values survive clean multi-Window rejection and retry through the same lifecycle.
 Runtime-owned App Resource values likewise survive a clean Extension-batch rejection before the root
-factory runs, then commit on exact retry. Provider-defined Extension-owned scoped Resource mutation,
-per-scope migration, richer scoped context, renderer/host integration, and native/web adapters remain
-open. The
+factory runs, then commit on exact retry. The narrow synchronous provider-defined Extension-owned
+scoped Resource mutation slice is now proven through exact provider/child-generation resolution,
+value-preserving provider rejection, and panic fencing; it is not a general multi-resource or async
+operation API. Per-scope migration, richer scoped context, renderer/host integration, and native/web
+adapters remain open. The
 activation path canonicalizes receiving-control and returned requests against the exact target,
 routes pointer and accessibility focus requests through the same active focus-layer policy,
 binds runtime recovery to the actual Entity/Resource/Task/Subscription operation and admitted

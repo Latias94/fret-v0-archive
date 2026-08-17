@@ -19,9 +19,9 @@ pub(crate) use authoring::{
 pub use authoring::{
     DeclaredSlot, ExtensionBuildError, ExtensionBuilder, ExtensionBuilderReplacementPolicy,
     ExtensionFailure, ExtensionSessionCx, HandlerSlot, RejectedActivation,
-    RejectedExtensionMigratableResource, RejectedExtensionResource, ScopeResourceSlot,
-    ScopeSubscriptionSlot, ScopeTaskSlot, SubscriptionSlot, TaskSlot, handler, scoped_resource,
-    scoped_subscription, scoped_task, subscription, task,
+    RejectedExtensionMigratableResource, RejectedExtensionResource, ScopeResourceMutationSlot,
+    ScopeResourceSlot, ScopeSubscriptionSlot, ScopeTaskSlot, SubscriptionSlot, TaskSlot, handler,
+    scoped_resource, scoped_subscription, scoped_task, subscription, task,
 };
 pub(crate) use controller::ControllerBackend;
 pub use controller::{
@@ -31,13 +31,14 @@ pub use controller::{
 };
 pub(crate) use id::ExtensionContributionIdentity;
 pub use id::{ExtensionId, ExtensionPointId, LocalContributionKey};
+pub(crate) use ledger::{
+    ActiveScopeResourceMutationQuery, ExtensionChildSessionCloseClaim, ExtensionChildSessionError,
+    ExtensionLedger,
+};
 pub use ledger::{
     Cascade, ExtensionCommand, ExtensionCommit, ExtensionConflictIdentity, ExtensionError,
     ExtensionGraphFingerprint, ExtensionKeymapEntry, ExtensionMenuEntry,
     ExtensionMigrationFailurePhase, ExtensionRestartReason, RejectedExtensions,
-};
-pub(crate) use ledger::{
-    ExtensionChildSessionCloseClaim, ExtensionChildSessionError, ExtensionLedger,
 };
 pub use manifest::{
     EXTENSION_RUNTIME_CONTRACT_VERSION, ExtensionContributionDeclaration,
@@ -56,9 +57,10 @@ pub use registrar::{
 };
 pub use scope::ExtensionScopeTarget;
 pub(crate) use scope_factory::{
-    ActiveScopeFactory, ManagedScopeFactory, PendingFutureScopeOpenRecovery, ScopeFactoryCx,
-    ScopeFactoryDescriptor, ScopeFactoryEntry, ScopeFactoryId, ScopeFactoryInvocationError,
-    ScopeFactoryMetadata, ScopeFactoryRegistry, ScopeFactorySelector,
+    ActiveScopeFactory, ManagedScopeFactory, ManagedScopeResourceMutation,
+    PendingFutureScopeOpenRecovery, ScopeFactoryCx, ScopeFactoryDescriptor, ScopeFactoryEntry,
+    ScopeFactoryId, ScopeFactoryInvocationError, ScopeFactoryMetadata, ScopeFactoryRegistry,
+    ScopeFactorySelector, ScopeResourceMutationDescriptor,
 };
 pub use transaction::ExtensionTransaction;
 #[doc(hidden)]

@@ -4,8 +4,9 @@
 )]
 
 use crate::application::{
-    Application, CarrierTeardownOutcome, OwnerReapPolicy, PreparedManagedSubscription,
-    PreparedManagedTask, RegisteredManagedSubscription,
+    Application, CarrierTeardownOutcome, OwnerReapPolicy, PanicPayload,
+    PreparedManagedSubscription, PreparedManagedTask, RegisteredManagedSubscription,
+    remember_first_panic,
 };
 use crate::census::{CodeCarrierKind, CodeLease, TransferableCodeCarrier};
 use crate::code_registry::{CodeEntry, CodeRegistry, CodeSlotId, RestoreCodeError};
@@ -20,7 +21,7 @@ use crate::subscription::source::{Source, SourceActivationError};
 use crate::subscription::{Subscription, SubscriptionError};
 use crate::task::{Task, TaskError, dispose_panic_payload};
 use std::any::{Any, TypeId};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use super::ledger::{
@@ -61,6 +62,45 @@ pub(crate) enum ScopeFactoryOutputDescriptor {
 pub(crate) struct ScopeFactoryDescriptor {
     selector: ScopeFactorySelector,
     output: ScopeFactoryOutputDescriptor,
+}
+
+/// Code-free protocol for one provider-defined scoped Resource mutation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScopeResourceMutationProtocol {
+    ReplaceV1,
+}
+
+/// Exact code-free descriptor stored in the committed Extension graph.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ScopeResourceMutationDescriptor {
+    factory_local_key: LocalContributionKey,
+    factory: ScopeFactoryDescriptor,
+    protocol: ScopeResourceMutationProtocol,
+}
+
+impl ScopeResourceMutationDescriptor {
+    pub(crate) fn replace_v1(
+        factory_local_key: LocalContributionKey,
+        factory: ScopeFactoryDescriptor,
+    ) -> Self {
+        Self {
+            factory_local_key,
+            factory,
+            protocol: ScopeResourceMutationProtocol::ReplaceV1,
+        }
+    }
+
+    pub(crate) const fn factory_local_key(&self) -> LocalContributionKey {
+        self.factory_local_key
+    }
+
+    pub(crate) const fn factory(&self) -> &ScopeFactoryDescriptor {
+        &self.factory
+    }
+
+    pub(crate) const fn protocol(&self) -> ScopeResourceMutationProtocol {
+        self.protocol
+    }
 }
 
 impl ScopeFactoryDescriptor {
@@ -612,6 +652,56 @@ impl<'a> ScopeFactoryCx<'a> {
 type ScopeFactoryFn =
     dyn for<'a> FnMut(&mut ScopeFactoryCx<'a>) -> Result<(), ExtensionFailure> + 'static;
 
+type ScopeResourceMutationFn =
+    dyn FnMut(&dyn Any) -> Result<Box<dyn Any>, ExtensionFailure> + 'static;
+
+/// Type-erased provider callback retained inside its exact root-owned scope-factory carrier.
+pub(crate) struct ManagedScopeResourceMutation {
+    type_id: TypeId,
+    callback: Box<ScopeResourceMutationFn>,
+}
+
+impl ManagedScopeResourceMutation {
+    pub(crate) fn new<T, C>(mut callback: C) -> Self
+    where
+        T: 'static,
+        C: FnMut(&T) -> Result<T, ExtensionFailure> + 'static,
+    {
+        Self {
+            type_id: TypeId::of::<T>(),
+            callback: Box::new(move |current| {
+                let current = current.downcast_ref::<T>().ok_or_else(|| {
+                    ExtensionFailure::new(
+                        "scoped-resource-mutation-type-mismatch",
+                        "the scoped Resource mutation received a different Rust type",
+                    )
+                })?;
+                callback(current).map(|next| Box::new(next) as Box<dyn Any>)
+            }),
+        }
+    }
+
+    pub(crate) const fn type_id(&self) -> TypeId {
+        self.type_id
+    }
+
+    fn invoke<T: 'static>(&mut self, current: &T) -> Result<T, ExtensionFailure> {
+        if self.type_id != TypeId::of::<T>() {
+            return Err(ExtensionFailure::new(
+                "scoped-resource-mutation-type-mismatch",
+                "the scoped Resource mutation declaration is stale",
+            ));
+        }
+        let next = (self.callback)(current)?;
+        next.downcast::<T>().map(|next| *next).map_err(|_| {
+            ExtensionFailure::new(
+                "scoped-resource-mutation-type-mismatch",
+                "the scoped Resource mutation returned a different Rust type",
+            )
+        })
+    }
+}
+
 pub(crate) struct PreparedScopeFactoryResource {
     pub(crate) descriptor: OwnedResourceDescriptor,
     pub(crate) type_id: TypeId,
@@ -946,7 +1036,8 @@ pub(crate) enum ScopeFactoryInvocationOutput {
 
 /// Type-erased executable factory retained only in the counted owner registry.
 pub(crate) struct ManagedScopeFactory {
-    callback: Box<ScopeFactoryFn>,
+    callback: Option<Box<ScopeFactoryFn>>,
+    resource_mutations: BTreeMap<LocalContributionKey, ManagedScopeResourceMutation>,
 }
 
 impl ManagedScopeFactory {
@@ -955,8 +1046,48 @@ impl ManagedScopeFactory {
         F: for<'a> FnMut(&mut ScopeFactoryCx<'a>) -> Result<(), ExtensionFailure> + 'static,
     {
         Self {
-            callback: Box::new(callback),
+            callback: Some(Box::new(callback)),
+            resource_mutations: BTreeMap::new(),
         }
+    }
+
+    pub(crate) fn insert_resource_mutation(
+        &mut self,
+        local_key: LocalContributionKey,
+        mutation: ManagedScopeResourceMutation,
+    ) -> Result<(), ManagedScopeResourceMutation> {
+        if self.resource_mutations.contains_key(&local_key) {
+            return Err(mutation);
+        }
+        self.resource_mutations.insert(local_key, mutation);
+        Ok(())
+    }
+
+    pub(crate) fn remove_resource_mutation(
+        &mut self,
+        local_key: LocalContributionKey,
+    ) -> Option<ManagedScopeResourceMutation> {
+        self.resource_mutations.remove(&local_key)
+    }
+
+    pub(crate) fn has_resource_mutation(&self, local_key: LocalContributionKey) -> bool {
+        self.resource_mutations.contains_key(&local_key)
+    }
+
+    pub(crate) fn invoke_resource_mutation<T: 'static>(
+        &mut self,
+        local_key: LocalContributionKey,
+        current: &T,
+    ) -> Result<T, ExtensionFailure> {
+        self.resource_mutations
+            .get_mut(&local_key)
+            .ok_or_else(|| {
+                ExtensionFailure::new(
+                    "scoped-resource-mutation-unavailable",
+                    "the scoped Resource mutation is not registered in this provider generation",
+                )
+            })?
+            .invoke(current)
     }
 
     fn invoke(
@@ -964,9 +1095,39 @@ impl ManagedScopeFactory {
         app: &mut Application,
         invocation: &OpeningScopeFactoryInvocation,
     ) -> Result<ScopeFactoryInvocationOutput, ExtensionFailure> {
+        let callback = self
+            .callback
+            .as_mut()
+            .expect("a managed scope factory retains its callback while live");
         let mut cx = ScopeFactoryCx::new(app, invocation);
-        (self.callback)(&mut cx)?;
+        callback(&mut cx)?;
         cx.finish()
+    }
+}
+
+impl Drop for ManagedScopeFactory {
+    fn drop(&mut self) {
+        // One counted factory carrier may retain several independent author callbacks. Drop each
+        // value under its own catch boundary so a secondary callback destructor cannot turn a
+        // supervised first fault into a process-aborting double panic.
+        let mut first_panic: Option<PanicPayload> = None;
+        if let Some(callback) = self.callback.take()
+            && let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(callback)))
+        {
+            remember_first_panic(&mut first_panic, Some(panic));
+        }
+        for (_, mutation) in std::mem::take(&mut self.resource_mutations) {
+            if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(mutation))) {
+                remember_first_panic(&mut first_panic, Some(panic));
+            }
+        }
+        if let Some(panic) = first_panic {
+            if std::thread::panicking() {
+                std::mem::forget(panic);
+            } else {
+                resume_unwind(panic);
+            }
+        }
     }
 }
 

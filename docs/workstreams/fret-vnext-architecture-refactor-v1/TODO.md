@@ -230,12 +230,17 @@ The focused facade now exposes the first typed per-scope product through
 the callback and captured value stay in the counted factory carrier. Current and future instances
 install the Resource under the exact child origin, and future instances remain unannounced until
 the scope publication commits. Announcement then emits the Resource change and invalidates exact
-missing/observed dependencies. Resource mutation preserves the caller's execution origin
-independently of the provider child, so unrelated or sibling Extension code cannot place its
-closure/drop glue into that provider carrier. Transaction preflight compares ordinary and scoped
+missing/observed dependencies. A provider-defined synchronous `ResourceMutation<T>` now preserves
+the caller's execution origin independently of the provider child, resolves the current exact
+child generation at the call boundary, and rejects unrelated or sibling Extension code before its
+closure/drop glue can enter the provider carrier. Successful replacement publishes one revision
+and one coalesced invalidation; provider rejection restores the original value and revision, while
+panic enters the exact provider recovery path. Transaction preflight compares ordinary and scoped
 declarations even when no matching scope exists, and replacement requires one stable
 descriptor/type/selector/target contract before destructive close. Replacement, uninstall, scope
-close, and FinalExit retire the exact child values and factory carriers.
+close, and FinalExit retire the exact child values and factory carriers. Async/multi-resource
+operations, arbitrary typed payloads/results, and per-scope migration remain intentionally out of
+this narrow slice.
 
 The next focused per-scope slice exposes exact child Tasks through
 `ExtensionBuilder::{each_workspace_task, each_window_task}`, move-only `ScopeTaskSlot`, and
@@ -269,10 +274,10 @@ mutation; failure preserves the builder and previously declared slots. Canonical
 and target/mode/requirement all feed the existing graph fingerprint and atomic transaction
 validation, while raw manifests and dependency descriptors remain outside the facade.
 
-This is still not a complete third-party product path: per-scope Resource migration,
-provider-defined Extension-owned scoped Resource mutation, any narrower scoped context justified by
-the remaining products, and native/web startup adapters remain open. Lifecycle-owned controller
-acquisition and the first public TestApp path are landed.
+This is still not a complete third-party product path: per-scope Resource migration, any narrower
+scoped context justified by the remaining products, and native/web startup adapters remain open.
+Lifecycle-owned controller acquisition, the first public TestApp path, and the narrow synchronous
+provider-defined scoped Resource mutation slice are landed.
 
 View and View-nested Component authoring now observe typed ExtensionPoints through the exact
 placement scope. Resolution is Window -> attached Workspace -> App; known-empty visibility is a
@@ -387,8 +392,7 @@ separate from the code-free retained product. Reversible authoring rejection res
 invalidation for retry; a failing rebuild that already changed its head or panicked becomes
 recovery-required. The dynamic child proof now observes visible `test_id` order across create,
 insert, reorder, and delete, while a second regression proves the same rejected frame succeeds on
-retry. This is still not U15a completion. Provider-defined Extension-owned scoped Resource
-mutation, Dialog, the standalone public corpus,
+retry. This is still not U15a completion. Dialog, the standalone public corpus,
 defaults/diagnostics, vNext-only facade deletion, native/web adapters, Extension-owned startup roots,
 per-scope Resource migration, renderer release acknowledgement, and target scheduler integration
 remain open.

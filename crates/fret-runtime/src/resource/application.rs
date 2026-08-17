@@ -1,5 +1,6 @@
+use std::any::TypeId;
 use std::collections::HashSet;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::Rc;
 
 use crate::application::{
@@ -8,7 +9,10 @@ use crate::application::{
 };
 use crate::census::{CodeCarrierKind, CodeLease};
 use crate::entity::EntityId;
-use crate::extension::{ExtensionChildSessionError, ExtensionScopeTarget};
+use crate::extension::{
+    ActiveScopeResourceMutationQuery, ExtensionChildSessionError, ExtensionError,
+    ExtensionRestartReason, ExtensionScopeTarget,
+};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind, OwnerState};
 use crate::task::dispose_panic_payload;
 use crate::window_publication::{
@@ -16,9 +20,10 @@ use crate::window_publication::{
 };
 
 use super::{
-    PreparedScopeCommit, PreparedScopeOpen, RejectedPreparedScopeOpen, RejectedResource, Resource,
-    ResourceChange, ResourceCodecError, ResourceDependency, ResourceDependencyError, ResourceError,
-    ResourceMigrationRegistry, ResourceObservation, ResourceObservationState,
+    OwnedResourceDescriptor, PreparedScopeCommit, PreparedScopeOpen, RejectedPreparedScopeOpen,
+    RejectedResource, Resource, ResourceChange, ResourceCodecError, ResourceDependency,
+    ResourceDependencyError, ResourceError, ResourceMigrationRegistry, ResourceMutation,
+    ResourceMutationError, ResourceObservation, ResourceObservationState,
     ResourceProviderAuthority, ResourceRestoreDisposition, ResourceRestoreError, ResourceRetention,
     ResourceSchemaSnapshot, ResourceSlot, ResourceSlotId, ResourceSnapshot, ResourceSnapshotError,
     RestoreResourceError, ScopeClosePlan, ScopeError, ScopeId, ScopeKey, ScopeKind, TakenResource,
@@ -1035,6 +1040,219 @@ impl Application {
         }
     }
 
+    pub(crate) fn try_update_resource_from_origin<T: 'static, R>(
+        &mut self,
+        execution_origin: CodeOrigin,
+        scope: ScopeId,
+        resource: Resource<T>,
+        update: impl FnOnce(
+            &mut T,
+            &mut crate::resource::ResourceUpdateCx<'_>,
+        ) -> Result<R, crate::extension::ExtensionFailure>,
+    ) -> Result<R, ResourceMutationError> {
+        self.require_user_dispatch_open()
+            .map_err(ResourceError::from)?;
+        let slot = self
+            .resolve_resource_slot(scope, resource)?
+            .ok_or(ResourceError::Missing {
+                resource: resource.id(),
+                scope,
+            })?;
+        let (mut taken, active) =
+            self.take_resource_for_access(slot, resource, execution_origin, "Resource mutation")?;
+        let provider_origin = taken.origin;
+        let runtime = Rc::clone(self.runtime());
+        let reap_deferral = runtime.defer_owner_reaping();
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let mut cx = crate::resource::ResourceUpdateCx::new(self, execution_origin);
+            update(taken.value.as_mut(), &mut cx)
+        }));
+        match result {
+            Ok(Ok(value)) => {
+                let provider_status =
+                    self.validate_resource_provider_origin(provider_origin, resource);
+                let execution_status = self
+                    .validate_origin(execution_origin)
+                    .map_err(ResourceError::from);
+                let disposition = if provider_status.is_ok() && execution_status.is_ok() {
+                    ResourceRestoreDisposition::Changed
+                } else {
+                    ResourceRestoreDisposition::Poisoned
+                };
+                finish_resource_access(&runtime, taken, disposition, active, reap_deferral, None)?;
+                provider_status?;
+                execution_status?;
+                runtime.invalidate_resource_dependencies_for_slots([slot]);
+                Ok(value)
+            }
+            Ok(Err(failure)) => {
+                let provider_status =
+                    self.validate_resource_provider_origin(provider_origin, resource);
+                let execution_status = self
+                    .validate_origin(execution_origin)
+                    .map_err(ResourceError::from);
+                let disposition = if provider_status.is_ok() && execution_status.is_ok() {
+                    ResourceRestoreDisposition::Unchanged
+                } else {
+                    ResourceRestoreDisposition::Poisoned
+                };
+                finish_resource_access(&runtime, taken, disposition, active, reap_deferral, None)?;
+                provider_status?;
+                execution_status?;
+                Err(ResourceMutationError::Provider(failure))
+            }
+            Err(panic) => {
+                runtime.poison_owner(execution_origin.owner());
+                if provider_origin.owner() != execution_origin.owner() {
+                    runtime.poison_owner(provider_origin.owner());
+                }
+                let _ = finish_resource_access(
+                    &runtime,
+                    taken,
+                    ResourceRestoreDisposition::Poisoned,
+                    active,
+                    reap_deferral,
+                    Some(panic),
+                );
+                unreachable!("a captured provider-defined Resource mutation panic must resume")
+            }
+        }
+    }
+
+    pub(crate) fn invoke_scope_resource_mutation<T: 'static>(
+        &mut self,
+        execution_origin: CodeOrigin,
+        scope: ScopeId,
+        mutation: ResourceMutation<T>,
+    ) -> Result<(), ResourceMutationError> {
+        self.require_user_dispatch_open()
+            .map_err(ResourceError::from)?;
+        let resource = mutation.resource();
+        resource.validate()?;
+        let ResourceProviderAuthority::Extension(extension) = resource.provider_authority() else {
+            return Err(ResourceMutationError::InvalidProvider {
+                resource: resource.id(),
+            });
+        };
+        let slot = self
+            .resolve_resource_slot(scope, resource)?
+            .ok_or(ResourceError::Missing {
+                resource: resource.id(),
+                scope,
+            })?;
+        let (slot_scope, slot_origin) = {
+            let resources = self.runtime().resources.borrow();
+            (resources.scope(slot)?, resources.origin(slot)?)
+        };
+        self.validate_resource_provider_origin(slot_origin, resource)?;
+        self.validate_scoped_resource_mutation_caller_origin(
+            slot_origin,
+            execution_origin,
+            slot_scope,
+            resource,
+        )?;
+        let descriptor = OwnedResourceDescriptor::from_resource(resource);
+        let factory = self
+            .runtime()
+            .extensions
+            .borrow()
+            .resolve_active_scope_resource_mutation(ActiveScopeResourceMutationQuery {
+                extension,
+                local_key: mutation.local_key(),
+                factory_local_key: mutation.factory_local_key(),
+                resource: descriptor,
+                scope: slot_scope,
+                origin: slot_origin,
+                type_id: TypeId::of::<T>(),
+            })
+            .map_err(|error| match error {
+                ExtensionError::ScopeResourceMutationDescriptorMismatch { .. } => {
+                    ResourceMutationError::DescriptorMismatch {
+                        local_key: mutation.local_key(),
+                    }
+                }
+                _ => ResourceMutationError::Unavailable {
+                    extension,
+                    local_key: mutation.local_key(),
+                },
+            })?;
+        let scope_kind = self.scope_kind(slot_scope).map_err(ResourceError::from)?;
+        let runtime = Rc::clone(self.runtime());
+        let entry = runtime
+            .scope_factories
+            .borrow_mut()
+            .take(factory.slot())
+            .map_err(|error| match error {
+                crate::code_registry::TakeCodeError::Busy => ResourceMutationError::Busy {
+                    local_key: mutation.local_key(),
+                },
+                crate::code_registry::TakeCodeError::Stale => ResourceMutationError::Unavailable {
+                    extension,
+                    local_key: mutation.local_key(),
+                },
+            })?;
+        let exact = entry.origin == factory.origin()
+            && entry.metadata.extension == extension
+            && entry.metadata.local_key == mutation.factory_local_key()
+            && entry.metadata.selector.scope_kind() == scope_kind
+            && entry.value.has_resource_mutation(mutation.local_key());
+        let mut factory_value = entry.value;
+        if !exact {
+            let restore = runtime
+                .scope_factories
+                .borrow_mut()
+                .restore(factory.slot(), factory_value);
+            if let Err(error) = restore {
+                std::mem::forget(error.into_value());
+            }
+            return Err(ResourceMutationError::DescriptorMismatch {
+                local_key: mutation.local_key(),
+            });
+        }
+        let _first_fault = self.begin_unwind_first_fault_reservation(
+            crate::restart::RuntimeRestartReason::Extension(
+                ExtensionRestartReason::ScopeResourceMutationPanicked {
+                    extension,
+                    local_key: mutation.local_key(),
+                    scope: slot_scope,
+                },
+            ),
+        );
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            self.try_update_resource_from_origin(factory.origin(), scope, resource, |current, _| {
+                let next = factory_value.invoke_resource_mutation(mutation.local_key(), current)?;
+                *current = next;
+                Ok(())
+            })
+        }));
+        let restore = runtime
+            .scope_factories
+            .borrow_mut()
+            .restore(factory.slot(), factory_value);
+        if let Err(error) = restore {
+            std::mem::forget(error.into_value());
+            let reason =
+                runtime.request_restart_no_unwind(crate::restart::RuntimeRestartReason::Extension(
+                    ExtensionRestartReason::ScopeResourceMutationFailed {
+                        extension,
+                        local_key: mutation.local_key(),
+                        scope: slot_scope,
+                    },
+                ));
+            if let Err(panic) = result {
+                resume_unwind(panic);
+            }
+            return Err(ResourceError::Runtime(
+                crate::restart::RuntimeEntryError::RestartPending { reason },
+            )
+            .into());
+        }
+        match result {
+            Ok(result) => result,
+            Err(panic) => resume_unwind(panic),
+        }
+    }
+
     pub fn observe_resource<T: 'static>(
         &self,
         scope: ScopeId,
@@ -1603,6 +1821,42 @@ impl Application {
         };
         resource.validate_provider_authority(execution_authority)?;
         if lifetime_domain != Some(provider_domain) {
+            return Err(ResourceError::MutationExecutionOriginMismatch {
+                resource: resource.id(),
+                provider: provider_origin.owner(),
+                execution: execution_origin.owner(),
+            });
+        }
+        Ok(())
+    }
+
+    fn validate_scoped_resource_mutation_caller_origin<T: 'static>(
+        &self,
+        provider_origin: CodeOrigin,
+        execution_origin: CodeOrigin,
+        target_scope: ScopeId,
+        resource: Resource<T>,
+    ) -> Result<(), ResourceError> {
+        self.validate_origin(execution_origin)?;
+        let runtime = self.runtime();
+        let provider_domain = runtime.lifetime_domain(provider_origin.owner())?;
+        let comparable = runtime.most_restrictive_comparable_lifetime_domain(
+            provider_origin.owner(),
+            execution_origin.owner(),
+        )?;
+        if comparable != Some(provider_domain) {
+            return Err(ResourceError::MutationExecutionOriginMismatch {
+                resource: resource.id(),
+                provider: provider_origin.owner(),
+                execution: execution_origin.owner(),
+            });
+        }
+        if runtime
+            .extensions
+            .borrow()
+            .child_session_scope_for_owner(execution_origin.owner())
+            .is_some_and(|caller_scope| caller_scope != target_scope)
+        {
             return Err(ResourceError::MutationExecutionOriginMismatch {
                 resource: resource.id(),
                 provider: provider_origin.owner(),

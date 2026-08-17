@@ -1359,8 +1359,10 @@ mod tests {
         TestWindowCloseOutcome,
     };
     use crate::application::{WindowKey, new};
-    use crate::extension::{ExtensionId, LocalContributionKey, Version, subscription, task};
-    use crate::resource::{ResourceId, ResourceScopes};
+    use crate::extension::{
+        ExtensionId, LocalContributionKey, Version, scoped_resource, subscription, task,
+    };
+    use crate::resource::{Mutation, ResourceId, ResourceScopes};
     use crate::sources::{SourceSubmitErrorKind, byte_channel};
     use crate::{Extension, IntoElement, Resource, View, ViewCx};
 
@@ -1373,6 +1375,23 @@ mod tests {
         ResourceId::from_u128(0x5445_5354_0000_0000_0000_0000_0000_0023),
         "test-app-shared-counter",
         ResourceScopes::APP,
+    );
+    const MUTATION_EXTENSION: ExtensionId =
+        ExtensionId::from_u128(0x5445_5354_0000_0000_0000_0000_0000_0024);
+    const MUTATION_FACTORY: LocalContributionKey =
+        LocalContributionKey::from_u128(0x5445_5354_0000_0000_0000_0000_0000_0025);
+    const MUTATION_OPERATION: LocalContributionKey =
+        LocalContributionKey::from_u128(0x5445_5354_0000_0000_0000_0000_0000_0026);
+    const EXTENSION_WINDOW_COUNTER: Resource<u64> = Resource::transient(
+        ResourceId::from_u128(0x5445_5354_0000_0000_0000_0000_0000_0027),
+        "test-app-extension-window-counter",
+        ResourceScopes::WINDOW,
+    )
+    .provided_by_extension(MUTATION_EXTENSION);
+    const EXTENSION_WINDOW_INCREMENT: Mutation<u64> = Mutation::new(
+        MUTATION_OPERATION,
+        MUTATION_FACTORY,
+        EXTENSION_WINDOW_COUNTER,
     );
 
     struct CountingView {
@@ -1564,6 +1583,35 @@ mod tests {
         test_id_prefix: &'static str,
         renders: Rc<RefCell<Vec<u64>>>,
         presses: Rc<RefCell<Vec<u64>>>,
+    }
+
+    struct ProviderMutationView {
+        resource: Resource<u64>,
+        mutation: Mutation<u64>,
+        test_id_prefix: &'static str,
+        renders: Rc<RefCell<Vec<u64>>>,
+        presses: Rc<RefCell<Vec<u64>>>,
+    }
+
+    impl View for ProviderMutationView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            let current = cx.read_resource(self.resource, |value| *value)?;
+            self.renders.borrow_mut().push(current);
+            let mut props = test_pressable_props();
+            props.a11y.test_id = Some(Arc::from(format!("{}.{current}", self.test_id_prefix)));
+            Ok(pressable(props)
+                .on_activate(cx.listener(|view, reason, cx| {
+                    assert_eq!(reason, ActivateReason::Pointer);
+                    cx.mutate_resource(view.mutation)
+                        .map_err(fret_ui::ActionFailure::from_resource_mutation_error)?;
+                    let updated = cx
+                        .read_resource(view.resource, |value| *value)
+                        .map_err(fret_ui::ActionFailure::from_resource_error)?;
+                    view.presses.borrow_mut().push(updated);
+                    Ok(ActivateOutcome::none())
+                }))
+                .child(TextProps::new(format!("counter {current}"))))
+        }
     }
 
     impl View for RuntimeResourceView {
@@ -1971,6 +2019,101 @@ mod tests {
             app.published_test_ids(secondary),
             [Arc::from("test.workspace.window-counter.11")]
         );
+
+        assert_clean_exit(app.begin_final_exit());
+    }
+
+    #[test]
+    fn real_press_invokes_the_provider_defined_operation_for_the_exact_window() {
+        let callback_count = Rc::new(Cell::new(0usize));
+        let callback_count_for_extension = Rc::clone(&callback_count);
+        let mut builder = Extension::builder(
+            MUTATION_EXTENSION,
+            "test-app-provider-defined-resource-operation",
+            Version::new(1, 0, 0),
+        )
+        .expect("the provider Extension identity is valid");
+        builder
+            .each_window_resource(MUTATION_FACTORY, EXTENSION_WINDOW_COUNTER)
+            .expect("the provider declares one exact Window Resource factory")
+            .bind(scoped_resource::provide(|| Ok(10)))
+            .expect("the Window Resource recipe belongs to its declaration");
+        builder
+            .resource_mutation(EXTENSION_WINDOW_INCREMENT)
+            .expect("the operation names the exact provider Resource factory")
+            .bind(scoped_resource::replace(move |value: &u64| {
+                callback_count_for_extension
+                    .set(callback_count_for_extension.get().saturating_add(1));
+                Ok(value.saturating_add(1))
+            }))
+            .expect("the provider operation recipe belongs to its declaration");
+        let extension = builder
+            .finish()
+            .expect("every provider declaration has one activation recipe");
+
+        let main_renders = Rc::new(RefCell::new(Vec::new()));
+        let main_presses = Rc::new(RefCell::new(Vec::new()));
+        let secondary_renders = Rc::new(RefCell::new(Vec::new()));
+        let secondary_presses = Rc::new(RefCell::new(Vec::new()));
+        let spec = new({
+            let main_renders = Rc::clone(&main_renders);
+            let main_presses = Rc::clone(&main_presses);
+            let secondary_renders = Rc::clone(&secondary_renders);
+            let secondary_presses = Rc::clone(&secondary_presses);
+            move |cx| {
+                (
+                    cx.window(
+                        WindowKey::new("main"),
+                        ProviderMutationView {
+                            resource: EXTENSION_WINDOW_COUNTER,
+                            mutation: EXTENSION_WINDOW_INCREMENT,
+                            test_id_prefix: "test.workspace.provider-counter",
+                            renders: main_renders,
+                            presses: main_presses,
+                        },
+                    ),
+                    cx.window(
+                        WindowKey::new("secondary"),
+                        ProviderMutationView {
+                            resource: EXTENSION_WINDOW_COUNTER,
+                            mutation: EXTENSION_WINDOW_INCREMENT,
+                            test_id_prefix: "test.workspace.provider-counter",
+                            renders: secondary_renders,
+                            presses: secondary_presses,
+                        },
+                    ),
+                )
+            }
+        })
+        .extension(extension);
+        let mut app = TestApp::start(spec)
+            .unwrap_or_else(|failure| panic!("provider operation startup failed: {failure:?}"));
+        let main = app
+            .window(WindowKey::new("main"))
+            .expect("the provider operation main Window is lifecycle-owned");
+        let secondary = app
+            .window(WindowKey::new("secondary"))
+            .expect("the provider operation secondary Window is lifecycle-owned");
+
+        assert_eq!(&*main_renders.borrow(), &[10]);
+        assert_eq!(&*secondary_renders.borrow(), &[10]);
+        assert_eq!(app.press_at(main, 24.0, 24.0), TestPressOutcome::Pressed);
+        assert_eq!(callback_count.get(), 1);
+        assert_eq!(&*main_presses.borrow(), &[11]);
+        assert!(secondary_presses.borrow().is_empty());
+        assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 1 });
+        assert_eq!(&*main_renders.borrow(), &[10, 11]);
+        assert_eq!(&*secondary_renders.borrow(), &[10]);
+
+        assert_eq!(
+            app.press_at(secondary, 24.0, 24.0),
+            TestPressOutcome::Pressed
+        );
+        assert_eq!(callback_count.get(), 2);
+        assert_eq!(&*secondary_presses.borrow(), &[11]);
+        assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 1 });
+        assert_eq!(&*main_renders.borrow(), &[10, 11]);
+        assert_eq!(&*secondary_renders.borrow(), &[10, 11]);
 
         assert_clean_exit(app.begin_final_exit());
     }

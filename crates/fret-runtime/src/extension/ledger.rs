@@ -48,6 +48,16 @@ pub(crate) struct ResourceContributionRecord {
     pub(crate) migration: Option<OwnedResourceMigrationCodecDescriptor>,
 }
 
+pub(crate) struct ActiveScopeResourceMutationQuery {
+    pub(crate) extension: ExtensionId,
+    pub(crate) local_key: LocalContributionKey,
+    pub(crate) factory_local_key: LocalContributionKey,
+    pub(crate) resource: OwnedResourceDescriptor,
+    pub(crate) scope: ScopeId,
+    pub(crate) origin: CodeOrigin,
+    pub(crate) type_id: std::any::TypeId,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ExtensionRecord {
     pub(crate) manifest: ExtensionManifest,
@@ -708,6 +718,7 @@ enum CapabilityBinding {
     Task(TaskId),
     Subscription(SubscriptionId),
     ScopeFactory(ScopeFactoryId),
+    ScopeResourceMutation(ScopeFactoryId),
 }
 
 impl CapabilityBinding {
@@ -717,7 +728,9 @@ impl CapabilityBinding {
             Self::Handler(_) => super::ExtensionContributionKind::Handler,
             Self::Task(_) => super::ExtensionContributionKind::Task,
             Self::Subscription(_) => super::ExtensionContributionKind::Subscription,
-            Self::ScopeFactory(_) => super::ExtensionContributionKind::Registry,
+            Self::ScopeFactory(_) | Self::ScopeResourceMutation(_) => {
+                super::ExtensionContributionKind::Registry
+            }
         }
     }
 }
@@ -1698,6 +1711,10 @@ impl ExtensionLedger {
             .collect()
     }
 
+    pub(crate) fn child_session_scope_for_owner(&self, owner: OwnerId) -> Option<ScopeId> {
+        self.child_session_by_owner.get(&owner).map(|key| key.scope)
+    }
+
     fn claim_child_sessions_in_order(
         &mut self,
         keys: &[ExtensionChildSessionKey],
@@ -1948,6 +1965,7 @@ impl ExtensionLedger {
                         | Some(CapabilityBinding::Task(_))
                         | Some(CapabilityBinding::Subscription(_))
                         | Some(CapabilityBinding::ScopeFactory(_))
+                        | Some(CapabilityBinding::ScopeResourceMutation(_))
                 )
             })
             .collect::<Vec<_>>();
@@ -2120,6 +2138,69 @@ impl ExtensionLedger {
             local_key,
             super::ExtensionContributionKind::Registry,
         )
+    }
+
+    pub(crate) fn claim_scope_resource_mutation_capability(
+        &mut self,
+        extension: ExtensionId,
+        origin: CodeOrigin,
+        local_key: LocalContributionKey,
+        descriptor: &super::ScopeResourceMutationDescriptor,
+    ) -> Result<ScopeFactoryId, ExtensionError> {
+        self.begin_activation(extension, origin, Instant::now())?;
+        let record = self
+            .live
+            .snapshot
+            .extensions
+            .get(&extension)
+            .ok_or(ExtensionError::MissingExtension { extension })?;
+        let declared = record
+            .capabilities
+            .iter()
+            .find(|capability| capability.local_key() == local_key)
+            .and_then(CapabilityContribution::scope_resource_mutation_descriptor);
+        if declared != Some(descriptor) {
+            return Err(ExtensionError::ScopeResourceMutationDescriptorMismatch {
+                extension,
+                local_key,
+            });
+        }
+        let factory_local_key = descriptor.factory_local_key();
+        let factory_declared = record
+            .capabilities
+            .iter()
+            .find(|capability| capability.local_key() == factory_local_key)
+            .and_then(CapabilityContribution::scope_factory_descriptor);
+        if factory_declared != Some(descriptor.factory()) {
+            return Err(ExtensionError::ScopeResourceMutationDescriptorMismatch {
+                extension,
+                local_key,
+            });
+        }
+        let factory = self
+            .live
+            .activated_capabilities
+            .get(&extension)
+            .filter(|activated| activated.owner == origin.owner())
+            .and_then(|activated| activated.bindings.get(&factory_local_key))
+            .and_then(|binding| match binding {
+                CapabilityBinding::ScopeFactory(factory) => Some(*factory),
+                _ => None,
+            })
+            .ok_or_else(|| ExtensionError::RequiredActivationIncomplete {
+                extension,
+                pending: vec![factory_local_key],
+            })?;
+        if factory.origin() != origin {
+            return Err(ExtensionError::StaleActivation { extension });
+        }
+        self.reserve_capability(
+            extension,
+            origin,
+            local_key,
+            super::ExtensionContributionKind::Registry,
+        )?;
+        Ok(factory)
     }
 
     fn reserve_capability(
@@ -2371,6 +2452,131 @@ impl ExtensionLedger {
         Ok(())
     }
 
+    pub(crate) fn resolve_active_scope_resource_mutation(
+        &self,
+        query: ActiveScopeResourceMutationQuery,
+    ) -> Result<ScopeFactoryId, ExtensionError> {
+        let ActiveScopeResourceMutationQuery {
+            extension,
+            local_key,
+            factory_local_key,
+            resource,
+            scope,
+            origin,
+            type_id,
+        } = query;
+        if !self.child_session_indexes_are_consistent() {
+            return Err(ExtensionError::ScopeResourceMutationDescriptorMismatch {
+                extension,
+                local_key,
+            });
+        }
+        let record = self
+            .live
+            .snapshot
+            .extensions
+            .get(&extension)
+            .ok_or(ExtensionError::MissingExtension { extension })?;
+        let descriptor = record
+            .capabilities
+            .iter()
+            .find(|capability| capability.local_key() == local_key)
+            .and_then(CapabilityContribution::scope_resource_mutation_descriptor)
+            .ok_or(ExtensionError::ScopeResourceMutationUnavailable {
+                extension,
+                local_key,
+            })?;
+        if descriptor.factory_local_key() != factory_local_key
+            || descriptor.factory().resource_output() != Some(&resource)
+        {
+            return Err(ExtensionError::ScopeResourceMutationDescriptorMismatch {
+                extension,
+                local_key,
+            });
+        }
+        let declared_factory = record
+            .capabilities
+            .iter()
+            .find(|capability| capability.local_key() == factory_local_key)
+            .and_then(CapabilityContribution::scope_factory_descriptor);
+        if declared_factory != Some(descriptor.factory()) {
+            return Err(ExtensionError::ScopeResourceMutationDescriptorMismatch {
+                extension,
+                local_key,
+            });
+        }
+        let root = self.sessions.get(&extension).ok_or(
+            ExtensionError::ScopeResourceMutationUnavailable {
+                extension,
+                local_key,
+            },
+        )?;
+        let activated = self.live.activated_capabilities.get(&extension).ok_or(
+            ExtensionError::ScopeResourceMutationUnavailable {
+                extension,
+                local_key,
+            },
+        )?;
+        let factory = activated
+            .bindings
+            .get(&factory_local_key)
+            .and_then(|binding| match binding {
+                CapabilityBinding::ScopeFactory(factory) => Some(*factory),
+                _ => None,
+            })
+            .ok_or(ExtensionError::ScopeResourceMutationUnavailable {
+                extension,
+                local_key,
+            })?;
+        let operation_factory = activated
+            .bindings
+            .get(&local_key)
+            .and_then(|binding| match binding {
+                CapabilityBinding::ScopeResourceMutation(factory) => Some(*factory),
+                _ => None,
+            })
+            .ok_or(ExtensionError::ScopeResourceMutationUnavailable {
+                extension,
+                local_key,
+            })?;
+        let key = ExtensionChildSessionKey::new(extension, factory_local_key, scope);
+        let child = self.child_sessions.get(&key).ok_or(
+            ExtensionError::ScopeResourceMutationUnavailable {
+                extension,
+                local_key,
+            },
+        )?;
+        let identity = ExtensionContributionIdentity::new(extension, factory_local_key);
+        if root.state != ExtensionSessionState::Active
+            || activated.owner != root.origin.owner()
+            || factory != operation_factory
+            || factory.origin() != root.origin
+            || factory.output_type() != Some(type_id)
+            || child.state != ExtensionChildSessionState::Active
+            || child.root_origin != root.origin
+            || child.origin != origin
+            || self.live.owners.get(&extension).copied().flatten() != Some(root.origin.owner())
+            || self
+                .root_extension_by_owner
+                .get(&root.origin.owner())
+                .copied()
+                != Some(extension)
+            || self.child_session_by_owner.get(&origin.owner()).copied() != Some(key)
+            || self
+                .child_sessions_by_scope
+                .get(&scope)
+                .and_then(|children| children.get(&identity))
+                .copied()
+                != Some(origin.owner())
+        {
+            return Err(ExtensionError::ScopeResourceMutationUnavailable {
+                extension,
+                local_key,
+            });
+        }
+        Ok(factory)
+    }
+
     pub(crate) fn bind_subscription_capability(
         &mut self,
         extension: ExtensionId,
@@ -2414,6 +2620,24 @@ impl ExtensionLedger {
             origin,
             local_key,
             CapabilityBinding::ScopeFactory(factory),
+        )
+    }
+
+    pub(crate) fn bind_scope_resource_mutation_capability(
+        &mut self,
+        extension: ExtensionId,
+        origin: CodeOrigin,
+        local_key: LocalContributionKey,
+        factory: ScopeFactoryId,
+    ) -> Result<(), ExtensionError> {
+        if factory.origin() != origin {
+            return Err(ExtensionError::StaleActivation { extension });
+        }
+        self.bind_runtime_capability(
+            extension,
+            origin,
+            local_key,
+            CapabilityBinding::ScopeResourceMutation(factory),
         )
     }
 
@@ -2503,6 +2727,32 @@ impl ExtensionLedger {
 
     pub(crate) fn release_scope_factory_capability(&mut self, factory: ScopeFactoryId) {
         self.release_capability(|binding| binding == CapabilityBinding::ScopeFactory(factory));
+    }
+
+    pub(crate) fn release_scope_resource_mutation_capability(
+        &mut self,
+        extension: ExtensionId,
+        origin: CodeOrigin,
+        local_key: LocalContributionKey,
+        factory: ScopeFactoryId,
+    ) {
+        let remove_extension = self
+            .live
+            .activated_capabilities
+            .get_mut(&extension)
+            .is_some_and(|activated| {
+                if activated.owner != origin.owner()
+                    || activated.bindings.get(&local_key).copied()
+                        != Some(CapabilityBinding::ScopeResourceMutation(factory))
+                {
+                    return false;
+                }
+                activated.bindings.remove(&local_key);
+                activated.bindings.is_empty()
+            });
+        if remove_extension {
+            self.live.activated_capabilities.remove(&extension);
+        }
     }
 
     pub(crate) fn active_scope_factories(
@@ -3902,6 +4152,16 @@ pub enum ExtensionRestartReason {
         local_key: LocalContributionKey,
         scope: ScopeId,
     },
+    ScopeResourceMutationPanicked {
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+        scope: ScopeId,
+    },
+    ScopeResourceMutationFailed {
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+        scope: ScopeId,
+    },
     ScopeFactoryCohortUnavailable {
         scope: ScopeId,
     },
@@ -4096,6 +4356,16 @@ pub enum ExtensionError {
     },
     #[error("Extension {extension} scope factory {local_key} activation descriptor is stale")]
     ScopeFactoryDescriptorMismatch {
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+    },
+    #[error("Extension {extension} scoped Resource mutation {local_key} descriptor is stale")]
+    ScopeResourceMutationDescriptorMismatch {
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+    },
+    #[error("Extension {extension} scoped Resource mutation {local_key} is unavailable")]
+    ScopeResourceMutationUnavailable {
         extension: ExtensionId,
         local_key: LocalContributionKey,
     },

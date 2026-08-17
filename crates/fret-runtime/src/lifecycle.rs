@@ -3893,6 +3893,8 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             ExtensionError::CapabilityNotDeclared { .. }
             | ExtensionError::HandlerCategoryMismatch { .. }
             | ExtensionError::ScopeFactoryDescriptorMismatch { .. }
+            | ExtensionError::ScopeResourceMutationDescriptorMismatch { .. }
+            | ExtensionError::ScopeResourceMutationUnavailable { .. }
             | ExtensionError::ScopeFactoryResourceConflict { .. }
             | ExtensionError::RequiredActivationIncomplete { .. }
             | ExtensionError::Resource(_)
