@@ -21,7 +21,7 @@ scenario and Verification Contract gate in the plan has an observed result in
 - [x] **U7 - Remove UiHost propagation and merge UI integration**
 - [x] **U8 - Land the sole View/RenderOnce/IntoElement path**
 - [x] **U9a - Close the mandatory retained-code and Window-publication safety floor**
-- [ ] **U8a - Close public authoring contracts before facade freeze**
+- [x] **U8a - Close public authoring contracts before facade freeze**
 - [ ] **U9c - Land placement-owned virtual windowing and close retained scan debt**
 - [ ] **U10a - Establish mode-neutral runtime recovery coordination**
 - [ ] **U12 - Establish the backend-neutral render contract**
@@ -29,7 +29,7 @@ scenario and Verification Contract gate in the plan has an observed result in
 - [ ] **U11a - Establish supervised native restart**
 - [ ] **U18 - Close normal FlatCompat by render class**
 - [ ] **U19 - Establish the web host and full-reload truth**
-- [ ] **U14a - Establish the minimum host-neutral primitives and one deep vertical slice**
+- [x] **U14a - Establish the minimum host-neutral primitives and one deep vertical slice**
 - [ ] **U15a - Isolate and freeze the minimal facade, defaults, diagnostics, and test harness**
 - [ ] **U15b - Compose public native startup and supervised developer journey**
 - [ ] **U24a - Run early packaged native cold-author and Extension preflight**
@@ -274,10 +274,10 @@ mutation; failure preserves the builder and previously declared slots. Canonical
 and target/mode/requirement all feed the existing graph fingerprint and atomic transaction
 validation, while raw manifests and dependency descriptors remain outside the facade.
 
-This is still not a complete third-party product path: per-scope Resource migration, any narrower
-scoped context justified by the remaining products, and native/web startup adapters remain open.
-Lifecycle-owned controller acquisition, the first public TestApp path, and the narrow synchronous
-provider-defined scoped Resource mutation slice are landed.
+This closes U8a's accepted third-party author path. Per-scope Resource migration and any narrower
+scoped context remain conditional on a concrete product; native/web startup adapters remain owned
+by U15b/U15c. Lifecycle-owned controller acquisition, the first public TestApp path, and the narrow
+synchronous provider-defined scoped Resource mutation slice are landed.
 
 View and View-nested Component authoring now observe typed ExtensionPoints through the exact
 placement scope. Resolution is Window -> attached Workspace -> App; known-empty visibility is a
@@ -393,8 +393,8 @@ invalidation for retry; a failing rebuild that already changed its head or panic
 recovery-required. The dynamic child proof now observes visible `test_id` order across create,
 insert, reorder, and delete, while a second regression proves the same rejected frame succeeds on
 retry. This is still not U15a completion. The standalone public corpus and its Dialog coverage,
-defaults/diagnostics, vNext-only facade deletion, native/web adapters, per-scope Resource migration,
-renderer release acknowledgement, and target scheduler integration remain open. On 2026-08-17 the
+defaults/diagnostics, vNext-only facade deletion, native/web adapters, renderer release
+acknowledgement, and target scheduler integration remain open. On 2026-08-17 the
 default `desktop + app` profile stopped inheriting
 `fret-ui/diagnostics` through `fret-bootstrap/ui-app-driver`; explicit diagnostics still forwards
 that feature and remains conservatively `TreeField`-incomplete. This closes the accidental default
@@ -420,8 +420,8 @@ Dialog evidence proves topmost-only Escape and outside press, pointer/keyboard/f
 inertness, one modal trap stack, trigger restore plus disabled-trigger fallback, stable selectors and
 semantics, exact handler-census retirement, and stale-handler rejection after republication. The new
 modules add no `fret-ui-kit`, host, erased-child, raw `ElementContext`, or recipe-token dependency.
-The U14a checklist remains formally open only because its declared U8a dependency is not yet marked
-complete; no Dialog implementation or behavior scenario remains open in this unit.
+The U8a completion audit now satisfies U14a's declared dependency. No Dialog implementation or
+behavior scenario remains open in this unit, so U14a is complete.
 
 The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
 without looping the already-committing single-Window lifecycle API or borrowing Extension
@@ -702,7 +702,7 @@ both child-session maps and the factory registry. Focused public Resource, Task,
 declarations now spell the two selectors without exposing them directly: typed recipes create exact
 child-owned values, Tasks, or Subscriptions while raw scope, factory, Task ticket, source permits,
 dispatcher, executor, and owner authority remain hidden. Any narrowly justified scoped context and
-per-scope Resource migration remain open. Focused required/optional dependency declarations now
+per-scope Resource migration remain conditional product-driven follow-ons. Focused required/optional dependency declarations now
 reuse the existing future-graph topology, version, cycle, and teardown validation without exposing
 the raw manifest or querying the live graph during builder construction. Future matching scopes
 now stay `Opening` until the full graph-ordered factory cohort succeeds; clean author rejection
@@ -801,6 +801,16 @@ The old app-builder recipes and architecture notes were deleted rather than main
 doctrine; specialized component-alignment skills may inspect legacy code only to extract behavior
 into the U14a/U14b owners.
 
+The 2026-08-17 U8a completion audit maps all ten plan scenarios to current production paths,
+owner-crate tests, and compiler-backed downstream fixtures. The current checkpoint passes all
+1,048 runtime tests, all 1,586 UI tests, all 86 defaults-disabled facade tests, both authoring
+fixtures, strict runtime/UI/facade lint, and every workstream boundary gate. Per-scope Resource
+migration remains conditional on a concrete product, and any additional scoped context requires a
+new narrow product-driven slice; neither is an unbounded U8a acceptance item. U8a and its dependent
+U14a unit are therefore complete. The standalone public corpus, final facade/defaults/diagnostics
+freeze, native/web composition, packaged cold-author evidence, and legacy deletion remain owned by
+their named downstream units.
+
 ## Next actions
 
 1. U9a.3 closed on 2026-08-05: each committed generation has a runtime-owned root session,
@@ -820,48 +830,22 @@ into the U14a/U14b owners.
    retirement/reconstruction/finalization code remains conditional U10b substrate behind an explicit
    unsafe runtime-bound owner-crate test seam; do not continue
    focus/caret/IME/shared-Scroll/VirtualList, presentation, or final-epoch work under U9a.
-3. Continue U8a before U14a or U15a: owner-bound dynamic Entity allocation, fixed typed activation
-   outcomes, canonical fixed/keyed child identity, explicit conditional composition, exact
-   Resource provider authority, provider-local contribution identity, View-nested stateless handler
-   origin, dual-axis Entity Task/TaskLocal/Subscription execution-origin fencing, and the first
-   managed Extension builder/root Handler/Task/Subscription session, provisional first-publication enrollment
-   rollback, explicit Window teardown recovery status, hidden pre-UI atomic startup Extension batch, the
-   lifecycle transaction, its deterministic consuming multi-Window final-exit driver, one exact
-   lifecycle-owned managed Extension operation, and explicit focused `Reject | Reset` replacement
-   policy, atomic multi-Window UI/source startup with homogeneous and sealed recursive static root
-   families,
-   and the focused borrowed Extension controller with exact move-only pending identities are now
-   landed. The exact child-session ownership, activation-barrier, and departure kernel plus private
-   code-free `EachWorkspace | EachWindow` descriptors, counted persistent factories, deterministic
-   current/future-scope cohort activation, unpublished-scope rollback, exact scope-close claim
-   retention, ABA-safe key reuse, and partial-cohort FinalExit recovery are now landed. Focused
-   typed per-scope Resource, Task, and Subscription declarations are also landed, including exact
-   child retention, all-before-submit/activate cohort staging, clean unpublished rollback,
-   replacement/uninstall, FinalExit acknowledgement, prepare-before-claim Workspace detach, and
-   policy-stable Workspace close retries across `Pending`.
-   Focused required/optional dependency authoring is also landed, including canonical versioned
-   graph identity, value-level rejection without builder poisoning, and atomic missing/version
-   validation. Focused App Resource migration is also landed through move-only typed recipes,
-   exact source-schema routes, value-and-recipe preserving rejection, and the existing transactional
-   `Migrate` path. The public heterogeneous application/root specification is also landed with one
-   root factory, ordered startup Extensions, stable Window keys, and a sealed flat one-through-eight
-   Window family mapped privately into the existing lifecycle batch. The initial public Test
-   adapter is now connected to that same owner and proves deterministic multi-Window startup,
-   Extension Task/Subscription scheduling, close, and final exit without raw runtime escape. Next
-   add the landed Dialog path to the standalone public corpus while adding
-   per-scope migration only if a concrete product requires it and only the narrow scoped context
-   those products require. The real scheduler, renderer, native, and web adapters must reuse this
-   lifecycle rather than build a second one.
-   U8a must teach the
-   two-mode Extension
-   outcome honestly: UI-free and complete disjoint transactions may finish in-process, while
-   retained-UI intersections surface `RecoveryRequired` until conditional U10b enablement.
+3. U8a closed on 2026-08-17. The completion audit covers all ten scenarios: owner-bound Entity
+   allocation, dual-axis async origin, typed activation, fixed/keyed/conditional identity, exact
+   Resource and provider-local Extension authority, root and child sessions, current/future
+   `EachWorkspace | EachWindow` products, the single hidden lifecycle, the heterogeneous public
+   specification, the focused controller, and the first TestApp editor mechanism. Preserve the
+   two-mode Extension outcome: UI-free and complete disjoint transactions may finish in-process,
+   while retained-UI intersections surface `RecoveryRequired` until conditional U10b enablement.
+   Per-scope Resource migration is added only for a concrete product, and additional scoped context
+   must remain narrow and product-driven. The real scheduler, renderer, native, and web adapters
+   must reuse this lifecycle rather than build a second one.
 4. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with
    frame-local placement rendering and code-free `VirtualWindowProduct`; make keep-alive a bounded
    placement/list-binding bucket, then close the 10k identity scan and ready-queue debt. U9b later
    deletes the migration-only retained path after consumer zero.
-5. Treat U14a's implementation and behavior scenarios as closed, while leaving its formal checklist
-   gate dependent on U8a completion; then land U10a, U12, U13, U11a, U15a, and U15b. U15a
+5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land
+   U10a, U12, U13, U11a, U15a, and U15b. U15a
    first retargets unmigrated consumers to existing legacy owner crates and removes the old
    generation from packaged `fret`; U24a then proves TestApp, a real native startup/restart
    executable, and a third-party Extension from package archives.

@@ -27,7 +27,7 @@ enforced.
 
 Units: U7, U8, U9a, U8a, U9c.
 
-U7, U8, and U9a are complete. The first three U8a slices landed on 2026-08-09: owner-bound event-time
+U7, U8, U9a, and U8a are complete. The first three U8a slices landed on 2026-08-09: owner-bound event-time
 Entity allocation, the fixed typed activation outcome with narrow stateless authority, and
 canonical fixed/keyed/conditional child composition. The fourth slice landed on 2026-08-10 and
 binds each Resource declaration to the exact Runtime root or stable Extension identity across
@@ -66,8 +66,11 @@ Runtime-owned App Resource values likewise survive a clean Extension-batch rejec
 factory runs, then commit on exact retry. The narrow synchronous provider-defined Extension-owned
 scoped Resource mutation slice is now proven through exact provider/child-generation resolution,
 value-preserving provider rejection, and panic fencing; it is not a general multi-resource or async
-operation API. Per-scope migration, richer scoped context, renderer/host integration, and native/web
-adapters remain open. The
+operation API. The 2026-08-17 completion audit maps all ten U8a acceptance scenarios to current
+production paths, owner-crate behavior tests, and compiler-backed downstream fixtures. U8a is
+complete. Per-scope migration and any additional scoped context are conditional product-driven
+follow-ons rather than hidden U8a blockers; renderer/host integration and native/web adapters remain
+owned by their later units. The
 activation path canonicalizes receiving-control and returned requests against the exact target,
 routes pointer and accessibility focus requests through the same active focus-layer policy,
 binds runtime recovery to the actual Entity/Resource/Task/Subscription operation and admitted
@@ -75,14 +78,13 @@ handler rather than to replayable author error data, and exposes no raw Applicat
 sibling runtime/UI bridge. Fixed arrays/tuples now own the structural lane; dynamic collections use
 exact canonical keys with pre-lowering duplicate/collision rejection and survivor
 placement/interaction continuity; explicit optional/either branches retire exact placements without
-an implicit `Option<T>` root. U8a remains open for the rest of third-party Extension authoring and
-the complete shared lifecycle. Exit when Fret has one production authoring/lowering path;
+an implicit `Option<T>` root. Exit when Fret has one production authoring/lowering path;
 the vNext publication path retains only code-free products or counted/transferable carriers; exact
 current-head execution, ordinary publication, lifetime anchoring, required-missing retry, and
 Extension attribution fail closed; every remaining legacy retained path blocks false old-epoch
 zero; and a retained-UI Extension departure reaches runtime `RestartRequired` before `Closing`.
-U8a then closes the already-frozen public author contracts. U9c independently replaces the vNext
-retained row lifecycle and closes the 10k scan/ready-queue debt.
+U9c independently replaces the vNext retained row lifecycle and closes the 10k scan/ready-queue
+debt before M2 exits.
 Current publication layout and paint, recursive measurement, pointer/keyboard/timer and
 accessibility dispatch, stateless action-state mutation, semantics, command snapshots, platform
 text input, ManagedSurface state, and virtual-list diagnostics now use one borrowed exact-product
@@ -131,7 +133,8 @@ without waiting for artifact manifests, a patch engine, or Subsecond.
 
 Units: U14a, U15a, U15b, U24a, U14b, U15c, U16, U21, U22.
 
-Exit when the host-neutral Dialog vertical slice, vNext-only facade/test harness, real native
+U14a completed on 2026-08-17 after U8a satisfied its dependency. Exit when the remaining vNext-only
+facade/test harness, real native
 startup/restart package preflight, native/web interaction parity, web startup/full reload, cohort
 consumers, apps, scaffolds, and current documentation all use the sole vNext surface. U24a is early
 packaged product evidence and records the public-path restart regression baseline; it is not final native/web

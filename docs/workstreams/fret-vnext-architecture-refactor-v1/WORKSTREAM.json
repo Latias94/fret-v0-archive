@@ -70,6 +70,7 @@
   "evidence": [
     "docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/EVIDENCE_AND_GATES.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/U8A_COMPLETION_AUDIT_2026-08-17.md",
     "docs/adr/IMPLEMENTATION_ALIGNMENT.md"
   ],
   "adr_refs": [
