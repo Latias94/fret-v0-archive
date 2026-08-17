@@ -42,6 +42,7 @@ use crate::elements::{ElementContext, WindowElementState, global_root};
 use crate::interaction_snapshot::{
     ImePreeditDisposition, InteractionSnapshot, InteractionTargetCatalog, StableInteractionTarget,
 };
+use crate::virtual_list::VirtualWindowProduct;
 use crate::{Theme, UiTree, View};
 
 #[cfg(test)]
@@ -140,7 +141,11 @@ fn retained_product_inventory(
     element_state: &WindowElementState,
     scroll_bindings: &[ScrollHandleBinding],
 ) -> WindowUiProductInventory {
-    let DetachedWindowUiCandidate { tree, frame } = candidate;
+    let DetachedWindowUiCandidate {
+        tree,
+        frame,
+        virtual_windows,
+    } = candidate;
     if !tree.retained_product_is_code_free() {
         return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField);
     }
@@ -168,6 +173,9 @@ fn retained_product_inventory(
         || !scroll_bindings
             .iter()
             .all(ScrollHandleBinding::retained_product_is_code_free)
+        || !virtual_windows
+            .values()
+            .all(VirtualWindowProduct::retained_product_is_code_free)
     {
         return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::PublicationField);
     }
@@ -287,6 +295,18 @@ impl DetachedWindowUiBuild {
         self.handler_advertisements = Some(handler_advertisements);
     }
 
+    fn install_virtual_windows(
+        &mut self,
+        virtual_windows: HashMap<crate::GlobalElementId, VirtualWindowProduct>,
+    ) {
+        let candidate = self
+            .candidate
+            .as_mut()
+            .expect("a detached Window UI build retains its candidate until mounting finishes");
+        debug_assert!(candidate.virtual_windows.is_empty());
+        candidate.virtual_windows = virtual_windows;
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn finish_product(
         &mut self,
@@ -372,8 +392,13 @@ impl DetachedWindowUiBuild {
             panicked |= destroy_detached_ui_publication(product);
         } else {
             if let Some(candidate) = self.candidate.take() {
-                let DetachedWindowUiCandidate { tree, frame } = candidate;
+                let DetachedWindowUiCandidate {
+                    tree,
+                    frame,
+                    virtual_windows,
+                } = candidate;
                 drop_ui_publication_field(tree, &mut panicked);
+                drop_ui_publication_field(virtual_windows, &mut panicked);
                 drop_ui_publication_field(frame, &mut panicked);
             }
             if let Some(mut element_state) = self.element_state.take() {
@@ -501,6 +526,7 @@ impl<R> Drop for PreparedDetachedWindowUiBuild<R> {
 struct DetachedWindowUiCandidate {
     tree: UiTree,
     frame: WindowFrame,
+    virtual_windows: HashMap<crate::GlobalElementId, VirtualWindowProduct>,
 }
 
 impl WindowUiPublication {
@@ -2647,6 +2673,7 @@ where
         elements: lowered_elements,
         overlays,
         placements,
+        virtual_windows,
         interaction_targets,
         attempts,
         pending_handlers,
@@ -2659,6 +2686,7 @@ where
         pending_subscriptions,
         handler_advertisements,
     );
+    build.install_virtual_windows(virtual_windows);
     let accessibility_hook_kinds = crate::declarative::AccessibilityHookKinds::from_app(app);
     let (mounted_root, overlay_focus_restores, scroll_bindings) = mount_detached_window_lowering(
         &mut build,
@@ -2721,6 +2749,7 @@ where
         elements: lowered_elements,
         overlays,
         placements,
+        virtual_windows,
         interaction_targets,
         attempts,
         pending_handlers,
@@ -2733,6 +2762,7 @@ where
         pending_subscriptions,
         handler_advertisements,
     );
+    build.install_virtual_windows(virtual_windows);
     let accessibility_hook_kinds = crate::declarative::AccessibilityHookKinds::from_app(app);
     let (mounted_root, overlay_focus_restores, scroll_bindings) = mount_detached_window_lowering(
         &mut build,
@@ -3931,7 +3961,7 @@ fn with_current_product_phase<R>(
             _element_state: elements,
             ..
         } = product;
-        let DetachedWindowUiCandidate { tree, frame } = candidate;
+        let DetachedWindowUiCandidate { tree, frame, .. } = candidate;
         debug_assert_eq!(*id, publication);
         debug_assert_eq!(*product_window_scope, window_scope);
         let mut dispatch_error = None;
@@ -4766,12 +4796,17 @@ fn destroy_detached_ui_publication(publication: DetachedWindowUiPublication) -> 
         mut element_state,
         scroll_bindings,
     } = publication;
-    let DetachedWindowUiCandidate { tree, frame } = candidate;
+    let DetachedWindowUiCandidate {
+        tree,
+        frame,
+        virtual_windows,
+    } = candidate;
     let mut panicked = false;
     drop_ui_publication_field(tree, &mut panicked);
     drop_ui_publication_field(placements, &mut panicked);
     drop_ui_publication_field(interaction_targets, &mut panicked);
     drop_ui_publication_field(overlay_focus_restores, &mut panicked);
+    drop_ui_publication_field(virtual_windows, &mut panicked);
     drop_ui_publication_field(frame, &mut panicked);
     panicked |= element_state.drop_legacy_typed_values_isolated();
     drop_ui_publication_field(element_state, &mut panicked);
@@ -4924,6 +4959,7 @@ mod tests {
             candidate: DetachedWindowUiCandidate {
                 tree: Default::default(),
                 frame: Default::default(),
+                virtual_windows: Default::default(),
             },
             root: NodeId::default(),
             placements: HashMap::new(),

@@ -4725,6 +4725,7 @@ impl<'a> ElementContext<'a> {
             len,
             options,
             scroll_handle,
+            None,
             |i| i as crate::ItemKey,
             range_extractor,
             f,
@@ -4732,12 +4733,13 @@ impl<'a> ElementContext<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn virtual_list_with_layout_and_keys<F, I>(
+    pub(crate) fn virtual_list_with_layout_and_keys<F, I>(
         &mut self,
         layout: LayoutStyle,
         len: usize,
         options: VirtualListOptions,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
+        initial_window_item_count: Option<usize>,
         mut item_key_at: impl FnMut(usize) -> crate::ItemKey,
         range_extractor: impl FnOnce(crate::virtual_list::VirtualRange) -> Vec<usize>,
         f: F,
@@ -5047,6 +5049,19 @@ impl<'a> ElementContext<'a> {
                     range = state
                         .metrics
                         .visible_range(offset, viewport, overscan_for_range);
+                    if range.is_none()
+                        && len > 0
+                        && let Some(initial_window_item_count) = initial_window_item_count
+                    {
+                        let initial_window_item_count = initial_window_item_count.max(1).min(len);
+                        overscan_for_range = 0;
+                        range = Some(crate::virtual_list::VirtualRange {
+                            start_index: 0,
+                            end_index: initial_window_item_count.saturating_sub(1),
+                            overscan: 0,
+                            count: len,
+                        });
+                    }
                 }
 
                 state.render_window_range = range;
@@ -5292,6 +5307,7 @@ impl<'a> ElementContext<'a> {
             len,
             options,
             scroll_handle,
+            None,
             move |i| (key_at_for_keys)(i),
             range_extractor,
             move |cx, items| {
@@ -5407,6 +5423,7 @@ impl<'a> ElementContext<'a> {
             len,
             options,
             scroll_handle,
+            None,
             key_at,
             range_extractor,
             |cx, items| {

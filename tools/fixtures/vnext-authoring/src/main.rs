@@ -1,4 +1,4 @@
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
 use fret_runtime::Application;
@@ -11,11 +11,14 @@ use fret_runtime::lifecycle::{
 use fret_runtime::resource::ScopeKey;
 use fret_runtime::window_publication::WindowUiAuthority;
 use fret_ui::authoring::{Element, ElementLoweringCx, ElementOutput};
-use fret_ui::element::{ElementKind, TextProps};
+use fret_ui::element::{ElementKind, TextProps, VirtualListOptions};
 use fret_ui::publication::{
     InitialWindowUiBatchMember, LifecycleWindowUiStore, PreparedLifecycleWindowUiRetirement,
 };
-use fret_ui::{ComponentCx, Fragment, IntoElement, ParentElement, RenderOnce, View, ViewCx};
+use fret_ui::{
+    ComponentCx, Fragment, IntoElement, ParentElement, RenderOnce, View, ViewCx,
+    VirtualListScrollHandle,
+};
 
 struct DirectElement {
     label: &'static str,
@@ -63,10 +66,13 @@ struct FixtureRoot {
     first_renders: Rc<Cell<u32>>,
     second_renders: Rc<Cell<u32>>,
     advanced_lowers: Rc<Cell<u32>>,
+    virtual_row_renders: Rc<Cell<u32>>,
+    virtual_scroll: VirtualListScrollHandle,
 }
 
 impl View for FixtureRoot {
-    fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+    fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        let virtual_row_renders = Rc::clone(&self.virtual_row_renders);
         Fragment::new()
             .child(TextProps::new("primitive"))
             .child(DirectElement {
@@ -78,6 +84,15 @@ impl View for FixtureRoot {
                 Badge::new("first", &self.first_renders),
                 Badge::new("second", &self.second_renders),
             ])
+            .child(cx.virtual_list(
+                Arc::<[u64]>::from([10, 20, 30, 40]),
+                VirtualListOptions::fixed(Px(20.0), 1),
+                &self.virtual_scroll,
+                move |index, key| {
+                    virtual_row_renders.set(virtual_row_renders.get() + 1);
+                    TextProps::new(format!("virtual row {index}:{key}"))
+                },
+            ))
     }
 }
 
@@ -212,11 +227,14 @@ fn main() {
     let first_renders = Rc::new(Cell::new(0));
     let second_renders = Rc::new(Cell::new(0));
     let advanced_lowers = Rc::new(Cell::new(0));
+    let virtual_row_renders = Rc::new(Cell::new(0));
     let root = FixtureRoot {
         direct_renders: Rc::clone(&direct_renders),
         first_renders: Rc::clone(&first_renders),
         second_renders: Rc::clone(&second_renders),
         advanced_lowers: Rc::clone(&advanced_lowers),
+        virtual_row_renders: Rc::clone(&virtual_row_renders),
+        virtual_scroll: VirtualListScrollHandle::new(),
     };
 
     let window = AppWindowId::default();
@@ -278,6 +296,7 @@ fn main() {
     for renders in [&direct_renders, &first_renders, &second_renders] {
         assert_eq!(renders.get(), 1);
     }
+    assert_eq!(virtual_row_renders.get(), 3);
 
     let mut exit = lifecycle.begin_final_exit();
     for _ in 0..16 {

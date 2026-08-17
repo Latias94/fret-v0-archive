@@ -97,6 +97,12 @@ pub enum AuthoringError {
         fingerprint: u64,
         conflicting_fingerprint: u64,
     },
+    #[error("a virtual list can only be lowered inside an enclosing View placement")]
+    VirtualListOutsideView,
+    #[error("element occurrence {element:?} binds more than one virtual list product")]
+    DuplicateVirtualListBinding { element: GlobalElementId },
+    #[error("invalid virtual-list specification: {reason}")]
+    InvalidVirtualListSpec { reason: &'static str },
     #[error("runtime publication {publication:?} has no matching UI product")]
     MissingWindowPublication { publication: WindowPublicationId },
     #[error("unable to reserve storage for another Window UI publication")]
@@ -210,6 +216,7 @@ pub(crate) struct WindowLoweringProduct {
     pub(crate) elements: Vec<AnyElement>,
     pub(crate) overlays: Vec<WindowOverlayLowering>,
     pub(crate) placements: HashMap<GlobalElementId, ViewPlacementBinding>,
+    pub(crate) virtual_windows: HashMap<GlobalElementId, crate::virtual_list::VirtualWindowProduct>,
     pub(crate) interaction_targets: InteractionTargetCatalog,
     pub(crate) attempts: Vec<SealedViewRenderAttempt>,
     pub(crate) pending_handlers: Vec<PendingWindowHandler>,
@@ -232,6 +239,7 @@ struct ViewBuildState<'draft> {
     current_placements: &'draft HashMap<GlobalElementId, ViewPlacementBinding>,
     current_key_identities: &'draft HashMap<GlobalElementId, CanonicalElementKeyIdentity>,
     candidate_placements: HashMap<GlobalElementId, ViewPlacementBinding>,
+    virtual_windows: HashMap<GlobalElementId, crate::virtual_list::VirtualWindowProduct>,
     candidate_key_identities: HashMap<GlobalElementId, (CanonicalElementKeyIdentity, usize)>,
     attempts: Vec<SealedViewRenderAttempt>,
     active_cores: Vec<ViewRenderCore>,
@@ -314,6 +322,7 @@ impl<'draft> ViewBuildState<'draft> {
             current_placements,
             current_key_identities,
             candidate_placements: HashMap::new(),
+            virtual_windows: HashMap::new(),
             candidate_key_identities: HashMap::new(),
             attempts: Vec::new(),
             active_cores: Vec::new(),
@@ -780,6 +789,157 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
             component.render_once(&mut cx)
         };
         self.lower_forward(rendered, output);
+    }
+
+    pub(crate) fn lower_virtual_list<E, F>(
+        &mut self,
+        callsite: &'static Location<'static>,
+        keys: Arc<[crate::ItemKey]>,
+        mut options: crate::element::VirtualListOptions,
+        scroll_handle: crate::scroll::VirtualListScrollHandle,
+        mut row: F,
+        output: &mut ElementOutput<'_>,
+    ) where
+        E: IntoElement,
+        F: FnMut(usize, crate::ItemKey) -> E,
+    {
+        if self.build.error.is_some() {
+            return;
+        }
+        let Some(placement) = self
+            .build
+            .active_cores
+            .last()
+            .map(|core| core.attempt_id().placement_id())
+        else {
+            self.fail(AuthoringError::VirtualListOutsideView);
+            return;
+        };
+
+        let estimate = options.estimate_row_height.0;
+        if !estimate.is_finite() || estimate <= 0.0 {
+            self.fail(AuthoringError::InvalidVirtualListSpec {
+                reason: "the estimated row extent must be finite and positive",
+            });
+            return;
+        }
+        if !options.gap.0.is_finite() || options.gap.0 < 0.0 {
+            self.fail(AuthoringError::InvalidVirtualListSpec {
+                reason: "the row gap must be finite and non-negative",
+            });
+            return;
+        }
+        if !options.scroll_margin.0.is_finite() || options.scroll_margin.0 < 0.0 {
+            self.fail(AuthoringError::InvalidVirtualListSpec {
+                reason: "the scroll margin must be finite and non-negative",
+            });
+            return;
+        }
+        if options.measure_mode == crate::element::VirtualListMeasureMode::Known {
+            let Some(height_at) = options.known_row_height_at.as_ref() else {
+                self.fail(AuthoringError::InvalidVirtualListSpec {
+                    reason: "known extents require one extent per item",
+                });
+                return;
+            };
+            let mut known_extents = Vec::with_capacity(keys.len());
+            for index in 0..keys.len() {
+                let extent = height_at(index);
+                if !extent.0.is_finite() || extent.0 < 0.0 {
+                    self.fail(AuthoringError::InvalidVirtualListSpec {
+                        reason: "known row extents must be finite and non-negative",
+                    });
+                    return;
+                }
+                known_extents.push(extent);
+            }
+            let known_extents: Arc<[fret_core::Px]> = Arc::from(known_extents);
+            options.known_row_height_at = Some(Arc::new(move |index| known_extents[index]));
+        }
+
+        let mut first_by_key = HashMap::with_capacity(keys.len());
+        for (index, key) in keys.iter().copied().enumerate() {
+            if let Some(first_index) = first_by_key.insert(key, index) {
+                self.fail(AuthoringError::DuplicateElementKey {
+                    file: Arc::from(callsite.file()),
+                    line: callsite.line(),
+                    column: callsite.column(),
+                    fingerprint: key.into_element_key().fingerprint(),
+                    first_index,
+                    duplicate_index: index,
+                });
+                return;
+            }
+        }
+
+        let publication = self.build.draft.id();
+        let items_revision = options.items_revision;
+        let item_count = keys.len();
+        let keep_alive_budget = options.keep_alive;
+        let initial_window_item_count = options.overscan.saturating_mul(2).saturating_add(1);
+        let keys_for_lookup = Arc::clone(&keys);
+        let mut active = Vec::new();
+        let elements = &mut *self.elements;
+        let build = &mut *self.build;
+        let list = elements.virtual_list_with_layout_and_keys(
+            crate::element::LayoutStyle::default(),
+            item_count,
+            options,
+            &scroll_handle,
+            Some(initial_window_item_count),
+            move |index| keys_for_lookup[index],
+            crate::virtual_list::default_range_extractor,
+            |elements, items| {
+                let mut lowering = ElementLoweringCx::new(elements, build);
+                let mut prepared = Vec::with_capacity(items.len());
+                for (visible_index, item) in items.iter().copied().enumerate() {
+                    let key = item.key.into_element_key();
+                    let Some(prepared_key) =
+                        lowering.prepare_keyed_at(callsite, key, visible_index)
+                    else {
+                        return Vec::new();
+                    };
+                    prepared.push((prepared_key, item));
+                }
+
+                let mut rows = Vec::with_capacity(prepared.len());
+                active.reserve(prepared.len());
+                for (prepared_key, item) in prepared {
+                    active.push(crate::virtual_list::VirtualRowMembership {
+                        key: item.key,
+                        index: item.index,
+                        element: prepared_key.element,
+                    });
+                    let value = row(item.index, item.key);
+                    lowering.lower_prepared_keyed_at(callsite, prepared_key, value, &mut rows);
+                    if lowering.has_failed() {
+                        break;
+                    }
+                }
+                rows
+            },
+        );
+        if build.error.is_some() {
+            return;
+        }
+
+        let element = list.id;
+        let product = crate::virtual_list::VirtualWindowProduct {
+            binding: crate::virtual_list::VirtualListBinding {
+                element,
+                placement,
+                publication,
+            },
+            items_revision,
+            item_count,
+            keep_alive_budget,
+            active,
+        };
+        if build.virtual_windows.insert(element, product).is_some() {
+            build.fail(AuthoringError::DuplicateVirtualListBinding { element });
+            return;
+        }
+        output.emit(list);
     }
 
     pub(crate) fn lower_view<V>(&mut self, entity: Entity<V>, output: &mut ElementOutput<'_>)
@@ -1304,6 +1464,7 @@ where
         elements: lowered,
         overlays: build.overlays,
         placements: build.candidate_placements,
+        virtual_windows: build.virtual_windows,
         interaction_targets,
         attempts: build.attempts,
         pending_handlers: build.pending_handlers,
@@ -1381,6 +1542,7 @@ where
         elements: lowered,
         overlays: build.overlays,
         placements: build.candidate_placements,
+        virtual_windows: build.virtual_windows,
         interaction_targets,
         attempts: build.attempts,
         pending_handlers: build.pending_handlers,

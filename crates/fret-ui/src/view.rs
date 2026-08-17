@@ -1,4 +1,5 @@
 use std::marker::PhantomData;
+use std::panic::Location;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -269,6 +270,33 @@ impl<V: ?Sized> ViewCx<V> {
         F: for<'a> FnOnce(&'a [ExtensionPointValue<'a, T>]) -> E,
     {
         self.core.observe_extension_point(point, render)
+    }
+
+    /// Build one placement-owned virtual-list window during this render attempt.
+    ///
+    /// The complete key set is validated before any row callback runs. The callback is borrowed
+    /// by this frame-local element and is never retained by layout, prepaint, cache replay, or the
+    /// committed Window publication.
+    #[track_caller]
+    pub fn virtual_list<E, F, K>(
+        &mut self,
+        keys: K,
+        options: crate::element::VirtualListOptions,
+        scroll_handle: &crate::scroll::VirtualListScrollHandle,
+        row: F,
+    ) -> impl IntoElement + use<V, E, F, K>
+    where
+        E: IntoElement,
+        F: FnMut(usize, crate::ItemKey) -> E,
+        K: Into<Arc<[crate::ItemKey]>>,
+    {
+        crate::virtual_list::view_virtual_list(
+            Location::caller(),
+            keys.into(),
+            options,
+            scroll_handle.clone(),
+            row,
+        )
     }
 }
 

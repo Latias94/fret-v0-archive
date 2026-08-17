@@ -1,5 +1,11 @@
-use fret_core::Px;
+use std::marker::PhantomData;
+use std::panic::Location;
+use std::sync::Arc;
 
+use fret_core::Px;
+use fret_runtime::window_publication::{ViewPlacementId, WindowPublicationId};
+
+use crate::authoring::{Element, ElementLoweringCx, ElementOutput, IntoElement};
 use crate::element::{VirtualListKeyCacheMode, VirtualListMeasureMode};
 use crate::scroll::ScrollStrategy;
 
@@ -8,6 +14,128 @@ mod state;
 
 use metrics::IndexedMeasurements;
 pub(crate) use state::VirtualListState;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct VirtualListBinding {
+    pub(crate) element: crate::GlobalElementId,
+    pub(crate) placement: ViewPlacementId,
+    pub(crate) publication: WindowPublicationId,
+}
+
+impl VirtualListBinding {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            element: _,
+            placement: _,
+            publication: _,
+        } = self;
+        true
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct VirtualRowMembership {
+    pub(crate) key: crate::ItemKey,
+    pub(crate) index: usize,
+    pub(crate) element: crate::GlobalElementId,
+}
+
+impl VirtualRowMembership {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            key: _,
+            index: _,
+            element: _,
+        } = self;
+        true
+    }
+}
+
+/// Code-free output of one placement-owned virtual-list render window.
+///
+/// The row builder and key lookup never enter this product. Later U9c slices extend the same
+/// binding with detached keep-alive and prepaint geometry without introducing another row
+/// construction entry point.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct VirtualWindowProduct {
+    pub(crate) binding: VirtualListBinding,
+    pub(crate) items_revision: u64,
+    pub(crate) item_count: usize,
+    pub(crate) keep_alive_budget: usize,
+    pub(crate) active: Vec<VirtualRowMembership>,
+}
+
+impl VirtualWindowProduct {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            binding,
+            items_revision: _,
+            item_count: _,
+            keep_alive_budget: _,
+            active,
+        } = self;
+        binding.retained_product_is_code_free()
+            && active
+                .iter()
+                .all(VirtualRowMembership::retained_product_is_code_free)
+    }
+}
+
+pub(crate) struct ViewVirtualList<E, F> {
+    callsite: &'static Location<'static>,
+    keys: Arc<[crate::ItemKey]>,
+    options: crate::element::VirtualListOptions,
+    scroll_handle: crate::scroll::VirtualListScrollHandle,
+    row: F,
+    _element: PhantomData<fn() -> E>,
+}
+
+pub(crate) fn view_virtual_list<E, F>(
+    callsite: &'static Location<'static>,
+    keys: Arc<[crate::ItemKey]>,
+    options: crate::element::VirtualListOptions,
+    scroll_handle: crate::scroll::VirtualListScrollHandle,
+    row: F,
+) -> ViewVirtualList<E, F> {
+    ViewVirtualList {
+        callsite,
+        keys,
+        options,
+        scroll_handle,
+        row,
+        _element: PhantomData,
+    }
+}
+
+impl<E, F> IntoElement for ViewVirtualList<E, F>
+where
+    E: IntoElement,
+    F: FnMut(usize, crate::ItemKey) -> E,
+{
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl<E, F> Element for ViewVirtualList<E, F>
+where
+    E: IntoElement,
+    F: FnMut(usize, crate::ItemKey) -> E,
+{
+    fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, output: &mut ElementOutput<'_>) {
+        let Self {
+            callsite,
+            keys,
+            options,
+            scroll_handle,
+            row,
+            _element: _,
+        } = self;
+        cx.lower_virtual_list(callsite, keys, options, scroll_handle, row, output);
+    }
+}
 
 #[cfg(test)]
 use std::cell::Cell;

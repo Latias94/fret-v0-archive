@@ -1,20 +1,25 @@
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
 use fret_runtime::resource::ScopeKey;
 use fret_runtime::window_publication::{ViewPlacementId, WindowPublicationError};
-use fret_runtime::{Application, Entity};
+use fret_runtime::{Application, Entity, RuntimeRestartReason};
 
 use super::{WindowUiPublication, WindowUiRuntime};
 use crate::action::ActivateReason;
 use crate::authoring::{
     ActivateOutcome, AuthoringError, EitherElement, Fragment, ParentElement, pressable,
 };
-use crate::element::{PressableProps, TextProps};
+use crate::element::{PressableProps, TextProps, VirtualListOptions};
 use crate::element_key::IntoElementKey;
-use crate::{ComponentCx, ElementKey, GlobalElementId, IntoElement, RenderOnce, View, ViewCx};
+use crate::{
+    ComponentCx, ElementKey, GlobalElementId, IntoElement, RenderOnce, View, ViewCx,
+    VirtualListScrollHandle,
+};
 
 const WINDOW_KEY: ScopeKey = ScopeKey::from_u128(0x8a_c11d_0001);
 
@@ -499,6 +504,299 @@ fn cross_publication_key_collision_preserves_the_previous_product() {
     assert_eq!(current_product(&windows, &app, window).id, current);
 
     windows.shutdown(&mut app).unwrap();
+}
+
+struct PlacementVirtualList {
+    keys: Arc<[crate::ItemKey]>,
+    scroll: VirtualListScrollHandle,
+    options: VirtualListOptions,
+    row_renders: Rc<Cell<usize>>,
+    panic_on_row: bool,
+}
+
+impl PlacementVirtualList {
+    fn new(keys: impl Into<Arc<[crate::ItemKey]>>, row_renders: Rc<Cell<usize>>) -> Self {
+        Self {
+            keys: keys.into(),
+            scroll: VirtualListScrollHandle::new(),
+            options: VirtualListOptions::fixed(Px(20.0), 1),
+            row_renders,
+            panic_on_row: false,
+        }
+    }
+}
+
+impl View for PlacementVirtualList {
+    fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        let row_renders = Rc::clone(&self.row_renders);
+        let panic_on_row = self.panic_on_row;
+        cx.virtual_list(
+            Arc::clone(&self.keys),
+            self.options.clone(),
+            &self.scroll,
+            move |index, key| {
+                row_renders.set(row_renders.get().saturating_add(1));
+                assert!(
+                    !panic_on_row,
+                    "intentional placement virtual-list row panic"
+                );
+                TextProps::new(format!("row {index}:{key}"))
+            },
+        )
+    }
+}
+
+#[test]
+fn placement_virtual_list_rejects_duplicate_keys_before_any_row_builder() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let current = publish_baseline(&mut app, &mut windows, window, bounds);
+    let row_renders = Rc::new(Cell::new(0));
+    let list = app
+        .new_entity(PlacementVirtualList::new(
+            Arc::<[crate::ItemKey]>::from([11, 22, 11]),
+            Rc::clone(&row_renders),
+        ))
+        .unwrap();
+
+    let error = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "placement-virtual-list-duplicate",
+            list,
+        )
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        AuthoringError::DuplicateElementKey {
+            first_index: 0,
+            duplicate_index: 2,
+            ..
+        }
+    ));
+    assert_eq!(row_renders.get(), 0);
+    assert_eq!(current_product(&windows, &app, window).id, current);
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn placement_virtual_list_rejects_invalid_extents_before_any_row_builder() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let current = publish_baseline(&mut app, &mut windows, window, bounds);
+    let row_renders = Rc::new(Cell::new(0));
+    let mut invalid = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from([11, 22, 33]),
+        Rc::clone(&row_renders),
+    );
+    invalid.options.estimate_row_height = Px(f32::NAN);
+    let list = app.new_entity(invalid).unwrap();
+
+    let error = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "placement-virtual-list-invalid-extent",
+            list,
+        )
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        AuthoringError::InvalidVirtualListSpec {
+            reason: "the estimated row extent must be finite and positive"
+        }
+    ));
+    assert_eq!(row_renders.get(), 0);
+    assert_eq!(current_product(&windows, &app, window).id, current);
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+struct TwoPlacementVirtualList {
+    list: Entity<PlacementVirtualList>,
+    show_second: bool,
+}
+
+impl View for TwoPlacementVirtualList {
+    fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        Fragment::new()
+            .keyed_child("first", self.list.clone())
+            .optional_child(self.show_second.then(|| self.list.clone()))
+    }
+}
+
+#[test]
+fn one_list_entity_has_independent_code_free_products_in_two_placements() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let list = app
+        .new_entity(PlacementVirtualList::new(
+            Arc::<[crate::ItemKey]>::from([10, 20, 30, 40, 50]),
+            Rc::clone(&row_renders),
+        ))
+        .unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list: list.clone(),
+            show_second: true,
+        })
+        .unwrap();
+
+    let publication = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "two-placement-virtual-list",
+            root.clone(),
+        )
+        .unwrap();
+    let product = current_product(&windows, &app, window);
+    let list_placements = product
+        .placements
+        .values()
+        .filter_map(|binding| (binding.entity == list.id()).then_some(binding.placement))
+        .collect::<Vec<_>>();
+    let virtual_windows = product
+        .candidate
+        .virtual_windows
+        .values()
+        .collect::<Vec<_>>();
+
+    assert_eq!(list_placements.len(), 2);
+    assert_eq!(virtual_windows.len(), 2);
+    assert_ne!(
+        virtual_windows[0].binding.element,
+        virtual_windows[1].binding.element
+    );
+    assert_ne!(
+        virtual_windows[0].binding.placement,
+        virtual_windows[1].binding.placement
+    );
+    assert!(virtual_windows.iter().all(|window| {
+        window.binding.publication == publication
+            && list_placements.contains(&window.binding.placement)
+            && window.item_count == 5
+            && window.keep_alive_budget == 0
+            && window.active.len() == 3
+            && window.retained_product_is_code_free()
+    }));
+    assert_eq!(row_renders.get(), 6);
+    assert_eq!(
+        product.retained_field_inventory(),
+        super::WindowUiProductInventory::Complete
+    );
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn removing_one_list_placement_clears_only_its_virtual_window_product() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let list = app
+        .new_entity(PlacementVirtualList::new(
+            Arc::<[crate::ItemKey]>::from([10, 20, 30]),
+            row_renders,
+        ))
+        .unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list,
+            show_second: true,
+        })
+        .unwrap();
+
+    let first_publication = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "remove-one-virtual-list-placement",
+            root.clone(),
+        )
+        .unwrap();
+    let first_product = current_product(&windows, &app, window);
+    let survivor = coordinate_for_key(first_product, "first");
+    let retired = first_product
+        .candidate
+        .virtual_windows
+        .values()
+        .find_map(|window| {
+            (window.binding.placement != survivor.placement).then_some(window.binding.placement)
+        })
+        .expect("the second placement has an independent virtual Window product");
+
+    root.update(&mut app, |root, _cx| root.show_second = false)
+        .unwrap();
+    let replacement = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "remove-one-virtual-list-placement",
+            root.clone(),
+        )
+        .unwrap();
+    let current = current_product(&windows, &app, window);
+
+    assert_ne!(replacement, first_publication);
+    assert!(!windows.publications.contains_key(&first_publication));
+    assert_eq!(current.candidate.virtual_windows.len(), 1);
+    assert_eq!(
+        current
+            .candidate
+            .virtual_windows
+            .values()
+            .next()
+            .map(|window| window.binding.placement),
+        Some(survivor.placement)
+    );
+    assert!(matches!(
+        app.view_placement_rank(retired),
+        Err(WindowPublicationError::StalePlacement { .. })
+    ));
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn placement_virtual_list_row_panic_preserves_the_previous_publication() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let current = publish_baseline(&mut app, &mut windows, window, bounds);
+    let row_renders = Rc::new(Cell::new(0));
+    let mut panicking = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from([1, 2, 3]),
+        Rc::clone(&row_renders),
+    );
+    panicking.panic_on_row = true;
+    let list = app.new_entity(panicking).unwrap();
+
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        let _ = windows.publish_window(
+            &mut app,
+            window,
+            bounds,
+            "placement-virtual-list-panic",
+            list,
+        );
+    }));
+
+    assert!(panic.is_err());
+    assert_eq!(row_renders.get(), 1);
+    assert_eq!(
+        windows.publications.get(&current).map(|product| product.id),
+        Some(current)
+    );
+    assert_eq!(
+        app.restart_reason(),
+        Some(RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+    drop(windows);
 }
 
 struct ConditionalChild(&'static str);

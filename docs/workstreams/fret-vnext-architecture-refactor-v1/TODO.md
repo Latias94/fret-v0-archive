@@ -844,6 +844,15 @@ their named downstream units.
    frame-local placement rendering and code-free `VirtualWindowProduct`; make keep-alive a bounded
    placement/list-binding bucket, then close the 10k identity scan and ready-queue debt. U9b later
    deletes the migration-only retained path after consumer zero.
+   The first production slice landed on 2026-08-17: `ViewCx::virtual_list` preflights the complete
+   key/specification set before any row callback, lowers a deterministic bounded initial window
+   through the exact active View placement, and commits only code-free active membership plus the
+   publication/placement/list binding. Focused tests prove independent products for the same Entity
+   in two placements, exact one-placement removal, and old-head preservation on row panic. U9c
+   remains open for detached keep-alive and prepaint membership, exact index/cache reuse, the warmed
+   10k zero-scan proof, and physical deletion of the migration-only retained callback and
+   mini-reconcile path. The kernel ready-source queue already has independent zero-idle-scan and
+   exactly-once transition evidence, but that substrate alone does not close the unit.
 5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land
    U10a, U12, U13, U11a, U15a, and U15b. U15a
    first retargets unmigrated consumers to existing legacy owner crates and removes the old
