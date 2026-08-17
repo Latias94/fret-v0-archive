@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
 use fret_runtime::resource::ScopeKey;
-use fret_runtime::window_publication::{ViewPlacementId, WindowPublicationError};
+use fret_runtime::window_publication::{
+    ViewPlacementId, WindowPublicationError, WindowPublicationId,
+};
 use fret_runtime::{Application, Entity, RuntimeRestartReason};
 
 use super::{WindowUiPublication, WindowUiRuntime};
@@ -689,6 +691,61 @@ impl View for TwoPlacementVirtualList {
     }
 }
 
+fn publish_and_request_deep_virtual_window(
+    app: &mut Application,
+    window: AppWindowId,
+    windows: &mut WindowUiRuntime,
+    bounds: Rect,
+    root_name: &str,
+    root: &Entity<TwoPlacementVirtualList>,
+    scroll: &VirtualListScrollHandle,
+    offset: Px,
+) -> (
+    WindowPublicationId,
+    crate::virtual_list::VirtualListBinding,
+    crate::virtual_list::VirtualRange,
+) {
+    let publication = windows
+        .publish_window(app, window, bounds, root_name, root.clone())
+        .unwrap();
+    windows
+        .layout_window(app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    app.take_invalidated_view_placements();
+    scroll.set_offset(Point::new(Px(0.0), offset));
+    app.advance_frame();
+    windows
+        .layout_window(app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+
+    let product = current_product(windows, app, window);
+    let virtual_window = product
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the current publication owns one virtual Window product");
+    let node = product
+        .candidate
+        .frame
+        .instances
+        .node_for_element(virtual_window.binding.element)
+        .expect("the current list element remains indexed");
+    let output = product
+        .candidate
+        .tree
+        .virtual_list_prepaint_window(node)
+        .expect("prepaint publishes the deep requested window");
+    assert!(!output.membership_covers_requested_range);
+    (
+        publication,
+        virtual_window.binding,
+        output
+            .window_range
+            .expect("the deep viewport produces one requested range"),
+    )
+}
+
 #[test]
 fn one_list_entity_has_independent_code_free_products_in_two_placements() {
     let (mut app, window, mut windows, bounds) = setup();
@@ -1049,6 +1106,274 @@ fn warmed_ten_thousand_item_prepaint_uses_bounded_product_membership_without_sca
     assert_eq!(stats.parent_pointer_repair_passes, 0);
 
     windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn next_normal_render_consumes_the_exact_prepaint_requested_window() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from_iter(0..10_000),
+        Rc::clone(&row_renders),
+    );
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list,
+            show_second: false,
+        })
+        .unwrap();
+
+    let (current, binding, requested) = publish_and_request_deep_virtual_window(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        "prepaint-window-render-seed",
+        &root,
+        &scroll,
+        Px(100_000.0),
+    );
+    assert_eq!(row_renders.get(), 1);
+    assert!(requested.start_index > 1_000);
+    let invalidated = app.take_invalidated_view_placements();
+    assert_eq!(invalidated.len(), 1);
+    assert_eq!(invalidated[0].publication_id(), current);
+    assert_eq!(invalidated[0].placement_id(), binding.placement);
+
+    let rows_before_republication = row_renders.get();
+    let replacement = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "prepaint-window-render-seed",
+            root.clone(),
+        )
+        .unwrap();
+    let product = current_product(&windows, &app, window);
+    let virtual_window = product
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the replacement owns one virtual Window product");
+    let expected_indices = crate::virtual_list::default_range_extractor(requested);
+    let active_indices = virtual_window
+        .active
+        .iter()
+        .map(|membership| membership.index)
+        .collect::<Vec<_>>();
+
+    assert_ne!(replacement, current);
+    assert_eq!(virtual_window.geometry.rendered_range, Some(requested));
+    assert_eq!(active_indices, expected_indices);
+    assert_eq!(
+        row_renders.get(),
+        rows_before_republication.saturating_add(active_indices.len())
+    );
+    assert!(virtual_window.has_exact_rendered_membership());
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn changed_items_revision_rejects_a_prepaint_render_seed() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from_iter(0..1_000),
+        Rc::clone(&row_renders),
+    );
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list: list.clone(),
+            show_second: false,
+        })
+        .unwrap();
+
+    let (_, _, requested) = publish_and_request_deep_virtual_window(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        "stale-prepaint-window-render-seed",
+        &root,
+        &scroll,
+        Px(10_000.0),
+    );
+    assert!(requested.start_index > 100);
+    app.take_invalidated_view_placements();
+
+    list.update(&mut app, |list, _cx| {
+        list.options.items_revision = list.options.items_revision.saturating_add(1);
+    })
+    .unwrap();
+    let rows_before_republication = row_renders.get();
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "stale-prepaint-window-render-seed",
+            root.clone(),
+        )
+        .unwrap();
+    let virtual_window = current_product(&windows, &app, window)
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the replacement owns one virtual Window product");
+
+    assert_eq!(virtual_window.items_revision, 1);
+    assert_eq!(
+        virtual_window.geometry.rendered_range,
+        Some(crate::virtual_list::VirtualRange {
+            start_index: 0,
+            end_index: 0,
+            overscan: 0,
+            count: 1_000,
+        })
+    );
+    assert_ne!(virtual_window.geometry.rendered_range, Some(requested));
+    assert_eq!(row_renders.get(), rows_before_republication + 1);
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn replacement_view_placement_cannot_consume_a_prepaint_render_seed() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let original_renders = Rc::new(Cell::new(0));
+    let mut original_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from_iter(0..1_000),
+        Rc::clone(&original_renders),
+    );
+    original_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let scroll = original_view.scroll.clone();
+    let original = app.new_entity(original_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list: original,
+            show_second: false,
+        })
+        .unwrap();
+
+    let (_, binding, requested) = publish_and_request_deep_virtual_window(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        "foreign-placement-prepaint-window-render-seed",
+        &root,
+        &scroll,
+        Px(10_000.0),
+    );
+    let original_placement = binding.placement;
+    assert!(requested.start_index > 100);
+    app.take_invalidated_view_placements();
+
+    let replacement_renders = Rc::new(Cell::new(0));
+    let mut replacement_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from_iter(0..1_000),
+        Rc::clone(&replacement_renders),
+    );
+    replacement_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let replacement = app.new_entity(replacement_view).unwrap();
+    root.update(&mut app, |root, _cx| root.list = replacement.clone())
+        .unwrap();
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "foreign-placement-prepaint-window-render-seed",
+            root.clone(),
+        )
+        .unwrap();
+    let virtual_window = current_product(&windows, &app, window)
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the replacement owns one virtual Window product");
+
+    assert_ne!(virtual_window.binding.placement, original_placement);
+    assert_eq!(
+        virtual_window.geometry.rendered_range,
+        Some(crate::virtual_list::VirtualRange {
+            start_index: 0,
+            end_index: 0,
+            overscan: 0,
+            count: 1_000,
+        })
+    );
+    assert_ne!(virtual_window.geometry.rendered_range, Some(requested));
+    assert_eq!(original_renders.get(), 1);
+    assert_eq!(replacement_renders.get(), 1);
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn seeded_virtual_list_row_panic_preserves_the_previous_publication() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from_iter(0..1_000),
+        Rc::clone(&row_renders),
+    );
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list: list.clone(),
+            show_second: false,
+        })
+        .unwrap();
+    let (current, _, requested) = publish_and_request_deep_virtual_window(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        "seeded-virtual-list-panic",
+        &root,
+        &scroll,
+        Px(10_000.0),
+    );
+    assert!(requested.start_index > 100);
+
+    list.update(&mut app, |list, _cx| list.panic_on_row = true)
+        .unwrap();
+    let rows_before_republication = row_renders.get();
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        let _ = windows.publish_window(
+            &mut app,
+            window,
+            bounds,
+            "seeded-virtual-list-panic",
+            root.clone(),
+        );
+    }));
+
+    assert!(panic.is_err());
+    assert_eq!(row_renders.get(), rows_before_republication + 1);
+    assert_eq!(
+        windows.publications.get(&current).map(|product| product.id),
+        Some(current)
+    );
+    assert_eq!(
+        app.restart_reason(),
+        Some(RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+    drop(windows);
 }
 
 #[test]

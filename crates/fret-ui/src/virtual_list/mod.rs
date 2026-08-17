@@ -94,7 +94,79 @@ pub(crate) struct VirtualWindowProduct {
     pub(crate) active: Arc<[VirtualRowMembership]>,
 }
 
+/// Code-free handoff from one current publication into the next normal View render.
+///
+/// The seed never retains row construction code or tree nodes. It is useful only while the exact
+/// element, placement, data revision, and author specification still match.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct VirtualWindowRenderSeed {
+    binding: VirtualListBinding,
+    items_revision: u64,
+    item_count: usize,
+    keep_alive_budget: usize,
+    geometry: VirtualWindowGeometry,
+    requested_range: Option<VirtualRange>,
+}
+
+impl VirtualWindowRenderSeed {
+    pub(crate) fn compatible_range(
+        self,
+        element: crate::GlobalElementId,
+        placement: ViewPlacementId,
+        item_count: usize,
+        options: &crate::element::VirtualListOptions,
+        key_cache: VirtualListKeyCacheMode,
+    ) -> Option<VirtualRange> {
+        if self.binding.element != element
+            || self.binding.placement != placement
+            || self.items_revision != options.items_revision
+            || self.item_count != item_count
+            || self.keep_alive_budget != options.keep_alive
+            || self.geometry.axis != options.axis
+            || self.geometry.measure_mode != options.measure_mode
+            || self.geometry.key_cache != key_cache
+            || self.geometry.requested_overscan != options.overscan
+            || self.geometry.estimate_row_height != options.estimate_row_height
+            || self.geometry.gap != options.gap
+            || self.geometry.scroll_margin != options.scroll_margin
+        {
+            return None;
+        }
+
+        self.requested_range.filter(|range| {
+            range.count == item_count
+                && range.count > 0
+                && range.start_index <= range.end_index
+                && range.end_index < range.count
+                && range.overscan <= options.overscan
+        })
+    }
+}
+
 impl VirtualWindowProduct {
+    pub(crate) fn render_seed(
+        &self,
+        requested_range: Option<VirtualRange>,
+    ) -> VirtualWindowRenderSeed {
+        let requested_range = requested_range
+            .filter(|range| {
+                range.count == self.item_count
+                    && range.count > 0
+                    && range.start_index <= range.end_index
+                    && range.end_index < range.count
+                    && range.overscan <= self.geometry.requested_overscan
+            })
+            .or(self.geometry.rendered_range);
+        VirtualWindowRenderSeed {
+            binding: self.binding,
+            items_revision: self.items_revision,
+            item_count: self.item_count,
+            keep_alive_budget: self.keep_alive_budget,
+            geometry: self.geometry,
+            requested_range,
+        }
+    }
+
     fn requested_membership_bounds(
         &self,
         requested: Option<VirtualRange>,

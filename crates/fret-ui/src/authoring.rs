@@ -886,6 +886,7 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
             item_count,
             options,
             &scroll_handle,
+            Some(placement),
             Some(initial_window_item_count),
             move |index| keys_for_lookup[index],
             crate::virtual_list::default_range_extractor,

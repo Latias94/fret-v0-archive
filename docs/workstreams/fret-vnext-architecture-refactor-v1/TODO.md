@@ -867,11 +867,17 @@ their named downstream units.
    from committed membership, and fails closed rather than falling back when the product is absent
    or stale. A warmed 10k-key regression records one product hit, zero misses, bounded membership
    probes, zero retained-subtree scan roots/nodes, and only three active row renders. U9c remains
-   open for detached keep-alive/eviction, the complete warmed 10k insert/remove/reorder/pin/
-   measurement matrix, final placement-local rerender, and physical deletion of the migration-only
-   retained callback and mini-reconcile path. The kernel ready-source queue already has independent
-   zero-idle-scan and exactly-once transition evidence, but these substrates alone do not close the
-   unit.
+   open after the fifth slice captures one code-free render seed from the exact current product
+   before an ordinary Window draft begins. The next normal View render consumes the latest
+   prepaint-requested range only when element, placement, item revision/count, keep-alive, and
+   geometry policy still match. Revision drift and replacement placement reject the seed before row
+   construction; seeded row panic preserves the old head. This closes the prepaint-to-normal-render
+   handoff through Window-level republication, not final isolated placement rerender. Detached
+   keep-alive/eviction, measured-extent authority and the complete warmed 10k
+   insert/remove/reorder/pin/measurement matrix, final placement-local rerender, and physical
+   deletion of the migration-only retained callback and mini-reconcile path remain. The kernel
+   ready-source queue already has independent zero-idle-scan and exactly-once transition evidence,
+   but these substrates alone do not close the unit.
 5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land
    U10a, U12, U13, U11a, U15a, and U15b. U15a
    first retargets unmigrated consumers to existing legacy owner crates and removes the old

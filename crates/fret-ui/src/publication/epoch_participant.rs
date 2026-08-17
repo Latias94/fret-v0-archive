@@ -1041,6 +1041,7 @@ impl WindowUiRuntime {
         let replacement = draft.id();
         let empty_placements = std::collections::HashMap::new();
         let empty_key_identities = std::collections::HashMap::new();
+        let empty_virtual_window_seeds = std::collections::HashMap::new();
         let cleanup_guard = draft.sibling_cleanup_guard_for_reconstruction()?;
         let mut build = build_detached_window_ui(
             app,
@@ -1053,6 +1054,7 @@ impl WindowUiRuntime {
             root,
             &empty_placements,
             &empty_key_identities,
+            &empty_virtual_window_seeds,
         )?;
         let (attempts, pending_handlers, pending_subscriptions, handler_advertisements) =
             build.take_runtime_parts();

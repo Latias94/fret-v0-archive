@@ -108,6 +108,8 @@ pub struct ElementContext<'a> {
     interaction_placements: Vec<InteractionPlacement>,
     interaction_targets: InteractionTargetCatalog,
     view_cache_should_reuse: Option<&'a mut dyn FnMut(NodeId) -> bool>,
+    virtual_window_render_seeds:
+        Option<&'a HashMap<GlobalElementId, crate::virtual_list::VirtualWindowRenderSeed>>,
 }
 
 /// Explicit access contract for APIs that only need to land UI through an [`ElementContext`].
@@ -268,6 +270,7 @@ impl<'a> ElementContext<'a> {
             interaction_placements: vec![InteractionPlacement::WindowRoot],
             interaction_targets: InteractionTargetCatalog::default(),
             view_cache_should_reuse: None,
+            virtual_window_render_seeds: None,
         }
     }
 
@@ -350,6 +353,7 @@ impl<'a> ElementContext<'a> {
             interaction_placements: vec![InteractionPlacement::WindowRoot],
             interaction_targets: InteractionTargetCatalog::default(),
             view_cache_should_reuse: None,
+            virtual_window_render_seeds: None,
         }
     }
 
@@ -367,6 +371,13 @@ impl<'a> ElementContext<'a> {
             .record(root, InteractionPlacement::WindowRoot, &lineage);
         cx.interaction_lineages[0] = lineage;
         cx
+    }
+
+    pub(crate) fn set_virtual_window_render_seeds(
+        &mut self,
+        seeds: &'a HashMap<GlobalElementId, crate::virtual_list::VirtualWindowRenderSeed>,
+    ) {
+        self.virtual_window_render_seeds = Some(seeds);
     }
 
     /// Framework-internal diagnostics hook for repeated same-callsite use within one render
@@ -4761,6 +4772,7 @@ impl<'a> ElementContext<'a> {
             len,
             options,
             scroll_handle,
+            None,
             initial_window_item_count,
             item_key_at,
             range_extractor,
@@ -4776,6 +4788,7 @@ impl<'a> ElementContext<'a> {
         len: usize,
         options: VirtualListOptions,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
+        placement: Option<ViewPlacementId>,
         initial_window_item_count: Option<usize>,
         mut item_key_at: impl FnMut(usize) -> crate::ItemKey,
         range_extractor: impl FnOnce(crate::virtual_list::VirtualRange) -> Vec<usize>,
@@ -4798,6 +4811,12 @@ impl<'a> ElementContext<'a> {
                 crate::element::VirtualListMeasureMode::Fixed => options.key_cache,
                 crate::element::VirtualListMeasureMode::Known => options.key_cache,
             };
+            let render_seed = placement.and_then(|placement| {
+                cx.virtual_window_render_seeds?
+                    .get(&id)
+                    .copied()?
+                    .compatible_range(id, placement, len, &options, key_cache)
+            });
 
             struct VirtualListRangeSelection {
                 range: Option<crate::virtual_list::VirtualRange>,
@@ -4855,7 +4874,7 @@ impl<'a> ElementContext<'a> {
                     state.initial_viewport_overscan_catchup = 0;
                 }
 
-                let deferred_overscan_catchup =
+                let mut deferred_overscan_catchup =
                     overscan_for_range < options.overscan && options.overscan > 0;
 
                 let prev_anchor = if viewport.0 > 0.0 && len > 0 {
@@ -4965,11 +4984,18 @@ impl<'a> ElementContext<'a> {
 
                 state.deferred_scroll_offset_hint = None;
 
-                let mut range = state.render_window_range.filter(|r| {
-                    r.count == len
-                        && r.overscan == overscan_for_range
-                        && r.start_index <= r.end_index
-                });
+                let mut range = render_seed;
+                if let Some(render_seed) = render_seed {
+                    overscan_for_range = render_seed.overscan;
+                    deferred_overscan_catchup = overscan_for_range < options.overscan;
+                }
+                if range.is_none() {
+                    range = state.render_window_range.filter(|r| {
+                        r.count == len
+                            && r.overscan == overscan_for_range
+                            && r.start_index <= r.end_index
+                    });
+                }
                 if range.is_none() {
                     range = state.window_range.filter(|r| {
                         r.count == len

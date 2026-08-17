@@ -42,7 +42,7 @@ use crate::elements::{ElementContext, WindowElementState, global_root};
 use crate::interaction_snapshot::{
     ImePreeditDisposition, InteractionSnapshot, InteractionTargetCatalog, StableInteractionTarget,
 };
-use crate::virtual_list::VirtualWindowProduct;
+use crate::virtual_list::{VirtualWindowProduct, VirtualWindowRenderSeed};
 use crate::{Theme, UiTree, View};
 
 #[cfg(test)]
@@ -530,6 +530,51 @@ struct DetachedWindowUiCandidate {
 }
 
 impl WindowUiPublication {
+    fn capture_virtual_window_render_seeds(
+        &self,
+    ) -> Result<HashMap<crate::GlobalElementId, VirtualWindowRenderSeed>, AuthoringError> {
+        let mut seeds = HashMap::new();
+        seeds
+            .try_reserve(self.candidate.virtual_windows.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+
+        for (&element, product) in &self.candidate.virtual_windows {
+            if product.binding.publication != self.id
+                || product.binding.element != element
+                || !product.has_exact_rendered_membership()
+            {
+                continue;
+            }
+            let requested_range = self
+                .candidate
+                .frame
+                .instances
+                .node_for_element(element)
+                .and_then(|node| self.candidate.tree.virtual_list_prepaint_window(node))
+                .filter(|output| {
+                    let expected_effective_overscan = product
+                        .geometry
+                        .rendered_range
+                        .map(|range| range.overscan)
+                        .unwrap_or(product.geometry.requested_overscan);
+                    output.element == element
+                        && output.binding == Some(product.binding)
+                        && output.axis == product.geometry.axis
+                        && output.len == product.item_count
+                        && output.items_revision == product.items_revision
+                        && output.measure_mode == product.geometry.measure_mode
+                        && output.overscan == expected_effective_overscan
+                        && output.estimate_row_height == product.geometry.estimate_row_height
+                        && output.gap == product.geometry.gap
+                        && output.scroll_margin == product.geometry.scroll_margin
+                        && output.rendered_range == product.geometry.rendered_range
+                })
+                .and_then(|output| output.window_range);
+            seeds.insert(element, product.render_seed(requested_range));
+        }
+        Ok(seeds)
+    }
+
     fn retained_field_inventory(&self) -> WindowUiProductInventory {
         let Self {
             id,
@@ -2642,6 +2687,7 @@ fn build_detached_window_ui<R>(
         crate::GlobalElementId,
         crate::element_key::CanonicalElementKeyIdentity,
     >,
+    current_virtual_window_seeds: &HashMap<crate::GlobalElementId, VirtualWindowRenderSeed>,
 ) -> Result<DetachedWindowUiBuild, AuthoringError>
 where
     R: IntoElement,
@@ -2660,6 +2706,7 @@ where
             root_name,
             build.element_state_mut(),
         );
+        elements.set_virtual_window_render_seeds(current_virtual_window_seeds);
         lower_window_root_at(
             root,
             &mut elements,
@@ -4035,22 +4082,33 @@ where
         let empty_placements = HashMap::new();
         let empty_key_identities = HashMap::new();
         let current_publication = app.window_publication_head(window_scope)?;
-        let (current_placements, current_key_identities, interaction_snapshot) =
-            match current_publication {
-                Some(current) => {
-                    let product = publications.get(&current).ok_or(
-                        AuthoringError::MissingWindowPublication {
+        let (
+            current_placements,
+            current_key_identities,
+            current_virtual_window_seeds,
+            interaction_snapshot,
+        ) = match current_publication {
+            Some(current) => {
+                let product =
+                    publications
+                        .get(&current)
+                        .ok_or(AuthoringError::MissingWindowPublication {
                             publication: current,
-                        },
-                    )?;
-                    (
-                        &product.placements,
-                        product._element_state.canonical_key_identities(),
-                        Some(product.capture_interaction_snapshot(window, window_scope, current)),
-                    )
-                }
-                None => (&empty_placements, &empty_key_identities, None),
-            };
+                        })?;
+                (
+                    &product.placements,
+                    product._element_state.canonical_key_identities(),
+                    product.capture_virtual_window_render_seeds()?,
+                    Some(product.capture_interaction_snapshot(window, window_scope, current)),
+                )
+            }
+            None => (
+                &empty_placements,
+                &empty_key_identities,
+                HashMap::new(),
+                None,
+            ),
+        };
         let draft = app.begin_window_publication(authority, window_scope)?;
         app.bind_window_publication_frame_scope(authority, &draft, &mut frame_scope)?;
         let cleanup_guard = draft.sibling_cleanup_guard_from_publication_frame(&mut frame_scope)?;
@@ -4066,6 +4124,7 @@ where
             root,
             current_placements,
             current_key_identities,
+            &current_virtual_window_seeds,
         )?;
         publications
             .try_reserve(1)
@@ -9878,6 +9937,7 @@ mod tests {
             entity.clone(),
             &HashMap::new(),
             &HashMap::new(),
+            &HashMap::new(),
         )
         .unwrap();
         let state_kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
@@ -10119,6 +10179,7 @@ mod tests {
             entity.clone(),
             &HashMap::new(),
             &HashMap::new(),
+            &HashMap::new(),
         )
         .unwrap();
         let state_kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
@@ -10235,6 +10296,7 @@ mod tests {
                 .sibling_cleanup_guard_from_publication_frame(&mut frame_scope)
                 .unwrap(),
             entity.clone(),
+            &HashMap::new(),
             &HashMap::new(),
             &HashMap::new(),
         )
