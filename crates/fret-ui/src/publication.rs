@@ -8,8 +8,9 @@ use fret_runtime::entity::EntityId;
 use fret_runtime::lifecycle::{
     LifecycleInitialWindowBatchPublishAuthorization, LifecycleInitialWindowBatchPublishOutcome,
     LifecycleInitialWindowBatchPublishReceipt, LifecycleInitialWindowRequest,
-    LifecycleInitialWindowStaticBatch, LifecycleInitialWindowStaticPublishOutcome,
-    LifecyclePortError,
+    LifecycleInitialWindowRootAdapter, LifecycleInitialWindowStaticBatch,
+    LifecycleInitialWindowStaticPublishOutcome, LifecyclePortError,
+    LifecycleTypedInitialWindowRoot,
 };
 use fret_runtime::restart::UiWindowExecutionPhase;
 use fret_runtime::window_publication::{
@@ -1070,14 +1071,15 @@ pub struct PreparedLifecycleWindowUiRetirement {
 /// One lifecycle-owned root and its code-free initial Window mounting inputs.
 #[doc(hidden)]
 #[must_use = "an initial Window UI member must enter one atomic batch or be returned"]
-pub struct InitialWindowUiBatchMember<V: View> {
+pub struct InitialWindowUiBatchMember<V: View, R = V, A = LifecycleTypedInitialWindowRoot<R>> {
     window: AppWindowId,
     bounds: Rect,
     root_name: Arc<str>,
     root: Entity<V>,
+    _lifecycle: PhantomData<fn() -> (R, A)>,
 }
 
-impl<V: View> InitialWindowUiBatchMember<V> {
+impl<V: View, R, A> InitialWindowUiBatchMember<V, R, A> {
     pub fn new(
         window: AppWindowId,
         bounds: Rect,
@@ -1089,6 +1091,7 @@ impl<V: View> InitialWindowUiBatchMember<V> {
             bounds,
             root_name: root_name.into(),
             root,
+            _lifecycle: PhantomData,
         }
     }
 }
@@ -1131,26 +1134,42 @@ trait InitialWindowUiStaticBatchImplementation: initial_window_ui_static_batch_s
     ) -> InitialWindowUiStaticPrepareOutcome<Self::Prepared, Self::Roots>;
 }
 
-impl<V: View> initial_window_ui_static_batch_sealed::Sealed for InitialWindowUiBatchMember<V> {}
+impl<V, R, A> initial_window_ui_static_batch_sealed::Sealed for InitialWindowUiBatchMember<V, R, A>
+where
+    V: View,
+    R: 'static,
+    A: LifecycleInitialWindowRootAdapter<R, Root = Entity<V>>,
+{
+}
 
-impl<V: View> InitialWindowUiStaticBatch for InitialWindowUiBatchMember<V> {
-    type RuntimeBatch = LifecycleInitialWindowRequest<V>;
+impl<V, R, A> InitialWindowUiStaticBatch for InitialWindowUiBatchMember<V, R, A>
+where
+    V: View,
+    R: 'static,
+    A: LifecycleInitialWindowRootAdapter<R, Root = Entity<V>>,
+{
+    type RuntimeBatch = LifecycleInitialWindowRequest<R, A>;
     type Roots = Entity<V>;
 }
 
-impl<H, T> initial_window_ui_static_batch_sealed::Sealed for (InitialWindowUiBatchMember<H>, T)
+impl<H, R, A, T> initial_window_ui_static_batch_sealed::Sealed
+    for (InitialWindowUiBatchMember<H, R, A>, T)
 where
     H: View,
+    R: 'static,
+    A: LifecycleInitialWindowRootAdapter<R, Root = Entity<H>>,
     T: InitialWindowUiStaticBatch,
 {
 }
 
-impl<H, T> InitialWindowUiStaticBatch for (InitialWindowUiBatchMember<H>, T)
+impl<H, R, A, T> InitialWindowUiStaticBatch for (InitialWindowUiBatchMember<H, R, A>, T)
 where
     H: View,
+    R: 'static,
+    A: LifecycleInitialWindowRootAdapter<R, Root = Entity<H>>,
     T: InitialWindowUiStaticBatch,
 {
-    type RuntimeBatch = (LifecycleInitialWindowRequest<H>, T::RuntimeBatch);
+    type RuntimeBatch = (LifecycleInitialWindowRequest<R, A>, T::RuntimeBatch);
     type Roots = (Entity<H>, T::Roots);
 }
 
@@ -1596,7 +1615,12 @@ where
     }
 }
 
-impl<V: View> InitialWindowUiStaticBatchImplementation for InitialWindowUiBatchMember<V> {
+impl<V, R, A> InitialWindowUiStaticBatchImplementation for InitialWindowUiBatchMember<V, R, A>
+where
+    V: View,
+    R: 'static,
+    A: LifecycleInitialWindowRootAdapter<R, Root = Entity<V>>,
+{
     type Roots = Entity<V>;
     type Prepared = PreparedInitialWindowUiMember<V>;
 
@@ -1626,6 +1650,7 @@ impl<V: View> InitialWindowUiStaticBatchImplementation for InitialWindowUiBatchM
             bounds,
             root_name,
             root,
+            _lifecycle: _,
         } = self;
         let mut root = Some(root);
         match prepare_initial_window_ui_member(app, authority, window, bounds, root_name, &mut root)
@@ -1639,9 +1664,12 @@ impl<V: View> InitialWindowUiStaticBatchImplementation for InitialWindowUiBatchM
     }
 }
 
-impl<H, T> InitialWindowUiStaticBatchImplementation for (InitialWindowUiBatchMember<H>, T)
+impl<H, R, A, T> InitialWindowUiStaticBatchImplementation
+    for (InitialWindowUiBatchMember<H, R, A>, T)
 where
     H: View,
+    R: 'static,
+    A: LifecycleInitialWindowRootAdapter<R, Root = Entity<H>>,
     T: InitialWindowUiStaticBatch<Roots = <T as InitialWindowUiStaticBatchImplementation>::Roots>
         + InitialWindowUiStaticBatchImplementation,
     T::RuntimeBatch:
@@ -1683,7 +1711,7 @@ where
         offset: usize,
     ) -> InitialWindowUiStaticPrepareOutcome<Self::Prepared, Self::Roots> {
         let (head, tail) = self;
-        let head = match <InitialWindowUiBatchMember<H> as InitialWindowUiStaticBatchImplementation>::prepare(
+        let head = match <InitialWindowUiBatchMember<H, R, A> as InitialWindowUiStaticBatchImplementation>::prepare(
             head,
             app,
             authority,
@@ -3409,6 +3437,7 @@ where
             bounds,
             root_name,
             root,
+            _lifecycle: _,
         } = member;
         let mut root = Some(root);
         match prepare_initial_window_ui_member(app, authority, window, bounds, root_name, &mut root)

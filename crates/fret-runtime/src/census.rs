@@ -428,7 +428,12 @@ impl CodeLease {
             .is_some_and(|owner| std::ptr::eq(Rc::as_ptr(&owner), runtime))
     }
 
-    fn into_registered_carrier(mut self) -> (CodeOrigin, CarrierId) {
+    pub(crate) fn carrier_id(&self) -> CarrierId {
+        self.carrier
+            .expect("a live code lease owns one registered carrier")
+    }
+
+    pub(crate) fn into_registered_carrier(mut self) -> (CodeOrigin, CarrierId) {
         let carrier = self
             .carrier
             .take()

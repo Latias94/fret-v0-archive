@@ -452,6 +452,24 @@ impl ResourceStore {
         id
     }
 
+    pub(crate) fn insert_unannounced<T: 'static>(
+        &mut self,
+        scope: ScopeId,
+        resource: Resource<T>,
+        origin: CodeOrigin,
+        value: T,
+        carrier: CarrierId,
+    ) -> ResourceSlotId {
+        self.insert_erased_unannounced(
+            scope,
+            OwnedResourceDescriptor::from_resource(resource),
+            TypeId::of::<T>(),
+            origin,
+            Box::new(value),
+            carrier,
+        )
+    }
+
     pub(crate) fn insert_erased(
         &mut self,
         scope: ScopeId,
@@ -577,6 +595,19 @@ impl ResourceStore {
             announced.push((id, resource));
         }
         announced
+    }
+
+    pub(crate) fn commit_unannounced(&mut self, slot: ResourceSlotId) -> Result<(), ResourceError> {
+        let (resource, scope, revision) = {
+            let entry = self.entry_mut(slot)?;
+            if entry.announced {
+                return Ok(());
+            }
+            entry.announced = true;
+            (entry.descriptor.id, entry.scope, entry.revision)
+        };
+        self.mark_changed(slot, resource, scope, revision);
+        Ok(())
     }
 
     pub(crate) fn resolve<T: 'static>(

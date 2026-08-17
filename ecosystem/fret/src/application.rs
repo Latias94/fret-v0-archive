@@ -7,10 +7,12 @@
 use std::marker::PhantomData;
 
 use fret_core::{AppWindowId, Rect};
+use fret_runtime::Resource;
 use fret_runtime::lifecycle::{
     LifecycleInitialWindowBatchPublishAuthorization, LifecycleInitialWindowRequest,
+    LifecycleInitialWindowResourceRootAdapter, LifecycleInitialWindowResources,
     LifecycleInitialWindowStaticBatch, LifecycleInitialWindowStaticPublishOutcome,
-    LifecyclePortError, LifecycleWindowRequest,
+    LifecycleInitialWindowValue, LifecyclePortError, LifecycleWindowRequest,
 };
 use fret_runtime::resource::{ScopeId, ScopeKey};
 use fret_ui::View;
@@ -110,6 +112,7 @@ impl StartupCx<'_> {
             key,
             title: key.as_str().to_owned(),
             root,
+            resources: LifecycleInitialWindowResources::default(),
         }
     }
 
@@ -131,12 +134,22 @@ pub struct Window<V: View> {
     key: WindowKey,
     title: String,
     root: V,
+    resources: LifecycleInitialWindowResources,
 }
 
 impl<V: View> Window<V> {
     /// Set the initial human-readable title without changing the stable Window key.
     pub fn title(mut self, title: impl Into<String>) -> Self {
         self.title = title.into();
+        self
+    }
+
+    /// Provide one Runtime-owned Resource at this exact initial Window scope.
+    ///
+    /// The value remains part of the move-only Window specification until the shared lifecycle
+    /// accepts the Window. A reversible startup rejection returns it with the Window unchanged.
+    pub fn resource<T: 'static>(mut self, resource: Resource<T>, value: T) -> Self {
+        self.resources.push(resource, value);
         self
     }
 
@@ -149,8 +162,8 @@ impl<V: View> Window<V> {
     }
 
     #[allow(dead_code)]
-    pub(crate) fn into_parts(self) -> (WindowKey, String, V) {
-        (self.key, self.title, self.root)
+    pub(crate) fn into_parts(self) -> (WindowKey, String, V, LifecycleInitialWindowResources) {
+        (self.key, self.title, self.root, self.resources)
     }
 }
 
@@ -285,9 +298,18 @@ pub(crate) trait InitialWindowListAdapter {
     fn empty_recovery() -> Self::Recovery;
 }
 
+type InitialWindowUiResourceBatchMember<V> = InitialWindowUiBatchMember<
+    V,
+    LifecycleInitialWindowValue<V>,
+    LifecycleInitialWindowResourceRootAdapter<V>,
+>;
+
 impl<V: View> InitialWindowListAdapter for Window<V> {
-    type RuntimeBatch = LifecycleInitialWindowRequest<V>;
-    type UiBatch = InitialWindowUiBatchMember<V>;
+    type RuntimeBatch = LifecycleInitialWindowRequest<
+        LifecycleInitialWindowValue<V>,
+        LifecycleInitialWindowResourceRootAdapter<V>,
+    >;
+    type UiBatch = InitialWindowUiResourceBatchMember<V>;
     type Metadata = InitialWindowMetadata;
     type Windows = Window<V>;
     type Recovery = Option<Window<V>>;
@@ -303,7 +325,7 @@ impl<V: View> InitialWindowListAdapter for Window<V> {
         next_index: &mut usize,
         bind: &mut dyn FnMut(usize, WindowKey, &str) -> InitialWindowBinding,
     ) -> (Self::RuntimeBatch, Self::Metadata) {
-        let (key, title, root) = self.into_parts();
+        let (key, title, root, resources) = self.into_parts();
         let index = *next_index;
         *next_index += 1;
         let binding = bind(index, key, &title);
@@ -314,7 +336,10 @@ impl<V: View> InitialWindowListAdapter for Window<V> {
             binding.workspace,
         );
         (
-            LifecycleInitialWindowRequest::new(request, root),
+            LifecycleInitialWindowRequest::new(
+                request,
+                LifecycleInitialWindowValue::new(root, resources),
+            ),
             InitialWindowMetadata {
                 key,
                 title,
@@ -335,19 +360,28 @@ impl<V: View> InitialWindowListAdapter for Window<V> {
         )
     }
 
-    fn rebuild(metadata: Self::Metadata, value: V) -> Self::Windows {
+    fn rebuild(metadata: Self::Metadata, value: LifecycleInitialWindowValue<V>) -> Self::Windows {
+        let (root, resources) = value.into_parts();
         Window {
             key: metadata.key,
             title: metadata.title,
-            root: value,
+            root,
+            resources,
         }
     }
 
-    fn rebuild_recovery(metadata: Self::Metadata, value: Option<V>) -> Self::Recovery {
-        value.map(|root| Window {
-            key: metadata.key,
-            title: metadata.title,
-            root,
+    fn rebuild_recovery(
+        metadata: Self::Metadata,
+        value: Option<LifecycleInitialWindowValue<V>>,
+    ) -> Self::Recovery {
+        value.map(|value| {
+            let (root, resources) = value.into_parts();
+            Window {
+                key: metadata.key,
+                title: metadata.title,
+                root,
+                resources,
+            }
         })
     }
 
@@ -361,8 +395,14 @@ where
     H: View,
     T: InitialWindowListAdapter,
 {
-    type RuntimeBatch = (LifecycleInitialWindowRequest<H>, T::RuntimeBatch);
-    type UiBatch = (InitialWindowUiBatchMember<H>, T::UiBatch);
+    type RuntimeBatch = (
+        LifecycleInitialWindowRequest<
+            LifecycleInitialWindowValue<H>,
+            LifecycleInitialWindowResourceRootAdapter<H>,
+        >,
+        T::RuntimeBatch,
+    );
+    type UiBatch = (InitialWindowUiResourceBatchMember<H>, T::UiBatch);
     type Metadata = (InitialWindowMetadata, T::Metadata);
     type Windows = (Window<H>, T::Windows);
     type Recovery = (Option<Window<H>>, T::Recovery);
@@ -675,7 +715,7 @@ impl_initial_windows_adapter!(A: a, B: b, C: c, D: d, E: e, F: f, G: g, H: h);
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
@@ -686,7 +726,7 @@ mod tests {
         LifecycleInitialWindowStaticOpenOutcome, LifecyclePortError, LifecycleWindowId,
         LifecycleWindowPublication, LifecycleWindowRetirement, LifecycleWindowRetirementToken,
     };
-    use fret_runtime::resource::ScopeKey;
+    use fret_runtime::resource::{ResourceId, ResourceScopes, ScopeKey};
     use fret_runtime::window_publication::WindowUiAuthority;
     use fret_runtime::{ExtensionId, ExtensionVersion};
     use fret_ui::publication::{LifecycleWindowUiStore, PreparedLifecycleWindowUiRetirement};
@@ -696,7 +736,56 @@ mod tests {
         InitialWindowBinding, InitialWindows, InitialWindowsAdapter, Spec, StartupCx, Window,
         WindowKey, new,
     };
-    use crate::{Extension, IntoElement, View, ViewCx};
+    use crate::authoring::AuthoringError;
+    use crate::testing::{TestApp, TestExit, TestExitOutcome, TestStartError, TestStartFailure};
+    use crate::{Extension, IntoElement, Resource, View, ViewCx};
+
+    const INITIAL_WINDOW_RESOURCE: Resource<InitialWindowResourceValue> = Resource::transient(
+        ResourceId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_2001),
+        "initial-window-resource",
+        ResourceScopes::WINDOW,
+    );
+
+    struct InitialWindowResourceValue {
+        value: u64,
+        drops: Rc<Cell<usize>>,
+    }
+
+    impl Drop for InitialWindowResourceValue {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get().saturating_add(1));
+        }
+    }
+
+    struct InitialWindowResourceView {
+        reads: Rc<RefCell<Vec<u64>>>,
+        reject_once: Rc<Cell<bool>>,
+    }
+
+    impl View for InitialWindowResourceView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            let value = cx.read_resource(INITIAL_WINDOW_RESOURCE, |value| value.value)?;
+            self.reads.borrow_mut().push(value);
+            if self.reject_once.replace(false) {
+                Err(AuthoringError::MissingElementOutput {
+                    element: fret_ui::GlobalElementId(0x8a11_2001),
+                })
+            } else {
+                Ok("initial Window Resource")
+            }
+        }
+    }
+
+    fn assert_test_exit(mut exit: TestExit) {
+        for _ in 0..32 {
+            match exit.poll() {
+                TestExitOutcome::Pending { .. } => {}
+                TestExitOutcome::Exited => return,
+                outcome => panic!("the test lifecycle must exit cleanly: {outcome:?}"),
+            }
+        }
+        panic!("the test lifecycle did not reach final exit");
+    }
 
     struct FirstView;
 
@@ -866,6 +955,83 @@ mod tests {
         assert_eq!(second.key(), WindowKey::new("logs"));
         assert_eq!(second.title_text(), "logs");
         assert_initial_windows::<(Window<FirstView>, Window<SecondView>)>();
+    }
+
+    #[test]
+    fn initial_window_resources_survive_clean_batch_rejection_and_commit_at_exact_scopes() {
+        let first_reads = Rc::new(RefCell::new(Vec::new()));
+        let second_reads = Rc::new(RefCell::new(Vec::new()));
+        let first_reject = Rc::new(Cell::new(false));
+        let second_reject = Rc::new(Cell::new(true));
+        let drops = Rc::new(Cell::new(0));
+
+        let spec = new({
+            let first_reads = Rc::clone(&first_reads);
+            let second_reads = Rc::clone(&second_reads);
+            let first_reject = Rc::clone(&first_reject);
+            let second_reject = Rc::clone(&second_reject);
+            let drops = Rc::clone(&drops);
+            move |cx| {
+                (
+                    cx.window(
+                        WindowKey::new("first"),
+                        InitialWindowResourceView {
+                            reads: first_reads,
+                            reject_once: first_reject,
+                        },
+                    )
+                    .resource(
+                        INITIAL_WINDOW_RESOURCE,
+                        InitialWindowResourceValue {
+                            value: 11,
+                            drops: Rc::clone(&drops),
+                        },
+                    ),
+                    cx.window(
+                        WindowKey::new("second"),
+                        InitialWindowResourceView {
+                            reads: second_reads,
+                            reject_once: second_reject,
+                        },
+                    )
+                    .resource(
+                        INITIAL_WINDOW_RESOURCE,
+                        InitialWindowResourceValue { value: 22, drops },
+                    ),
+                )
+            }
+        });
+
+        let windows = match TestApp::start(spec) {
+            Err(TestStartFailure::RejectedWindows {
+                windows,
+                error: TestStartError::WindowRejected { .. },
+                exit,
+            }) => {
+                assert_test_exit(*exit);
+                windows
+            }
+            Ok(app) => {
+                assert_test_exit(app.begin_final_exit());
+                panic!("the second Window must reject the first publication attempt")
+            }
+            Err(failure) => panic!("the startup rejection must be clean: {failure:?}"),
+        };
+
+        assert_eq!(&*first_reads.borrow(), &[11]);
+        assert_eq!(&*second_reads.borrow(), &[22]);
+        assert_eq!(drops.get(), 0);
+
+        let app = match TestApp::start(new(move |_| windows)) {
+            Ok(app) => app,
+            Err(failure) => panic!("the returned Window values must retry unchanged: {failure:?}"),
+        };
+        assert_eq!(&*first_reads.borrow(), &[11, 11]);
+        assert_eq!(&*second_reads.borrow(), &[22, 22]);
+        assert_eq!(drops.get(), 0);
+
+        assert_test_exit(app.begin_final_exit());
+        assert_eq!(drops.get(), 2);
     }
 
     #[test]

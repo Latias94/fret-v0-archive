@@ -56,11 +56,14 @@ graph commit, and includes every reverse index in terminal proof. Focused `EachW
 future scopes, while typed App Resource migration and focused dependency declarations enter the
 same committed graph. A heterogeneous application/root specification exposes the controller and
 feeds the first public TestApp adapter through the shared lifecycle. TestApp now proves real Pointer
-ingress, event-time Entity allocation/reorder/release, exact EachWindow Resource observation, and
-one accepted state-plus-command/focus outcome through typed commands plus stable `test_id` focus;
-author conflict and handler panic remain distinct rejection and recovery dispositions. Visible
-dynamic-child republication, scoped Resource mutation, per-scope migration, richer scoped context,
-renderer/host integration, and native/web adapters remain open. The
+ingress, event-time Entity allocation/reorder/release, visible dynamic-child republication, exact
+EachWindow Extension Resource observation, exact Runtime-owned Window Resource mutation, and one
+accepted state-plus-command/focus outcome through typed commands plus stable `test_id` focus; author
+conflict and handler panic remain distinct rejection and recovery dispositions. Runtime-owned Window
+Resource startup values survive clean multi-Window rejection and retry through the same lifecycle.
+App-level startup Resource intake, provider-defined Extension-owned scoped Resource mutation,
+per-scope migration, richer scoped context, renderer/host integration, and native/web adapters remain
+open. The
 activation path canonicalizes receiving-control and returned requests against the exact target,
 routes pointer and accessibility focus requests through the same active focus-layer policy,
 binds runtime recovery to the actual Entity/Resource/Task/Subscription operation and admitted

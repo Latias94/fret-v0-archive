@@ -269,9 +269,10 @@ mutation; failure preserves the builder and previously declared slots. Canonical
 and target/mode/requirement all feed the existing graph fingerprint and atomic transaction
 validation, while raw manifests and dependency descriptors remain outside the facade.
 
-This is still not a complete third-party product path: per-scope Resource migration, any narrower
-scoped context justified by the remaining products, the final
-application-spec controller acquisition, and Test/native/web startup adapters remain open.
+This is still not a complete third-party product path: per-scope Resource migration,
+provider-defined Extension-owned scoped Resource mutation, any narrower scoped context justified by
+the remaining products, and native/web startup adapters remain open. Lifecycle-owned controller
+acquisition and the first public TestApp path are landed.
 
 View and View-nested Component authoring now observe typed ExtensionPoints through the exact
 placement scope. Resolution is Window -> attached Workspace -> App; known-empty visibility is a
@@ -363,7 +364,13 @@ the same borrowed Extension controller, runs managed Task/Subscription work, and
 final exit. Lifecycle-owned input now validates the exact current target/publication, performs
 layout before Pointer Down, and routes one real press through the shared UI store. That press can
 create, reorder, and release exact child Entities; a separate exact EachWindow Extension Resource
-slice proves both render-time and handler-time observation. One accepted typed activation outcome
+slice proves both render-time and handler-time observation. Each initial Window may also carry
+Runtime-owned typed Resources through the same move-only public value. The lifecycle installs those
+values unannounced at the exact Window generation before root allocation, commits them only after
+publication acceptance, and reclaims slots, carriers, and values in reverse order before returning a
+cleanly rejected Window for exact retry. Resource-store or carrier-ledger contention returns the value
+under structured recovery without a slot/carrier residue. A real press mutates only the addressed
+Window Resource and republishes only that Window. One accepted typed activation outcome
 mutates View state, emits one exact `CommandId`, and focuses the receiving control; TestApp observes
 that focus only through its stable `test_id`, not a raw element identity. A conflicting command pair
 returns ordinary `Rejected` after preserving the state mutation while committing neither command
@@ -376,11 +383,11 @@ separate from the code-free retained product. Reversible authoring rejection res
 invalidation for retry; a failing rebuild that already changed its head or panicked becomes
 recovery-required. The dynamic child proof now observes visible `test_id` order across create,
 insert, reorder, and delete, while a second regression proves the same rejected frame succeeds on
-retry. This is still not U15a
-completion. Scoped Resource mutation, Dialog, the standalone public corpus,
-defaults/diagnostics, vNext-only facade deletion, native/web adapters, Extension-owned startup
-roots, per-scope Resource migration, renderer release acknowledgement, and target scheduler
-integration remain open.
+retry. This is still not U15a completion. App-level startup Resource intake, provider-defined
+Extension-owned scoped Resource mutation, Dialog, the standalone public corpus,
+defaults/diagnostics, vNext-only facade deletion, native/web adapters, Extension-owned startup roots,
+per-scope Resource migration, renderer release acknowledgement, and target scheduler integration
+remain open.
 
 The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
 without looping the already-committing single-Window lifecycle API or borrowing Extension

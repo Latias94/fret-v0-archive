@@ -1,8 +1,8 @@
+use fret::application::{self, WindowKey};
 use fret::authoring::{
     ActionFailure, ActivateOutcome, AuthoringError, EitherElement, ElementKey, Fragment,
     ParentElement,
 };
-use fret::application::{self, WindowKey};
 use fret::extension::{
     Controller, ExtensionId, InstallOutcome, LocalContributionKey, Operation, OperationKind,
     PollOutcome, RecoveryRequired, RejectedChange, ReplaceOutcome, ReplacementPolicy,
@@ -74,6 +74,16 @@ impl View for ResourceView {
     }
 }
 
+#[allow(dead_code)]
+fn facade_update_context_mutates_the_admitted_scoped_resource(
+    cx: &mut UpdateCx<'_, ResourceView>,
+) -> Result<(), ActionFailure> {
+    cx.update_resource(FIXTURE_RUNTIME_WINDOW_RESOURCE, |value| {
+        *value = value.saturating_add(1);
+    })
+    .map_err(ActionFailure::from_resource_error)
+}
+
 pub struct Badge;
 
 impl RenderOnce for Badge {
@@ -87,7 +97,8 @@ fn facade_application_spec_uses_one_root_factory_and_a_flat_tuple() {
     let _spec = application::new(|cx| {
         (
             cx.window(WindowKey::new("main"), ExampleView)
-                .title("Fret"),
+                .title("Fret")
+                .resource(FIXTURE_RUNTIME_WINDOW_RESOURCE, 0),
             cx.window(WindowKey::new("extensions"), ExtensionPointView),
         )
     })
@@ -96,8 +107,7 @@ fn facade_application_spec_uses_one_root_factory_and_a_flat_tuple() {
 
 #[allow(dead_code)]
 fn facade_application_spec_supports_one_window() {
-    let _spec =
-        application::new(|cx| cx.window(WindowKey::new("main"), ExampleView).title("Fret"));
+    let _spec = application::new(|cx| cx.window(WindowKey::new("main"), ExampleView).title("Fret"));
 }
 
 #[allow(dead_code)]
@@ -120,8 +130,7 @@ fn facade_application_spec_supports_the_frozen_eight_window_arity() {
 fn facade_test_app_consumes_the_same_application_spec() {
     let spec = application::new(|cx| {
         (
-            cx.window(WindowKey::new("main"), ExampleView)
-                .title("Fret"),
+            cx.window(WindowKey::new("main"), ExampleView).title("Fret"),
             cx.window(WindowKey::new("extensions"), ExtensionPointView),
         )
     });
@@ -251,6 +260,11 @@ const FIXTURE_WINDOW_RESOURCE: Resource<usize> = Resource::transient(
     ResourceScopes::WINDOW,
 )
 .provided_by_extension(FIXTURE_EXTENSION);
+const FIXTURE_RUNTIME_WINDOW_RESOURCE: Resource<usize> = Resource::transient(
+    ResourceId::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0012),
+    "facade-runtime-window-resource",
+    ResourceScopes::WINDOW,
+);
 const FIXTURE_POINT: ExtensionPoint<String> = ExtensionPoint::new(
     point::Id::from_u128(0x8a11_0000_0000_0000_0000_0000_0000_0009),
     "facade-managed-point",
@@ -395,10 +409,7 @@ pub fn migrating_extension_definition() -> Extension {
             FIXTURE_MIGRATION_RESOURCE,
             "new default".to_owned(),
             Migration::new(
-                [ResourceSchema::new(
-                    "facade-managed-migratable-resource",
-                    1,
-                )],
+                [ResourceSchema::new("facade-managed-migratable-resource", 1)],
                 |value: &String| Ok(value.as_bytes().to_vec()),
                 |_, payload| {
                     String::from_utf8(payload.to_vec())

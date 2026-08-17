@@ -711,6 +711,149 @@ impl Application {
         Ok(self.install_validated_resource(origin, scope, resource, value))
     }
 
+    pub(crate) fn preflight_initial_window_resource<T: 'static>(
+        &self,
+        scope: ScopeId,
+        resource: Resource<T>,
+    ) -> Result<(), ResourceError> {
+        self.require_user_dispatch_open()?;
+        self.validate_resource_provider_origin(self.origin(), resource)?;
+        self.validate_resource_insertion(scope, resource)
+    }
+
+    pub(crate) fn install_prevalidated_initial_window_resource<T: 'static>(
+        &mut self,
+        scope: ScopeId,
+        resource: Resource<T>,
+        value: T,
+    ) -> Result<ResourceSlot<T>, (ResourceError, T)> {
+        let origin = self.origin();
+        let runtime = self.runtime();
+        let mut resources = match runtime.resources.try_borrow_mut() {
+            Ok(resources) => resources,
+            Err(_) => {
+                let reason = runtime.request_restart_no_unwind(
+                    crate::restart::RuntimeRestartReason::AsyncWorkAccounting {
+                        owner: origin.owner(),
+                    },
+                );
+                return Err((
+                    ResourceError::Runtime(crate::restart::RuntimeEntryError::RestartPending {
+                        reason,
+                    }),
+                    value,
+                ));
+            }
+        };
+        let lease = match catch_unwind(AssertUnwindSafe(|| {
+            runtime.register_code_carrier(
+                origin,
+                CodeCarrierKind::TypedState,
+                resource.diagnostic_name(),
+            )
+        })) {
+            Ok(lease) => lease,
+            Err(panic) => {
+                let _ = dispose_panic_payload(panic);
+                let reason = runtime.request_restart_no_unwind(
+                    crate::restart::RuntimeRestartReason::AsyncWorkAccounting {
+                        owner: origin.owner(),
+                    },
+                );
+                return Err((
+                    ResourceError::Runtime(crate::restart::RuntimeEntryError::RestartPending {
+                        reason,
+                    }),
+                    value,
+                ));
+            }
+        };
+        let carrier = lease.carrier_id();
+        let slot = resources.insert_unannounced(scope, resource, origin, value, carrier);
+        let (registered_origin, registered_carrier) = lease.into_registered_carrier();
+        debug_assert_eq!(registered_origin, origin);
+        debug_assert_eq!(registered_carrier, carrier);
+        Ok(ResourceSlot::new(
+            Rc::downgrade(runtime),
+            slot,
+            scope,
+            resource,
+        ))
+    }
+
+    pub(crate) fn reclaim_initial_window_resource<T: 'static>(
+        &mut self,
+        slot: &ResourceSlot<T>,
+        resource: Resource<T>,
+    ) -> Result<(T, Option<crate::restart::RuntimeRestartReason>), ResourceError> {
+        let runtime = slot.runtime_for(self)?;
+        if slot.resource_id() != resource.id() {
+            return Err(ResourceError::TypeMismatch {
+                resource: resource.id(),
+            });
+        }
+        let provider_origin = self.validate_resource_slot_origin(slot.id())?;
+        self.validate_resource_provider_origin(provider_origin, resource)?;
+        if provider_origin != self.origin() {
+            return Err(ResourceError::MutationExecutionOriginMismatch {
+                resource: resource.id(),
+                provider: provider_origin.owner(),
+                execution: self.origin().owner(),
+            });
+        }
+
+        let taken = runtime.resources.borrow_mut().take(slot.id(), resource)?;
+        let (removed, value) = match runtime.resources.borrow_mut().finish_snapshot(taken) {
+            Ok(finished) => finished,
+            Err(failure) => {
+                let (error, taken) = *failure;
+                runtime.restore_taken_resource(taken, ResourceRestoreDisposition::Unchanged)?;
+                return Err(error);
+            }
+        };
+        runtime.invalidate_resource_dependencies_for_slots([removed.slot]);
+
+        let recovery = match catch_unwind(AssertUnwindSafe(|| {
+            runtime.unregister_carrier(removed.carrier)
+        })) {
+            Ok(Ok(())) => None,
+            Ok(Err(_)) | Err(_) => Some(runtime.request_restart_no_unwind(
+                crate::restart::RuntimeRestartReason::AsyncWorkAccounting {
+                    owner: removed.origin.owner(),
+                },
+            )),
+        };
+        Ok((*value, recovery))
+    }
+
+    pub(crate) fn commit_initial_window_resource<T: 'static>(
+        &self,
+        slot: &ResourceSlot<T>,
+        resource: Resource<T>,
+    ) -> Result<(), ResourceError> {
+        let runtime = slot.runtime_for(self)?;
+        if slot.resource_id() != resource.id() {
+            return Err(ResourceError::TypeMismatch {
+                resource: resource.id(),
+            });
+        }
+        let provider_origin = self.validate_resource_slot_origin(slot.id())?;
+        self.validate_resource_provider_origin(provider_origin, resource)?;
+        if provider_origin != self.origin() {
+            return Err(ResourceError::MutationExecutionOriginMismatch {
+                resource: resource.id(),
+                provider: provider_origin.owner(),
+                execution: self.origin().owner(),
+            });
+        }
+        runtime
+            .resources
+            .borrow_mut()
+            .commit_unannounced(slot.id())?;
+        runtime.invalidate_resource_dependencies_for_resources([resource.id()]);
+        Ok(())
+    }
+
     fn install_validated_resource<T: 'static>(
         &mut self,
         origin: CodeOrigin,
@@ -1873,6 +2016,79 @@ mod tests {
 
         drop(rejected.into_value());
         assert_eq!(drops.get(), 1);
+    }
+
+    #[test]
+    fn initial_window_resource_admission_contention_returns_the_value_without_residue() {
+        fn assert_contention_return(
+            resource: Resource<DropProbe>,
+            contend: impl FnOnce(
+                &mut Application,
+                super::ScopeId,
+                DropProbe,
+            )
+                -> Result<super::ResourceSlot<DropProbe>, (ResourceError, DropProbe)>,
+        ) {
+            let mut app = Application::new();
+            let drops = Rc::new(Cell::new(0));
+            let scope = app
+                .create_window_scope(ScopeKey::from_u128(0x6012), "Window", None)
+                .unwrap();
+            app.preflight_initial_window_resource(scope, resource)
+                .unwrap();
+            let origin = app.origin();
+            let census_before = app.census().count(origin, CodeCarrierKind::TypedState);
+
+            let result = contend(&mut app, scope, DropProbe(Rc::clone(&drops)));
+            let (error, value) = match result {
+                Ok(_) => panic!("contention must reject before Resource ownership transfer"),
+                Err(rejected) => rejected,
+            };
+
+            assert!(matches!(
+                error,
+                ResourceError::Runtime(RuntimeEntryError::RestartPending { .. })
+            ));
+            assert_eq!(drops.get(), 0);
+            assert_eq!(
+                app.census().count(origin, CodeCarrierKind::TypedState),
+                census_before
+            );
+            assert!(matches!(
+                app.runtime().resources.borrow().exact_slot(scope, resource),
+                Err(ResourceError::NotProvided { .. })
+            ));
+
+            drop(value);
+            assert_eq!(drops.get(), 1);
+        }
+
+        let resource_store = Resource::transient(
+            ResourceId::from_u128(0x6010),
+            "tests.initial-window-resource-store-contention",
+            ResourceScopes::WINDOW,
+        );
+        assert_contention_return(resource_store, {
+            move |app, scope, value| {
+                let runtime = Rc::clone(app.runtime());
+                let _resources = runtime.resources.borrow_mut();
+                app.install_prevalidated_initial_window_resource(scope, resource_store, value)
+            }
+        });
+
+        let census = Resource::transient(
+            ResourceId::from_u128(0x6011),
+            "tests.initial-window-resource-census-contention",
+            ResourceScopes::WINDOW,
+        );
+        assert_contention_return(census, {
+            move |app, scope, value| {
+                let runtime = Rc::clone(app.runtime());
+                runtime.with_census_borrowed_for_test(|| {
+                    app.install_prevalidated_initial_window_resource(scope, census, value)
+                })
+            }
+        });
     }
 
     fn register_drop_handler(app: &mut Application, origin: CodeOrigin, probe: OrderProbe) {

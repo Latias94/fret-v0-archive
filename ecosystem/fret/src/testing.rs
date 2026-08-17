@@ -1310,23 +1310,16 @@ mod tests {
         TestWindowCloseOutcome,
     };
     use crate::application::{WindowKey, new};
-    use crate::extension::{
-        ExtensionId, LocalContributionKey, Version, scoped_resource, subscription, task,
-    };
+    use crate::extension::{ExtensionId, LocalContributionKey, Version, subscription, task};
     use crate::resource::{ResourceId, ResourceScopes};
     use crate::sources::{SourceSubmitErrorKind, byte_channel};
     use crate::{Extension, IntoElement, Resource, View, ViewCx};
 
-    const SCOPED_RESOURCE_EXTENSION: ExtensionId =
-        ExtensionId::from_u128(0x5445_5354_0000_0000_0000_0000_0000_0020);
-    const SCOPED_RESOURCE_FACTORY: LocalContributionKey =
-        LocalContributionKey::from_u128(0x5445_5354_0000_0000_0000_0000_0000_0021);
     const WINDOW_COUNTER: Resource<u64> = Resource::transient(
         ResourceId::from_u128(0x5445_5354_0000_0000_0000_0000_0000_0022),
         "test-app-window-counter",
         ResourceScopes::WINDOW,
-    )
-    .provided_by_extension(SCOPED_RESOURCE_EXTENSION);
+    );
 
     struct CountingView {
         renders: Rc<Cell<usize>>,
@@ -1521,13 +1514,20 @@ mod tests {
         fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
             let current = cx.read_resource(WINDOW_COUNTER, |value| *value)?;
             self.renders.borrow_mut().push(current);
-            Ok(pressable(test_pressable_props())
+            let mut props = test_pressable_props();
+            props.a11y.test_id = Some(Arc::from(format!(
+                "test.workspace.window-counter.{current}"
+            )));
+            Ok(pressable(props)
                 .on_activate(cx.listener(|view, reason, cx| {
                     assert_eq!(reason, ActivateReason::Pointer);
-                    let current = cx
-                        .read_resource(WINDOW_COUNTER, |value| *value)
+                    let updated = cx
+                        .update_resource(WINDOW_COUNTER, |value| {
+                            *value = value.saturating_add(1);
+                            *value
+                        })
                         .map_err(fret_ui::ActionFailure::from_resource_error)?;
-                    view.presses.borrow_mut().push(current);
+                    view.presses.borrow_mut().push(updated);
                     Ok(ActivateOutcome::none())
                 }))
                 .child(TextProps::new(format!("counter {current}"))))
@@ -1844,43 +1844,75 @@ mod tests {
     }
 
     #[test]
-    fn real_press_observes_the_exact_window_scoped_resource() {
-        let renders = Rc::new(RefCell::new(Vec::new()));
-        let presses = Rc::new(RefCell::new(Vec::new()));
-        let mut builder = Extension::builder(
-            SCOPED_RESOURCE_EXTENSION,
-            "test-app-scoped-resource",
-            Version::new(1, 0, 0),
-        )
-        .expect("the scoped Resource Extension identity is valid");
-        builder
-            .each_window_resource(SCOPED_RESOURCE_FACTORY, WINDOW_COUNTER)
-            .expect("the Extension declares one EachWindow Resource")
-            .bind(scoped_resource::provide(|| Ok(10)))
-            .expect("the scoped Resource recipe belongs to its declaration");
-        let extension = builder
-            .finish()
-            .expect("the scoped Resource declaration is fully bound");
+    fn real_press_mutates_only_the_exact_window_scoped_resource() {
+        let main_renders = Rc::new(RefCell::new(Vec::new()));
+        let main_presses = Rc::new(RefCell::new(Vec::new()));
+        let secondary_renders = Rc::new(RefCell::new(Vec::new()));
+        let secondary_presses = Rc::new(RefCell::new(Vec::new()));
         let spec = new({
-            let renders = Rc::clone(&renders);
-            let presses = Rc::clone(&presses);
+            let main_renders = Rc::clone(&main_renders);
+            let main_presses = Rc::clone(&main_presses);
+            let secondary_renders = Rc::clone(&secondary_renders);
+            let secondary_presses = Rc::clone(&secondary_presses);
             move |cx| {
-                cx.window(
-                    WindowKey::new("main"),
-                    ScopedResourceView { renders, presses },
+                (
+                    cx.window(
+                        WindowKey::new("main"),
+                        ScopedResourceView {
+                            renders: main_renders,
+                            presses: main_presses,
+                        },
+                    )
+                    .resource(WINDOW_COUNTER, 10),
+                    cx.window(
+                        WindowKey::new("secondary"),
+                        ScopedResourceView {
+                            renders: secondary_renders,
+                            presses: secondary_presses,
+                        },
+                    )
+                    .resource(WINDOW_COUNTER, 10),
                 )
             }
-        })
-        .extension(extension);
+        });
         let mut app = TestApp::start(spec)
             .unwrap_or_else(|failure| panic!("scoped Resource startup failed: {failure:?}"));
         let window = app
             .window(WindowKey::new("main"))
             .expect("the scoped Resource Window is lifecycle-owned");
+        let secondary = app
+            .window(WindowKey::new("secondary"))
+            .expect("the second scoped Resource Window is lifecycle-owned");
 
-        assert_eq!(&*renders.borrow(), &[10]);
+        assert_eq!(&*main_renders.borrow(), &[10]);
+        assert_eq!(&*secondary_renders.borrow(), &[10]);
+        assert!(app.published_test_ids(window).is_empty());
+        assert!(app.published_test_ids(secondary).is_empty());
+
         assert_eq!(app.press_at(window, 24.0, 24.0), TestPressOutcome::Pressed);
-        assert_eq!(&*presses.borrow(), &[10]);
+        assert_eq!(&*main_presses.borrow(), &[11]);
+        assert!(secondary_presses.borrow().is_empty());
+        assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 1 });
+        assert_eq!(&*main_renders.borrow(), &[10, 11]);
+        assert_eq!(&*secondary_renders.borrow(), &[10]);
+        assert_eq!(
+            app.published_test_ids(window),
+            [Arc::from("test.workspace.window-counter.11")]
+        );
+        assert!(app.published_test_ids(secondary).is_empty());
+
+        assert_eq!(
+            app.press_at(secondary, 24.0, 24.0),
+            TestPressOutcome::Pressed
+        );
+        assert_eq!(&*secondary_presses.borrow(), &[11]);
+        assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 1 });
+        assert_eq!(&*main_renders.borrow(), &[10, 11]);
+        assert_eq!(&*secondary_renders.borrow(), &[10, 11]);
+        assert_eq!(
+            app.published_test_ids(secondary),
+            [Arc::from("test.workspace.window-counter.11")]
+        );
 
         assert_clean_exit(app.begin_final_exit());
     }
