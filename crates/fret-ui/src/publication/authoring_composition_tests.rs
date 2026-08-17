@@ -742,7 +742,13 @@ fn one_list_entity_has_independent_code_free_products_in_two_placements() {
             && list_placements.contains(&window.binding.placement)
             && window.item_count == 5
             && window.keep_alive_budget == 0
+            && window.geometry.axis == fret_core::Axis::Vertical
+            && window.geometry.measure_mode == crate::element::VirtualListMeasureMode::Fixed
+            && window.geometry.requested_overscan == 1
+            && window.geometry.rendered_range.is_some()
             && window.active.len() == 3
+            && window.membership_covers(None)
+            && window.has_exact_rendered_membership()
             && window.retained_product_is_code_free()
     }));
     assert_eq!(row_renders.get(), 6);
@@ -891,6 +897,156 @@ fn virtual_list_prepaint_shift_invalidates_the_exact_list_placement() {
             .and_then(|output| output.binding),
         Some(binding)
     );
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn published_virtual_list_prepaint_uses_product_geometry_over_stale_kernel_range() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view =
+        PlacementVirtualList::new(Arc::<[crate::ItemKey]>::from_iter(0..100), row_renders);
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list,
+            show_second: false,
+        })
+        .unwrap();
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "product-owned-virtual-list-prepaint",
+            root.clone(),
+        )
+        .unwrap();
+    let (binding, geometry) = {
+        let product = current_product(&windows, &app, window);
+        let virtual_window = product
+            .candidate
+            .virtual_windows
+            .values()
+            .next()
+            .expect("the publication owns one virtual Window product");
+        (virtual_window.binding, virtual_window.geometry)
+    };
+    let stale_kernel_range = crate::virtual_list::VirtualRange {
+        start_index: 90,
+        end_index: 90,
+        overscan: 0,
+        count: 100,
+    };
+    windows
+        .current_product_mut(&app, window)
+        .unwrap()
+        .unwrap()
+        ._element_state
+        .with_virtual_list_state(binding.element, |state| {
+            state.render_window_range = Some(stale_kernel_range);
+        });
+
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+
+    let product = current_product(&windows, &app, window);
+    let node = product
+        .candidate
+        .frame
+        .instances
+        .node_for_element(binding.element)
+        .expect("the exact list element remains indexed");
+    let output = product
+        .candidate
+        .tree
+        .virtual_list_prepaint_window(node)
+        .expect("published prepaint records one exact virtual window");
+    let virtual_window = product
+        .candidate
+        .virtual_windows
+        .get(&binding.element)
+        .expect("the product remains current");
+
+    assert_eq!(output.binding, Some(binding));
+    assert_eq!(output.rendered_range, geometry.rendered_range);
+    assert_ne!(output.rendered_range, Some(stale_kernel_range));
+    assert_eq!(
+        output.membership_covers_requested_range,
+        virtual_window.membership_covers(output.window_range)
+    );
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn warmed_ten_thousand_item_prepaint_uses_bounded_product_membership_without_scans() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let list = app
+        .new_entity(PlacementVirtualList::new(
+            Arc::<[crate::ItemKey]>::from_iter(0..10_000),
+            Rc::clone(&row_renders),
+        ))
+        .unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list,
+            show_second: false,
+        })
+        .unwrap();
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "ten-thousand-product-membership",
+            root.clone(),
+        )
+        .unwrap();
+    windows
+        .current_product_mut(&app, window)
+        .unwrap()
+        .unwrap()
+        .candidate
+        .tree
+        .set_debug_enabled(true);
+
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    app.take_invalidated_view_placements();
+    app.advance_frame();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+
+    let product = current_product(&windows, &app, window);
+    let virtual_window = product
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the 10k list retains one bounded product");
+    let stats = product.candidate.tree.debug_stats();
+
+    assert_eq!(virtual_window.item_count, 10_000);
+    assert_eq!(virtual_window.active.len(), 3);
+    assert_eq!(row_renders.get(), 3);
+    assert_eq!(stats.virtual_window_product_index_hits, 1);
+    assert_eq!(stats.virtual_window_product_index_misses, 0);
+    assert!(
+        stats.virtual_window_membership_index_lookups <= 64,
+        "membership probes must scale with the viewport window, not 10k keys: {stats:?}"
+    );
+    assert_eq!(stats.retained_subtree_membership_scan_roots, 0);
+    assert_eq!(stats.retained_subtree_membership_scan_nodes, 0);
+    assert_eq!(stats.parent_pointer_repair_passes, 0);
 
     windows.shutdown(&mut app).unwrap();
 }

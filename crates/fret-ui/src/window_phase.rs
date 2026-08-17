@@ -158,12 +158,22 @@ impl<'a> WindowUiPhase<'a> {
         }
     }
 
-    pub(crate) fn virtual_window_binding(
+    pub(crate) fn has_published_virtual_windows(&self) -> bool {
+        matches!(
+            self,
+            Self::Published {
+                virtual_windows: Some(_),
+                ..
+            }
+        )
+    }
+
+    pub(crate) fn virtual_window_product(
         &self,
         element: GlobalElementId,
         item_count: usize,
         items_revision: u64,
-    ) -> Option<crate::virtual_list::VirtualListBinding> {
+    ) -> Option<crate::virtual_list::VirtualWindowProduct> {
         let Self::Published {
             publication,
             virtual_windows: Some(virtual_windows),
@@ -177,7 +187,7 @@ impl<'a> WindowUiPhase<'a> {
             && product.binding.element == element
             && product.item_count == item_count
             && product.items_revision == items_revision)
-            .then_some(product.binding)
+            .then(|| product.clone())
     }
 
     pub(crate) fn prepare_for_execution(&mut self, frame_id: FrameId) {

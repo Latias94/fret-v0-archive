@@ -35,6 +35,7 @@ impl UiTree {
                                 Some(VirtualListPrepaintInputs {
                                     element: element_record.element,
                                     binding: None,
+                                    product: None,
                                     axis: props.axis,
                                     len: props.len,
                                     items_revision: props.items_revision,
@@ -51,9 +52,45 @@ impl UiTree {
                     })
                     .flatten()
             });
-        if let Some(inputs) = inputs.as_mut() {
-            inputs.binding =
-                phase.virtual_window_binding(inputs.element, inputs.len, inputs.items_revision);
+        if phase.has_published_virtual_windows()
+            && let Some(frame_inputs) = inputs.as_ref()
+        {
+            let product = phase.virtual_window_product(
+                frame_inputs.element,
+                frame_inputs.len,
+                frame_inputs.items_revision,
+            );
+            if self.debug_enabled {
+                if product.is_some() {
+                    self.debug_stats.virtual_window_product_index_hits = self
+                        .debug_stats
+                        .virtual_window_product_index_hits
+                        .saturating_add(1);
+                } else {
+                    self.debug_stats.virtual_window_product_index_misses = self
+                        .debug_stats
+                        .virtual_window_product_index_misses
+                        .saturating_add(1);
+                }
+            }
+            if let (Some(inputs), Some(product)) = (inputs.as_mut(), product) {
+                inputs.binding = Some(product.binding);
+                inputs.axis = product.geometry.axis;
+                inputs.len = product.item_count;
+                inputs.items_revision = product.items_revision;
+                inputs.measure_mode = product.geometry.measure_mode;
+                inputs.overscan = product
+                    .geometry
+                    .rendered_range
+                    .map(|range| range.overscan)
+                    .unwrap_or(product.geometry.requested_overscan);
+                inputs.estimate_row_height = product.geometry.estimate_row_height;
+                inputs.gap = product.geometry.gap;
+                inputs.scroll_margin = product.geometry.scroll_margin;
+                inputs.product = Some(product);
+            } else {
+                inputs = None;
+            }
         }
         if inputs.is_none() && self.virtual_list_prepaint_window(record.node).is_none() {
             return;
@@ -102,7 +139,11 @@ impl UiTree {
                     fret_core::Axis::Horizontal => state.offset_x,
                 };
                 let prev_window_range = state.window_range;
-                let render_window_range = state.render_window_range;
+                let render_window_range = inputs
+                    .product
+                    .as_ref()
+                    .map(|product| product.geometry.rendered_range)
+                    .unwrap_or(state.render_window_range);
 
                 state.metrics.ensure_with_mode(
                     inputs.measure_mode,
@@ -135,7 +176,9 @@ impl UiTree {
                         .metrics
                         .visible_range(offset_axis, viewport, inputs.overscan);
 
-                let window_mismatch = if let Some(visible) = visible_range {
+                let window_mismatch = if let Some(product) = inputs.product.as_ref() {
+                    !product.membership_covers(visible_range)
+                } else if let Some(visible) = visible_range {
                     match render_window_range.filter(|r| {
                         r.count == inputs.len
                             && r.overscan == inputs.overscan
@@ -302,6 +345,15 @@ impl UiTree {
                     ideal_window_range
                 };
                 state.window_range = window_range;
+                let membership_covers_requested_range =
+                    inputs.product.as_ref().is_some_and(|product| {
+                        window_range.is_some() && product.membership_covers(window_range)
+                    });
+                let membership_index_lookups = inputs.product.as_ref().map_or(0, |product| {
+                    product
+                        .membership_index_lookups(visible_range)
+                        .saturating_add(product.membership_index_lookups(window_range))
+                });
 
                 VirtualListPrepaintWindowUpdate {
                     prev_items_revision,
@@ -311,6 +363,8 @@ impl UiTree {
                     prev_window_range,
                     render_window_range,
                     window_range,
+                    membership_covers_requested_range,
+                    membership_index_lookups,
                     viewport,
                     offset: offset_axis,
                     deferred_scroll_to_item,
@@ -320,6 +374,12 @@ impl UiTree {
                 }
             })
         });
+        if self.debug_enabled {
+            self.debug_stats.virtual_window_membership_index_lookups = self
+                .debug_stats
+                .virtual_window_membership_index_lookups
+                .saturating_add(update.membership_index_lookups as u64);
+        }
 
         inputs
             .scroll_handle
@@ -377,7 +437,9 @@ impl UiTree {
                 gap: inputs.gap,
                 scroll_margin: inputs.scroll_margin,
                 visible_range: update.visible_range,
+                rendered_range: update.render_window_range,
                 window_range: update.window_range,
+                membership_covers_requested_range: update.membership_covers_requested_range,
                 viewport: update.viewport,
                 offset: update.offset,
                 #[cfg(test)]

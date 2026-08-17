@@ -1780,7 +1780,9 @@ mod boundary_frame_products_tests {
                 gap: Px(0.0),
                 scroll_margin: Px(0.0),
                 visible_range: None,
+                rendered_range: None,
                 window_range: None,
+                membership_covers_requested_range: false,
                 viewport: Px(30.0),
                 offset: Px(0.0),
                 #[cfg(test)]

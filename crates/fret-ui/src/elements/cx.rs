@@ -4748,10 +4748,39 @@ impl<'a> ElementContext<'a> {
         options: VirtualListOptions,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
         initial_window_item_count: Option<usize>,
-        mut item_key_at: impl FnMut(usize) -> crate::ItemKey,
+        item_key_at: impl FnMut(usize) -> crate::ItemKey,
         range_extractor: impl FnOnce(crate::virtual_list::VirtualRange) -> Vec<usize>,
         f: F,
     ) -> AnyElement
+    where
+        F: FnOnce(&mut Self, &[crate::virtual_list::VirtualItem]) -> I,
+        I: IntoIterator<Item = AnyElement>,
+    {
+        self.virtual_list_with_layout_and_keys_and_window(
+            layout,
+            len,
+            options,
+            scroll_handle,
+            initial_window_item_count,
+            item_key_at,
+            range_extractor,
+            f,
+        )
+        .0
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn virtual_list_with_layout_and_keys_and_window<F, I>(
+        &mut self,
+        layout: LayoutStyle,
+        len: usize,
+        options: VirtualListOptions,
+        scroll_handle: &crate::scroll::VirtualListScrollHandle,
+        initial_window_item_count: Option<usize>,
+        mut item_key_at: impl FnMut(usize) -> crate::ItemKey,
+        range_extractor: impl FnOnce(crate::virtual_list::VirtualRange) -> Vec<usize>,
+        f: F,
+    ) -> (AnyElement, Option<crate::virtual_list::VirtualRange>)
     where
         F: FnOnce(&mut Self, &[crate::virtual_list::VirtualItem]) -> I,
         I: IntoIterator<Item = AnyElement>,
@@ -5118,7 +5147,8 @@ impl<'a> ElementContext<'a> {
 
             let built = f(cx, &visible_items);
             let children = cx.collect_children(built);
-            cx.new_any_element(
+            let rendered_range = range_selection.range;
+            let element = cx.new_any_element(
                 id,
                 ElementKind::VirtualList(VirtualListProps {
                     layout,
@@ -5137,7 +5167,8 @@ impl<'a> ElementContext<'a> {
                     visible_items,
                 }),
                 children,
-            )
+            );
+            (element, rendered_range)
         })
     }
 

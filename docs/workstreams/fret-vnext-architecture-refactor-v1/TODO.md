@@ -860,9 +860,15 @@ their named downstream units.
    exact cache root without a scan fallback or partial-prefix replay. Ordinary nested, layout-query,
    and VirtualList cache-hit regressions keep the retained-membership scan counters at zero, while
    explicit `view_cache_keep_alive` alone may prune stale recorded members and the migration-only
-   retained walks now increment those counters explicitly. U9c remains open for
-   product-owned prepaint geometry/membership, detached keep-alive, the placement-owned warmed 10k
-   zero-scan proof, final placement-local rerender, and physical deletion of the migration-only
+   retained walks now increment those counters explicitly. The fourth slice moves the rendered
+   range, axis/measure/key-cache and extent policy, plus exact shared active-row membership into the
+   immutable `VirtualWindowProduct`. Published prepaint resolves that product by exact
+   element/count/revision, ignores stale retained kernel range state, computes requested coverage
+   from committed membership, and fails closed rather than falling back when the product is absent
+   or stale. A warmed 10k-key regression records one product hit, zero misses, bounded membership
+   probes, zero retained-subtree scan roots/nodes, and only three active row renders. U9c remains
+   open for detached keep-alive/eviction, the complete warmed 10k insert/remove/reorder/pin/
+   measurement matrix, final placement-local rerender, and physical deletion of the migration-only
    retained callback and mini-reconcile path. The kernel ready-source queue already has independent
    zero-idle-scan and exactly-once transition evidence, but these substrates alone do not close the
    unit.

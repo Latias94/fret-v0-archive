@@ -51,30 +51,117 @@ impl VirtualRowMembership {
     }
 }
 
+/// Code-free geometry published for one placement-owned virtual-list render window.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct VirtualWindowGeometry {
+    pub(crate) axis: fret_core::Axis,
+    pub(crate) measure_mode: VirtualListMeasureMode,
+    pub(crate) key_cache: VirtualListKeyCacheMode,
+    pub(crate) requested_overscan: usize,
+    pub(crate) rendered_range: Option<VirtualRange>,
+    pub(crate) estimate_row_height: Px,
+    pub(crate) gap: Px,
+    pub(crate) scroll_margin: Px,
+}
+
+impl VirtualWindowGeometry {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            axis: _,
+            measure_mode,
+            key_cache,
+            requested_overscan: _,
+            rendered_range: _,
+            estimate_row_height: _,
+            gap: _,
+            scroll_margin: _,
+        } = self;
+        measure_mode.retained_product_is_code_free() && key_cache.retained_product_is_code_free()
+    }
+}
+
 /// Code-free output of one placement-owned virtual-list render window.
 ///
-/// The row builder and key lookup never enter this product. Later U9c slices extend the same
-/// binding with detached keep-alive and prepaint geometry without introducing another row
-/// construction entry point.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The row builder and key lookup never enter this product. Geometry and active membership are
+/// published with the exact placement; detached keep-alive remains a later U9c slice.
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct VirtualWindowProduct {
     pub(crate) binding: VirtualListBinding,
     pub(crate) items_revision: u64,
     pub(crate) item_count: usize,
     pub(crate) keep_alive_budget: usize,
-    pub(crate) active: Vec<VirtualRowMembership>,
+    pub(crate) geometry: VirtualWindowGeometry,
+    pub(crate) active: Arc<[VirtualRowMembership]>,
 }
 
 impl VirtualWindowProduct {
+    fn requested_membership_bounds(
+        &self,
+        requested: Option<VirtualRange>,
+    ) -> Option<(usize, usize)> {
+        let requested = requested?;
+        if requested.count != self.item_count
+            || requested.count == 0
+            || requested.start_index > requested.end_index
+            || requested.end_index >= requested.count
+        {
+            return None;
+        }
+        Some((
+            requested.start_index.saturating_sub(requested.overscan),
+            requested
+                .end_index
+                .saturating_add(requested.overscan)
+                .min(requested.count.saturating_sub(1)),
+        ))
+    }
+
+    pub(crate) fn membership_index_lookups(&self, requested: Option<VirtualRange>) -> usize {
+        self.requested_membership_bounds(requested)
+            .map_or(0, |(start, end)| {
+                end.saturating_sub(start).saturating_add(1)
+            })
+    }
+
+    pub(crate) fn membership_covers(&self, requested: Option<VirtualRange>) -> bool {
+        let Some(requested) = requested else {
+            return true;
+        };
+        let Some((start, end)) = self.requested_membership_bounds(Some(requested)) else {
+            return false;
+        };
+
+        (start..=end).all(|index| {
+            self.active
+                .binary_search_by_key(&index, |membership| membership.index)
+                .is_ok()
+        })
+    }
+
+    pub(crate) fn has_exact_rendered_membership(&self) -> bool {
+        let Some(rendered_range) = self.geometry.rendered_range else {
+            return self.active.is_empty();
+        };
+        let Some((start, end)) = self.requested_membership_bounds(Some(rendered_range)) else {
+            return false;
+        };
+        end.saturating_sub(start).saturating_add(1) == self.active.len()
+            && (start..=end)
+                .zip(self.active.iter())
+                .all(|(index, membership)| index == membership.index)
+    }
+
     pub(crate) fn retained_product_is_code_free(&self) -> bool {
         let Self {
             binding,
             items_revision: _,
             item_count: _,
             keep_alive_budget: _,
+            geometry,
             active,
         } = self;
         binding.retained_product_is_code_free()
+            && geometry.retained_product_is_code_free()
             && active
                 .iter()
                 .all(VirtualRowMembership::retained_product_is_code_free)

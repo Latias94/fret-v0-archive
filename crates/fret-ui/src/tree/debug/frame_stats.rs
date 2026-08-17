@@ -514,6 +514,14 @@ pub struct UiDebugFrameStats {
     pub virtual_list_window_shifts_total: u32,
     /// How many VirtualList window shifts required a non-retained cache-root rerender.
     pub virtual_list_window_shifts_non_retained: u32,
+    /// Published virtual-window products resolved by exact list-element index.
+    pub virtual_window_product_index_hits: u32,
+    /// Published list elements whose exact virtual-window product was missing or stale.
+    pub virtual_window_product_index_misses: u32,
+    /// Binary-search probes against exact active virtual-row membership.
+    ///
+    /// This scales with the requested window, not the total item count.
+    pub virtual_window_membership_index_lookups: u64,
     /// How many retained VirtualList hosts were reconciled (attach/detach without rerendering the
     /// parent view-cache root).
     pub retained_virtual_list_reconciles: u32,

@@ -40,6 +40,7 @@ pub(super) struct PrepaintInteractionInputs<'a> {
 struct VirtualListPrepaintInputs {
     element: GlobalElementId,
     binding: Option<crate::virtual_list::VirtualListBinding>,
+    product: Option<crate::virtual_list::VirtualWindowProduct>,
     axis: fret_core::Axis,
     len: usize,
     items_revision: u64,
@@ -60,6 +61,8 @@ struct VirtualListPrepaintWindowUpdate {
     prev_window_range: Option<crate::virtual_list::VirtualRange>,
     render_window_range: Option<crate::virtual_list::VirtualRange>,
     window_range: Option<crate::virtual_list::VirtualRange>,
+    membership_covers_requested_range: bool,
+    membership_index_lookups: usize,
     viewport: fret_core::Px,
     offset: fret_core::Px,
     deferred_scroll_to_item: bool,
@@ -81,7 +84,9 @@ pub(crate) struct VirtualListPrepaintWindowOutput {
     pub(crate) gap: fret_core::Px,
     pub(crate) scroll_margin: fret_core::Px,
     pub(crate) visible_range: Option<crate::virtual_list::VirtualRange>,
+    pub(crate) rendered_range: Option<crate::virtual_list::VirtualRange>,
     pub(crate) window_range: Option<crate::virtual_list::VirtualRange>,
+    pub(crate) membership_covers_requested_range: bool,
     pub(crate) viewport: fret_core::Px,
     pub(crate) offset: fret_core::Px,
     #[cfg(test)]
@@ -94,7 +99,7 @@ impl VirtualListPrepaintWindowOutput {
             element: _,
             binding,
             axis: _,
-            len: _,
+            len,
             items_revision: _,
             measure_mode,
             overscan: _,
@@ -102,14 +107,25 @@ impl VirtualListPrepaintWindowOutput {
             gap: _,
             scroll_margin: _,
             visible_range: _,
-            window_range: _,
+            rendered_range,
+            window_range,
+            membership_covers_requested_range,
             viewport: _,
             offset: _,
             #[cfg(test)]
                 window_shift_kind: _,
         } = self;
+        let rendered_range_is_valid = rendered_range.is_none_or(|range| {
+            range.count == *len
+                && range.start_index <= range.end_index
+                && range.end_index < range.count
+        });
+        let covered_request_is_attributed =
+            !membership_covers_requested_range || (binding.is_some() && window_range.is_some());
         binding.is_none_or(|binding| binding.retained_product_is_code_free())
             && measure_mode.retained_product_is_code_free()
+            && rendered_range_is_valid
+            && covered_request_is_attributed
     }
 }
 

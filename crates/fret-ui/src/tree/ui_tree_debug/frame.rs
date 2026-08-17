@@ -265,6 +265,9 @@ impl UiTree {
         self.debug_stats.virtual_list_visible_range_refreshes = 0;
         self.debug_stats.virtual_list_window_shifts_total = 0;
         self.debug_stats.virtual_list_window_shifts_non_retained = 0;
+        self.debug_stats.virtual_window_product_index_hits = 0;
+        self.debug_stats.virtual_window_product_index_misses = 0;
+        self.debug_stats.virtual_window_membership_index_lookups = 0;
         self.debug_stats.retained_virtual_list_reconciles = 0;
         self.debug_stats.retained_virtual_list_attached_items = 0;
         self.debug_stats.retained_virtual_list_detached_items = 0;

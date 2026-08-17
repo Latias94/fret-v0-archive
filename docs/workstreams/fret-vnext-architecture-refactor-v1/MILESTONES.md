@@ -84,13 +84,15 @@ current-head execution, ordinary publication, lifetime anchoring, required-missi
 Extension attribution fail closed; every remaining legacy retained path blocks false old-epoch
 zero; and a retained-UI Extension departure reaches runtime `RestartRequired` before `Closing`.
 U9c independently replaces the vNext retained row lifecycle and closes the 10k scan/ready-queue
-debt before M2 exits. Its first three production slices now own frame-local bounded row construction,
-an exact code-free publication/placement/list product, direct current-product prepaint invalidation
-of only the matching placement, and exact ordinary-`ViewCache` membership replay through seeded
-live-element point lookups with zero legacy membership scans. Explicit `view_cache_keep_alive`
-remains a migration-only prunable path. Product-owned prepaint geometry and
-membership, detached keep-alive, the placement-owned warmed 10k index proof, final placement-local
-rerender, and legacy path deletion still gate U9c and M2.
+debt before M2 exits. Its first four production slices now own frame-local bounded row construction,
+an exact code-free publication/placement/list product, product-owned render geometry plus shared
+active-row membership, direct current-product prepaint invalidation of only the matching placement,
+and exact ordinary-`ViewCache` membership replay through seeded live-element point lookups with zero
+legacy membership scans. A warmed 10k-key product/prepaint regression proves one exact product hit,
+bounded membership probes, and zero retained-subtree scans while only the active rows are lowered.
+Explicit `view_cache_keep_alive` remains a migration-only prunable path. Detached keep-alive and
+eviction, the complete warmed 10k insert/remove/reorder/pin/measurement matrix, final
+placement-local rerender, and legacy path deletion still gate U9c and M2.
 Current publication layout and paint, recursive measurement, pointer/keyboard/timer and
 accessibility dispatch, stateless action-state mutation, semantics, command snapshots, platform
 text input, ManagedSurface state, and virtual-list diagnostics now use one borrowed exact-product

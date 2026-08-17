@@ -881,7 +881,7 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
         let mut active = Vec::new();
         let elements = &mut *self.elements;
         let build = &mut *self.build;
-        let list = elements.virtual_list_with_layout_and_keys(
+        let (list, rendered_range) = elements.virtual_list_with_layout_and_keys_and_window(
             crate::element::LayoutStyle::default(),
             item_count,
             options,
@@ -924,6 +924,9 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
         }
 
         let element = list.id;
+        let crate::element::ElementKind::VirtualList(props) = &list.kind else {
+            unreachable!("virtual-list lowering must return a VirtualList element")
+        };
         let product = crate::virtual_list::VirtualWindowProduct {
             binding: crate::virtual_list::VirtualListBinding {
                 element,
@@ -933,8 +936,19 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
             items_revision,
             item_count,
             keep_alive_budget,
-            active,
+            geometry: crate::virtual_list::VirtualWindowGeometry {
+                axis: props.axis,
+                measure_mode: props.measure_mode,
+                key_cache: props.key_cache,
+                requested_overscan: props.overscan,
+                rendered_range,
+                estimate_row_height: props.estimate_row_height,
+                gap: props.gap,
+                scroll_margin: props.scroll_margin,
+            },
+            active: Arc::from(active),
         };
+        debug_assert!(product.has_exact_rendered_membership());
         if build.virtual_windows.insert(element, product).is_some() {
             build.fail(AuthoringError::DuplicateVirtualListBinding { element });
             return;
