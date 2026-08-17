@@ -25,7 +25,7 @@ impl UiTree {
         product_key: PaintCacheKey,
     ) {
         let window = self.window;
-        let inputs = window
+        let mut inputs = window
             .filter(|_| record.can_scroll_descendant_into_view)
             .and_then(|window| {
                 phase
@@ -34,6 +34,7 @@ impl UiTree {
                             crate::declarative::frame::ElementInstance::VirtualList(props) => {
                                 Some(VirtualListPrepaintInputs {
                                     element: element_record.element,
+                                    binding: None,
                                     axis: props.axis,
                                     len: props.len,
                                     items_revision: props.items_revision,
@@ -50,6 +51,10 @@ impl UiTree {
                     })
                     .flatten()
             });
+        if let Some(inputs) = inputs.as_mut() {
+            inputs.binding =
+                phase.virtual_window_binding(inputs.element, inputs.len, inputs.items_revision);
+        }
         if inputs.is_none() && self.virtual_list_prepaint_window(record.node).is_none() {
             return;
         }
@@ -362,6 +367,7 @@ impl UiTree {
             record.node,
             VirtualListPrepaintWindowOutput {
                 element: inputs.element,
+                binding: inputs.binding,
                 axis: inputs.axis,
                 len: inputs.len,
                 items_revision: inputs.items_revision,
@@ -449,10 +455,15 @@ impl UiTree {
             });
         }
 
-        if self.view_cache_active()
-            && update.window_shift_kind != crate::tree::UiDebugVirtualListWindowShiftKind::None
-        {
-            if retained_host {
+        if update.window_shift_kind != crate::tree::UiDebugVirtualListWindowShiftKind::None {
+            if let Some(binding) = inputs.binding {
+                if app.invalidate_current_view_placement_for_ui(
+                    binding.publication,
+                    binding.placement,
+                ) {
+                    self.request_redraw_coalesced(app);
+                }
+            } else if self.view_cache_active() && retained_host {
                 let kind = match update.window_shift_kind {
                     crate::tree::UiDebugVirtualListWindowShiftKind::Prefetch => {
                         crate::tree::UiDebugRetainedVirtualListReconcileKind::Prefetch
@@ -468,7 +479,7 @@ impl UiTree {
                     window_state.mark_retained_virtual_list_needs_reconcile(inputs.element, kind);
                 });
                 self.request_redraw_coalesced(app);
-            } else {
+            } else if self.view_cache_active() {
                 self.mark_nearest_view_cache_root_needs_rerender(
                     record.node,
                     UiDebugInvalidationSource::Other,

@@ -848,11 +848,16 @@ their named downstream units.
    key/specification set before any row callback, lowers a deterministic bounded initial window
    through the exact active View placement, and commits only code-free active membership plus the
    publication/placement/list binding. Focused tests prove independent products for the same Entity
-   in two placements, exact one-placement removal, and old-head preservation on row panic. U9c
-   remains open for detached keep-alive and prepaint membership, exact index/cache reuse, the warmed
-   10k zero-scan proof, and physical deletion of the migration-only retained callback and
-   mini-reconcile path. The kernel ready-source queue already has independent zero-idle-scan and
-   exactly-once transition evidence, but that substrate alone does not close the unit.
+   in two placements, exact one-placement removal, and old-head preservation on row panic. The
+   second slice binds prepaint to that exact current product, queues only its placement when the
+   requested window shifts, rejects a stale publication binding, and prevents the bound vNext path
+   from falling through to retained mini-reconcile or nearest-cache-root invalidation. The current
+   lifecycle still republishes at Window granularity after consuming the exact placement request.
+   U9c remains open for product-owned prepaint geometry/membership, detached keep-alive, exact
+   index/cache reuse, the warmed 10k zero-scan proof, final placement-local rerender, and physical
+   deletion of the migration-only retained callback and mini-reconcile path. The kernel ready-source
+   queue already has independent zero-idle-scan and exactly-once transition evidence, but that
+   substrate alone does not close the unit.
 5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land
    U10a, U12, U13, U11a, U15a, and U15b. U15a
    first retargets unmigrated consumers to existing legacy owner crates and removes the old

@@ -1586,6 +1586,25 @@ impl Application {
             .take_invalidated()
     }
 
+    /// Queue one exact current placement after a code-free UI phase changes its requested product.
+    ///
+    /// This owner-crate bridge deliberately accepts only runtime-issued opaque coordinates. Stale,
+    /// detached, foreign, or no-longer-current coordinates are ignored before they can schedule a
+    /// replacement publication.
+    #[doc(hidden)]
+    pub fn invalidate_current_view_placement_for_ui(
+        &self,
+        publication: WindowPublicationId,
+        placement: ViewPlacementId,
+    ) -> bool {
+        let mut publications = self.runtime().window_publications.borrow_mut();
+        if !publications.is_current(publication, placement) {
+            return false;
+        }
+        publications.invalidate_view_placement(publication, placement);
+        true
+    }
+
     pub(crate) fn restore_invalidated_view_placements(
         &mut self,
         invalidated: impl IntoIterator<Item = InvalidatedViewPlacement>,

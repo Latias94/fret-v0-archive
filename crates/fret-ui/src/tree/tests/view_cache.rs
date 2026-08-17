@@ -822,6 +822,7 @@ fn seed_boundary_frame_products(ui: &mut UiTree, boundary: NodeId) {
         boundary,
         crate::tree::VirtualListPrepaintWindowOutput {
             element: crate::GlobalElementId(7),
+            binding: None,
             axis: fret_core::Axis::Vertical,
             len: 1,
             items_revision: 0,

@@ -3961,15 +3961,20 @@ fn with_current_product_phase<R>(
             _element_state: elements,
             ..
         } = product;
-        let DetachedWindowUiCandidate { tree, frame, .. } = candidate;
+        let DetachedWindowUiCandidate {
+            tree,
+            frame,
+            virtual_windows,
+        } = candidate;
         debug_assert_eq!(*id, publication);
         debug_assert_eq!(*product_window_scope, window_scope);
         let mut dispatch_error = None;
         let result = {
-            let mut phase = crate::window_phase::WindowUiPhase::published(
+            let mut phase = crate::window_phase::WindowUiPhase::published_with_virtual_windows(
                 window,
                 publication,
                 frame,
+                virtual_windows,
                 elements,
                 &mut dispatch_error,
             );

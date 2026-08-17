@@ -22,6 +22,12 @@ pub(crate) enum WindowUiPhase<'a> {
         window: AppWindowId,
         publication: WindowPublicationId,
         frame: &'a WindowFrame,
+        virtual_windows: Option<
+            &'a std::collections::HashMap<
+                GlobalElementId,
+                crate::virtual_list::VirtualWindowProduct,
+            >,
+        >,
         elements: &'a mut WindowElementState,
         dispatch_error: &'a mut Option<crate::AuthoringError>,
     },
@@ -31,6 +37,7 @@ pub(crate) enum WindowUiPhase<'a> {
 }
 
 impl<'a> WindowUiPhase<'a> {
+    #[cfg(test)]
     pub(crate) fn published(
         window: AppWindowId,
         publication: WindowPublicationId,
@@ -42,6 +49,28 @@ impl<'a> WindowUiPhase<'a> {
             window,
             publication,
             frame,
+            virtual_windows: None,
+            elements,
+            dispatch_error,
+        }
+    }
+
+    pub(crate) fn published_with_virtual_windows(
+        window: AppWindowId,
+        publication: WindowPublicationId,
+        frame: &'a WindowFrame,
+        virtual_windows: &'a std::collections::HashMap<
+            GlobalElementId,
+            crate::virtual_list::VirtualWindowProduct,
+        >,
+        elements: &'a mut WindowElementState,
+        dispatch_error: &'a mut Option<crate::AuthoringError>,
+    ) -> Self {
+        Self::Published {
+            window,
+            publication,
+            frame,
+            virtual_windows: Some(virtual_windows),
             elements,
             dispatch_error,
         }
@@ -57,12 +86,14 @@ impl<'a> WindowUiPhase<'a> {
                 window,
                 publication,
                 frame,
+                virtual_windows,
                 elements,
                 dispatch_error,
             } => WindowUiPhase::Published {
                 window: *window,
                 publication: *publication,
                 frame,
+                virtual_windows: *virtual_windows,
                 elements,
                 dispatch_error,
             },
@@ -125,6 +156,28 @@ impl<'a> WindowUiPhase<'a> {
             }
             Self::Legacy { .. } => None,
         }
+    }
+
+    pub(crate) fn virtual_window_binding(
+        &self,
+        element: GlobalElementId,
+        item_count: usize,
+        items_revision: u64,
+    ) -> Option<crate::virtual_list::VirtualListBinding> {
+        let Self::Published {
+            publication,
+            virtual_windows: Some(virtual_windows),
+            ..
+        } = self
+        else {
+            return None;
+        };
+        let product = virtual_windows.get(&element)?;
+        (product.binding.publication == *publication
+            && product.binding.element == element
+            && product.item_count == item_count
+            && product.items_revision == items_revision)
+            .then_some(product.binding)
     }
 
     pub(crate) fn prepare_for_execution(&mut self, frame_id: FrameId) {

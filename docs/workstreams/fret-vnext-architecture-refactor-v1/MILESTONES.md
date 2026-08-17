@@ -84,7 +84,11 @@ current-head execution, ordinary publication, lifetime anchoring, required-missi
 Extension attribution fail closed; every remaining legacy retained path blocks false old-epoch
 zero; and a retained-UI Extension departure reaches runtime `RestartRequired` before `Closing`.
 U9c independently replaces the vNext retained row lifecycle and closes the 10k scan/ready-queue
-debt before M2 exits.
+debt before M2 exits. Its first two production slices now own frame-local bounded row construction,
+an exact code-free publication/placement/list product, and direct current-product prepaint
+invalidation of only the matching placement. Product-owned prepaint geometry/membership, detached
+keep-alive, the seeded zero-scan index, final placement-local rerender, and legacy path deletion still
+gate U9c and M2.
 Current publication layout and paint, recursive measurement, pointer/keyboard/timer and
 accessibility dispatch, stateless action-state mutation, semantics, command snapshots, platform
 text input, ManagedSurface state, and virtual-list diagnostics now use one borrowed exact-product

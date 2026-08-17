@@ -1756,6 +1756,7 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
         vlist_node,
         crate::tree::VirtualListPrepaintWindowOutput {
             element: vlist_element,
+            binding: None,
             axis: fret_core::Axis::Vertical,
             len: 200,
             items_revision: 0,

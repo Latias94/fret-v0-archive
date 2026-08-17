@@ -44,6 +44,66 @@ fn setup() -> (Application, AppWindowId, WindowUiRuntime, Rect) {
     (app, window, windows, bounds)
 }
 
+#[derive(Default)]
+struct FakeUiServices;
+
+impl fret_core::TextService for FakeUiServices {
+    fn prepare(
+        &mut self,
+        _input: &fret_core::TextInput,
+        _constraints: fret_core::TextConstraints,
+    ) -> (fret_core::TextBlobId, fret_core::TextMetrics) {
+        (
+            fret_core::TextBlobId::default(),
+            fret_core::TextMetrics {
+                size: Size::new(Px(10.0), Px(10.0)),
+                baseline: Px(8.0),
+            },
+        )
+    }
+
+    fn release(&mut self, _blob: fret_core::TextBlobId) {}
+}
+
+impl fret_core::PathService for FakeUiServices {
+    fn prepare(
+        &mut self,
+        _commands: &[fret_core::PathCommand],
+        _style: fret_core::PathStyle,
+        _constraints: fret_core::PathConstraints,
+    ) -> (fret_core::PathId, fret_core::PathMetrics) {
+        (
+            fret_core::PathId::default(),
+            fret_core::PathMetrics::default(),
+        )
+    }
+
+    fn release(&mut self, _path: fret_core::PathId) {}
+}
+
+impl fret_core::SvgService for FakeUiServices {
+    fn register_svg(&mut self, _bytes: &[u8]) -> fret_core::SvgId {
+        fret_core::SvgId::default()
+    }
+
+    fn unregister_svg(&mut self, _svg: fret_core::SvgId) -> bool {
+        false
+    }
+}
+
+impl fret_core::MaterialService for FakeUiServices {
+    fn register_material(
+        &mut self,
+        _desc: fret_core::MaterialDescriptor,
+    ) -> Result<fret_core::MaterialId, fret_core::MaterialRegistrationError> {
+        Err(fret_core::MaterialRegistrationError::Unsupported)
+    }
+
+    fn unregister_material(&mut self, _id: fret_core::MaterialId) -> bool {
+        false
+    }
+}
+
 fn current_product<'a>(
     windows: &'a WindowUiRuntime,
     app: &Application,
@@ -760,6 +820,149 @@ fn removing_one_list_placement_clears_only_its_virtual_window_product() {
         app.view_placement_rank(retired),
         Err(WindowPublicationError::StalePlacement { .. })
     ));
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn virtual_list_prepaint_shift_invalidates_the_exact_list_placement() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view =
+        PlacementVirtualList::new(Arc::<[crate::ItemKey]>::from_iter(0..100), row_renders);
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list: list.clone(),
+            show_second: false,
+        })
+        .unwrap();
+
+    let publication = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "exact-virtual-list-prepaint-invalidation",
+            root.clone(),
+        )
+        .unwrap();
+    assert!(app.take_invalidated_view_placements().is_empty());
+
+    let (binding, root_placement) = {
+        let product = current_product(&windows, &app, window);
+        let binding = product
+            .candidate
+            .virtual_windows
+            .values()
+            .next()
+            .expect("the publication retains one virtual Window product")
+            .binding;
+        let root_placement = coordinate_for_entity(product, &root)
+            .expect("the shell root has its own placement")
+            .placement;
+        (binding, root_placement)
+    };
+    assert_ne!(binding.placement, root_placement);
+
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+
+    let invalidated = app.take_invalidated_view_placements();
+    assert_eq!(invalidated.len(), 1);
+    assert_eq!(invalidated[0].publication_id(), publication);
+    assert_eq!(invalidated[0].placement_id(), binding.placement);
+    assert_ne!(invalidated[0].placement_id(), root_placement);
+
+    let product = current_product(&windows, &app, window);
+    let node = product
+        .candidate
+        .frame
+        .instances
+        .node_for_element(binding.element)
+        .expect("the exact list binding resolves through the current frame index");
+    assert_eq!(
+        product
+            .candidate
+            .tree
+            .virtual_list_prepaint_window(node)
+            .and_then(|output| output.binding),
+        Some(binding)
+    );
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn stale_virtual_list_binding_cannot_invalidate_a_replacement_publication() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let list = app
+        .new_entity(PlacementVirtualList::new(
+            Arc::<[crate::ItemKey]>::from([10, 20, 30]),
+            row_renders,
+        ))
+        .unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list,
+            show_second: false,
+        })
+        .unwrap();
+
+    let stale_publication = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "stale-virtual-list-binding",
+            root.clone(),
+        )
+        .unwrap();
+    let stale_binding = current_product(&windows, &app, window)
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the first publication retains its virtual Window binding")
+        .binding;
+
+    let current_publication = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "stale-virtual-list-binding",
+            root.clone(),
+        )
+        .unwrap();
+    let current_binding = current_product(&windows, &app, window)
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the replacement retains its virtual Window binding")
+        .binding;
+
+    assert_ne!(current_publication, stale_publication);
+    assert_eq!(stale_binding.publication, stale_publication);
+    assert_eq!(current_binding.publication, current_publication);
+    assert!(!app.invalidate_current_view_placement_for_ui(
+        stale_binding.publication,
+        stale_binding.placement,
+    ));
+    assert!(app.take_invalidated_view_placements().is_empty());
+
+    assert!(app.invalidate_current_view_placement_for_ui(
+        current_binding.publication,
+        current_binding.placement,
+    ));
+    let invalidated = app.take_invalidated_view_placements();
+    assert_eq!(invalidated.len(), 1);
+    assert_eq!(invalidated[0].publication_id(), current_publication);
+    assert_eq!(invalidated[0].placement_id(), current_binding.placement);
 
     windows.shutdown(&mut app).unwrap();
 }

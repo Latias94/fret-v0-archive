@@ -39,6 +39,7 @@ pub(super) struct PrepaintInteractionInputs<'a> {
 #[derive(Clone)]
 struct VirtualListPrepaintInputs {
     element: GlobalElementId,
+    binding: Option<crate::virtual_list::VirtualListBinding>,
     axis: fret_core::Axis,
     len: usize,
     items_revision: u64,
@@ -70,6 +71,7 @@ struct VirtualListPrepaintWindowUpdate {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct VirtualListPrepaintWindowOutput {
     pub(crate) element: GlobalElementId,
+    pub(crate) binding: Option<crate::virtual_list::VirtualListBinding>,
     pub(crate) axis: fret_core::Axis,
     pub(crate) len: usize,
     pub(crate) items_revision: u64,
@@ -90,6 +92,7 @@ impl VirtualListPrepaintWindowOutput {
     pub(crate) fn retained_product_is_code_free(&self) -> bool {
         let Self {
             element: _,
+            binding,
             axis: _,
             len: _,
             items_revision: _,
@@ -105,7 +108,8 @@ impl VirtualListPrepaintWindowOutput {
             #[cfg(test)]
                 window_shift_kind: _,
         } = self;
-        measure_mode.retained_product_is_code_free()
+        binding.is_none_or(|binding| binding.retained_product_is_code_free())
+            && measure_mode.retained_product_is_code_free()
     }
 }
 

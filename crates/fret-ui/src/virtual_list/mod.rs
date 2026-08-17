@@ -23,7 +23,7 @@ pub(crate) struct VirtualListBinding {
 }
 
 impl VirtualListBinding {
-    const fn retained_product_is_code_free(&self) -> bool {
+    pub(crate) const fn retained_product_is_code_free(&self) -> bool {
         let Self {
             element: _,
             placement: _,

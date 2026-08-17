@@ -1770,6 +1770,7 @@ mod boundary_frame_products_tests {
         state.frame_products.prepaint.set_virtual_list_window(
             prepaint::VirtualListPrepaintWindowOutput {
                 element: GlobalElementId(42),
+                binding: None,
                 axis: fret_core::Axis::Vertical,
                 len: 3,
                 items_revision: 1,
