@@ -133,14 +133,14 @@ impl OverlayFocusRestore {
 }
 
 fn retained_product_inventory(
-    tree: &UiTree,
-    frame: &WindowFrame,
+    candidate: &DetachedWindowUiCandidate,
     placements: &HashMap<crate::GlobalElementId, ViewPlacementBinding>,
     interaction_targets: &InteractionTargetCatalog,
     overlay_focus_restores: &[OverlayFocusRestore],
     element_state: &WindowElementState,
     scroll_bindings: &[ScrollHandleBinding],
 ) -> WindowUiProductInventory {
+    let DetachedWindowUiCandidate { tree, frame } = candidate;
     if !tree.retained_product_is_code_free() {
         return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField);
     }
@@ -190,12 +190,10 @@ impl DetachedWindowUiPublication {
             element_state,
             scroll_bindings,
         } = self;
-        let DetachedWindowUiCandidate { tree, frame } = candidate;
         let _ = (id, platform_window, window_scope, bounds, root);
         let _: &Arc<str> = root_name;
         retained_product_inventory(
-            tree,
-            frame,
+            candidate,
             placements,
             interaction_targets,
             overlay_focus_restores,
@@ -522,13 +520,11 @@ impl WindowUiPublication {
             scroll_bindings,
             retention,
         } = self;
-        let DetachedWindowUiCandidate { tree, frame } = candidate;
         let _ = (id, platform_window, window_scope, bounds, root);
         let _: &Arc<str> = root_name;
         let _: &WindowUiRetention = retention;
         retained_product_inventory(
-            tree,
-            frame,
+            candidate,
             placements,
             interaction_targets,
             overlay_focus_restores,
