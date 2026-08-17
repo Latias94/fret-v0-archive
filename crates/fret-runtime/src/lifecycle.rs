@@ -147,6 +147,20 @@ pub trait ApplicationLifecyclePort {
 /// values or the borrowed event beyond the call.
 #[doc(hidden)]
 pub trait ApplicationLifecycleInputPort: ApplicationLifecyclePort {
+    /// Rebuild one exact current Window and return the newly committed publication identity.
+    ///
+    /// The lifecycle re-reads the runtime head after every return or panic, so an implementation
+    /// may report either a reversible pre-commit rejection or a committed recovery failure without
+    /// losing custody of the actual current head.
+    fn republish_window(
+        &mut self,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        target: &mut Self::WindowTarget,
+        window: LifecycleWindowId,
+        publication: LifecycleWindowPublication,
+    ) -> Result<WindowPublicationId, LifecyclePortError>;
+
     fn dispatch_window_event(
         &mut self,
         app: &mut Application,
@@ -1768,6 +1782,25 @@ pub enum LifecycleWindowEventOutcome {
     Dispatched,
     Rejected,
     RecoveryRequired,
+}
+
+/// Bounded disposition for rebuilding every currently invalidated lifecycle Window once.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use = "a lifecycle frame rejection must be retried and recovery must be handled"]
+pub enum LifecycleWindowFrameOutcome {
+    Idle,
+    Published {
+        windows: usize,
+    },
+    Rejected {
+        window: LifecycleWindowId,
+        published: usize,
+    },
+    RecoveryRequired {
+        window: Option<LifecycleWindowId>,
+        published: usize,
+    },
 }
 
 /// Complete lifecycle disposition for one Window close attempt.
@@ -6324,6 +6357,294 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
 }
 
 impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
+    /// Rebuild every Window whose current View placements were invalidated since the last frame.
+    ///
+    /// Multiple placements in one publication collapse into one deterministic Window rebuild. A
+    /// reversible pre-commit rejection restores the original invalidation entries for exact retry;
+    /// a failed port call that changed its head, runtime recovery, or panic preserves the actual
+    /// committed head and returns a recovery disposition instead of pretending the frame rolled
+    /// back.
+    #[doc(hidden)]
+    pub fn republish_invalidated_windows(&mut self) -> LifecycleWindowFrameOutcome {
+        if self
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .runtime()
+            .current_first_restart_reason()
+            .is_some()
+        {
+            return LifecycleWindowFrameOutcome::RecoveryRequired {
+                window: None,
+                published: 0,
+            };
+        }
+
+        let invalidated = catch_unwind(AssertUnwindSafe(|| {
+            self.app
+                .as_mut()
+                .expect("an active lifecycle retains its Application")
+                .take_invalidated_view_placements()
+        }));
+        let invalidated = match invalidated {
+            Ok(invalidated) => invalidated,
+            Err(panic) => {
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .request_ui_placement_work_restart_no_unwind();
+                let _ = crate::task::dispose_panic_payload(panic);
+                return LifecycleWindowFrameOutcome::RecoveryRequired {
+                    window: None,
+                    published: 0,
+                };
+            }
+        };
+        if invalidated.is_empty() {
+            return LifecycleWindowFrameOutcome::Idle;
+        }
+
+        let mut candidates = Vec::new();
+        if candidates.try_reserve(invalidated.len()).is_err() {
+            self.app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .request_ui_placement_work_restart_no_unwind();
+            return LifecycleWindowFrameOutcome::RecoveryRequired {
+                window: None,
+                published: 0,
+            };
+        }
+        for entry in &invalidated {
+            let current_head = catch_unwind(AssertUnwindSafe(|| {
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .window_publication_head(entry.window_scope())
+            }));
+            let current_head = match current_head {
+                Ok(Ok(head)) => head,
+                Ok(Err(_)) => {
+                    self.app
+                        .as_ref()
+                        .expect("an active lifecycle retains its Application")
+                        .request_ui_placement_work_restart_no_unwind();
+                    return LifecycleWindowFrameOutcome::RecoveryRequired {
+                        window: None,
+                        published: 0,
+                    };
+                }
+                Err(panic) => {
+                    self.app
+                        .as_ref()
+                        .expect("an active lifecycle retains its Application")
+                        .request_ui_placement_work_restart_no_unwind();
+                    let _ = crate::task::dispose_panic_payload(panic);
+                    return LifecycleWindowFrameOutcome::RecoveryRequired {
+                        window: None,
+                        published: 0,
+                    };
+                }
+            };
+            if current_head != Some(entry.publication_id()) {
+                continue;
+            }
+            let Some(window) = self
+                .windows
+                .values()
+                .find(|window| window.id.scope == entry.window_scope())
+            else {
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .request_ui_placement_work_restart_no_unwind();
+                return LifecycleWindowFrameOutcome::RecoveryRequired {
+                    window: None,
+                    published: 0,
+                };
+            };
+            if window.publication != LifecycleWindowPublication::Known(entry.publication_id()) {
+                let id = window.id;
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .request_ui_placement_work_restart_no_unwind();
+                return LifecycleWindowFrameOutcome::RecoveryRequired {
+                    window: Some(id),
+                    published: 0,
+                };
+            }
+            if window.runtime_retired
+                || window.retirement.is_some()
+                || window.retirement_recovery
+                || window.close_progress_blocked
+                || window.target_release_unknown
+            {
+                let id = window.id;
+                self.app
+                    .as_mut()
+                    .expect("an active lifecycle retains its Application")
+                    .restore_invalidated_view_placements(invalidated.iter().copied());
+                return LifecycleWindowFrameOutcome::Rejected {
+                    window: id,
+                    published: 0,
+                };
+            }
+            candidates.push((window.id, entry.publication_id()));
+        }
+        candidates.sort_by_key(|(window, _)| window.platform_window.data().as_ffi());
+        candidates.dedup();
+        if candidates.is_empty() {
+            return LifecycleWindowFrameOutcome::Idle;
+        }
+
+        let mut published = 0;
+        for (id, expected_publication) in candidates {
+            let still_current = self.windows.get(&id.platform_window).is_some_and(|window| {
+                window.id == id
+                    && window.publication == LifecycleWindowPublication::Known(expected_publication)
+                    && !window.runtime_retired
+                    && window.retirement.is_none()
+                    && !window.retirement_recovery
+                    && !window.close_progress_blocked
+                    && !window.target_release_unknown
+            });
+            if !still_current {
+                self.app
+                    .as_mut()
+                    .expect("an active lifecycle retains its Application")
+                    .restore_invalidated_view_placements(invalidated.iter().copied());
+                return LifecycleWindowFrameOutcome::Rejected {
+                    window: id,
+                    published,
+                };
+            }
+
+            let result = {
+                let Self {
+                    windows,
+                    port,
+                    authority,
+                    app,
+                    ..
+                } = self;
+                let window = windows
+                    .get_mut(&id.platform_window)
+                    .expect("the validated lifecycle Window remains present");
+                let port = port
+                    .as_mut()
+                    .expect("an active lifecycle retains its platform port");
+                let authority = authority
+                    .as_ref()
+                    .expect("an active lifecycle retains its UI authority");
+                let app = app
+                    .as_mut()
+                    .expect("an active lifecycle retains its Application");
+                let result = catch_unwind(AssertUnwindSafe(|| {
+                    port.republish_window(
+                        app,
+                        authority,
+                        &mut window.target,
+                        id,
+                        LifecycleWindowPublication::Known(expected_publication),
+                    )
+                }));
+                let head = catch_unwind(AssertUnwindSafe(|| app.window_publication_head(id.scope)));
+                let head = match head {
+                    Ok(head) => Some(head),
+                    Err(panic) => {
+                        window.publication = LifecycleWindowPublication::Unknown;
+                        let reason = if result.is_err() {
+                            RuntimeRestartReason::UiWindowExecutionPanicked {
+                                window: id.scope,
+                                publication: expected_publication,
+                                phase: UiWindowExecutionPhase::Publication,
+                            }
+                        } else {
+                            RuntimeRestartReason::UiPlacementWorkFailed
+                        };
+                        app.runtime().request_restart_no_unwind(reason);
+                        let _ = crate::task::dispose_panic_payload(panic);
+                        None
+                    }
+                };
+                if let Some(Ok(Some(publication))) = head {
+                    window.publication = LifecycleWindowPublication::Known(publication);
+                } else if matches!(head, Some(Err(_))) {
+                    window.publication = LifecycleWindowPublication::Unknown;
+                }
+                (result, head, app.runtime().current_first_restart_reason())
+            };
+
+            let (result, head, restart_reason) = result;
+            let Some(head) = head else {
+                if let Err(panic) = result {
+                    let _ = crate::task::dispose_panic_payload(panic);
+                }
+                return LifecycleWindowFrameOutcome::RecoveryRequired {
+                    window: Some(id),
+                    published,
+                };
+            };
+            let committed_head = head.ok().flatten();
+            let head_changed = committed_head.is_some_and(|head| head != expected_publication);
+            if head_changed {
+                published += 1;
+            }
+            match result {
+                Ok(Ok(returned))
+                    if committed_head == Some(returned)
+                        && returned != expected_publication
+                        && restart_reason.is_none() => {}
+                Ok(Err(_))
+                    if committed_head == Some(expected_publication) && restart_reason.is_none() =>
+                {
+                    self.app
+                        .as_mut()
+                        .expect("an active lifecycle retains its Application")
+                        .restore_invalidated_view_placements(invalidated.iter().copied());
+                    return LifecycleWindowFrameOutcome::Rejected {
+                        window: id,
+                        published,
+                    };
+                }
+                Err(panic) => {
+                    let publication = committed_head.unwrap_or(expected_publication);
+                    self.app
+                        .as_ref()
+                        .expect("an active lifecycle retains its Application")
+                        .runtime()
+                        .request_restart_no_unwind(
+                            RuntimeRestartReason::UiWindowExecutionPanicked {
+                                window: id.scope,
+                                publication,
+                                phase: UiWindowExecutionPhase::Publication,
+                            },
+                        );
+                    let _ = crate::task::dispose_panic_payload(panic);
+                    return LifecycleWindowFrameOutcome::RecoveryRequired {
+                        window: Some(id),
+                        published,
+                    };
+                }
+                _ => {
+                    if restart_reason.is_none() {
+                        self.app
+                            .as_ref()
+                            .expect("an active lifecycle retains its Application")
+                            .request_ui_placement_work_restart_no_unwind();
+                    }
+                    return LifecycleWindowFrameOutcome::RecoveryRequired {
+                        window: Some(id),
+                        published,
+                    };
+                }
+            }
+        }
+
+        LifecycleWindowFrameOutcome::Published { windows: published }
+    }
+
     /// Route one synchronous input event through the exact current lifecycle Window.
     ///
     /// The port receives the Application and UI authority only for the duration of this call.
@@ -7537,6 +7858,7 @@ mod tests {
         retirement_begun: usize,
         retirement_polls: usize,
         retirement_pending_polls: usize,
+        republish_attempts: usize,
         fail_prepare: bool,
         fail_prepare_at: Option<usize>,
         fail_release: bool,
@@ -7549,6 +7871,8 @@ mod tests {
         skip_runtime_retirement: bool,
         fail_retirement: bool,
         panic_retirement: bool,
+        panic_republish: bool,
+        panic_head_query_after_republish: bool,
         active_retirement: Option<(u64, LifecycleWindowId, LifecycleWindowPublication)>,
         retirement_order: Option<Rc<RefCell<Vec<AppWindowId>>>>,
         release_attempt_observer: Option<Rc<Cell<usize>>>,
@@ -7891,6 +8215,45 @@ mod tests {
         }
     }
 
+    impl ApplicationLifecycleInputPort for FakePort {
+        fn republish_window(
+            &mut self,
+            app: &mut Application,
+            _authority: &WindowUiAuthority,
+            target: &mut Self::WindowTarget,
+            window: LifecycleWindowId,
+            publication: LifecycleWindowPublication,
+        ) -> Result<WindowPublicationId, LifecyclePortError> {
+            assert_eq!(target.platform_window, window.platform_window());
+            let LifecycleWindowPublication::Known(publication) = publication else {
+                return Err(PUBLISH_ERROR);
+            };
+            assert_eq!(
+                app.window_publication_head(window.scope()),
+                Ok(Some(publication))
+            );
+            self.republish_attempts = self.republish_attempts.saturating_add(1);
+            assert!(!self.panic_republish, "Window republication panicked");
+            if self.panic_head_query_after_republish {
+                app.panic_next_window_publication_head_query_for_test();
+            }
+            Err(PUBLISH_ERROR)
+        }
+
+        fn dispatch_window_event(
+            &mut self,
+            _app: &mut Application,
+            _authority: &WindowUiAuthority,
+            target: &mut Self::WindowTarget,
+            window: LifecycleWindowId,
+            _publication: LifecycleWindowPublication,
+            _event: &Event,
+        ) -> Result<(), LifecyclePortError> {
+            assert_eq!(target.platform_window, window.platform_window());
+            Err(PUBLISH_ERROR)
+        }
+    }
+
     fn platform_window(raw: u64) -> AppWindowId {
         AppWindowId::from(KeyData::from_ffi(raw))
     }
@@ -8066,6 +8429,169 @@ mod tests {
             LifecycleWindowOpenOutcome::Committed { window } => window,
             _ => panic!("the fake Window must commit"),
         }
+    }
+
+    fn mutate_lifecycle_root(
+        lifecycle: &mut ApplicationLifecycle<FakePort>,
+        window: LifecycleWindowId,
+    ) {
+        let root = lifecycle
+            .window(window.platform_window())
+            .and_then(|window| window.root.as_ref())
+            .map(Entity::id)
+            .expect("one committed lifecycle Window retains its root Entity");
+        let scope = lifecycle.app().app_scope();
+        lifecycle
+            .app_mut()
+            .update_entity_by_id::<u64, _>(
+                root,
+                scope,
+                "lifecycle frame invalidation",
+                |value, _| {
+                    *value = value.saturating_add(1);
+                },
+            )
+            .expect("the lifecycle root remains updateable before retirement");
+    }
+
+    #[test]
+    fn lifecycle_frame_rejection_restores_exact_invalidation_for_retry() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        let window = open_committed_window(&mut lifecycle, 790);
+        mutate_lifecycle_root(&mut lifecycle, window);
+
+        assert_eq!(
+            lifecycle.republish_invalidated_windows(),
+            LifecycleWindowFrameOutcome::Rejected {
+                window,
+                published: 0,
+            }
+        );
+        assert_eq!(lifecycle.port().republish_attempts, 1);
+        assert_eq!(lifecycle.app().restart_reason(), None);
+
+        assert_eq!(
+            lifecycle.republish_invalidated_windows(),
+            LifecycleWindowFrameOutcome::Rejected {
+                window,
+                published: 0,
+            }
+        );
+        assert_eq!(lifecycle.port().republish_attempts, 2);
+        assert_eq!(lifecycle.app().restart_reason(), None);
+
+        assert!(matches!(
+            lifecycle.close_window(window),
+            LifecycleWindowCloseOutcome::Closed { window: closed } if closed == window
+        ));
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn lifecycle_frame_panic_records_exact_publication_phase_recovery() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        let window = open_committed_window(&mut lifecycle, 791);
+        let publication = lifecycle
+            .window(window.platform_window())
+            .and_then(|window| match window.publication {
+                LifecycleWindowPublication::Known(publication) => Some(publication),
+                _ => None,
+            })
+            .expect("one committed lifecycle Window retains its current publication");
+        lifecycle.port_mut().panic_republish = true;
+        mutate_lifecycle_root(&mut lifecycle, window);
+
+        assert_eq!(
+            lifecycle.republish_invalidated_windows(),
+            LifecycleWindowFrameOutcome::RecoveryRequired {
+                window: Some(window),
+                published: 0,
+            }
+        );
+        assert_eq!(lifecycle.port().republish_attempts, 1);
+        assert_eq!(
+            lifecycle.app().restart_reason(),
+            Some(RuntimeRestartReason::UiWindowExecutionPanicked {
+                window: window.scope(),
+                publication,
+                phase: UiWindowExecutionPhase::Publication,
+            })
+        );
+
+        lifecycle.port_mut().panic_republish = false;
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure { .. }
+        ));
+    }
+
+    #[test]
+    fn lifecycle_frame_head_query_panic_enters_recovery_without_unwinding() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        let window = open_committed_window(&mut lifecycle, 792);
+        mutate_lifecycle_root(&mut lifecycle, window);
+        lifecycle
+            .app()
+            .panic_next_window_publication_head_query_for_test();
+
+        assert_eq!(
+            lifecycle.republish_invalidated_windows(),
+            LifecycleWindowFrameOutcome::RecoveryRequired {
+                window: None,
+                published: 0,
+            }
+        );
+        assert_eq!(lifecycle.port().republish_attempts, 0);
+        assert_eq!(
+            lifecycle.app().restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure { .. }
+        ));
+    }
+
+    #[test]
+    fn lifecycle_frame_post_port_head_query_panic_keeps_window_for_recovery() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        let window = open_committed_window(&mut lifecycle, 793);
+        lifecycle.port_mut().panic_head_query_after_republish = true;
+        mutate_lifecycle_root(&mut lifecycle, window);
+
+        assert_eq!(
+            lifecycle.republish_invalidated_windows(),
+            LifecycleWindowFrameOutcome::RecoveryRequired {
+                window: Some(window),
+                published: 0,
+            }
+        );
+        assert_eq!(lifecycle.port().republish_attempts, 1);
+        assert!(matches!(
+            lifecycle
+                .window(window.platform_window())
+                .map(|window| window.publication),
+            Some(LifecycleWindowPublication::Unknown)
+        ));
+        assert_eq!(
+            lifecycle.app().restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
+
+        lifecycle.port_mut().panic_head_query_after_republish = false;
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(
+            exit.poll(),
+            LifecycleFinalExitOutcome::ExitedWithFailure { .. }
+        ));
     }
 
     #[test]

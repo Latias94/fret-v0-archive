@@ -26,8 +26,8 @@ use fret_runtime::lifecycle::{
     ApplicationLifecycle, ApplicationLifecycleBootstrap, ApplicationLifecycleFinalExit,
     ApplicationLifecycleInputPort, ApplicationLifecyclePort, LifecycleExtensionBatchInstallOutcome,
     LifecycleFinalExitOutcome, LifecycleInitialWindowStaticOpenOutcome, LifecyclePortError,
-    LifecycleWindowEventOutcome, LifecycleWindowId, LifecycleWindowPublication,
-    LifecycleWindowRetirement, LifecycleWindowRetirementToken,
+    LifecycleWindowEventOutcome, LifecycleWindowFrameOutcome, LifecycleWindowId,
+    LifecycleWindowPublication, LifecycleWindowRetirement, LifecycleWindowRetirementToken,
 };
 use fret_runtime::resource::ScopeKey;
 use fret_runtime::window_publication::WindowUiAuthority;
@@ -147,6 +147,25 @@ pub enum TestPollOutcome {
     RecoveryRequired,
 }
 
+/// Compact result of rebuilding every currently invalidated test Window once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+#[must_use = "a rejected frame must be retried and recovery must be handled"]
+pub enum TestFrameOutcome {
+    Idle,
+    Published {
+        windows: usize,
+    },
+    Rejected {
+        window: TestWindow,
+        published: usize,
+    },
+    RecoveryRequired {
+        window: Option<TestWindow>,
+        published: usize,
+    },
+}
+
 /// Compact result of one complete pointer press routed through the current Window publication.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -199,6 +218,7 @@ struct TestRetirement {
 struct TestPortObservations {
     commands: HashMap<AppWindowId, VecDeque<CommandId>>,
     focused_test_ids: HashMap<AppWindowId, Arc<str>>,
+    published_test_ids: HashMap<AppWindowId, Vec<Arc<str>>>,
 }
 
 struct TestUiServices;
@@ -381,6 +401,41 @@ impl ApplicationLifecyclePort for TestPort {
 }
 
 impl ApplicationLifecycleInputPort for TestPort {
+    fn republish_window(
+        &mut self,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        target: &mut Self::WindowTarget,
+        window: LifecycleWindowId,
+        publication: LifecycleWindowPublication,
+    ) -> Result<fret_runtime::window_publication::WindowPublicationId, LifecyclePortError> {
+        if target.platform_window != window.platform_window() {
+            return Err(LifecyclePortError::new(0x5445_0010));
+        }
+        let LifecycleWindowPublication::Known(expected_publication) = publication else {
+            return Err(LifecyclePortError::new(0x5445_0011));
+        };
+        let publication = self
+            .ui
+            .republish_window(
+                app,
+                authority,
+                window.platform_window(),
+                expected_publication,
+            )
+            .map_err(|_| LifecyclePortError::new(0x5445_0012))?;
+        let snapshot = self
+            .ui
+            .current_snapshot(app, authority, window.platform_window())
+            .map_err(|_| LifecyclePortError::new(0x5445_0013))?
+            .ok_or(LifecyclePortError::new(0x5445_0014))?;
+        self.observations.borrow_mut().published_test_ids.insert(
+            window.platform_window(),
+            snapshot.published_test_ids().to_vec(),
+        );
+        Ok(publication)
+    }
+
     fn dispatch_window_event(
         &mut self,
         app: &mut Application,
@@ -975,6 +1030,37 @@ impl TestApp {
         }
     }
 
+    /// Rebuild every Window invalidated by accepted Entity or Resource updates.
+    ///
+    /// A reversible authoring rejection remains retryable on the next call. A failed rebuild that
+    /// crossed a head commit or runtime first fault is reported as recovery-required.
+    pub fn frame(&mut self) -> TestFrameOutcome {
+        match self.lifecycle.republish_invalidated_windows() {
+            LifecycleWindowFrameOutcome::Idle => TestFrameOutcome::Idle,
+            LifecycleWindowFrameOutcome::Published { windows } => {
+                TestFrameOutcome::Published { windows }
+            }
+            LifecycleWindowFrameOutcome::Rejected { window, published } => {
+                let window = self
+                    .windows
+                    .iter()
+                    .copied()
+                    .find(|candidate| candidate.id == window)
+                    .expect("a rejected lifecycle frame names one admitted test Window");
+                TestFrameOutcome::Rejected { window, published }
+            }
+            LifecycleWindowFrameOutcome::RecoveryRequired { window, published } => {
+                let window = window.and_then(|window| {
+                    self.windows
+                        .iter()
+                        .copied()
+                        .find(|candidate| candidate.id == window)
+                });
+                TestFrameOutcome::RecoveryRequired { window, published }
+            }
+        }
+    }
+
     /// Dispatch one complete primary-button press at a logical-pixel position.
     ///
     /// Both pointer events traverse the current published UI product. The adapter performs the
@@ -1044,6 +1130,21 @@ impl TestApp {
             .cloned()
     }
 
+    /// Return stable test identities captured by the latest successful [`Self::frame`] rebuild.
+    ///
+    /// The list is empty until that Window has completed at least one frame rebuild.
+    pub fn published_test_ids(&self, window: TestWindow) -> Vec<Arc<str>> {
+        if !self.windows.contains(&window) {
+            return Vec::new();
+        }
+        self.observations
+            .borrow()
+            .published_test_ids
+            .get(&window.id.platform_window())
+            .cloned()
+            .unwrap_or_default()
+    }
+
     pub fn close_window(&mut self, window: TestWindow) -> TestWindowCloseOutcome {
         let outcome = self.lifecycle.close_window(window.id);
         self.map_window_close(window, outcome)
@@ -1093,6 +1194,9 @@ impl TestApp {
         observations.commands.remove(&window.id.platform_window());
         observations
             .focused_test_ids
+            .remove(&window.id.platform_window());
+        observations
+            .published_test_ids
             .remove(&window.id.platform_window());
     }
 }
@@ -1193,13 +1297,17 @@ mod tests {
     use fret_runtime::Entity;
     use fret_runtime::entity::EntityId;
     use fret_ui::action::ActivateReason;
+    use fret_ui::authoring::ElementNode;
     use fret_ui::authoring::pressable;
-    use fret_ui::element::{LayoutStyle, Length, PressableProps, SizeStyle, TextProps};
-    use fret_ui::{ActivateOutcome, ParentElement};
+    use fret_ui::element::{
+        ColumnProps, ElementKind, LayoutStyle, Length, PressableProps, SizeStyle, TextProps,
+    };
+    use fret_ui::{ActivateOutcome, AuthoringError, ParentElement};
 
     use super::{
-        LifecycleFinalExitOutcome, TestApp, TestExit, TestExitOutcome, TestPollOutcome,
-        TestPressOutcome, TestStartError, TestStartFailure, TestWindowCloseOutcome,
+        LifecycleFinalExitOutcome, TestApp, TestExit, TestExitOutcome, TestFrameOutcome,
+        TestPollOutcome, TestPressOutcome, TestStartError, TestStartFailure,
+        TestWindowCloseOutcome,
     };
     use crate::application::{WindowKey, new};
     use crate::extension::{
@@ -1260,12 +1368,16 @@ mod tests {
 
     impl View for DynamicTabView {
         fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
-            TextProps::new(format!("tab {}", self.label))
+            let mut props = test_pressable_props();
+            props.enabled = false;
+            props.focusable = false;
+            props.a11y.test_id = Some(Arc::from(format!("test.workspace.tab.{}", self.label)));
+            pressable(props).child(TextProps::new(format!("tab {}", self.label)))
         }
     }
 
     struct DynamicWorkspaceView {
-        tabs: Vec<Entity<DynamicTabView>>,
+        tabs: Vec<(u64, Entity<DynamicTabView>)>,
         next_label: u64,
         operation: usize,
         snapshots: Rc<RefCell<Vec<Vec<EntityId>>>>,
@@ -1288,7 +1400,7 @@ mod tests {
 
     impl View for DynamicWorkspaceView {
         fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
-            pressable(test_pressable_props())
+            let control = pressable(test_pressable_props())
                 .on_activate(cx.listener(|view, reason, cx| {
                     assert_eq!(reason, ActivateReason::Pointer);
                     match view.operation {
@@ -1301,9 +1413,14 @@ mod tests {
                                     drops: Rc::clone(&view.child_drops),
                                 })
                                 .expect("the owner-bound press can allocate one child Entity");
-                            view.tabs.push(tab);
+                            view.tabs.push((label, tab));
                         }
-                        2 => view.tabs.swap(0, 1),
+                        2 => {
+                            let child = view.tabs[0].1.clone();
+                            cx.update(&child, |_, _| ())
+                                .expect("one press can invalidate a nested child placement");
+                            view.tabs.swap(0, 1);
+                        }
                         3 => {
                             drop(view.tabs.remove(1));
                         }
@@ -1311,17 +1428,54 @@ mod tests {
                     }
                     view.snapshots
                         .borrow_mut()
-                        .push(view.tabs.iter().map(Entity::id).collect());
+                        .push(view.tabs.iter().map(|(_, tab)| tab.id()).collect());
                     view.operation = view.operation.saturating_add(1);
                     Ok(ActivateOutcome::none())
                 }))
-                .child(TextProps::new("mutate tabs"))
+                .child(TextProps::new("mutate tabs"));
+            let tabs = self
+                .tabs
+                .iter()
+                .map(|(label, tab)| (*label, tab.clone()))
+                .collect::<Vec<_>>();
+            ElementNode::new(ElementKind::Column(ColumnProps::default()))
+                .child(control)
+                .keyed_children(tabs)
         }
     }
 
     struct StateCommandFocusView {
         activations: Rc<Cell<usize>>,
         conflicting_command: bool,
+    }
+
+    struct RetryFrameView {
+        reject_next_render: Rc<Cell<bool>>,
+        renders: Rc<Cell<usize>>,
+        activations: Rc<Cell<usize>>,
+        revision: usize,
+    }
+
+    impl View for RetryFrameView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            self.renders.set(self.renders.get().saturating_add(1));
+            let element = pressable(test_pressable_props())
+                .on_activate(cx.listener(|view, reason, _cx| {
+                    assert_eq!(reason, ActivateReason::Pointer);
+                    view.activations
+                        .set(view.activations.get().saturating_add(1));
+                    view.revision = view.revision.saturating_add(1);
+                    Ok(ActivateOutcome::none())
+                }))
+                .child(TextProps::new(format!("revision {}", self.revision)));
+            if self.reject_next_render.get() {
+                Err(AuthoringError::MissingElementOutput {
+                    element: fret_ui::GlobalElementId(0x5445_5354_0000_0001),
+                })
+            } else {
+                Ok(element)
+            }
+        }
     }
 
     impl View for StateCommandFocusView {
@@ -1497,8 +1651,25 @@ mod tests {
             .window(WindowKey::new("main"))
             .expect("the dynamic workspace Window is lifecycle-owned");
 
-        for _ in 0..4 {
+        assert_eq!(app.frame(), TestFrameOutcome::Idle);
+        let expected_test_ids = [
+            vec!["test.workspace.tab.1"],
+            vec!["test.workspace.tab.1", "test.workspace.tab.2"],
+            vec!["test.workspace.tab.2", "test.workspace.tab.1"],
+            vec!["test.workspace.tab.2"],
+        ];
+        for expected in expected_test_ids {
             assert_eq!(app.press_at(window, 24.0, 24.0), TestPressOutcome::Pressed);
+            assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 1 });
+            let actual = app
+                .published_test_ids(window)
+                .into_iter()
+                .filter(|test_id| test_id.starts_with("test.workspace.tab."))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                actual.iter().map(AsRef::as_ref).collect::<Vec<_>>(),
+                expected
+            );
         }
 
         let snapshots = snapshots.borrow();
@@ -1513,6 +1684,54 @@ mod tests {
 
         assert_clean_exit(app.begin_final_exit());
         assert_eq!(child_drops.get(), 2);
+    }
+
+    #[test]
+    fn rejected_frame_keeps_the_same_invalidation_retryable() {
+        let reject_next_render = Rc::new(Cell::new(false));
+        let renders = Rc::new(Cell::new(0));
+        let activations = Rc::new(Cell::new(0));
+        let spec = new({
+            let reject_next_render = Rc::clone(&reject_next_render);
+            let renders = Rc::clone(&renders);
+            let activations = Rc::clone(&activations);
+            move |cx| {
+                cx.window(
+                    WindowKey::new("main"),
+                    RetryFrameView {
+                        reject_next_render,
+                        renders,
+                        activations,
+                        revision: 0,
+                    },
+                )
+            }
+        });
+        let mut app = TestApp::start(spec)
+            .unwrap_or_else(|failure| panic!("retry-frame TestApp startup failed: {failure:?}"));
+        let window = app
+            .window(WindowKey::new("main"))
+            .expect("the retry-frame Window is lifecycle-owned");
+        assert_eq!(renders.get(), 1);
+
+        reject_next_render.set(true);
+        assert_eq!(app.press_at(window, 24.0, 24.0), TestPressOutcome::Pressed);
+        assert_eq!(activations.get(), 1);
+        assert_eq!(
+            app.frame(),
+            TestFrameOutcome::Rejected {
+                window,
+                published: 0,
+            }
+        );
+        assert_eq!(renders.get(), 2);
+
+        reject_next_render.set(false);
+        assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 1 });
+        assert_eq!(renders.get(), 3);
+        assert_eq!(app.frame(), TestFrameOutcome::Idle);
+
+        assert_clean_exit(app.begin_final_exit());
     }
 
     #[test]

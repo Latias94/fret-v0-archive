@@ -977,10 +977,10 @@ mod tests {
         assert_eq!(first_renders.get(), 1);
         assert_eq!(second_renders.get(), 1);
 
-        assert!(matches!(
-            lifecycle.extension_controller().uninstall(EXTENSION),
-            UninstallOutcome::Committed(change) if change.extension() == EXTENSION
-        ));
+        match lifecycle.extension_controller().uninstall(EXTENSION) {
+            UninstallOutcome::Committed(change) => assert_eq!(change.extension(), EXTENSION),
+            outcome => panic!("the installed Extension must uninstall cleanly: {outcome:?}"),
+        }
 
         let mut exit = lifecycle.begin_final_exit();
         for _ in 0..16 {

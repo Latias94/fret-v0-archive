@@ -11,7 +11,9 @@ use fret::extension::{
 };
 use fret::resource::{CodecError, Migration, ResourceId, ResourceSchema, ResourceScopes};
 use fret::sources::{ByteChannelSender, byte_channel};
-use fret::testing::{TestApp, TestExitOutcome, TestPollOutcome, TestWindowCloseOutcome};
+use fret::testing::{
+    TestApp, TestExitOutcome, TestFrameOutcome, TestPollOutcome, TestWindowCloseOutcome,
+};
 use fret::{
     ComponentCx, Entity, Extension, ExtensionPoint, IntoElement, RenderOnce, Resource,
     Subscription, Task, UpdateCx, View, ViewCx,
@@ -128,12 +130,14 @@ fn facade_test_app_consumes_the_same_application_spec() {
         Err(_) => return,
     };
     let _ = app.poll() == TestPollOutcome::Idle;
+    let _: TestFrameOutcome = app.frame();
     let main = app
         .window(WindowKey::new("main"))
         .expect("the initial Window is available by its stable author key");
     let _: fret::testing::TestPressOutcome = app.press_at(main, 8.0, 8.0);
     let _: Vec<fret::CommandId> = app.take_commands(main);
     let _: Option<std::sync::Arc<str>> = app.focused_test_id(main);
+    let _: Vec<std::sync::Arc<str>> = app.published_test_ids(main);
     let close = app.close_window(main);
     if matches!(close, TestWindowCloseOutcome::Pending) {
         let _ = app.poll_window_close(main);

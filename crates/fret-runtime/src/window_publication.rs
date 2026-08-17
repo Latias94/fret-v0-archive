@@ -57,7 +57,7 @@ pub use transaction::{
     RejectedPreparedInitialWindowPublicationWithUiRetention, WindowPublicationActivation,
     WindowPublicationDraft, WindowPublicationPostCommit, WindowPublicationRetirementProof,
     WindowPublicationRetirementRequest, WindowPublicationSiblingCleanupGuard,
-    WindowPublicationSiblingCleanupReporter, WindowPublicationSwap,
+    WindowPublicationSiblingCleanupReporter, WindowPublicationSwap, WindowRootAuthoringRoute,
 };
 
 #[cfg(test)]

@@ -5,7 +5,8 @@ use std::rc::{Rc, Weak};
 
 use crate::application::{Application, OwnedOwnerReapDeferralGuard, RuntimeInner};
 use crate::census::{
-    FrameCodeScope, FrameCodeScopeCleanupFaultReporter, FrameCodeScopeCleanupTransfer,
+    CodeCarrierKind, FrameCodeScope, FrameCodeScopeCleanupFaultReporter,
+    FrameCodeScopeCleanupTransfer, TransferableCodeCarrier,
 };
 use crate::entity::{Entity, EntityId};
 use crate::execution::{DispatcherHandle, FutureSpawner};
@@ -1028,6 +1029,80 @@ impl<R> InitialWindowRootReifier<R> {
     }
 }
 
+/// Counted authoring capability for re-entering one lifecycle Window's typed root.
+///
+/// The carried value may contain a vtable, function pointer, or typed Entity handle. It therefore
+/// remains paired with the exact root Entity origin that registered it and may execute only while
+/// that origin and the Window UI authority are still admitted. UI owners retain this route outside
+/// the code-free publication product and release it before the lifecycle root owner closes.
+#[doc(hidden)]
+#[must_use = "a Window root authoring route must remain owned until Window retirement"]
+pub struct WindowRootAuthoringRoute<T> {
+    window: ScopeId,
+    anchor_publication: WindowPublicationId,
+    root: EntityId,
+    carrier: Option<TransferableCodeCarrier<T>>,
+}
+
+impl<T> WindowRootAuthoringRoute<T> {
+    pub const fn window_scope(&self) -> ScopeId {
+        self.window
+    }
+
+    pub const fn root_id(&self) -> EntityId {
+        self.root
+    }
+
+    /// Executes one synchronous root-authoring operation under the route's exact code origin.
+    ///
+    /// The route stays registered as a code-registry carrier across frames. Each invocation adds a
+    /// separate active-execution lease so Extension departure and final exit cannot mistake an
+    /// in-flight render for quiescence.
+    pub fn with_active<R>(
+        &mut self,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        window: ScopeId,
+        run: impl FnOnce(&mut T, &mut Application) -> R,
+    ) -> Result<R, WindowPublicationError> {
+        authority.validate(app)?;
+        let carrier = self
+            .carrier
+            .as_mut()
+            .expect("a live Window root authoring route retains its counted value");
+        if window != self.window || !carrier.belongs_to(app.runtime()) {
+            return Err(WindowPublicationError::PublicationAdmissionMismatch {
+                publication: self.anchor_publication,
+            });
+        }
+        let origin = carrier.origin();
+        if app.entity_origin(self.root)? != origin {
+            return Err(WindowPublicationError::InitialRootCommitReceiptMismatch {
+                window,
+                publication: self.anchor_publication,
+                entity: self.root,
+            });
+        }
+        let active = app
+            .enter_user_code(
+                origin,
+                CodeCarrierKind::ActiveExecution,
+                "Window root republication",
+            )
+            .map_err(|error| match error {
+                crate::restart::UserDispatchError::Runtime(error) => {
+                    WindowPublicationError::Runtime(error)
+                }
+                crate::restart::UserDispatchError::Owner(error) => {
+                    WindowPublicationError::Owner(error)
+                }
+            })?;
+        let result = run(carrier.value_mut(), app);
+        drop(active);
+        Ok(result)
+    }
+}
+
 /// One inactive first-Window publication that no longer borrows `Application`.
 ///
 /// This type is intentionally runtime-private. It may participate only in one fresh-head startup
@@ -1048,6 +1123,62 @@ pub struct PreparedInitialWindowPublication {
     external_ui_retention: Option<Rc<WindowUiRetentionRegistration>>,
     external_ui_retention_required: bool,
     active: bool,
+}
+
+impl PreparedInitialWindowPublication {
+    /// Binds one UI-owned typed root route to this exact prepared initial Window candidate.
+    ///
+    /// The runtime candidate is the sole minting authority: ordinary publications and arbitrary
+    /// Entity handles cannot create a lifecycle root route.
+    #[doc(hidden)]
+    pub fn bind_root_authoring_route<T>(
+        &self,
+        value: T,
+    ) -> Result<WindowRootAuthoringRoute<T>, Box<super::RejectedWindowDeclaration<T>>> {
+        let admission = (|| {
+            if !self.active {
+                return Err(WindowPublicationError::PublicationNotPrepared {
+                    publication: self.id,
+                });
+            }
+            let root =
+                self.root
+                    .as_ref()
+                    .ok_or(WindowPublicationError::PublicationNotPrepared {
+                        publication: self.id,
+                    })?;
+            self.runtime
+                .window_publications
+                .borrow()
+                .prepared_retained_initial_publication_freshness(
+                    self.window,
+                    self.id,
+                    root.id(),
+                    self.root_placement,
+                )?;
+            let origin = self.runtime.entity_origin(root.id())?;
+            Ok((root.id(), origin))
+        })();
+        let (root, origin) = match admission {
+            Ok(admission) => admission,
+            Err(error) => {
+                return Err(Box::new(super::RejectedWindowDeclaration::new(
+                    error, value,
+                )));
+            }
+        };
+        let lease = self.runtime.register_static_code(
+            origin,
+            CodeCarrierKind::CodeRegistry,
+            "Window root authoring route",
+        );
+        Ok(WindowRootAuthoringRoute {
+            window: self.window,
+            anchor_publication: self.id,
+            root,
+            carrier: Some(TransferableCodeCarrier::new(lease, value)),
+        })
+    }
 }
 
 #[must_use = "a rejected initial Window candidate still owns the publication and root value"]

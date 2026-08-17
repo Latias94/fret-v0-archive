@@ -1581,6 +1581,17 @@ impl WindowPublicationStore {
         invalidated
     }
 
+    pub(super) fn restore_invalidated(
+        &mut self,
+        invalidated: impl IntoIterator<Item = InvalidatedViewPlacement>,
+    ) {
+        for entry in invalidated {
+            if self.is_current_publication_member(entry.publication, entry.placement) {
+                self.queue_invalidation(entry.placement, entry.publication);
+            }
+        }
+    }
+
     fn queue_invalidation(&mut self, placement: ViewPlacementId, publication: WindowPublicationId) {
         let Ok(window) = self.publication(publication).map(|record| record.window) else {
             return;

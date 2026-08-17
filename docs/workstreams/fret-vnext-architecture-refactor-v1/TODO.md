@@ -369,11 +369,18 @@ that focus only through its stable `test_id`, not a raw element identity. A conf
 returns ordinary `Rejected` after preserving the state mutation while committing neither command
 nor focus, and a handler panic remains a distinct structured recovery result. Window close also
 hands an exact retained UI product back to the same pending child-session close claim after head
-retirement, so UI retention no longer self-blocks the child owner. This is still not U15a
-completion. Republishing and visually composing those dynamic children, scoped Resource mutation,
-Dialog, the standalone public corpus, defaults/diagnostics, vNext-only facade deletion, native/web
-adapters, Extension-owned startup roots, per-scope Resource migration, renderer release
-acknowledgement, and target scheduler integration remain open.
+retirement, so UI retention no longer self-blocks the child owner. Accepted Entity and Resource
+invalidations now drain through one deterministic lifecycle frame boundary. A counted typed-root
+route re-enters the exact root Entity origin, rebuilds each affected Window once, and remains
+separate from the code-free retained product. Reversible authoring rejection restores the exact
+invalidation for retry; a failing rebuild that already changed its head or panicked becomes
+recovery-required. The dynamic child proof now observes visible `test_id` order across create,
+insert, reorder, and delete, while a second regression proves the same rejected frame succeeds on
+retry. This is still not U15a
+completion. Scoped Resource mutation, Dialog, the standalone public corpus,
+defaults/diagnostics, vNext-only facade deletion, native/web adapters, Extension-owned startup
+roots, per-scope Resource migration, renderer release acknowledgement, and target scheduler
+integration remain open.
 
 The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
 without looping the already-committing single-Window lifecycle API or borrowing Extension

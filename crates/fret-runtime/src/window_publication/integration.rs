@@ -1585,6 +1585,16 @@ impl Application {
             .borrow_mut()
             .take_invalidated()
     }
+
+    pub(crate) fn restore_invalidated_view_placements(
+        &mut self,
+        invalidated: impl IntoIterator<Item = InvalidatedViewPlacement>,
+    ) {
+        self.runtime()
+            .window_publications
+            .borrow_mut()
+            .restore_invalidated(invalidated);
+    }
 }
 
 impl RuntimeInner {

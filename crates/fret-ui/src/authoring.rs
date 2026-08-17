@@ -764,6 +764,26 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
         }
     }
 
+    /// Lowers one already-authenticated lifecycle root by its code-free Entity identity.
+    ///
+    /// Ordinary authoring must pass an [`Entity<V>`]. The lifecycle root route may use this seam
+    /// because its runtime-issued carrier already proves the exact Entity origin and the lifecycle
+    /// Window record keeps the erased root lease alive until UI retirement finishes.
+    pub(crate) fn lower_lifecycle_root_view<V>(
+        &mut self,
+        entity: fret_runtime::entity::EntityId,
+        output: &mut ElementOutput<'_>,
+    ) where
+        V: View,
+    {
+        if self.build.error.is_some() {
+            return;
+        }
+        if let Err(error) = self.try_lower_view_id::<V>(entity, output) {
+            self.build.fail(error);
+        }
+    }
+
     fn try_lower_view<V>(
         &mut self,
         entity: Entity<V>,
@@ -772,8 +792,19 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
     where
         V: View,
     {
-        let element = self.current_id();
         let entity_id = entity.id();
+        self.try_lower_view_id::<V>(entity_id, output)
+    }
+
+    fn try_lower_view_id<V>(
+        &mut self,
+        entity_id: fret_runtime::entity::EntityId,
+        output: &mut ElementOutput<'_>,
+    ) -> Result<(), AuthoringError>
+    where
+        V: View,
+    {
+        let element = self.current_id();
         let initial = match self.build.initial_root.as_mut() {
             Some(initial_root) => initial_root.take_attempt(element, entity_id)?,
             None => None,
