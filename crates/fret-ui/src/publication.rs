@@ -41,6 +41,7 @@ use crate::declarative::frame::{ScrollHandleBinding, WindowFrame};
 use crate::elements::{ElementContext, WindowElementState, global_root};
 use crate::interaction_snapshot::{
     ImePreeditDisposition, InteractionSnapshot, InteractionTargetCatalog, StableInteractionTarget,
+    ViewPlacementElementIndex,
 };
 use crate::virtual_list::{VirtualWindowProduct, VirtualWindowRenderSeed};
 use crate::{Theme, UiTree, View};
@@ -145,6 +146,7 @@ fn retained_product_inventory(
         tree,
         frame,
         virtual_windows,
+        view_placement_elements,
     } = candidate;
     if !tree.retained_product_is_code_free() {
         return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField);
@@ -176,6 +178,7 @@ fn retained_product_inventory(
         || !virtual_windows
             .values()
             .all(VirtualWindowProduct::retained_product_is_code_free)
+        || !view_placement_elements.retained_product_is_code_free()
     {
         return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::PublicationField);
     }
@@ -307,6 +310,18 @@ impl DetachedWindowUiBuild {
         candidate.virtual_windows = virtual_windows;
     }
 
+    fn install_view_placement_elements(&mut self, index: ViewPlacementElementIndex) {
+        let candidate = self
+            .candidate
+            .as_mut()
+            .expect("a detached Window UI build retains its candidate until mounting finishes");
+        debug_assert_eq!(
+            candidate.view_placement_elements,
+            ViewPlacementElementIndex::default()
+        );
+        candidate.view_placement_elements = index;
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn finish_product(
         &mut self,
@@ -396,9 +411,11 @@ impl DetachedWindowUiBuild {
                     tree,
                     frame,
                     virtual_windows,
+                    view_placement_elements,
                 } = candidate;
                 drop_ui_publication_field(tree, &mut panicked);
                 drop_ui_publication_field(virtual_windows, &mut panicked);
+                drop_ui_publication_field(view_placement_elements, &mut panicked);
                 drop_ui_publication_field(frame, &mut panicked);
             }
             if let Some(mut element_state) = self.element_state.take() {
@@ -527,6 +544,7 @@ struct DetachedWindowUiCandidate {
     tree: UiTree,
     frame: WindowFrame,
     virtual_windows: HashMap<crate::GlobalElementId, VirtualWindowProduct>,
+    view_placement_elements: ViewPlacementElementIndex,
 }
 
 impl WindowUiPublication {
@@ -542,6 +560,10 @@ impl WindowUiPublication {
             if product.binding.publication != self.id
                 || product.binding.element != element
                 || !product.has_exact_rendered_membership()
+                || !self
+                    .candidate
+                    .view_placement_elements
+                    .contains(product.binding.placement, element)
             {
                 continue;
             }
@@ -2774,6 +2796,7 @@ where
         overlays,
         placements,
         virtual_windows,
+        view_placement_elements,
         interaction_targets,
         attempts,
         pending_handlers,
@@ -2787,6 +2810,7 @@ where
         handler_advertisements,
     );
     build.install_virtual_windows(virtual_windows);
+    build.install_view_placement_elements(view_placement_elements);
     let accessibility_hook_kinds = crate::declarative::AccessibilityHookKinds::from_app(app);
     let (mounted_root, overlay_focus_restores, scroll_bindings) = mount_detached_window_lowering(
         &mut build,
@@ -2850,6 +2874,7 @@ where
         overlays,
         placements,
         virtual_windows,
+        view_placement_elements,
         interaction_targets,
         attempts,
         pending_handlers,
@@ -2863,6 +2888,7 @@ where
         handler_advertisements,
     );
     build.install_virtual_windows(virtual_windows);
+    build.install_view_placement_elements(view_placement_elements);
     let accessibility_hook_kinds = crate::declarative::AccessibilityHookKinds::from_app(app);
     let (mounted_root, overlay_focus_restores, scroll_bindings) = mount_detached_window_lowering(
         &mut build,
@@ -4065,6 +4091,7 @@ fn with_current_product_phase<R>(
             tree,
             frame,
             virtual_windows,
+            view_placement_elements,
         } = candidate;
         debug_assert_eq!(*id, publication);
         debug_assert_eq!(*product_window_scope, window_scope);
@@ -4075,6 +4102,7 @@ fn with_current_product_phase<R>(
                 publication,
                 frame,
                 virtual_windows,
+                view_placement_elements,
                 elements,
                 &mut dispatch_error,
             );
@@ -4917,6 +4945,7 @@ fn destroy_detached_ui_publication(publication: DetachedWindowUiPublication) -> 
         tree,
         frame,
         virtual_windows,
+        view_placement_elements,
     } = candidate;
     let mut panicked = false;
     drop_ui_publication_field(tree, &mut panicked);
@@ -4924,6 +4953,7 @@ fn destroy_detached_ui_publication(publication: DetachedWindowUiPublication) -> 
     drop_ui_publication_field(interaction_targets, &mut panicked);
     drop_ui_publication_field(overlay_focus_restores, &mut panicked);
     drop_ui_publication_field(virtual_windows, &mut panicked);
+    drop_ui_publication_field(view_placement_elements, &mut panicked);
     drop_ui_publication_field(frame, &mut panicked);
     panicked |= element_state.drop_legacy_typed_values_isolated();
     drop_ui_publication_field(element_state, &mut panicked);
@@ -5077,6 +5107,7 @@ mod tests {
                 tree: Default::default(),
                 frame: Default::default(),
                 virtual_windows: Default::default(),
+                view_placement_elements: Default::default(),
             },
             root: NodeId::default(),
             placements: HashMap::new(),

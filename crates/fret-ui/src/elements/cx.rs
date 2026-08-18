@@ -106,6 +106,7 @@ pub struct ElementContext<'a> {
     callsite_counters: Vec<CallsiteCounters>,
     interaction_lineages: Vec<InteractionIdentityLineage>,
     interaction_placements: Vec<InteractionPlacement>,
+    view_placement_element_observations: HashMap<GlobalElementId, Option<ViewPlacementId>>,
     interaction_targets: InteractionTargetCatalog,
     view_cache_should_reuse: Option<&'a mut dyn FnMut(NodeId) -> bool>,
     virtual_window_render_seeds:
@@ -268,6 +269,7 @@ impl<'a> ElementContext<'a> {
             callsite_counters: vec![CallsiteCounters::new()],
             interaction_lineages: vec![InteractionIdentityLineage::Unstable],
             interaction_placements: vec![InteractionPlacement::WindowRoot],
+            view_placement_element_observations: HashMap::new(),
             interaction_targets: InteractionTargetCatalog::default(),
             view_cache_should_reuse: None,
             virtual_window_render_seeds: None,
@@ -351,6 +353,7 @@ impl<'a> ElementContext<'a> {
             callsite_counters: vec![CallsiteCounters::new()],
             interaction_lineages: vec![InteractionIdentityLineage::Unstable],
             interaction_placements: vec![InteractionPlacement::WindowRoot],
+            view_placement_element_observations: HashMap::new(),
             interaction_targets: InteractionTargetCatalog::default(),
             view_cache_should_reuse: None,
             virtual_window_render_seeds: None,
@@ -436,6 +439,18 @@ impl<'a> ElementContext<'a> {
             .interaction_placements
             .last()
             .expect("interaction placement exists for the current lowering scope");
+        let observed_placement = match placement {
+            InteractionPlacement::WindowRoot => None,
+            InteractionPlacement::View(placement) => Some(placement),
+        };
+        match self.view_placement_element_observations.entry(element) {
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(observed_placement);
+            }
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry.insert(None);
+            }
+        }
         self.interaction_targets
             .record(element, placement, &lineage);
         self.interaction_lineages.push(lineage);
@@ -474,6 +489,14 @@ impl<'a> ElementContext<'a> {
 
     pub(crate) fn take_interaction_target_catalog(&mut self) -> InteractionTargetCatalog {
         std::mem::take(&mut self.interaction_targets)
+    }
+
+    pub(crate) fn take_view_placement_element_index(
+        &mut self,
+    ) -> crate::interaction_snapshot::ViewPlacementElementIndex {
+        crate::interaction_snapshot::ViewPlacementElementIndex::from_observations(std::mem::take(
+            &mut self.view_placement_element_observations,
+        ))
     }
 
     fn observation_owner(&self) -> GlobalElementId {

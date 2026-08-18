@@ -895,6 +895,91 @@ fn one_list_entity_has_independent_code_free_products_in_two_placements() {
 }
 
 #[test]
+fn virtual_window_seed_requires_exact_view_placement_element_membership() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let list = app
+        .new_entity(PlacementVirtualList::new(
+            Arc::<[crate::ItemKey]>::from([10, 20, 30, 40, 50]),
+            row_renders,
+        ))
+        .unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list,
+            show_second: true,
+        })
+        .unwrap();
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "virtual-window-placement-membership",
+            root.clone(),
+        )
+        .unwrap();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+
+    let (element, placement, foreign_placement) = {
+        let product = current_product(&windows, &app, window);
+        let mut bindings = product
+            .candidate
+            .virtual_windows
+            .values()
+            .map(|product| product.binding)
+            .collect::<Vec<_>>();
+        bindings.sort_unstable_by_key(|binding| binding.element.0);
+        let [binding, foreign] = bindings.as_slice() else {
+            panic!("two View placements must publish two virtual Window products");
+        };
+        assert!(
+            product
+                .candidate
+                .view_placement_elements
+                .members(binding.placement)
+                .is_some_and(|members| members.contains(&binding.element))
+        );
+        (binding.element, binding.placement, foreign.placement)
+    };
+
+    let product = windows.current_product_mut(&app, window).unwrap().unwrap();
+    product
+        .candidate
+        .virtual_windows
+        .get_mut(&element)
+        .expect("the selected virtual Window remains current")
+        .binding
+        .placement = foreign_placement;
+    product.candidate.tree.set_debug_enabled(true);
+    let seeds = product.capture_virtual_window_render_seeds().unwrap();
+
+    assert_ne!(placement, foreign_placement);
+    assert!(
+        !seeds.contains_key(&element),
+        "a product cannot carry its seed through a placement that does not own the list element"
+    );
+
+    app.take_invalidated_view_placements();
+    app.advance_frame();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    let stats = current_product(&windows, &app, window)
+        .candidate
+        .tree
+        .debug_stats();
+    assert_eq!(stats.virtual_window_product_index_hits, 1);
+    assert_eq!(stats.virtual_window_product_index_misses, 1);
+    let _ = app.take_invalidated_view_placements();
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
 fn one_list_entity_republishes_independent_windows_after_one_placement_moves() {
     let (mut app, window, mut windows, bounds) = setup();
     let row_renders = Rc::new(Cell::new(0));

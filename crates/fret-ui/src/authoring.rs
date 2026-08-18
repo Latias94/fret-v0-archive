@@ -20,7 +20,7 @@ use crate::element::{
 };
 use crate::element_key::CanonicalElementKeyIdentity;
 use crate::elements::{ElementContext, ElementContextAccess, GlobalElementId};
-use crate::interaction_snapshot::InteractionTargetCatalog;
+use crate::interaction_snapshot::{InteractionTargetCatalog, ViewPlacementElementIndex};
 use crate::view::{View, ViewCx, ViewRenderCore};
 
 mod activation;
@@ -217,6 +217,7 @@ pub(crate) struct WindowLoweringProduct {
     pub(crate) overlays: Vec<WindowOverlayLowering>,
     pub(crate) placements: HashMap<GlobalElementId, ViewPlacementBinding>,
     pub(crate) virtual_windows: HashMap<GlobalElementId, crate::virtual_list::VirtualWindowProduct>,
+    pub(crate) view_placement_elements: ViewPlacementElementIndex,
     pub(crate) interaction_targets: InteractionTargetCatalog,
     pub(crate) attempts: Vec<SealedViewRenderAttempt>,
     pub(crate) pending_handlers: Vec<PendingWindowHandler>,
@@ -1503,11 +1504,13 @@ where
         return Err(error);
     }
     let interaction_targets = elements.take_interaction_target_catalog();
+    let view_placement_elements = elements.take_view_placement_element_index();
     Ok(WindowLoweringProduct {
         elements: lowered,
         overlays: build.overlays,
         placements: build.candidate_placements,
         virtual_windows: build.virtual_windows,
+        view_placement_elements,
         interaction_targets,
         attempts: build.attempts,
         pending_handlers: build.pending_handlers,
@@ -1581,11 +1584,13 @@ where
         return Err(error);
     }
     let interaction_targets = elements.take_interaction_target_catalog();
+    let view_placement_elements = elements.take_view_placement_element_index();
     Ok(WindowLoweringProduct {
         elements: lowered,
         overlays: build.overlays,
         placements: build.candidate_placements,
         virtual_windows: build.virtual_windows,
+        view_placement_elements,
         interaction_targets,
         attempts: build.attempts,
         pending_handlers: build.pending_handlers,

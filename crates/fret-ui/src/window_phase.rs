@@ -28,6 +28,7 @@ pub(crate) enum WindowUiPhase<'a> {
                 crate::virtual_list::VirtualWindowProduct,
             >,
         >,
+        view_placement_elements: Option<&'a crate::interaction_snapshot::ViewPlacementElementIndex>,
         elements: &'a mut WindowElementState,
         dispatch_error: &'a mut Option<crate::AuthoringError>,
     },
@@ -50,6 +51,7 @@ impl<'a> WindowUiPhase<'a> {
             publication,
             frame,
             virtual_windows: None,
+            view_placement_elements: None,
             elements,
             dispatch_error,
         }
@@ -63,6 +65,7 @@ impl<'a> WindowUiPhase<'a> {
             GlobalElementId,
             crate::virtual_list::VirtualWindowProduct,
         >,
+        view_placement_elements: &'a crate::interaction_snapshot::ViewPlacementElementIndex,
         elements: &'a mut WindowElementState,
         dispatch_error: &'a mut Option<crate::AuthoringError>,
     ) -> Self {
@@ -71,6 +74,7 @@ impl<'a> WindowUiPhase<'a> {
             publication,
             frame,
             virtual_windows: Some(virtual_windows),
+            view_placement_elements: Some(view_placement_elements),
             elements,
             dispatch_error,
         }
@@ -87,6 +91,7 @@ impl<'a> WindowUiPhase<'a> {
                 publication,
                 frame,
                 virtual_windows,
+                view_placement_elements,
                 elements,
                 dispatch_error,
             } => WindowUiPhase::Published {
@@ -94,6 +99,7 @@ impl<'a> WindowUiPhase<'a> {
                 publication: *publication,
                 frame,
                 virtual_windows: *virtual_windows,
+                view_placement_elements: *view_placement_elements,
                 elements,
                 dispatch_error,
             },
@@ -177,6 +183,7 @@ impl<'a> WindowUiPhase<'a> {
         let Self::Published {
             publication,
             virtual_windows: Some(virtual_windows),
+            view_placement_elements: Some(view_placement_elements),
             ..
         } = self
         else {
@@ -185,6 +192,7 @@ impl<'a> WindowUiPhase<'a> {
         let product = virtual_windows.get(&element)?;
         (product.binding.publication == *publication
             && product.binding.element == element
+            && view_placement_elements.contains(product.binding.placement, element)
             && product.item_count == item_count
             && product.items_revision == items_revision)
             .then(|| product.clone())

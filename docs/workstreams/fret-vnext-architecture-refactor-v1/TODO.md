@@ -895,6 +895,11 @@ their named downstream units.
    replay it. Wheel movement stays placement-local, base telemetry cannot mint or replace a typed
    command, exact scrollbar routing uses the typed offset path, and reissuing an identical command
    receives a fresh revision after placement-local movement.
+   The ninth slice builds a code-free exact element-membership index per ordinary View placement
+   during lowering and requires it at both current-product lookup and cross-publication seed
+   capture. A malformed sibling-placement binding is rejected as one indexed miss while the valid
+   sibling remains usable, with no retained topology scan. This is prerequisite evidence for final
+   placement-local rerender, not detached subtree transfer.
    Detached keep-alive/eviction, active-to-detached reuse and budget expiry, final placement-local
    rerender, and physical deletion of the migration-only retained callback and mini-reconcile path
    remain. The kernel

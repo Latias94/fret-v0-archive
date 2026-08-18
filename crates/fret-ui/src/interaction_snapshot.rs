@@ -18,6 +18,71 @@ pub(crate) enum InteractionPlacement {
     View(ViewPlacementId),
 }
 
+/// Exact code-free element membership for ordinary View placements.
+///
+/// The index is built while authoring identities are lowered, before the detached tree is
+/// mounted. Publication handoff can therefore validate one placement-owned product through point
+/// lookups instead of scanning retained topology or trusting coordinates carried by the product
+/// itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ViewPlacementElementIndex {
+    by_element: HashMap<GlobalElementId, ViewPlacementId>,
+    by_placement: HashMap<ViewPlacementId, Arc<[GlobalElementId]>>,
+}
+
+impl ViewPlacementElementIndex {
+    pub(crate) fn from_observations(
+        observations: HashMap<GlobalElementId, Option<ViewPlacementId>>,
+    ) -> Self {
+        let mut by_element = HashMap::with_capacity(observations.len());
+        let mut members: HashMap<ViewPlacementId, Vec<GlobalElementId>> = HashMap::new();
+        for (element, placement) in observations {
+            let Some(placement) = placement else {
+                continue;
+            };
+            by_element.insert(element, placement);
+            members.entry(placement).or_default().push(element);
+        }
+        let by_placement = members
+            .into_iter()
+            .map(|(placement, mut elements)| {
+                elements.sort_unstable_by_key(|element| element.0);
+                (placement, Arc::from(elements))
+            })
+            .collect();
+        Self {
+            by_element,
+            by_placement,
+        }
+    }
+
+    pub(crate) fn contains(&self, placement: ViewPlacementId, element: GlobalElementId) -> bool {
+        self.by_element.get(&element) == Some(&placement)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn members(&self, placement: ViewPlacementId) -> Option<&[GlobalElementId]> {
+        self.by_placement.get(&placement).map(AsRef::as_ref)
+    }
+
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            by_element,
+            by_placement,
+        } = self;
+        by_element.iter().all(|(element, placement)| {
+            let _ = (element, placement);
+            true
+        }) && by_placement.iter().all(|(placement, elements)| {
+            let _ = placement;
+            elements.iter().all(|element| {
+                let _ = element;
+                true
+            })
+        })
+    }
+}
+
 impl InteractionPlacement {
     const fn retained_product_is_code_free(&self) -> bool {
         match self {
