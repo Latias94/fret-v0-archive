@@ -43,7 +43,9 @@ use crate::interaction_snapshot::{
     ImePreeditDisposition, InteractionSnapshot, InteractionTargetCatalog, StableInteractionTarget,
     ViewPlacementElementIndex,
 };
-use crate::virtual_list::{VirtualWindowProduct, VirtualWindowRenderSeed};
+use crate::virtual_list::{
+    DetachedVirtualRow, VirtualRowMembership, VirtualWindowProduct, VirtualWindowRenderSeed,
+};
 use crate::{Theme, UiTree, View};
 
 #[cfg(test)]
@@ -545,6 +547,175 @@ struct DetachedWindowUiCandidate {
     frame: WindowFrame,
     virtual_windows: HashMap<crate::GlobalElementId, VirtualWindowProduct>,
     view_placement_elements: ViewPlacementElementIndex,
+}
+
+#[derive(Default)]
+struct PreparedVirtualRowHandoff {
+    lists: Vec<PreparedVirtualListRowHandoff>,
+}
+
+struct PreparedVirtualListRowHandoff {
+    element: crate::GlobalElementId,
+    rows: Vec<PreparedVirtualRowSource>,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum PreparedVirtualRowSource {
+    Archived(VirtualRowMembership),
+    Active {
+        membership: VirtualRowMembership,
+        node: NodeId,
+    },
+}
+
+impl PreparedVirtualRowHandoff {
+    /// Prepare every allocation and eligibility decision before the runtime head swap.
+    ///
+    /// Applying this plan after the infallible swap only moves already-authenticated values. A
+    /// rejected or panicking candidate never reaches `apply`, so the current publication's active
+    /// and detached membership remains byte-for-byte untouched.
+    fn prepare(
+        retired: &WindowUiPublication,
+        replacement: &mut DetachedWindowUiPublication,
+    ) -> Result<Self, AuthoringError> {
+        let mut elements = Vec::new();
+        elements
+            .try_reserve_exact(retired.candidate.virtual_windows.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        elements.extend(
+            retired
+                .candidate
+                .virtual_windows
+                .keys()
+                .copied()
+                .filter(|element| replacement.candidate.virtual_windows.contains_key(element)),
+        );
+        elements.sort_unstable_by_key(|element| element.0);
+
+        let mut lists = Vec::new();
+        lists
+            .try_reserve_exact(elements.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        for element in elements {
+            let retired_window = retired
+                .candidate
+                .virtual_windows
+                .get(&element)
+                .expect("a prepared virtual handoff element comes from the retired product");
+            let replacement_window = replacement
+                .candidate
+                .virtual_windows
+                .get_mut(&element)
+                .expect("a prepared virtual handoff element exists in the replacement product");
+            if replacement_window.keep_alive_budget == 0
+                || !retired_window.can_transfer_detached_rows_to(replacement_window)
+            {
+                continue;
+            }
+
+            let candidate_count = retired_window
+                .detached_archive()
+                .iter()
+                .filter(|row| !replacement_window.active_contains_key(row.membership().key))
+                .count()
+                .saturating_add(
+                    retired_window
+                        .active
+                        .iter()
+                        .filter(|membership| {
+                            !replacement_window.active_contains_key(membership.key)
+                                && retired
+                                    .candidate
+                                    .frame
+                                    .instances
+                                    .node_for_element(membership.element)
+                                    .is_some_and(|node| {
+                                        retired.candidate.tree.can_detach_virtual_row_leaf(node)
+                                            && retired
+                                                .candidate
+                                                .frame
+                                                .can_detach_virtual_row_leaf(node)
+                                    })
+                        })
+                        .count(),
+                );
+            let retained_count = candidate_count.min(replacement_window.keep_alive_budget);
+            if retained_count == 0 {
+                continue;
+            }
+
+            replacement_window
+                .prepare_detached_capacity(retained_count)
+                .map_err(|_| AuthoringError::PublicationCapacity)?;
+            let mut rows = Vec::new();
+            rows.try_reserve_exact(candidate_count)
+                .map_err(|_| AuthoringError::PublicationCapacity)?;
+            rows.extend(
+                retired_window
+                    .detached_archive()
+                    .iter()
+                    .filter(|row| !replacement_window.active_contains_key(row.membership().key))
+                    .map(|row| PreparedVirtualRowSource::Archived(row.membership())),
+            );
+            rows.extend(retired_window.active.iter().filter_map(|membership| {
+                if replacement_window.active_contains_key(membership.key) {
+                    return None;
+                }
+                let node = retired
+                    .candidate
+                    .frame
+                    .instances
+                    .node_for_element(membership.element)?;
+                (retired.candidate.tree.can_detach_virtual_row_leaf(node)
+                    && retired.candidate.frame.can_detach_virtual_row_leaf(node))
+                .then_some(PreparedVirtualRowSource::Active {
+                    membership: *membership,
+                    node,
+                })
+            }));
+            let keep_from = rows
+                .len()
+                .saturating_sub(replacement_window.keep_alive_budget);
+            if keep_from > 0 {
+                rows.drain(..keep_from);
+            }
+            debug_assert_eq!(rows.len(), retained_count);
+            lists.push(PreparedVirtualListRowHandoff { element, rows });
+        }
+        Ok(Self { lists })
+    }
+
+    fn apply(self, retired: &mut WindowUiPublication, replacement: &mut WindowUiPublication) {
+        for prepared in self.lists {
+            let retired_window = retired
+                .candidate
+                .virtual_windows
+                .get_mut(&prepared.element)
+                .expect("a committed virtual handoff retains the retired list product");
+            let replacement_window = replacement
+                .candidate
+                .virtual_windows
+                .get_mut(&prepared.element)
+                .expect("a committed virtual handoff retains the replacement list product");
+            for source in prepared.rows {
+                let row = match source {
+                    PreparedVirtualRowSource::Archived(membership) => retired_window
+                        .detached_archive_mut()
+                        .take_exact(membership)
+                        .expect("a prepared archived row remains in exact retired custody"),
+                    PreparedVirtualRowSource::Active { membership, node } => {
+                        let tree = retired.candidate.tree.take_detached_virtual_row_leaf(node);
+                        let frame = retired.candidate.frame.take_detached_virtual_row_leaf(node);
+                        DetachedVirtualRow::new(membership, tree, frame)
+                    }
+                };
+                replacement_window.detached_archive_mut().push_prepared(row);
+            }
+            debug_assert!(
+                replacement_window.detached_archive().len() <= replacement_window.keep_alive_budget
+            );
+        }
+    }
 }
 
 impl WindowUiPublication {
@@ -4251,6 +4422,17 @@ where
                 patch.apply();
             }
         }
+        let virtual_row_handoff = match current_publication {
+            Some(current) => PreparedVirtualRowHandoff::prepare(
+                publications
+                    .get(&current)
+                    .ok_or(AuthoringError::MissingWindowPublication {
+                        publication: current,
+                    })?,
+                prepared.build_mut().product_mut(),
+            )?,
+            None => PreparedVirtualRowHandoff::default(),
+        };
         let mut attribution = prepared
             .split_mut()
             .1
@@ -4296,13 +4478,17 @@ where
             WindowPublicationPostCommit::RetirementRequired(mut runtime) => {
                 let retired_id = runtime.retired_publication_id();
                 let request = runtime.take_retirement_request();
-                let Some(retired) = publications.remove(&retired_id) else {
+                let Some(mut retired) = publications.remove(&retired_id) else {
                     runtime.fail_missing_external_ui_retirement();
                     return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
                         publication,
                         retired: retired_id,
                     });
                 };
+                let replacement = publications
+                    .get_mut(&publication)
+                    .expect("the committed head retains its exact UI sibling product");
+                virtual_row_handoff.apply(&mut retired, replacement);
                 let retired_reporter = recovery_reporters
                     .as_deref_mut()
                     .and_then(|reporters| take_initial_window_ui_reporter(reporters, retired_id));

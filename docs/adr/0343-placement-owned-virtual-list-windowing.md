@@ -4,7 +4,7 @@
 {
   "schema_version": 1,
   "status": "accepted-vnext-contract-freeze",
-  "alignment": "not-implemented",
+  "alignment": "partially-aligned",
   "vnext_contract_domains": [],
   "supersedes": [],
   "amends": [],
@@ -16,11 +16,11 @@
 
 Status: Accepted (vNext contract freeze)
 
-Alignment: Not implemented
+Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-07-28
+Last amended: 2026-08-18
 
 Decision owner: virtual-list data inputs, row-construction authority, prepaint window products,
 placement-local invalidation, transactional membership, bounded keep-alive, and virtualizer failure

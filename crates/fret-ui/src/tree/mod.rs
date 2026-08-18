@@ -27,6 +27,8 @@ use std::sync::{Mutex, OnceLock};
 mod bounds_tree;
 mod commands;
 mod debug;
+mod detached;
+pub(crate) use detached::DetachedUiLeaf;
 mod dispatch;
 mod dispatch_snapshot;
 mod frame_arena;

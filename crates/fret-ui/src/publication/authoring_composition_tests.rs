@@ -16,7 +16,7 @@ use crate::action::ActivateReason;
 use crate::authoring::{
     ActivateOutcome, AuthoringError, EitherElement, Fragment, ParentElement, pressable,
 };
-use crate::element::{PressableProps, TextProps, VirtualListOptions};
+use crate::element::{PressableProps, SpacerProps, TextProps, VirtualListOptions};
 use crate::element_key::IntoElementKey;
 use crate::{
     ComponentCx, ElementKey, GlobalElementId, IntoElement, RenderOnce, View, ViewCx,
@@ -574,6 +574,34 @@ struct PlacementVirtualList {
     options: VirtualListOptions,
     row_renders: Rc<Cell<usize>>,
     panic_on_row: bool,
+    spacer_rows: bool,
+}
+
+enum PlacementVirtualRow {
+    Spacer(SpacerProps),
+    Text(Box<TextProps>),
+}
+
+impl IntoElement for PlacementVirtualRow {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl crate::authoring::Element for PlacementVirtualRow {
+    fn lower(
+        self,
+        cx: &mut crate::authoring::ElementLoweringCx<'_, '_, '_>,
+        output: &mut crate::authoring::ElementOutput<'_>,
+    ) {
+        let kind = match self {
+            Self::Spacer(props) => crate::element::ElementKind::Spacer(props),
+            Self::Text(props) => crate::element::ElementKind::Text(*props),
+        };
+        output.emit(cx.element(kind, Vec::new()));
+    }
 }
 
 impl PlacementVirtualList {
@@ -584,7 +612,13 @@ impl PlacementVirtualList {
             options: VirtualListOptions::fixed(Px(20.0), 1),
             row_renders,
             panic_on_row: false,
+            spacer_rows: false,
         }
+    }
+
+    fn with_spacer_rows(mut self) -> Self {
+        self.spacer_rows = true;
+        self
     }
 }
 
@@ -592,6 +626,7 @@ impl View for PlacementVirtualList {
     fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
         let row_renders = Rc::clone(&self.row_renders);
         let panic_on_row = self.panic_on_row;
+        let spacer_rows = self.spacer_rows;
         cx.virtual_list(
             Arc::clone(&self.keys),
             self.options.clone(),
@@ -602,7 +637,13 @@ impl View for PlacementVirtualList {
                     !panic_on_row,
                     "intentional placement virtual-list row panic"
                 );
-                TextProps::new(format!("row {index}:{key}"))
+                if spacer_rows {
+                    PlacementVirtualRow::Spacer(SpacerProps::default())
+                } else {
+                    PlacementVirtualRow::Text(Box::new(TextProps::new(format!(
+                        "row {index}:{key}"
+                    ))))
+                }
             },
         )
     }
@@ -1638,6 +1679,191 @@ fn next_normal_render_consumes_the_exact_prepaint_requested_window() {
 }
 
 #[test]
+fn committed_virtual_window_moves_retired_leaf_rows_into_bounded_detached_custody() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let detached_drops_before = crate::virtual_list::detached_virtual_row_drop_count_for_test();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from_iter(0..10_000),
+        Rc::clone(&row_renders),
+    )
+    .with_spacer_rows();
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0).keep_alive(1);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list: list.clone(),
+            show_second: false,
+        })
+        .unwrap();
+
+    let (_, binding, first_requested) = publish_and_request_deep_virtual_window(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        "virtual-detached-custody",
+        &root,
+        &scroll,
+        Px(10_000.0),
+    );
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "virtual-detached-custody",
+            root.clone(),
+        )
+        .unwrap();
+    let first_detached = current_product(&windows, &app, window)
+        .candidate
+        .virtual_windows
+        .get(&binding.element)
+        .expect("the first shifted publication retains its exact virtual Window")
+        .detached_membership_for_test();
+    let first_detached_count = first_detached.len();
+    assert_eq!(
+        current_product(&windows, &app, window)
+            .candidate
+            .virtual_windows
+            .get(&binding.element)
+            .expect("the first shifted publication retains its exact virtual Window")
+            .geometry
+            .rendered_range,
+        Some(first_requested)
+    );
+    assert!(
+        !first_detached.is_empty(),
+        "the initial active row must become real detached custody after the first shift"
+    );
+
+    app.take_invalidated_view_placements();
+    scroll.set_offset(Point::new(Px(0.0), Px(20_000.0)));
+    app.advance_frame();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    let (second_requested, active_before_second_commit) = {
+        let product = current_product(&windows, &app, window);
+        let virtual_window = product
+            .candidate
+            .virtual_windows
+            .get(&binding.element)
+            .expect("the current publication retains the exact virtual Window");
+        let node = product
+            .candidate
+            .frame
+            .instances
+            .node_for_element(binding.element)
+            .expect("the current list element remains indexed");
+        let output = product
+            .candidate
+            .tree
+            .virtual_list_prepaint_window(node)
+            .expect("the second deep viewport publishes one requested Window");
+        (
+            output
+                .window_range
+                .expect("the second viewport produces one non-empty Window"),
+            virtual_window.active.clone(),
+        )
+    };
+    assert_ne!(second_requested, first_requested);
+    assert!(
+        root.read(&app, |_| ()).is_ok(),
+        "the root Entity must remain live before the second shifted publication"
+    );
+    assert!(
+        list.read(&app, |_| ()).is_ok(),
+        "the virtual-list Entity must remain live before the second shifted publication"
+    );
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "virtual-detached-custody",
+            root.clone(),
+        )
+        .unwrap();
+    let product = current_product(&windows, &app, window);
+    let virtual_window = product
+        .candidate
+        .virtual_windows
+        .get(&binding.element)
+        .expect("the replacement retains the exact virtual Window");
+    let active_keys = virtual_window
+        .active
+        .iter()
+        .map(|membership| membership.key)
+        .collect::<Vec<_>>();
+    let mut expected = first_detached;
+    expected.extend(
+        active_before_second_commit
+            .iter()
+            .filter(|membership| !active_keys.contains(&membership.key))
+            .map(|membership| (membership.key, membership.index, membership.element)),
+    );
+    let keep_from = expected
+        .len()
+        .saturating_sub(virtual_window.keep_alive_budget);
+    let expected = expected.split_off(keep_from);
+
+    assert_eq!(virtual_window.detached_membership_for_test(), expected);
+    assert!(
+        virtual_window.detached_membership_for_test().len() <= virtual_window.keep_alive_budget
+    );
+    assert_eq!(
+        virtual_window.detached_node_count_for_test(),
+        virtual_window.detached_membership_for_test().len(),
+        "the initial implementation admits only one real sealed leaf node per retained row"
+    );
+    assert!(virtual_window.detached_rows_are_code_free_for_test());
+
+    assert_eq!(
+        crate::virtual_list::detached_virtual_row_drop_count_for_test(),
+        detached_drops_before.saturating_add(first_detached_count),
+        "budget eviction must destroy each previously detached row exactly once"
+    );
+    let current_detached_count = virtual_window.detached_node_count_for_test();
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "virtual-detached-custody",
+            TextProps::new("virtual list removed"),
+        )
+        .unwrap();
+    assert!(
+        current_product(&windows, &app, window)
+            .candidate
+            .virtual_windows
+            .is_empty(),
+        "removing the list host must remove its detached membership owner"
+    );
+    assert_eq!(
+        crate::virtual_list::detached_virtual_row_drop_count_for_test(),
+        detached_drops_before
+            .saturating_add(first_detached_count)
+            .saturating_add(current_detached_count),
+        "host removal must destroy every remaining detached row exactly once"
+    );
+
+    windows.shutdown(&mut app).unwrap();
+    assert_eq!(
+        crate::virtual_list::detached_virtual_row_drop_count_for_test(),
+        detached_drops_before
+            .saturating_add(first_detached_count)
+            .saturating_add(current_detached_count),
+        "shutdown cannot destroy already retired detached rows again"
+    );
+}
+
+#[test]
 fn measured_prepaint_seed_requires_the_exact_extent_revision() {
     let (mut app, window, mut windows, bounds) = setup();
     let row_renders = Rc::new(Cell::new(0));
@@ -1673,7 +1899,7 @@ fn measured_prepaint_seed_requires_the_exact_extent_revision() {
             .virtual_windows
             .get(&binding.element)
             .expect("the current publication owns the measured virtual Window")
-            .clone();
+            .snapshot();
         let node = product
             .candidate
             .frame
@@ -2362,7 +2588,8 @@ fn seeded_virtual_list_row_panic_preserves_the_previous_publication() {
         Arc::<[crate::ItemKey]>::from_iter(0..1_000),
         Rc::clone(&row_renders),
     );
-    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    list_view = list_view.with_spacer_rows();
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0).keep_alive(2);
     let scroll = list_view.scroll.clone();
     let list = app.new_entity(list_view).unwrap();
     let root = app
@@ -2371,7 +2598,7 @@ fn seeded_virtual_list_row_panic_preserves_the_previous_publication() {
             show_second: false,
         })
         .unwrap();
-    let (current, binding, requested) = publish_and_request_deep_virtual_window(
+    let (_, binding, requested) = publish_and_request_deep_virtual_window(
         &mut app,
         window,
         &mut windows,
@@ -2382,21 +2609,37 @@ fn seeded_virtual_list_row_panic_preserves_the_previous_publication() {
         Px(10_000.0),
     );
     assert!(requested.start_index > 100);
+    let current = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "seeded-virtual-list-panic",
+            root.clone(),
+        )
+        .unwrap();
 
-    let (virtual_window_before, state_before) = {
+    let (virtual_window_before, detached_before, state_before) = {
         let product = current_product(&windows, &app, window);
         let virtual_window = product
             .candidate
             .virtual_windows
             .get(&binding.element)
             .expect("the current publication owns the seeded virtual Window")
-            .clone();
+            .snapshot();
+        let detached = product
+            .candidate
+            .virtual_windows
+            .get(&binding.element)
+            .expect("the current publication owns the seeded virtual Window")
+            .detached_membership_for_test();
         let state = product
             ._element_state
             .virtual_list_state(binding.element)
             .expect("the current publication owns placement-local virtual-list state");
         (
             virtual_window,
+            detached,
             (
                 state.offset_x,
                 state.offset_y,
@@ -2412,6 +2655,10 @@ fn seeded_virtual_list_row_panic_preserves_the_previous_publication() {
             ),
         )
     };
+    assert!(
+        !detached_before.is_empty(),
+        "the failed candidate must be tested against an already populated detached archive"
+    );
 
     list.update(&mut app, |list, _cx| list.panic_on_row = true)
         .unwrap();
@@ -2437,8 +2684,21 @@ fn seeded_virtual_list_row_panic_preserves_the_previous_publication() {
         .get(&current)
         .expect("the failed candidate leaves the exact old publication retained");
     assert_eq!(
-        product.candidate.virtual_windows.get(&binding.element),
-        Some(&virtual_window_before)
+        product
+            .candidate
+            .virtual_windows
+            .get(&binding.element)
+            .map(crate::virtual_list::VirtualWindowProduct::snapshot),
+        Some(virtual_window_before)
+    );
+    assert_eq!(
+        product
+            .candidate
+            .virtual_windows
+            .get(&binding.element)
+            .expect("the failed candidate leaves detached custody current")
+            .detached_membership_for_test(),
+        detached_before
     );
     let state = product
         ._element_state

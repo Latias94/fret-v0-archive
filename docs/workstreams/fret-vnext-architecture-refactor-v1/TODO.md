@@ -900,9 +900,15 @@ their named downstream units.
    capture. A malformed sibling-placement binding is rejected as one indexed miss while the valid
    sibling remains usable, with no retained topology scan. This is prerequisite evidence for final
    placement-local rerender, not detached subtree transfer.
-   Detached keep-alive/eviction, active-to-detached reuse and budget expiry, final placement-local
-   rerender, and physical deletion of the migration-only retained callback and mini-reconcile path
-   remain. The kernel
+   The tenth slice lands the first real detached-row custody. An allocation-complete precommit plan
+   selects exact compatible rows, then the committed replacement moves only sealed resource-free
+   Spacer leaves out of the retired active/archive membership. The ordered archive keeps the
+   deterministic newest suffix within budget; budget eviction and host removal destroy rows exactly
+   once, while a failed candidate leaves the old archive untouched. Resource-bearing, interactive,
+   and multi-node rows remain active-only because they still need an exact `UiServices` release
+   receipt.
+   Detached-to-active reattach/reuse, broader row-kind custody, final placement-local rerender, and
+   physical deletion of the migration-only retained callback and mini-reconcile path remain. The kernel
    ready-source queue already has independent zero-idle-scan and exactly-once transition evidence,
    but these substrates alone do not close the unit.
 5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land

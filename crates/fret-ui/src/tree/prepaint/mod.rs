@@ -40,7 +40,7 @@ pub(super) struct PrepaintInteractionInputs<'a> {
 struct VirtualListPrepaintInputs {
     element: GlobalElementId,
     binding: Option<crate::virtual_list::VirtualListBinding>,
-    product: Option<crate::virtual_list::VirtualWindowProduct>,
+    product: Option<crate::virtual_list::VirtualWindowSnapshot>,
     axis: fret_core::Axis,
     len: usize,
     items_revision: u64,

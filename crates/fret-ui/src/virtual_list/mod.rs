@@ -6,8 +6,10 @@ use fret_core::Px;
 use fret_runtime::window_publication::{ViewPlacementId, WindowPublicationId};
 
 use crate::authoring::{Element, ElementLoweringCx, ElementOutput, IntoElement};
+use crate::declarative::frame::DetachedFrameLeaf;
 use crate::element::{VirtualListKeyCacheMode, VirtualListMeasureMode};
 use crate::scroll::ScrollStrategy;
+use crate::tree::DetachedUiLeaf;
 
 mod metrics;
 mod state;
@@ -51,6 +53,99 @@ impl VirtualRowMembership {
     }
 }
 
+/// One exact inactive row whose mounted sealed state moved out of a retired publication.
+pub(crate) struct DetachedVirtualRow {
+    membership: VirtualRowMembership,
+    tree: DetachedUiLeaf,
+    frame: DetachedFrameLeaf,
+}
+
+#[cfg(test)]
+thread_local! {
+    static DETACHED_VIRTUAL_ROW_DROPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+impl Drop for DetachedVirtualRow {
+    fn drop(&mut self) {
+        DETACHED_VIRTUAL_ROW_DROPS.with(|drops| drops.set(drops.get().saturating_add(1)));
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn detached_virtual_row_drop_count_for_test() -> usize {
+    DETACHED_VIRTUAL_ROW_DROPS.with(std::cell::Cell::get)
+}
+
+impl DetachedVirtualRow {
+    pub(crate) fn new(
+        membership: VirtualRowMembership,
+        tree: DetachedUiLeaf,
+        frame: DetachedFrameLeaf,
+    ) -> Self {
+        debug_assert_eq!(tree.original_node(), frame.original_node());
+        debug_assert_eq!(tree.element(), Some(membership.element));
+        debug_assert_eq!(frame.element(), membership.element);
+        Self {
+            membership,
+            tree,
+            frame,
+        }
+    }
+
+    pub(crate) fn membership(&self) -> VirtualRowMembership {
+        self.membership
+    }
+
+    fn retained_product_is_code_free(&self) -> bool {
+        self.membership.retained_product_is_code_free()
+            && self.tree.retained_product_is_code_free()
+            && self.frame.retained_product_is_code_free()
+    }
+}
+
+/// Ordered, move-only inactive membership for one exact list placement.
+#[derive(Default)]
+pub(crate) struct DetachedVirtualRowArchive {
+    rows: Vec<DetachedVirtualRow>,
+}
+
+impl DetachedVirtualRowArchive {
+    pub(crate) fn try_reserve_exact(&mut self, additional: usize) -> Result<(), ()> {
+        self.rows.try_reserve_exact(additional).map_err(|_| ())
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &DetachedVirtualRow> {
+        self.rows.iter()
+    }
+
+    pub(crate) fn take_exact(
+        &mut self,
+        membership: VirtualRowMembership,
+    ) -> Option<DetachedVirtualRow> {
+        let index = self
+            .rows
+            .iter()
+            .position(|row| row.membership == membership)?;
+        Some(self.rows.remove(index))
+    }
+
+    pub(crate) fn push_prepared(&mut self, row: DetachedVirtualRow) {
+        debug_assert!(self.rows.len() < self.rows.capacity());
+        self.rows.push(row);
+    }
+
+    fn retained_product_is_code_free(&self) -> bool {
+        self.rows
+            .iter()
+            .all(DetachedVirtualRow::retained_product_is_code_free)
+    }
+}
+
 /// Code-free geometry published for one placement-owned virtual-list render window.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct VirtualWindowGeometry {
@@ -84,10 +179,27 @@ impl VirtualWindowGeometry {
 
 /// Code-free output of one placement-owned virtual-list render window.
 ///
-/// The row builder and key lookup never enter this product. Geometry and active membership are
-/// published with the exact placement; detached keep-alive remains a later U9c slice.
-#[derive(Debug, Clone, PartialEq)]
+/// The row builder and key lookup never enter this product. Geometry, active membership, and the
+/// bounded move-only archive of already sealed detached leaves are published with the exact
+/// placement.
 pub(crate) struct VirtualWindowProduct {
+    pub(crate) binding: VirtualListBinding,
+    pub(crate) items_revision: u64,
+    pub(crate) item_count: usize,
+    pub(crate) keys: Arc<[crate::ItemKey]>,
+    pub(crate) keep_alive_budget: usize,
+    pub(crate) pinned_indices: Arc<[usize]>,
+    pub(crate) geometry: VirtualWindowGeometry,
+    pub(crate) active: Arc<[VirtualRowMembership]>,
+    pub(crate) detached: DetachedVirtualRowArchive,
+}
+
+/// Cloneable read projection used by prepaint.
+///
+/// Detached row custody is intentionally absent: prepaint may inspect membership and geometry but
+/// cannot attach, detach, reuse, or evict rows.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct VirtualWindowSnapshot {
     pub(crate) binding: VirtualListBinding,
     pub(crate) items_revision: u64,
     pub(crate) item_count: usize,
@@ -314,148 +426,280 @@ impl VirtualWindowRenderSeed {
     }
 }
 
-impl VirtualWindowProduct {
+fn requested_membership_bounds(
+    item_count: usize,
+    requested: Option<VirtualRange>,
+) -> Option<(usize, usize)> {
+    let requested = requested?;
+    if requested.count != item_count
+        || requested.count == 0
+        || requested.start_index > requested.end_index
+        || requested.end_index >= requested.count
+    {
+        return None;
+    }
+    Some((
+        requested.start_index.saturating_sub(requested.overscan),
+        requested
+            .end_index
+            .saturating_add(requested.overscan)
+            .min(requested.count.saturating_sub(1)),
+    ))
+}
+
+fn membership_index_lookups(item_count: usize, requested: Option<VirtualRange>) -> usize {
+    requested_membership_bounds(item_count, requested).map_or(0, |(start, end)| {
+        end.saturating_sub(start).saturating_add(1)
+    })
+}
+
+fn membership_covers(
+    item_count: usize,
+    active: &[VirtualRowMembership],
+    requested: Option<VirtualRange>,
+) -> bool {
+    let Some(requested) = requested else {
+        return true;
+    };
+    let Some((start, end)) = requested_membership_bounds(item_count, Some(requested)) else {
+        return false;
+    };
+
+    (start..=end).all(|index| {
+        active
+            .binary_search_by_key(&index, |membership| membership.index)
+            .is_ok()
+    })
+}
+
+fn has_exact_rendered_membership(
+    item_count: usize,
+    keys: &[crate::ItemKey],
+    pinned_indices: &[usize],
+    geometry: VirtualWindowGeometry,
+    active: &[VirtualRowMembership],
+) -> bool {
+    if keys.len() != item_count
+        || pinned_indices.windows(2).any(|pair| pair[0] >= pair[1])
+        || pinned_indices
+            .last()
+            .is_some_and(|index| *index >= item_count)
+        || active.windows(2).any(|pair| pair[0].index >= pair[1].index)
+    {
+        return false;
+    }
+
+    let rendered_bounds = match geometry.rendered_range {
+        Some(rendered_range) => {
+            let Some(bounds) = requested_membership_bounds(item_count, Some(rendered_range)) else {
+                return false;
+            };
+            Some(bounds)
+        }
+        None => None,
+    };
+    let in_rendered_window =
+        |index: usize| rendered_bounds.is_some_and(|(start, end)| start <= index && index <= end);
+    let expected_len = rendered_bounds.map_or(0, |(start, end)| {
+        end.saturating_sub(start).saturating_add(1)
+    }) + pinned_indices
+        .iter()
+        .filter(|index| !in_rendered_window(**index))
+        .count();
+    if active.len() != expected_len {
+        return false;
+    }
+
+    active.iter().all(|membership| {
+        membership.index < item_count
+            && keys.get(membership.index) == Some(&membership.key)
+            && (in_rendered_window(membership.index)
+                || pinned_indices.binary_search(&membership.index).is_ok())
+    }) && rendered_bounds.is_none_or(|(start, end)| {
+        (start..=end).all(|index| {
+            active
+                .binary_search_by_key(&index, |membership| membership.index)
+                .is_ok()
+        })
+    }) && pinned_indices.iter().all(|index| {
+        active
+            .binary_search_by_key(index, |membership| membership.index)
+            .is_ok()
+    })
+}
+
+impl VirtualWindowSnapshot {
+    pub(crate) fn membership_index_lookups(&self, requested: Option<VirtualRange>) -> usize {
+        membership_index_lookups(self.item_count, requested)
+    }
+
+    pub(crate) fn membership_covers(&self, requested: Option<VirtualRange>) -> bool {
+        membership_covers(self.item_count, self.active.as_ref(), requested)
+    }
+
+    #[cfg(test)]
     pub(crate) fn render_seed(
         &self,
         requested_range: Option<SealedVirtualRange>,
         extent: VirtualExtentSnapshot,
         placement: VirtualPlacementSeed,
     ) -> VirtualWindowRenderSeed {
-        debug_assert!(extent.retained_product_is_code_free());
-        let requested_range = requested_range
-            .filter(|sealed| {
-                let range = sealed.range;
-                sealed.items_revision == self.items_revision
-                    && range.count == self.item_count
-                    && range.count > 0
-                    && range.start_index <= range.end_index
-                    && range.end_index < range.count
-                    && range.overscan <= self.geometry.requested_overscan
-            })
-            .or_else(|| {
-                (self.geometry.extent_revision == extent.extent_revision()).then(|| {
-                    self.geometry.rendered_range.map(|range| {
-                        SealedVirtualRange::new(
-                            range,
-                            self.items_revision,
-                            self.geometry.extent_revision,
-                        )
-                    })
-                })?
-            });
-        VirtualWindowRenderSeed {
+        render_seed(
+            self.binding,
+            self.items_revision,
+            self.item_count,
+            Arc::clone(&self.keys),
+            self.keep_alive_budget,
+            self.geometry,
+            requested_range,
+            extent,
+            placement,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_seed(
+    binding: VirtualListBinding,
+    items_revision: u64,
+    item_count: usize,
+    keys: Arc<[crate::ItemKey]>,
+    keep_alive_budget: usize,
+    geometry: VirtualWindowGeometry,
+    requested_range: Option<SealedVirtualRange>,
+    extent: VirtualExtentSnapshot,
+    placement: VirtualPlacementSeed,
+) -> VirtualWindowRenderSeed {
+    debug_assert!(extent.retained_product_is_code_free());
+    let requested_range = requested_range
+        .filter(|sealed| {
+            let range = sealed.range;
+            sealed.items_revision == items_revision
+                && range.count == item_count
+                && range.count > 0
+                && range.start_index <= range.end_index
+                && range.end_index < range.count
+                && range.overscan <= geometry.requested_overscan
+        })
+        .or_else(|| {
+            (geometry.extent_revision == extent.extent_revision()).then(|| {
+                geometry.rendered_range.map(|range| {
+                    SealedVirtualRange::new(range, items_revision, geometry.extent_revision)
+                })
+            })?
+        });
+    VirtualWindowRenderSeed {
+        binding,
+        items_revision,
+        item_count,
+        keys,
+        keep_alive_budget,
+        geometry,
+        extent,
+        placement,
+        requested_range,
+    }
+}
+
+impl VirtualWindowProduct {
+    pub(crate) fn snapshot(&self) -> VirtualWindowSnapshot {
+        VirtualWindowSnapshot {
             binding: self.binding,
             items_revision: self.items_revision,
             item_count: self.item_count,
             keys: Arc::clone(&self.keys),
             keep_alive_budget: self.keep_alive_budget,
+            pinned_indices: Arc::clone(&self.pinned_indices),
             geometry: self.geometry,
+            active: Arc::clone(&self.active),
+        }
+    }
+
+    pub(crate) fn render_seed(
+        &self,
+        requested_range: Option<SealedVirtualRange>,
+        extent: VirtualExtentSnapshot,
+        placement: VirtualPlacementSeed,
+    ) -> VirtualWindowRenderSeed {
+        render_seed(
+            self.binding,
+            self.items_revision,
+            self.item_count,
+            Arc::clone(&self.keys),
+            self.keep_alive_budget,
+            self.geometry,
+            requested_range,
             extent,
             placement,
-            requested_range,
-        }
+        )
     }
 
-    fn requested_membership_bounds(
-        &self,
-        requested: Option<VirtualRange>,
-    ) -> Option<(usize, usize)> {
-        let requested = requested?;
-        if requested.count != self.item_count
-            || requested.count == 0
-            || requested.start_index > requested.end_index
-            || requested.end_index >= requested.count
-        {
-            return None;
-        }
-        Some((
-            requested.start_index.saturating_sub(requested.overscan),
-            requested
-                .end_index
-                .saturating_add(requested.overscan)
-                .min(requested.count.saturating_sub(1)),
-        ))
-    }
-
-    pub(crate) fn membership_index_lookups(&self, requested: Option<VirtualRange>) -> usize {
-        self.requested_membership_bounds(requested)
-            .map_or(0, |(start, end)| {
-                end.saturating_sub(start).saturating_add(1)
-            })
-    }
-
+    #[cfg(test)]
     pub(crate) fn membership_covers(&self, requested: Option<VirtualRange>) -> bool {
-        let Some(requested) = requested else {
-            return true;
-        };
-        let Some((start, end)) = self.requested_membership_bounds(Some(requested)) else {
-            return false;
-        };
-
-        (start..=end).all(|index| {
-            self.active
-                .binary_search_by_key(&index, |membership| membership.index)
-                .is_ok()
-        })
+        membership_covers(self.item_count, self.active.as_ref(), requested)
     }
 
     pub(crate) fn has_exact_rendered_membership(&self) -> bool {
-        if self.keys.len() != self.item_count
-            || self
-                .pinned_indices
-                .windows(2)
-                .any(|pair| pair[0] >= pair[1])
-            || self
-                .pinned_indices
-                .last()
-                .is_some_and(|index| *index >= self.item_count)
-            || self
-                .active
-                .windows(2)
-                .any(|pair| pair[0].index >= pair[1].index)
-        {
-            return false;
-        }
+        has_exact_rendered_membership(
+            self.item_count,
+            self.keys.as_ref(),
+            self.pinned_indices.as_ref(),
+            self.geometry,
+            self.active.as_ref(),
+        )
+    }
 
-        let rendered_bounds = match self.geometry.rendered_range {
-            Some(rendered_range) => {
-                let Some(bounds) = self.requested_membership_bounds(Some(rendered_range)) else {
-                    return false;
-                };
-                Some(bounds)
-            }
-            None => None,
-        };
-        let in_rendered_window = |index: usize| {
-            rendered_bounds.is_some_and(|(start, end)| start <= index && index <= end)
-        };
-        let expected_len = rendered_bounds.map_or(0, |(start, end)| {
-            end.saturating_sub(start).saturating_add(1)
-        }) + self
-            .pinned_indices
+    pub(crate) fn can_transfer_detached_rows_to(&self, next: &Self) -> bool {
+        self.binding.element == next.binding.element
+            && self.binding.placement == next.binding.placement
+            && self.items_revision == next.items_revision
+            && self.item_count == next.item_count
+            && self.keys == next.keys
+            && self.geometry.axis == next.geometry.axis
+            && self.geometry.measure_mode == next.geometry.measure_mode
+            && self.geometry.key_cache == next.geometry.key_cache
+            && self.geometry.estimate_row_height == next.geometry.estimate_row_height
+            && self.geometry.gap == next.geometry.gap
+            && self.geometry.scroll_margin == next.geometry.scroll_margin
+    }
+
+    pub(crate) fn active_contains_key(&self, key: crate::ItemKey) -> bool {
+        self.active.iter().any(|membership| membership.key == key)
+    }
+
+    pub(crate) fn prepare_detached_capacity(&mut self, additional: usize) -> Result<(), ()> {
+        self.detached.try_reserve_exact(additional)
+    }
+
+    pub(crate) fn detached_archive(&self) -> &DetachedVirtualRowArchive {
+        &self.detached
+    }
+
+    pub(crate) fn detached_archive_mut(&mut self) -> &mut DetachedVirtualRowArchive {
+        &mut self.detached
+    }
+
+    #[cfg(test)]
+    pub(crate) fn detached_membership_for_test(
+        &self,
+    ) -> Vec<(crate::ItemKey, usize, crate::GlobalElementId)> {
+        self.detached
             .iter()
-            .filter(|index| !in_rendered_window(**index))
-            .count();
-        if self.active.len() != expected_len {
-            return false;
-        }
-
-        self.active.iter().all(|membership| {
-            membership.index < self.item_count
-                && self.keys.get(membership.index) == Some(&membership.key)
-                && (in_rendered_window(membership.index)
-                    || self.pinned_indices.binary_search(&membership.index).is_ok())
-        }) && rendered_bounds.is_none_or(|(start, end)| {
-            (start..=end).all(|index| {
-                self.active
-                    .binary_search_by_key(&index, |membership| membership.index)
-                    .is_ok()
+            .map(|row| {
+                let membership = row.membership();
+                (membership.key, membership.index, membership.element)
             })
-        }) && self.pinned_indices.iter().all(|index| {
-            self.active
-                .binary_search_by_key(index, |membership| membership.index)
-                .is_ok()
-        })
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn detached_node_count_for_test(&self) -> usize {
+        self.detached.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn detached_rows_are_code_free_for_test(&self) -> bool {
+        self.detached.retained_product_is_code_free()
     }
 
     pub(crate) fn retained_product_is_code_free(&self) -> bool {
@@ -468,6 +712,7 @@ impl VirtualWindowProduct {
             pinned_indices,
             geometry,
             active,
+            detached,
         } = self;
         let _: &Arc<[crate::ItemKey]> = keys;
         let _: &Arc<[usize]> = pinned_indices;
@@ -476,6 +721,7 @@ impl VirtualWindowProduct {
             && active
                 .iter()
                 .all(VirtualRowMembership::retained_product_is_code_free)
+            && detached.retained_product_is_code_free()
     }
 }
 

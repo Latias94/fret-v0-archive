@@ -83,6 +83,62 @@ impl WindowFrame {
         } = self;
         instances
     }
+
+    pub(crate) fn can_detach_virtual_row_leaf(&self, node: NodeId) -> bool {
+        self.instances
+            .get(node)
+            .is_some_and(FrameElementRecord::retained_product_is_code_free)
+            && self
+                .children
+                .get(node)
+                .is_none_or(|children| children.is_empty())
+    }
+
+    pub(crate) fn take_detached_virtual_row_leaf(&mut self, node: NodeId) -> DetachedFrameLeaf {
+        assert!(
+            self.can_detach_virtual_row_leaf(node),
+            "a detached virtual row frame leaf must still match its prepared proof"
+        );
+        DetachedFrameLeaf {
+            original_node: node,
+            record: self
+                .instances
+                .remove(node)
+                .expect("a prepared detached virtual row retains its exact frame record"),
+            children: self.children.remove(node),
+            accessibility_hook_stamp: self.accessibility_hook_stamps.remove(node),
+        }
+    }
+}
+
+/// Exact frame-local half of one move-only detached row leaf.
+pub(crate) struct DetachedFrameLeaf {
+    original_node: NodeId,
+    record: FrameElementRecord,
+    children: Option<Arc<[NodeId]>>,
+    accessibility_hook_stamp: Option<AccessibilityHookStamp>,
+}
+
+impl DetachedFrameLeaf {
+    pub(crate) fn original_node(&self) -> NodeId {
+        self.original_node
+    }
+
+    pub(crate) fn element(&self) -> GlobalElementId {
+        self.record.element
+    }
+
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        self.record.retained_product_is_code_free()
+            && self
+                .children
+                .as_deref()
+                .is_none_or(|children| children.is_empty())
+            && self
+                .accessibility_hook_stamp
+                .as_ref()
+                .is_none_or(AccessibilityHookStamp::retained_product_is_code_free)
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -427,7 +483,7 @@ pub(crate) struct FrameElementRecord {
 }
 
 impl FrameElementRecord {
-    fn retained_product_is_code_free(&self) -> bool {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
         let Self {
             element,
             instance,

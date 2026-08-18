@@ -977,6 +977,7 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
                 scroll_margin: props.scroll_margin,
             },
             active: Arc::from(active),
+            detached: Default::default(),
         };
         debug_assert!(product.has_exact_rendered_membership());
         if build.virtual_windows.insert(element, product).is_some() {

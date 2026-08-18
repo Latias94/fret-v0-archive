@@ -86,7 +86,7 @@ current-head execution, ordinary publication, lifetime anchoring, required-missi
 Extension attribution fail closed; every remaining legacy retained path blocks false old-epoch
 zero; and a retained-UI Extension departure reaches runtime `RestartRequired` before `Closing`.
 U9c independently replaces the vNext retained row lifecycle and closes the 10k scan/ready-queue
-debt before M2 exits. Its first nine production slices now own frame-local bounded row construction,
+debt before M2 exits. Its first ten production slices now own frame-local bounded row construction,
 an exact code-free publication/placement/list product, product-owned render geometry plus shared
 active-row membership, direct current-product prepaint invalidation of only the matching placement,
 and exact ordinary-`ViewCache` membership replay through seeded live-element point lookups with zero
@@ -108,9 +108,12 @@ wheel movement. The ninth slice builds a code-free exact element-membership inde
 placement and requires it for current published VirtualList lookup plus cross-publication seed
 handoff. A malformed sibling-placement binding becomes one indexed miss while the valid sibling
 remains usable, without a retained topology scan. This is prerequisite evidence for final
-placement-local rerender, not detached subtree transfer. Detached keep-alive and eviction,
-active-to-detached reuse and budget expiry, final placement-local rerender, and legacy path deletion
-still gate U9c and M2.
+placement-local rerender, not detached subtree transfer. The tenth slice adds the first real
+detached-row custody: an allocation-complete precommit plan selects exact compatible rows, and the
+committed replacement moves sealed resource-free Spacer leaves out of retired active/archive
+membership. Deterministic budget eviction and host removal destroy each row once, while candidate
+panic preserves the old archive. Resource-bearing/multi-node custody, detached-to-active
+reattach/reuse, final placement-local rerender, and legacy path deletion still gate U9c and M2.
 Current publication layout and paint, recursive measurement, pointer/keyboard/timer and
 accessibility dispatch, stateless action-state mutation, semantics, command snapshots, platform
 text input, ManagedSurface state, and virtual-list diagnostics now use one borrowed exact-product

@@ -179,7 +179,7 @@ impl<'a> WindowUiPhase<'a> {
         element: GlobalElementId,
         item_count: usize,
         items_revision: u64,
-    ) -> Option<crate::virtual_list::VirtualWindowProduct> {
+    ) -> Option<crate::virtual_list::VirtualWindowSnapshot> {
         let Self::Published {
             publication,
             virtual_windows: Some(virtual_windows),
@@ -195,7 +195,7 @@ impl<'a> WindowUiPhase<'a> {
             && view_placement_elements.contains(product.binding.placement, element)
             && product.item_count == item_count
             && product.items_revision == items_revision)
-            .then(|| product.clone())
+            .then(|| product.snapshot())
     }
 
     pub(crate) fn prepare_for_execution(&mut self, frame_id: FrameId) {
