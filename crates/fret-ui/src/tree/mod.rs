@@ -696,8 +696,10 @@ impl UiTree {
     ///
     /// The production kernel stores only concrete mechanism state and runtime-issued IDs. Test
     /// behavior trait objects deliberately keep a product incomplete so test-only extensibility
-    /// cannot accidentally justify a production attribution proof. Diagnostics builds also remain
-    /// incomplete while retained author callsite strings use unowned static pointers.
+    /// cannot accidentally justify a production attribution proof. Compiling diagnostics support
+    /// does not change this classification by itself. A tree that has actually enabled debug
+    /// recording remains incomplete because its retained telemetry can contain unowned static
+    /// callsite strings.
     pub(crate) fn retained_product_is_code_free(&self) -> bool {
         let Self {
             nodes,
@@ -855,13 +857,7 @@ impl UiTree {
             deferred_cleanup,
         } = self;
 
-        #[cfg(feature = "diagnostics")]
-        let diagnostics_are_code_free = false;
-        #[cfg(not(feature = "diagnostics"))]
-        let diagnostics_are_code_free = true;
-
-        diagnostics_are_code_free
-            && !debug_enabled
+        !debug_enabled
             && !debug_retained_state_ever_used
             && element_node_index.retained_product_is_code_free()
             && activation_handlers

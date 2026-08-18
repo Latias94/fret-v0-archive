@@ -70,7 +70,9 @@ operation API. The 2026-08-17 completion audit maps all ten U8a acceptance scena
 production paths, owner-crate behavior tests, and compiler-backed downstream fixtures. U8a is
 complete. Per-scope migration and any additional scoped context are conditional product-driven
 follow-ons rather than hidden U8a blockers; renderer/host integration and native/web adapters remain
-owned by their later units. The
+owned by their later units. Diagnostics support is now lifecycle-neutral when no debug telemetry is
+retained, and CI runs explicit diagnostics-off/on profiles; actual pointer-bearing debug telemetry
+continues to make the exact product incomplete until its representation is owned or interned. The
 activation path canonicalizes receiving-control and returned requests against the exact target,
 routes pointer and accessibility focus requests through the same active focus-layer policy,
 binds runtime recovery to the actual Entity/Resource/Task/Subscription operation and admitted

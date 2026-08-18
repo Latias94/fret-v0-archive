@@ -140,6 +140,15 @@ Products containing behavior trait objects, unclassified typed state, applicatio
 or model-backed bindings, static code pointers, or author callsite pointers remain explicitly
 incomplete and block every Extension departure.
 
+Compiling diagnostics support is not itself retained provenance and must not change lifecycle,
+replacement, or reconstruction eligibility. An empty diagnostics store, or a store containing only
+sealed code-free IDs and owned kernel data, is classified exactly the same in diagnostics and
+non-diagnostics builds. Once a retained product records an author callsite pointer or another
+unowned diagnostic field, its inventory remains explicitly incomplete until that product is
+destroyed or the field is replaced by an owned/interned code-free representation. CI must exercise
+both feature profiles and prove identical lifecycle outcomes for products that retained no such
+record.
+
 ADR 0337's conditional structural coordinator may consume one move-only, runtime-bound pre-close
 authority for an exact retained-UI intersection. That authority is bound to the runtime, transaction,
 graph revision, departing owner generations, and complete affected/preserved/absent Window set. It

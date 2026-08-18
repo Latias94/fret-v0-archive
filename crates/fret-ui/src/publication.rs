@@ -5100,12 +5100,10 @@ mod tests {
         let product =
             detached_inventory_product(&mut app, window_scope, WindowElementState::default());
 
-        let expected = if cfg!(feature = "diagnostics") {
-            WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField)
-        } else {
+        assert_eq!(
+            product.retained_field_inventory(),
             WindowUiProductInventory::Complete
-        };
-        assert_eq!(product.retained_field_inventory(), expected);
+        );
     }
 
     #[test]

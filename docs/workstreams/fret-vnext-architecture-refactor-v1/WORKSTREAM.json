@@ -51,6 +51,14 @@
       "command": "python3 tools/check_vnext_topology.py"
     },
     {
+      "name": "fret-ui-without-diagnostics",
+      "command": "cargo nextest run -j 1 -p fret-ui --no-default-features --no-fail-fast"
+    },
+    {
+      "name": "fret-ui-with-diagnostics",
+      "command": "cargo nextest run -j 1 -p fret-ui --no-default-features --features diagnostics --no-fail-fast"
+    },
+    {
       "name": "vnext-authoring",
       "command": "python3 tools/test_vnext_authoring.py"
     },

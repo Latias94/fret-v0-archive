@@ -63,8 +63,14 @@ jobs:
       - name: Clippy (workspace, all targets)
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Nextest (workspace, including apps)
-        run: cargo nextest run --workspace --no-fail-fast
+      - name: Nextest (fret-ui without diagnostics)
+        run: cargo nextest run -p fret-ui --no-default-features --no-fail-fast
+
+      - name: Nextest (fret-ui with diagnostics)
+        run: cargo nextest run -p fret-ui --no-default-features --features diagnostics --no-fail-fast
+
+      - name: Nextest (workspace, including apps, excluding profiled fret-ui)
+        run: cargo nextest run --workspace --exclude fret-ui --no-fail-fast
 
       - name: Nextest (fret-gizmo f64-math)
         run: cargo nextest run -p fret-gizmo --features f64-math

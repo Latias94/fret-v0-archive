@@ -394,11 +394,14 @@ recovery-required. The dynamic child proof now observes visible `test_id` order 
 insert, reorder, and delete, while a second regression proves the same rejected frame succeeds on
 retry. This is still not U15a completion. The standalone public corpus and its Dialog coverage,
 defaults/diagnostics, vNext-only facade deletion, native/web adapters, renderer release
-acknowledgement, and target scheduler integration remain open. On 2026-08-17 the
-default `desktop + app` profile stopped inheriting
-`fret-ui/diagnostics` through `fret-bootstrap/ui-app-driver`; explicit diagnostics still forwards
-that feature and remains conservatively `TreeField`-incomplete. This closes the accidental default
-feature coupling, not the remaining diagnostics ownership/extraction or final-defaults work.
+acknowledgement, and target scheduler integration remain open. On 2026-08-17 the default
+`desktop + app` profile stopped inheriting `fret-ui/diagnostics` through
+`fret-bootstrap/ui-app-driver`. On 2026-08-18 the retained-product audit stopped treating feature
+presence as provenance: a tree that retained no debug telemetry is complete in both explicit
+diagnostics-off and diagnostics-on profiles, while actually enabling pointer-bearing debug recording
+keeps that exact product sticky `TreeField`-incomplete. CI now runs both profiles independently.
+This closes feature-unification lifecycle drift, not the remaining owned/interned diagnostics
+representation, extraction, or final-defaults work.
 
 On 2026-08-17 a focused U8a lifecycle/facade slice closed Extension-owned startup Window roots
 without adding a broad public controller. `Extension::startup_window_owner` issues a code-free token
