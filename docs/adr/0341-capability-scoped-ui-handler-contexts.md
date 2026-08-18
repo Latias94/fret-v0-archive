@@ -162,11 +162,16 @@ command dispatch, focus transfer/restore, Dialog or Window close, or another rec
 operation explicitly approved here. The bundle is bound to the exact Window, publication,
 placement, and target that admitted the invocation. It is revalidated before requests become
 visible; it cannot retarget another placement after nested state changes. The whole bundle is
-accepted all-or-none into a frame-local accumulator before its first request is emitted, then the
-accumulator drains in one deterministic protocol order. Failure before acceptance applies nothing.
-Failure after draining begins enters structured recovery, may follow already applied requests, and
-does not imply transactional rollback. This request bundle is not general mutable Window access and
-cannot contain callbacks, arbitrary effects, host values, or renderer handles.
+accepted all-or-none into a frame-local accumulator before its first request is emitted. Acceptance
+preflights command availability, receiving-protocol support for every request kind, the presence of
+the required request sink, and exact current-publication membership for every target. Disabled
+commands, unsupported request combinations, and missing or stale focus targets are ordinary
+`ActionFailure`s with zero applied requests. An accepted accumulator drains in the frozen order
+command then focus. Failure after draining begins enters structured recovery, may follow already
+applied requests, and does not imply transactional rollback. Activation and overlay-dismiss
+receivers use this same preflight/drain boundary rather than maintaining protocol-specific commit
+loops. This request bundle is not general mutable Window access and cannot contain callbacks,
+arbitrary effects, host values, or renderer handles.
 
 `fret-ui` owns both `ActivateOutcome` and `ActionFailure` because receiving controls consume this
 protocol below the facade. `fret` only re-exports the types through its focused authoring support and
@@ -345,7 +350,9 @@ Alignment requires reproducible evidence that:
    missing, and extra sites fail preparation.
 6. A stateful activation mutates state and returns command plus focus requests through one
    `ActivateOutcome`; context-built and returned requests merge into one pending batch and apply only
-   to the exact admitted publication/placement/target.
+   to the exact admitted publication/placement/target. Overlay dismissal uses the same whole-batch
+   preflight: unsupported focus or a disabled command applies neither command provenance/effect nor
+   focus, while a real post-acceptance drain fault preserves only the frozen command prefix.
 7. Stale admission executes no callback; `ActionFailure` preserves mutation/revision while
    discarding both request sources; a conflicting merge becomes an author failure before acceptance;
    pre-acceptance runtime failure applies zero requests; drain-time failure preserves the applied

@@ -8,12 +8,17 @@ use fret_core::{
     SemanticsActionRejectReason, SemanticsActionRequest, Size, SvgId, TextBlobId, TextConstraints,
     TextInput, TextMetrics,
 };
-use fret_runtime::Application;
 use fret_runtime::census::CodeCarrierKind;
 use fret_runtime::resource::ScopeKey;
+use fret_runtime::{
+    Application, CommandId, Effect, WindowCommandEnabledService,
+    WindowPendingCommandDispatchSourceService,
+};
 use fret_ui::element::{LayoutStyle, Length, SizeStyle};
 use fret_ui::publication::WindowUiRuntime;
-use fret_ui::{ActivateOutcome, ComponentCx, IntoElement, ParentElement, RenderOnce};
+use fret_ui::{
+    ActivateOutcome, AuthoringError, ComponentCx, IntoElement, ParentElement, RenderOnce,
+};
 use fret_ui_primitives::{DialogDismissReason, column, container, dialog, pressable, text};
 
 struct FakeUiServices;
@@ -187,6 +192,50 @@ impl RenderOnce for NestedDialogHarness {
     }
 }
 
+#[derive(Clone)]
+struct DismissRequestHarness {
+    command: &'static str,
+    focus_self: bool,
+}
+
+impl RenderOnce for DismissRequestHarness {
+    fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
+        let command = self.command;
+        let focus_self = self.focus_self;
+        let on_dismiss = cx.listener(move |_reason: DialogDismissReason, _cx| {
+            let outcome = ActivateOutcome::dispatch(command);
+            Ok(if focus_self {
+                outcome.focus_self()
+            } else {
+                outcome
+            })
+        });
+
+        dialog(
+            true,
+            pressable()
+                .test_id("dialog.request.trigger")
+                .child(text("Open dialog")),
+            container()
+                .fill()
+                .background(Color::TRANSPARENT)
+                .test_id("dialog.request.backdrop"),
+            column()
+                .layout(LayoutStyle {
+                    size: SizeStyle {
+                        width: Length::Px(Px(160.0)),
+                        height: Length::Px(Px(96.0)),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
+                .test_id("dialog.request.content")
+                .child(text("Dialog content")),
+        )
+        .on_dismiss(on_dismiss)
+    }
+}
+
 fn setup() -> (Application, AppWindowId, WindowUiRuntime, Rect) {
     let mut app = Application::new();
     let window = AppWindowId::default();
@@ -288,6 +337,129 @@ fn index_of(ids: &[std::sync::Arc<str>], expected: &str) -> usize {
     ids.iter()
         .position(|id| id.as_ref() == expected)
         .unwrap_or_else(|| panic!("missing published test id {expected}"))
+}
+
+#[test]
+fn dismiss_command_and_unsupported_focus_preflight_before_any_request_is_applied() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let mut services = FakeUiServices;
+    let command = CommandId::from("tests.dialog.dismiss-preflight");
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "dialog-request-root",
+            DismissRequestHarness {
+                command: "tests.dialog.dismiss-preflight",
+                focus_self: true,
+            },
+        )
+        .unwrap();
+    app.flush_effects();
+
+    windows
+        .layout_window(&mut app, window, &mut services, bounds, 1.0)
+        .unwrap();
+    let error = windows
+        .dispatch_window_event(
+            &mut app,
+            window,
+            &mut services,
+            &Event::Pointer(PointerEvent::Down {
+                position: Point::new(Px(390.0), Px(230.0)),
+                button: MouseButton::Left,
+                modifiers: Default::default(),
+                click_count: 1,
+                pointer_id: PointerId(1),
+                pointer_type: PointerType::Mouse,
+            }),
+        )
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        AuthoringError::ActionFailed { failure, .. }
+            if failure.code() == "activation.focus-unavailable"
+    ));
+    assert!(
+        !app.flush_effects().into_iter().any(|effect| matches!(
+            effect,
+            Effect::Command {
+                window: Some(effect_window),
+                command: effect_command,
+            } if effect_window == window && effect_command == command
+        )),
+        "a rejected request batch must not expose a command prefix",
+    );
+    let source = app.with_global_mut(
+        WindowPendingCommandDispatchSourceService::default,
+        |service, app| service.consume(window, app.tick_id(), &command),
+    );
+    assert_eq!(source, None);
+    assert_eq!(app.restart_reason(), None);
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn dismiss_disabled_command_is_an_ordinary_action_failure() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let mut services = FakeUiServices;
+    let command = CommandId::from("tests.dialog.disabled-dismiss-command");
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "dialog-request-root",
+            DismissRequestHarness {
+                command: "tests.dialog.disabled-dismiss-command",
+                focus_self: false,
+            },
+        )
+        .unwrap();
+    app.with_global_mut(WindowCommandEnabledService::default, |service, _app| {
+        service.set_enabled(window, command.clone(), false);
+    });
+    app.flush_effects();
+
+    let error = windows
+        .dispatch_window_event(
+            &mut app,
+            window,
+            &mut services,
+            &Event::KeyDown {
+                key: KeyCode::Escape,
+                modifiers: Default::default(),
+                repeat: false,
+            },
+        )
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        AuthoringError::ActionFailed { failure, .. }
+            if failure.code() == "activation.command-disabled"
+    ));
+    assert!(
+        !app.flush_effects().into_iter().any(|effect| matches!(
+            effect,
+            Effect::Command {
+                window: Some(effect_window),
+                command: effect_command,
+            } if effect_window == window && effect_command == command
+        )),
+        "a disabled command must not be emitted",
+    );
+    let source = app.with_global_mut(
+        WindowPendingCommandDispatchSourceService::default,
+        |service, app| service.consume(window, app.tick_id(), &command),
+    );
+    assert_eq!(source, None);
+    assert_eq!(app.restart_reason(), None);
+    windows.shutdown(&mut app).unwrap();
 }
 
 #[test]

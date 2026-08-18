@@ -154,8 +154,9 @@ without waiting for artifact manifests, a patch engine, or Subsecond.
 
 Units: U14a, U15a, U15b, U24a, U14b, U15c, U16, U21, U22.
 
-U14a completed on 2026-08-17 after U8a satisfied its dependency. Exit when the remaining vNext-only
-facade/test harness, real native
+U14a completed on 2026-08-17 after U8a satisfied its dependency. Its 2026-08-18 hardening pass moved
+Dialog dismissal onto the same whole-batch request preflight and command-then-focus drain used by
+ordinary typed activation. Exit when the remaining vNext-only facade/test harness, real native
 startup/restart package preflight, native/web interaction parity, web startup/full reload, cohort
 consumers, apps, scaffolds, and current documentation all use the sole vNext surface. U24a is early
 packaged product evidence and records the public-path restart regression baseline; it is not final native/web

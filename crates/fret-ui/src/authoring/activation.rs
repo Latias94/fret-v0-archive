@@ -108,6 +108,13 @@ impl ActionFailure {
             format!("focus target {target:?} is not part of the admitted publication"),
         )
     }
+
+    pub(crate) fn focus_unavailable() -> Self {
+        Self::new(
+            "activation.focus-unavailable",
+            "this receiving protocol cannot accept an immediate focus request",
+        )
+    }
 }
 
 #[derive(Debug, Default)]

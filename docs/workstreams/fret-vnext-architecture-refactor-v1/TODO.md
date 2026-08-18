@@ -421,10 +421,15 @@ machine; `fret-ui` owns publication-local overlay roots, typed Escape/outside-di
 modal barriers, and focus handoff; and `fret-ui-shadcn::vnext` owns the first visual recipe. Nested
 Dialog evidence proves topmost-only Escape and outside press, pointer/keyboard/focus/accessibility
 inertness, one modal trap stack, trigger restore plus disabled-trigger fallback, stable selectors and
-semantics, exact handler-census retirement, and stale-handler rejection after republication. The new
-modules add no `fret-ui-kit`, host, erased-child, raw `ElementContext`, or recipe-token dependency.
-The U8a completion audit now satisfies U14a's declared dependency. No Dialog implementation or
-behavior scenario remains open in this unit, so U14a is complete.
+semantics, exact handler-census retirement, and stale-handler rejection after republication. On
+2026-08-18 the dismiss path was brought under the same accepted-request boundary as Pressable:
+command availability, protocol/sink support, and exact focus membership all preflight before the
+frozen command-then-focus drain. Unsupported focus and disabled commands now return ordinary
+zero-request failures; the existing injected drain fault still preserves only the accepted command
+prefix and exact first restart reason. The new modules add no `fret-ui-kit`, host, erased-child, raw
+`ElementContext`, or recipe-token dependency. The U8a completion audit now satisfies U14a's declared
+dependency. No Dialog implementation or behavior scenario remains open in this unit, so U14a is
+complete.
 
 The fourth U8a lifecycle slice establishes the runtime-only atomic initial-Window head foundation
 without looping the already-committing single-Window lifecycle API or borrowing Extension

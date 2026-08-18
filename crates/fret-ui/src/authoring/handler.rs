@@ -4,14 +4,15 @@ use fret_runtime::window_publication::{
     PendingEntityHandler, PendingWindowHandler, PendingWindowRootHandler,
     PreparedWindowHandlerBinding, PreparedWindowHandlerInvocation, RenderAttemptId,
     WindowHandlerBinding, WindowHandlerKindId, WindowHandlerSiteId, WindowPublicationError,
+    WindowPublicationId,
 };
-use fret_runtime::{Application, Effect};
+use fret_runtime::{Application, CommandId, Effect};
 
 use crate::GlobalElementId;
 use crate::action::ActivateReason;
 use crate::authoring::AuthoringError;
 
-use super::activation::{ActionFailure, ActivateOutcome};
+use super::activation::{ActionFailure, ActivateOutcome, ActivateRequests};
 pub(crate) const ACTIVATE_HANDLER_KIND: WindowHandlerKindId =
     WindowHandlerKindId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0001);
 pub(crate) const OVERLAY_DISMISS_HANDLER_KIND: WindowHandlerKindId =
@@ -164,6 +165,130 @@ pub(crate) struct UiHandlerBinding {
     runtime: WindowHandlerBinding,
     invocation: PreparedWindowHandlerInvocation,
     target: GlobalElementId,
+}
+
+struct PreparedFocusRequest<'a> {
+    target: GlobalElementId,
+    sink: &'a mut Option<GlobalElementId>,
+}
+
+struct PreparedActionRequests<'a> {
+    command: Option<CommandId>,
+    focus: Option<PreparedFocusRequest<'a>>,
+}
+
+fn action_failed(
+    window: AppWindowId,
+    publication: WindowPublicationId,
+    target: GlobalElementId,
+    failure: ActionFailure,
+) -> AuthoringError {
+    AuthoringError::ActionFailed {
+        window,
+        publication,
+        target,
+        failure,
+    }
+}
+
+fn preflight_action_requests<'a>(
+    app: &Application,
+    phase: &crate::window_phase::WindowUiPhase<'_>,
+    window: AppWindowId,
+    publication: WindowPublicationId,
+    target: GlobalElementId,
+    requests: ActivateRequests,
+    requested_focus_target: Option<&'a mut Option<GlobalElementId>>,
+) -> Result<PreparedActionRequests<'a>, AuthoringError> {
+    let ActivateRequests { command, focus } = requests;
+    if let Some(command) = command.as_ref()
+        && !crate::action::command_dispatch_is_enabled(app, window, command)
+    {
+        return Err(action_failed(
+            window,
+            publication,
+            target,
+            ActionFailure::command_disabled(command),
+        ));
+    }
+
+    let focus = match focus {
+        None => None,
+        Some(focus) => {
+            let Some(sink) = requested_focus_target else {
+                return Err(action_failed(
+                    window,
+                    publication,
+                    target,
+                    ActionFailure::focus_unavailable(),
+                ));
+            };
+            if phase
+                .current_published_node_for_element(window, focus)
+                .is_none()
+            {
+                return Err(action_failed(
+                    window,
+                    publication,
+                    target,
+                    ActionFailure::focus_target_unavailable(focus),
+                ));
+            }
+            Some(PreparedFocusRequest {
+                target: focus,
+                sink,
+            })
+        }
+    };
+
+    Ok(PreparedActionRequests { command, focus })
+}
+
+fn drain_prepared_action_requests(
+    app: &mut Application,
+    admission: &fret_runtime::ui_integration::HandlerRequestAdmission,
+    window: AppWindowId,
+    target: GlobalElementId,
+    reason: ActivateReason,
+    requests: PreparedActionRequests<'_>,
+    after_command_effect: impl FnOnce(&mut Application) -> Result<(), ()>,
+) -> Result<(), AuthoringError> {
+    let drain_failed = |app: &Application| {
+        fret_runtime::ui_integration::request_handler_request_drain_restart(app, admission);
+        AuthoringError::ActionRequestDrainRestartRequired {
+            window,
+            publication: admission.publication_id(),
+            target,
+        }
+    };
+
+    if let Some(command) = requests.command {
+        if !crate::action::record_pending_command_dispatch_source_if_enabled(
+            app, window, target, &command, reason, None,
+        ) {
+            return Err(drain_failed(app));
+        }
+        if app
+            .emit_effect(
+                app.origin(),
+                Effect::Command {
+                    window: Some(window),
+                    command,
+                },
+            )
+            .is_err()
+        {
+            return Err(drain_failed(app));
+        }
+        if after_command_effect(app).is_err() {
+            return Err(drain_failed(app));
+        }
+    }
+
+    if let Some(focus) = requests.focus {
+        *focus.sink = Some(focus.target);
+    }
+    Ok(())
 }
 
 impl UiHandlerBinding {
@@ -319,63 +444,27 @@ impl UiHandlerBinding {
                 target,
                 failure,
             })?;
-        if let Some(command) = requests.command {
-            let drained = crate::action::record_pending_command_dispatch_source_if_enabled(
-                app,
-                window,
-                target,
-                &command,
-                match reason {
-                    OverlayDismissReason::Escape => ActivateReason::Keyboard,
-                    OverlayDismissReason::OutsidePress => ActivateReason::Pointer,
-                },
-                None,
-            ) && app
-                .emit_effect(
-                    app.origin(),
-                    Effect::Command {
-                        window: Some(window),
-                        command,
-                    },
-                )
-                .is_ok();
-            if !drained {
-                fret_runtime::ui_integration::request_handler_request_drain_restart(
-                    app, &admission,
-                );
-                return Err(AuthoringError::ActionRequestDrainRestartRequired {
-                    window,
-                    publication: admission.publication_id(),
-                    target,
-                });
-            }
-        }
-        if let Some(focus) = requests.focus {
-            let Some(requested_focus_target) = requested_focus_target else {
-                return Err(AuthoringError::ActionFailed {
-                    window,
-                    publication: admission.publication_id(),
-                    target,
-                    failure: ActionFailure::new(
-                        "activation.focus-unavailable",
-                        "outside-press preview cannot accept an immediate focus request",
-                    ),
-                });
-            };
-            if phase
-                .current_published_node_for_element(window, focus)
-                .is_none()
-            {
-                return Err(AuthoringError::ActionFailed {
-                    window,
-                    publication: admission.publication_id(),
-                    target,
-                    failure: ActionFailure::focus_target_unavailable(focus),
-                });
-            }
-            *requested_focus_target = Some(focus);
-        }
-        Ok(())
+        let requests = preflight_action_requests(
+            app,
+            &phase,
+            window,
+            admission.publication_id(),
+            target,
+            requests,
+            requested_focus_target,
+        )?;
+        drain_prepared_action_requests(
+            app,
+            &admission,
+            window,
+            target,
+            match reason {
+                OverlayDismissReason::Escape => ActivateReason::Keyboard,
+                OverlayDismissReason::OutsidePress => ActivateReason::Pointer,
+            },
+            requests,
+            |_| Ok(()),
+        )
     }
 
     #[cfg(test)]
@@ -477,67 +566,24 @@ impl UiHandlerBinding {
                 target,
                 failure,
             })?;
-        let command = if let Some(command) = requests.command {
-            if !crate::action::command_dispatch_is_enabled(app, window, &command) {
-                return Err(AuthoringError::ActionFailed {
-                    window,
-                    publication: admission.publication_id(),
-                    target,
-                    failure: ActionFailure::command_disabled(&command),
-                });
-            }
-            Some(command)
-        } else {
-            None
-        };
-        let focus = requests.focus;
-        if let Some(focus) = focus
-            && phase
-                .current_published_node_for_element(window, focus)
-                .is_none()
-        {
-            return Err(AuthoringError::ActionFailed {
-                window,
-                publication: admission.publication_id(),
-                target,
-                failure: ActionFailure::focus_target_unavailable(focus),
-            });
-        }
-
-        let drain_failed = |app: &Application| {
-            fret_runtime::ui_integration::request_handler_request_drain_restart(app, &admission);
-            AuthoringError::ActionRequestDrainRestartRequired {
-                window,
-                publication: admission.publication_id(),
-                target,
-            }
-        };
-        if let Some(command) = command {
-            if !crate::action::record_pending_command_dispatch_source_if_enabled(
-                app, window, target, &command, reason, None,
-            ) {
-                return Err(drain_failed(app));
-            }
-            if app
-                .emit_effect(
-                    app.origin(),
-                    Effect::Command {
-                        window: Some(window),
-                        command,
-                    },
-                )
-                .is_err()
-            {
-                return Err(drain_failed(app));
-            }
-            if after_command_effect(app).is_err() {
-                return Err(drain_failed(app));
-            }
-        }
-        if let Some(focus) = focus {
-            *requested_focus_target = Some(focus);
-        }
-        Ok(())
+        let requests = preflight_action_requests(
+            app,
+            &phase,
+            window,
+            admission.publication_id(),
+            target,
+            requests,
+            Some(requested_focus_target),
+        )?;
+        drain_prepared_action_requests(
+            app,
+            &admission,
+            window,
+            target,
+            reason,
+            requests,
+            after_command_effect,
+        )
     }
 
     fn validate_invocation_admission(
