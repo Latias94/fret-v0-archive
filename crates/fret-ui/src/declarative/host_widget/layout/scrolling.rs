@@ -1264,6 +1264,8 @@ impl ElementKernelState {
         props: crate::element::VirtualListProps,
     ) -> Size {
         let axis = props.axis;
+        props.scroll_handle.set_items_count(props.len);
+        let frame_id = cx.app.frame_id();
         let (
             mut metrics,
             prev_items_revision,
@@ -1273,6 +1275,7 @@ impl ElementKernelState {
             prev_offset_y,
             prev_viewport_w,
             prev_viewport_h,
+            pending_scroll_command,
             mut layout_scratch,
         ) = cx
             .phase
@@ -1294,6 +1297,7 @@ impl ElementKernelState {
                         state.offset_y,
                         state.viewport_w,
                         state.viewport_h,
+                        state.pending_scroll_command(&props.scroll_handle, frame_id),
                         std::mem::take(&mut state.layout_scratch),
                     )
                 })
@@ -1354,22 +1358,33 @@ impl ElementKernelState {
             needs_redraw = true;
         }
 
-        props.scroll_handle.set_items_count(props.len);
-        self.products.scroll_child_transform = Some(super::super::ScrollChildTransform {
-            handle: props.scroll_handle.base_handle().clone(),
-            axis: match axis {
-                fret_core::Axis::Vertical => crate::element::ScrollAxis::Y,
-                fret_core::Axis::Horizontal => crate::element::ScrollAxis::X,
-            },
-        });
-
+        let pending_command_revision = pending_scroll_command.map(|(revision, _)| revision);
         let handle_offset = props.scroll_handle.offset();
         let handle_offset_axis = match axis {
             fret_core::Axis::Vertical => handle_offset.y,
             fret_core::Axis::Horizontal => handle_offset.x,
         };
-        let mut offset = metrics.clamp_offset(handle_offset_axis, viewport);
-        let deferred_scroll_to_item = props.scroll_handle.deferred_scroll_to_item().is_some();
+        let command_offset_axis = pending_scroll_command.and_then(|(_, command)| match command {
+            crate::scroll::VirtualListScrollCommand::Offset(offset) => Some(match axis {
+                fret_core::Axis::Vertical => offset.y,
+                fret_core::Axis::Horizontal => offset.x,
+            }),
+            crate::scroll::VirtualListScrollCommand::Item { .. } => None,
+        });
+        let placement_offset = match axis {
+            fret_core::Axis::Vertical => prev_offset_y,
+            fret_core::Axis::Horizontal => prev_offset_x,
+        };
+        let mut offset =
+            metrics.clamp_offset(command_offset_axis.unwrap_or(placement_offset), viewport);
+        let scroll_to_item_command =
+            pending_scroll_command.and_then(|(_, command)| match command {
+                crate::scroll::VirtualListScrollCommand::Item { index, strategy } => {
+                    Some((index, strategy))
+                }
+                crate::scroll::VirtualListScrollCommand::Offset(_) => None,
+            });
+        let deferred_scroll_to_item = scroll_to_item_command.is_some();
         let mut deferred_scroll_consumed = false;
 
         // Avoid consuming deferred scroll requests during "probe" layout passes that use an
@@ -1378,16 +1393,25 @@ impl ElementKernelState {
         // otherwise clear the request before the real layout happens.
         let is_probe_layout = cx.pass_kind == crate::layout_pass::LayoutPassKind::Probe;
 
+        let mut applied_command_revision = None;
         if !is_probe_layout
             && viewport.0 > 0.0
             && props.len > 0
-            && let Some((index, strategy)) = props.scroll_handle.deferred_scroll_to_item()
+            && let Some((index, strategy)) = scroll_to_item_command
         {
             deferred_scroll_consumed = true;
             offset = metrics.scroll_offset_for_item(index, viewport, offset, strategy);
-            props
-                .scroll_handle
-                .clear_deferred_scroll_to_item(cx.app.frame_id());
+            applied_command_revision = pending_command_revision;
+        } else if !is_probe_layout
+            && viewport.0 > 0.0
+            && props.len > 0
+            && command_offset_axis.is_some()
+        {
+            applied_command_revision = pending_command_revision;
+        }
+
+        if let Some(revision) = applied_command_revision {
+            props.scroll_handle.acknowledge_command(revision, frame_id);
         }
 
         offset = metrics.clamp_offset(offset, viewport);
@@ -1534,13 +1558,7 @@ impl ElementKernelState {
         //
         // This avoids the "translation-only layout" O(N) subtree bound updates that happen when
         // we bake the scroll offset into each child's layout rect.
-        self.products.scroll_child_transform = Some(super::super::ScrollChildTransform {
-            handle: props.scroll_handle.base_handle().clone(),
-            axis: match axis {
-                fret_core::Axis::Vertical => crate::element::ScrollAxis::Y,
-                fret_core::Axis::Horizontal => crate::element::ScrollAxis::X,
-            },
-        });
+        self.set_virtual_list_scroll_offset(axis, offset);
 
         layout_scratch.barrier_roots.clear();
         layout_scratch
@@ -1762,6 +1780,9 @@ impl ElementKernelState {
 
                         state.window_range = window_range;
                         state.deferred_scroll_offset_hint = None;
+                        if let Some(revision) = applied_command_revision {
+                            state.commit_scroll_command(revision);
+                        }
                     }
                     state.items_revision = props.items_revision;
                     state.metrics = metrics;
@@ -2645,7 +2666,7 @@ impl ElementKernelState {
         }
 
         self.products.scroll_child_transform = Some(super::super::ScrollChildTransform {
-            handle: handle.clone(),
+            source: super::super::ScrollChildTransformSource::SharedHandle(handle.clone()),
             axis: props.axis,
         });
 

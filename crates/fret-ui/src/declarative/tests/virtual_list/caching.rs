@@ -1,9 +1,13 @@
 use super::*;
 
+fn new_virtual_list_test_tree() -> UiTree {
+    UiTree::new()
+}
+
 #[test]
-fn virtual_list_shared_scroll_handle_invalidates_other_bound_lists() {
+fn virtual_list_wheel_scroll_is_placement_local_when_the_handle_is_shared() {
     let mut app = TestHost::new();
-    let mut ui: UiTree = UiTree::new();
+    let mut ui = new_virtual_list_test_tree();
     let window = AppWindowId::default();
     ui.set_window(window);
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
@@ -92,8 +96,8 @@ fn virtual_list_shared_scroll_handle_invalidates_other_bound_lists() {
         "expected no children scroll transforms before wheel scroll"
     );
 
-    // Scroll the first list; the second list should also be invalidated and updated because it
-    // shares the same `VirtualListScrollHandle`.
+    // Scroll the first list. The shared handle remains an external command source, but wheel input
+    // belongs to the exact mounted placement and must not move its sibling.
     ui.dispatch_event(
         &mut app,
         &mut text,
@@ -108,6 +112,24 @@ fn virtual_list_shared_scroll_handle_invalidates_other_bound_lists() {
 
     ui.layout_all(&mut app, &mut text, bounds, 1.0);
 
+    let first_offset = crate::elements::with_virtual_list_state(
+        &mut app,
+        window,
+        list_a_id.expect("the first list remains mounted"),
+        |state| state.offset_x,
+    );
+    let second_offset = crate::elements::with_virtual_list_state(
+        &mut app,
+        window,
+        list_b_id.expect("the second list remains mounted"),
+        |state| state.offset_x,
+    );
+    assert!(
+        (first_offset == Px(20.0) && second_offset == Px(0.0))
+            || (first_offset == Px(0.0) && second_offset == Px(20.0)),
+        "exactly one hit placement must move: first={first_offset:?}, second={second_offset:?}"
+    );
+
     let mut scene_after = Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut scene_after, 1.0);
     let after_push_transforms: Vec<String> = scene_after
@@ -117,22 +139,207 @@ fn virtual_list_shared_scroll_handle_invalidates_other_bound_lists() {
         .map(|op| format!("{op:?}"))
         .collect();
 
-    // Both lists apply the same scroll handle offset via a children-only render transform, so we
-    // expect two identical translation transforms (one per list).
+    // Only the exact hit placement applies a transform. Reading the shared handle during paint
+    // would produce two identical transforms here and reintroduce cross-placement geometry.
     assert_eq!(
         after_push_transforms.len(),
-        2,
-        "expected both bound virtual lists to apply a scroll transform"
-    );
-    assert_eq!(
-        after_push_transforms[0], after_push_transforms[1],
-        "expected both bound virtual lists to apply the same scroll transform"
+        1,
+        "expected only the hit virtual-list placement to apply a scroll transform"
     );
     assert!(
         after_push_transforms[0].contains("-20"),
         "expected scroll transform to include the wheel delta (-20px): {:?}",
         after_push_transforms[0]
     );
+}
+
+#[test]
+fn shared_scroll_to_item_command_is_consumed_by_every_virtual_list_placement() {
+    let mut app = TestHost::new();
+    let mut ui = new_virtual_list_test_tree();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+    let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
+    let bounds = Rect::new(
+        fret_core::Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(220.0), Px(100.0)),
+    );
+    let mut text = FakeTextService::default();
+
+    macro_rules! build_pair {
+        ($cx:expr, $first_id:expr, $second_id:expr) => {{
+            let mut first_layout = crate::element::LayoutStyle::default();
+            first_layout.size.width = crate::element::Length::Px(Px(100.0));
+            first_layout.size.height = crate::element::Length::Px(Px(30.0));
+            let mut second_layout = first_layout;
+            second_layout.size.height = crate::element::Length::Px(Px(50.0));
+
+            let row = crate::element::RowProps {
+                align: crate::element::CrossAlign::Start,
+                ..Default::default()
+            };
+            vec![$cx.row(row, |cx| {
+                let first = cx.virtual_list_with_layout(
+                    first_layout,
+                    100,
+                    crate::element::VirtualListOptions::fixed(Px(10.0), 0),
+                    &scroll_handle,
+                    |cx, items| {
+                        items
+                            .iter()
+                            .copied()
+                            .map(|item| cx.keyed(item.key, |cx| cx.text("first")))
+                            .collect::<Vec<_>>()
+                    },
+                );
+                *$first_id = Some(first.id);
+                let second = cx.virtual_list_with_layout(
+                    second_layout,
+                    100,
+                    crate::element::VirtualListOptions::fixed(Px(20.0), 0),
+                    &scroll_handle,
+                    |cx, items| {
+                        items
+                            .iter()
+                            .copied()
+                            .map(|item| cx.keyed(item.key, |cx| cx.text("second")))
+                            .collect::<Vec<_>>()
+                    },
+                );
+                *$second_id = Some(second.id);
+                vec![first, second]
+            })]
+        }};
+    }
+
+    let mut first_id = None;
+    let mut second_id = None;
+    let root = render_root(
+        &mut ui,
+        &mut app,
+        &mut text,
+        window,
+        bounds,
+        "placement-local-scroll-to-item",
+        |cx| build_pair!(cx, &mut first_id, &mut second_id),
+    );
+    ui.set_root(root);
+    ui.layout_all(&mut app, &mut text, bounds, 1.0);
+
+    let target = 6;
+    let strategy = crate::scroll::ScrollStrategy::Start;
+    let first_expected = crate::elements::with_virtual_list_state(
+        &mut app,
+        window,
+        first_id.expect("the first placement is mounted"),
+        |state| {
+            state
+                .metrics
+                .scroll_offset_for_item(target, state.viewport_h, state.offset_y, strategy)
+        },
+    );
+    let second_expected = crate::elements::with_virtual_list_state(
+        &mut app,
+        window,
+        second_id.expect("the second placement is mounted"),
+        |state| {
+            state
+                .metrics
+                .scroll_offset_for_item(target, state.viewport_h, state.offset_y, strategy)
+        },
+    );
+    assert_ne!(first_expected, second_expected);
+
+    app.advance_frame();
+    scroll_handle.scroll_to_item(target, strategy);
+    scroll_handle
+        .base_handle()
+        .set_viewport_size(Size::new(Px(1.0), Px(1.0)));
+    let root = render_root(
+        &mut ui,
+        &mut app,
+        &mut text,
+        window,
+        bounds,
+        "placement-local-scroll-to-item",
+        |cx| build_pair!(cx, &mut first_id, &mut second_id),
+    );
+    ui.set_root(root);
+    ui.layout_all(&mut app, &mut text, bounds, 1.0);
+
+    assert!(scroll_handle.deferred_scroll_to_item().is_none());
+    let first_offset = crate::elements::with_virtual_list_state(
+        &mut app,
+        window,
+        first_id.expect("the first placement remains mounted"),
+        |state| state.offset_y,
+    );
+    let second_offset = crate::elements::with_virtual_list_state(
+        &mut app,
+        window,
+        second_id.expect("the second placement remains mounted"),
+        |state| state.offset_y,
+    );
+    assert_eq!(first_offset, first_expected);
+    assert_eq!(second_offset, second_expected);
+
+    ui.dispatch_event(
+        &mut app,
+        &mut text,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Wheel {
+            position: fret_core::Point::new(Px(5.0), Px(5.0)),
+            delta: fret_core::Point::new(Px(0.0), Px(-10.0)),
+            modifiers: fret_core::Modifiers::default(),
+            pointer_id: fret_core::PointerId(0),
+            pointer_type: fret_core::PointerType::Mouse,
+        }),
+    );
+    ui.layout_all(&mut app, &mut text, bounds, 1.0);
+    let first_after_wheel = crate::elements::with_virtual_list_state(
+        &mut app,
+        window,
+        first_id.expect("the first placement remains mounted after wheel input"),
+        |state| state.offset_y,
+    );
+    let second_after_wheel = crate::elements::with_virtual_list_state(
+        &mut app,
+        window,
+        second_id.expect("the second placement remains mounted after wheel input"),
+        |state| state.offset_y,
+    );
+    assert_ne!(first_after_wheel, first_expected);
+    assert_eq!(second_after_wheel, second_expected);
+
+    app.advance_frame();
+    let revision_before_reissue = scroll_handle.revision();
+    scroll_handle.scroll_to_item(target, strategy);
+    assert!(scroll_handle.revision() > revision_before_reissue);
+    let root = render_root(
+        &mut ui,
+        &mut app,
+        &mut text,
+        window,
+        bounds,
+        "placement-local-scroll-to-item",
+        |cx| build_pair!(cx, &mut first_id, &mut second_id),
+    );
+    ui.set_root(root);
+    ui.layout_all(&mut app, &mut text, bounds, 1.0);
+
+    let first_after_reissue = crate::elements::with_virtual_list_state(
+        &mut app,
+        window,
+        first_id.expect("the first placement consumes the reissued command"),
+        |state| state.offset_y,
+    );
+    let second_after_reissue = crate::elements::with_virtual_list_state(
+        &mut app,
+        window,
+        second_id.expect("the second placement consumes the reissued command"),
+        |state| state.offset_y,
+    );
+    assert_eq!(first_after_reissue, first_expected);
+    assert_eq!(second_after_reissue, second_expected);
 }
 
 #[test]

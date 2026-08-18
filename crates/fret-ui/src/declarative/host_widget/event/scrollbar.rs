@@ -17,6 +17,26 @@ fn with_scrollbar_state<R>(
     })
 }
 
+fn exact_virtual_list_scroll_target(
+    cx: &mut EventCx<'_>,
+    window: AppWindowId,
+    target: Option<crate::GlobalElementId>,
+    handle_key: usize,
+) -> Option<crate::scroll::VirtualListScrollHandle> {
+    let target = target?;
+    let node = cx.phase.node_for_element(&mut *cx.app, window, target)?;
+    cx.phase
+        .with_frame_record(&mut *cx.app, window, node, |record| {
+            let crate::declarative::frame::ElementInstance::VirtualList(props) = &record.instance
+            else {
+                return None;
+            };
+            (props.scroll_handle.base_handle().binding_key() == handle_key)
+                .then(|| props.scroll_handle.clone())
+        })
+        .flatten()
+}
+
 pub(super) fn handle_scrollbar(
     this: &mut ElementKernelState,
     cx: &mut EventCx<'_>,
@@ -32,6 +52,15 @@ pub(super) fn handle_scrollbar(
     let handle = props.scroll_handle.clone();
     let handle_key = handle.binding_key();
     let scroll_target = props.scroll_target;
+    let virtual_list_scroll_target =
+        exact_virtual_list_scroll_target(cx, window, scroll_target, handle_key);
+    let set_offset = |offset| {
+        if let Some(target) = virtual_list_scroll_target.as_ref() {
+            target.set_offset(offset);
+        } else {
+            handle.set_offset(offset);
+        }
+    };
 
     let invalidate_scroll_target = |cx: &mut EventCx<'_>| {
         if let Some(target) = scroll_target {
@@ -48,9 +77,9 @@ pub(super) fn handle_scrollbar(
                 } else {
                     delta.y
                 };
-                handle.set_offset(Point::new(Px(prev.x.0 - dx.0), prev.y));
+                set_offset(Point::new(Px(prev.x.0 - dx.0), prev.y));
             } else {
-                handle.set_offset(Point::new(prev.x, Px(prev.y.0 - delta.y.0)));
+                set_offset(Point::new(prev.x, Px(prev.y.0 - delta.y.0)));
             }
             let next = handle.offset();
             let consumed = (prev.x.0 - next.x.0).abs() > SCROLL_CONSUMED_EPS
@@ -143,7 +172,7 @@ pub(super) fn handle_scrollbar(
                             let next = Px(next.0.min(max_offset.0));
                             if (handle.offset().x.0 - next.0).abs() > 0.01 {
                                 let prev = handle.offset();
-                                handle.set_offset(Point::new(next, prev.y));
+                                set_offset(Point::new(next, prev.y));
                                 did_change_offset = true;
                                 needs_paint = true;
                             }
@@ -163,7 +192,7 @@ pub(super) fn handle_scrollbar(
                             let next = Px(next.0.min(max_offset.0));
                             if (handle.offset().y.0 - next.0).abs() > 0.01 {
                                 let prev = handle.offset();
-                                handle.set_offset(Point::new(prev.x, next));
+                                set_offset(Point::new(prev.x, next));
                                 did_change_offset = true;
                                 needs_paint = true;
                             }
@@ -273,7 +302,7 @@ pub(super) fn handle_scrollbar(
                             let t = thumb_left / max_thumb_x;
                             let next = Px((max_offset.0 * t).clamp(0.0, max_offset.0));
                             let prev = handle.offset();
-                            handle.set_offset(Point::new(next, prev.y));
+                            set_offset(Point::new(next, prev.y));
                             did_change_offset = true;
                         }
                     } else {
@@ -291,7 +320,7 @@ pub(super) fn handle_scrollbar(
                             let t = thumb_top / max_thumb_y;
                             let next = Px((max_offset.0 * t).clamp(0.0, max_offset.0));
                             let prev = handle.offset();
-                            handle.set_offset(Point::new(prev.x, next));
+                            set_offset(Point::new(prev.x, next));
                             did_change_offset = true;
                         }
                     }

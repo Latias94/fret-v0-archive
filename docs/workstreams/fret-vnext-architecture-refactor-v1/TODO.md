@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-17
+Last updated: 2026-08-18
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -866,17 +866,30 @@ their named downstream units.
    element/count/revision, ignores stale retained kernel range state, computes requested coverage
    from committed membership, and fails closed rather than falling back when the product is absent
    or stale. A warmed 10k-key regression records one product hit, zero misses, bounded membership
-   probes, zero retained-subtree scan roots/nodes, and only three active row renders. U9c remains
-   open after the sixth slice captures the exact measured extent index and revision alongside the
-   code-free render seed from the exact current product
-   before an ordinary Window draft begins. The next normal View render consumes the latest
+   probes, zero retained-subtree scan roots/nodes, and only three active row renders. The fifth
+   slice captures the code-free render seed from the exact current product before an ordinary
+   Window draft begins. The next normal View render consumes the latest
    prepaint-requested range only when element, placement, item revision/count, keep-alive, and
    geometry policy still match. Revision drift and replacement placement reject the seed before row
-   construction; seeded row panic preserves the old head. This closes the prepaint-to-normal-render
-   handoff through Window-level republication, not final isolated placement rerender. Detached
-   keep-alive/eviction and the complete warmed 10k
-   insert/remove/reorder/pin/measurement matrix, final placement-local rerender, and physical
-   deletion of the migration-only retained callback and mini-reconcile path remain. The kernel
+   construction; seeded row panic preserves the old head. The sixth slice transfers the exact
+   measured extent index and revision with shared copy-on-write custody. The seventh slice now
+   rebuilds an exact code-free key-to-index map, remaps a surviving requested Window through stable
+   keys after insert/remove/reorder, preserves keyed measurements, and includes normalized explicit
+   pins in the active membership. If no old Window member survives, the candidate uses a fresh
+   bounded Window rather than inventing continuity at index zero. A warmed 10k mutation regression
+   proves bounded row construction, exact index lookup, pin membership, measurement continuity,
+   zero retained-subtree scans, and no parent-pointer repair. This closes the keyed mutation portion
+   of the matrix through Window-level republication, not final isolated placement rerender.
+   The eighth slice separates typed VirtualList command identity from base-handle telemetry. The
+   render seed carries each placement's last consumed command revision, so an item/offset command
+   issued immediately before ordinary republication remains pending. Every placement mounted in
+   the command's consumption frame applies it against its own geometry; a later placement cannot
+   replay it. Wheel movement stays placement-local, base telemetry cannot mint or replace a typed
+   command, exact scrollbar routing uses the typed offset path, and reissuing an identical command
+   receives a fresh revision after placement-local movement.
+   Detached keep-alive/eviction, active-to-detached reuse and budget expiry, final placement-local
+   rerender, and physical deletion of the migration-only retained callback and mini-reconcile path
+   remain. The kernel
    ready-source queue already has independent zero-idle-scan and exactly-once transition evidence,
    but these substrates alone do not close the unit.
 5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land

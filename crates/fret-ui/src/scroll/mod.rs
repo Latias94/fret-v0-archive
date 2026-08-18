@@ -308,47 +308,74 @@ impl ScrollHandle {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct DeferredScrollToItem {
-    index: usize,
-    strategy: ScrollStrategy,
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum VirtualListScrollCommand {
+    Offset(Point),
+    Item {
+        index: usize,
+        strategy: ScrollStrategy,
+    },
 }
 
-impl DeferredScrollToItem {
+impl VirtualListScrollCommand {
     const fn retained_product_is_code_free(&self) -> bool {
-        let Self { index: _, strategy } = self;
-        strategy.retained_product_is_code_free()
+        match self {
+            Self::Offset(_) => true,
+            Self::Item { strategy, .. } => strategy.retained_product_is_code_free(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct VirtualListScrollCommandState {
+    revision: u64,
+    context_revision: u64,
+    command: VirtualListScrollCommand,
+    consumed_frame_id: Option<FrameId>,
+}
+
+impl VirtualListScrollCommandState {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            revision: _,
+            context_revision: _,
+            command,
+            consumed_frame_id: _,
+        } = self;
+        command.retained_product_is_code_free()
+    }
+
+    fn is_live_in(self, frame_id: FrameId) -> bool {
+        self.consumed_frame_id
+            .is_none_or(|consumed| consumed == frame_id)
     }
 }
 
 #[derive(Debug, Default)]
 struct VirtualListScrollHandleState {
     items_count: usize,
-    deferred: Option<DeferredScrollToItem>,
-    last_consumed: Option<DeferredScrollToItem>,
-    last_consumed_revision: u64,
-    last_consumed_frame_id: FrameId,
+    context_revision: u64,
+    command: Option<VirtualListScrollCommandState>,
 }
 
 impl VirtualListScrollHandleState {
     fn retained_product_is_code_free(&self) -> bool {
         let Self {
             items_count: _,
-            deferred,
-            last_consumed,
-            last_consumed_revision: _,
-            last_consumed_frame_id: _,
+            context_revision: _,
+            command,
         } = self;
-        deferred
+        command
             .as_ref()
-            .is_none_or(DeferredScrollToItem::retained_product_is_code_free)
-            && last_consumed
-                .as_ref()
-                .is_none_or(DeferredScrollToItem::retained_product_is_code_free)
+            .is_none_or(VirtualListScrollCommandState::retained_product_is_code_free)
     }
 }
 
-/// A scroll handle with VirtualList-specific helpers (scroll-to-item).
+/// A scroll handle with VirtualList-specific programmatic scroll commands.
+///
+/// Mounted VirtualList geometry remains placement-owned. When one handle is shared by multiple
+/// placements, commands are applied independently against each placement's viewport and extent
+/// state; the underlying [`ScrollHandle`] values are only last-observed telemetry.
 #[derive(Debug, Default, Clone)]
 pub struct VirtualListScrollHandle {
     state: Rc<RefCell<VirtualListScrollHandleState>>,
@@ -380,21 +407,58 @@ impl VirtualListScrollHandle {
         &self.base_handle
     }
 
+    #[track_caller]
+    pub fn set_offset(&self, offset: Point) {
+        let offset = self.base_handle.clamp_offset(offset);
+        let current_revision = self.base_handle.revision();
+        let state = self.state.borrow();
+        if state.command.is_some_and(|command| {
+            command.revision == current_revision
+                && command.context_revision == state.context_revision
+                && command.command == VirtualListScrollCommand::Offset(offset)
+        }) {
+            return;
+        }
+        drop(state);
+
+        self.base_handle.set_offset_internal(offset);
+        self.base_handle.bump_revision();
+        let revision = self.base_handle.revision();
+        let mut state = self.state.borrow_mut();
+        state.command = Some(VirtualListScrollCommandState {
+            revision,
+            context_revision: state.context_revision,
+            command: VirtualListScrollCommand::Offset(offset),
+            consumed_frame_id: None,
+        });
+    }
+
+    pub fn scroll_to_offset(&self, offset: Point) {
+        self.set_offset(offset);
+    }
+
     pub fn scroll_to_item(&self, index: usize, strategy: ScrollStrategy) {
         let current_revision = self.base_handle.revision();
-        let mut state = self.state.borrow_mut();
-        let next = DeferredScrollToItem { index, strategy };
-        if state.deferred == Some(next) {
+        let state = self.state.borrow();
+        let next = VirtualListScrollCommand::Item { index, strategy };
+        if state.command.is_some_and(|command| {
+            command.revision == current_revision
+                && command.context_revision == state.context_revision
+                && command.command == next
+        }) {
             return;
         }
-        if state.deferred.is_none()
-            && state.last_consumed == Some(next)
-            && state.last_consumed_revision == current_revision
-        {
-            return;
-        }
-        state.deferred = Some(next);
+        drop(state);
+
         self.base_handle.bump_revision();
+        let revision = self.base_handle.revision();
+        let mut state = self.state.borrow_mut();
+        state.command = Some(VirtualListScrollCommandState {
+            revision,
+            context_revision: state.context_revision,
+            command: next,
+            consumed_frame_id: None,
+        });
     }
 
     pub fn scroll_to_index(&self, index: usize, strategy: ScrollStrategy) {
@@ -408,26 +472,74 @@ impl VirtualListScrollHandle {
     }
 
     pub(crate) fn set_items_count(&self, items_count: usize) {
-        self.state.borrow_mut().items_count = items_count;
+        let mut state = self.state.borrow_mut();
+        if state.items_count != items_count {
+            state.items_count = items_count;
+            state.context_revision = state.context_revision.saturating_add(1);
+        }
     }
 
     pub(crate) fn deferred_scroll_to_item(&self) -> Option<(usize, ScrollStrategy)> {
-        self.state.borrow().deferred.map(|d| (d.index, d.strategy))
+        let state = self.state.borrow();
+        let command = state.command?;
+        if command.consumed_frame_id.is_some() {
+            return None;
+        }
+        match command.command {
+            VirtualListScrollCommand::Item { index, strategy } => Some((index, strategy)),
+            VirtualListScrollCommand::Offset(_) => None,
+        }
+    }
+
+    pub(crate) fn pending_command(
+        &self,
+        frame_id: FrameId,
+    ) -> Option<(u64, VirtualListScrollCommand)> {
+        self.state
+            .borrow()
+            .command
+            .filter(|command| command.is_live_in(frame_id))
+            .map(|command| (command.revision, command.command))
+    }
+
+    pub(crate) fn current_scroll_to_item_command(
+        &self,
+        frame_id: FrameId,
+    ) -> Option<(usize, ScrollStrategy)> {
+        match self.pending_command(frame_id)?.1 {
+            VirtualListScrollCommand::Item { index, strategy } => Some((index, strategy)),
+            VirtualListScrollCommand::Offset(_) => None,
+        }
     }
 
     pub(crate) fn clear_deferred_scroll_to_item(&self, frame_id: FrameId) {
-        let mut state = self.state.borrow_mut();
-        if let Some(deferred) = state.deferred {
-            state.last_consumed = Some(deferred);
-            state.last_consumed_revision = self.base_handle.revision();
-            state.last_consumed_frame_id = frame_id;
+        if let Some((revision, VirtualListScrollCommand::Item { .. })) =
+            self.pending_command(frame_id)
+        {
+            self.acknowledge_command(revision, frame_id);
         }
-        state.deferred = None;
+    }
+
+    pub(crate) fn acknowledge_command(&self, revision: u64, frame_id: FrameId) {
+        let mut state = self.state.borrow_mut();
+        if let Some(command) = state.command.as_mut()
+            && command.revision == revision
+            && command.is_live_in(frame_id)
+        {
+            command.consumed_frame_id = Some(frame_id);
+        }
     }
 
     pub(crate) fn scroll_to_item_consumed_in_frame(&self, frame_id: FrameId) -> bool {
-        let state = self.state.borrow();
-        state.last_consumed.is_some() && state.last_consumed_frame_id == frame_id
+        self.state.borrow().command.is_some_and(|command| {
+            matches!(command.command, VirtualListScrollCommand::Item { .. })
+                && command.consumed_frame_id == Some(frame_id)
+        })
+    }
+
+    pub(crate) fn note_placement_offset_changed(&self) {
+        let mut state = self.state.borrow_mut();
+        state.context_revision = state.context_revision.saturating_add(1);
     }
 }
 
@@ -573,5 +685,33 @@ mod tests {
         let after_context = handle.revision();
         handle.scroll_to_item(5, ScrollStrategy::Nearest);
         assert!(handle.revision() > after_context);
+    }
+
+    #[test]
+    fn virtual_list_base_handle_offset_is_telemetry_not_a_typed_command() {
+        let handle = VirtualListScrollHandle::new();
+
+        handle
+            .base_handle()
+            .set_offset(Point::new(Px(0.0), Px(40.0)));
+
+        assert!(handle.pending_command(FrameId(1)).is_none());
+    }
+
+    #[test]
+    fn virtual_list_typed_command_survives_unrelated_base_telemetry_revision() {
+        let handle = VirtualListScrollHandle::new();
+        handle.scroll_to_item(5, ScrollStrategy::Center);
+
+        handle
+            .base_handle()
+            .set_viewport_size(Size::new(Px(10.0), Px(10.0)));
+
+        assert_eq!(
+            handle.current_scroll_to_item_command(FrameId(1)),
+            Some((5, ScrollStrategy::Center))
+        );
+        handle.clear_deferred_scroll_to_item(FrameId(1));
+        assert!(handle.deferred_scroll_to_item().is_none());
     }
 }

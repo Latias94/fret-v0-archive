@@ -56,11 +56,7 @@ impl UiTree {
                     return false;
                 }
 
-                let offset_point = props.scroll_handle.offset();
-                let offset_axis = match props.axis {
-                    fret_core::Axis::Vertical => offset_point.y,
-                    fret_core::Axis::Horizontal => offset_point.x,
-                };
+                let (_, offset_axis) = state.axis_viewport_and_offset(props.axis);
                 let offset_axis = state.metrics.clamp_offset(offset_axis, viewport);
 
                 let Some(visible) = state.metrics.visible_range(offset_axis, viewport, 0) else {
@@ -556,11 +552,9 @@ impl UiTree {
             // `HitTestOnly` depending on which stage observed the bump. Prefer consuming the
             // deferred request whenever we can.
             if consume_deferred_scroll_to_item {
+                let mut command_handle = None;
                 let mut consumed_scroll_to_item = false;
                 for &node in &bound_nodes {
-                    if consumed_scroll_to_item {
-                        break;
-                    }
                     let Some((
                         vlist_element,
                         vlist_axis,
@@ -594,13 +588,27 @@ impl UiTree {
                     else {
                         continue;
                     };
-                    let Some((index, strategy)) = vlist_scroll_handle.deferred_scroll_to_item()
+                    let frame_id = app.frame_id();
+                    let Some((index, strategy)) =
+                        vlist_scroll_handle.current_scroll_to_item_command(frame_id)
                     else {
                         continue;
                     };
+                    command_handle.get_or_insert_with(|| vlist_scroll_handle.clone());
 
                     let applied = phase.with_window_state(app, window, |window_state| {
                         window_state.with_virtual_list_state(vlist_element, |state| {
+                            let Some((command_revision, command)) =
+                                state.pending_scroll_command(&vlist_scroll_handle, frame_id)
+                            else {
+                                return None;
+                            };
+                            if !matches!(
+                                command,
+                                crate::scroll::VirtualListScrollCommand::Item { .. }
+                            ) {
+                                return None;
+                            }
                             state.metrics.ensure_with_mode(
                                 vlist_measure_mode,
                                 vlist_len,
@@ -610,27 +618,17 @@ impl UiTree {
                             );
                             state.items_revision = vlist_items_revision;
 
-                            let viewport_from_state = match vlist_axis {
+                            let viewport = match vlist_axis {
                                 fret_core::Axis::Vertical => Px(state.viewport_h.0.max(0.0)),
                                 fret_core::Axis::Horizontal => Px(state.viewport_w.0.max(0.0)),
-                            };
-                            let viewport_size = vlist_scroll_handle.viewport_size();
-                            let viewport_from_handle = match vlist_axis {
-                                fret_core::Axis::Vertical => Px(viewport_size.height.0.max(0.0)),
-                                fret_core::Axis::Horizontal => Px(viewport_size.width.0.max(0.0)),
-                            };
-                            let viewport = if viewport_from_handle.0 > 0.0 {
-                                viewport_from_handle
-                            } else {
-                                viewport_from_state
                             };
                             if viewport.0 <= 0.0 || vlist_len == 0 {
                                 return None;
                             }
 
                             let current = match vlist_axis {
-                                fret_core::Axis::Vertical => vlist_scroll_handle.offset().y,
-                                fret_core::Axis::Horizontal => vlist_scroll_handle.offset().x,
+                                fret_core::Axis::Vertical => state.offset_y,
+                                fret_core::Axis::Horizontal => state.offset_x,
                             };
                             let desired = state
                                 .metrics
@@ -641,6 +639,7 @@ impl UiTree {
                                 fret_core::Axis::Vertical => state.offset_y = desired,
                                 fret_core::Axis::Horizontal => state.offset_x = desired,
                             }
+                            state.commit_scroll_command(command_revision);
 
                             Some(desired)
                         })
@@ -653,15 +652,24 @@ impl UiTree {
                     let prev = vlist_scroll_handle.offset();
                     match vlist_axis {
                         fret_core::Axis::Vertical => {
-                            vlist_scroll_handle.set_offset(fret_core::Point::new(prev.x, applied));
+                            vlist_scroll_handle
+                                .set_offset_internal(fret_core::Point::new(prev.x, applied));
                         }
                         fret_core::Axis::Horizontal => {
-                            vlist_scroll_handle.set_offset(fret_core::Point::new(applied, prev.y));
+                            vlist_scroll_handle
+                                .set_offset_internal(fret_core::Point::new(applied, prev.y));
                         }
                     }
-                    vlist_scroll_handle.clear_deferred_scroll_to_item(app.frame_id());
+                    self.with_node_kernel_mut(node, |kernel, _tree| {
+                        kernel.set_virtual_list_scroll_offset(vlist_axis, applied);
+                    });
 
                     consumed_scroll_to_item = true;
+                }
+                if let Some(command_handle) = command_handle {
+                    command_handle.clear_deferred_scroll_to_item(app.frame_id());
+                }
+                if consumed_scroll_to_item {
                     change_kind = crate::declarative::frame::ScrollHandleChangeKind::HitTestOnly;
                     self.request_redraw_coalesced(app);
                 }
@@ -781,8 +789,89 @@ impl UiTree {
                     && let crate::declarative::frame::ElementInstance::VirtualList(props) =
                         &record.instance
                 {
-                    let requires_deferred_consumption =
-                        props.scroll_handle.deferred_scroll_to_item().is_some();
+                    // Keep element-local scroll state in sync for scroll-handle changes that are
+                    // treated as HitTestOnly (wheel/inertial/transform-only updates). This avoids
+                    // a "layout-or-nothing" coupling for consumers that observe `VirtualListState`.
+                    let frame_id = app.frame_id();
+                    let (updated_offset, requires_deferred_consumption, applied_revision) = phase
+                        .with_window_state(app, window, |window_state| {
+                            window_state.with_virtual_list_state(record.element, |state| {
+                                state.metrics.ensure_with_mode(
+                                    props.measure_mode,
+                                    props.len,
+                                    props.estimate_row_height,
+                                    props.gap,
+                                    props.scroll_margin,
+                                );
+
+                                let viewport = match props.axis {
+                                    fret_core::Axis::Vertical => Px(state.viewport_h.0.max(0.0)),
+                                    fret_core::Axis::Horizontal => Px(state.viewport_w.0.max(0.0)),
+                                };
+                                let pending_command =
+                                    state.pending_scroll_command(&props.scroll_handle, frame_id);
+                                if viewport.0 <= 0.0 || props.len == 0 {
+                                    return (
+                                        None,
+                                        pending_command.is_some_and(|(_, command)| {
+                                            matches!(
+                                                command,
+                                                crate::scroll::VirtualListScrollCommand::Item { .. }
+                                            )
+                                        }),
+                                        None,
+                                    );
+                                }
+
+                                let (requires_deferred_consumption, applied_revision) =
+                                    match pending_command {
+                                        Some((
+                                            _,
+                                            crate::scroll::VirtualListScrollCommand::Item {
+                                                ..
+                                            },
+                                        )) => (true, None),
+                                        Some((
+                                            revision,
+                                            crate::scroll::VirtualListScrollCommand::Offset(
+                                                requested_offset,
+                                            ),
+                                        )) => {
+                                            let requested_axis = match props.axis {
+                                                fret_core::Axis::Vertical => requested_offset.y,
+                                                fret_core::Axis::Horizontal => requested_offset.x,
+                                            };
+                                            let offset_axis = state
+                                                .metrics
+                                                .clamp_offset(requested_axis, viewport);
+                                            state.set_axis_offset(props.axis, offset_axis);
+                                            state.commit_scroll_command(revision);
+                                            (false, Some(revision))
+                                        }
+                                        None => (false, None),
+                                    };
+
+                                // Keep scroll offset observable for consumers of `VirtualListState`,
+                                // but leave the rendered/window range untouched. Window-boundary
+                                // shifts are owned by prepaint (ADR 0175); eagerly committing a new
+                                // range here hides the "old rendered window + new offset" transition
+                                // and prevents prepaint from recording/scheduling the escape update.
+                                (
+                                    Some(state.axis_viewport_and_offset(props.axis).1),
+                                    requires_deferred_consumption,
+                                    applied_revision,
+                                )
+                            })
+                        });
+                    if let Some(revision) = applied_revision {
+                        props.scroll_handle.acknowledge_command(revision, frame_id);
+                    }
+                    if let Some(updated_offset) = updated_offset {
+                        self.with_node_kernel_mut(node, |kernel, _tree| {
+                            kernel.set_virtual_list_scroll_offset(props.axis, updated_offset);
+                        });
+                    }
+
                     let requires_window_update = Self::virtual_list_scroll_handle_requires_layout(
                         &mut *app,
                         phase,
@@ -790,46 +879,6 @@ impl UiTree {
                         record.element,
                         props,
                     );
-
-                    // Keep element-local scroll state in sync for scroll-handle changes that are
-                    // treated as HitTestOnly (wheel/inertial/transform-only updates). This avoids
-                    // a "layout-or-nothing" coupling for consumers that observe `VirtualListState`.
-                    phase.with_window_state(app, window, |window_state| {
-                        window_state.with_virtual_list_state(record.element, |state| {
-                            state.metrics.ensure_with_mode(
-                                props.measure_mode,
-                                props.len,
-                                props.estimate_row_height,
-                                props.gap,
-                                props.scroll_margin,
-                            );
-
-                            let viewport = match props.axis {
-                                fret_core::Axis::Vertical => Px(state.viewport_h.0.max(0.0)),
-                                fret_core::Axis::Horizontal => Px(state.viewport_w.0.max(0.0)),
-                            };
-                            if viewport.0 <= 0.0 || props.len == 0 {
-                                return;
-                            }
-
-                            let offset_point = props.scroll_handle.offset();
-                            let offset_axis = match props.axis {
-                                fret_core::Axis::Vertical => offset_point.y,
-                                fret_core::Axis::Horizontal => offset_point.x,
-                            };
-                            let offset_axis = state.metrics.clamp_offset(offset_axis, viewport);
-                            match props.axis {
-                                fret_core::Axis::Vertical => state.offset_y = offset_axis,
-                                fret_core::Axis::Horizontal => state.offset_x = offset_axis,
-                            }
-
-                            // Keep scroll offset observable for consumers of `VirtualListState`,
-                            // but leave the rendered/window range untouched. Window-boundary
-                            // shifts are owned by prepaint (ADR 0175); eagerly committing a new
-                            // range here hides the "old rendered window + new offset" transition
-                            // and prevents prepaint from recording/scheduling the escape update.
-                        })
-                    });
 
                     if requires_deferred_consumption {
                         inv = Invalidation::Layout;

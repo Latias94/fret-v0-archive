@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-17
+Last updated: 2026-08-18
 
 The authoritative unit contract is the vNext plan. This file is only a compact phase view; current
 work belongs in `TODO.md` and observed results belong in `EVIDENCE_AND_GATES.md`.
@@ -84,20 +84,26 @@ current-head execution, ordinary publication, lifetime anchoring, required-missi
 Extension attribution fail closed; every remaining legacy retained path blocks false old-epoch
 zero; and a retained-UI Extension departure reaches runtime `RestartRequired` before `Closing`.
 U9c independently replaces the vNext retained row lifecycle and closes the 10k scan/ready-queue
-debt before M2 exits. Its first six production slices now own frame-local bounded row construction,
+debt before M2 exits. Its first eight production slices now own frame-local bounded row construction,
 an exact code-free publication/placement/list product, product-owned render geometry plus shared
 active-row membership, direct current-product prepaint invalidation of only the matching placement,
 and exact ordinary-`ViewCache` membership replay through seeded live-element point lookups with zero
 legacy membership scans. A warmed 10k-key product/prepaint regression proves one exact product hit,
 bounded membership probes, and zero retained-subtree scans while only the active rows are lowered.
 The next ordinary Window publication now captures an exact code-free seed from the current product
-and renders the latest matching requested range; revision or placement drift falls back to a fresh
+and renders the latest matching requested range; replacement placement drift falls back to a fresh
 bounded window, and row panic preserves the old head. Explicit `view_cache_keep_alive` remains a
 migration-only prunable path. The sixth slice transfers the current measured extent index and its
 revision into the next detached draft with shared copy-on-write custody; extent drift rejects only
-the stale requested range and retains the newer measured values. Detached keep-alive and eviction,
-the complete warmed 10k insert/remove/reorder/pin/measurement matrix, final placement-local
-rerender, and legacy path deletion still gate U9c and M2.
+the stale requested range and retains the newer measured values. The seventh slice rebuilds an exact
+key-to-index map, remaps surviving requested ranges after insert/remove/reorder, preserves keyed
+measurements, includes normalized pins in active membership, and uses a fresh bounded fallback when
+no previous member survives. The eighth slice separates typed item/offset commands from shared
+base-handle telemetry: pending commands survive ordinary republication through each placement's
+consumed watermark, all placements mounted in the consumption frame apply the command independently,
+later placements do not replay it, and an identical command can be reissued after placement-local
+wheel movement. Detached keep-alive and eviction, active-to-detached reuse and budget expiry, final
+placement-local rerender, and legacy path deletion still gate U9c and M2.
 Current publication layout and paint, recursive measurement, pointer/keyboard/timer and
 accessibility dispatch, stateless action-state mutation, semantics, command snapshots, platform
 text input, ManagedSurface state, and virtual-list diagnostics now use one borrowed exact-product

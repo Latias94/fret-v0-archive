@@ -3052,6 +3052,11 @@ pub struct VirtualListOptions {
     pub estimate_row_height: Px,
     pub measure_mode: VirtualListMeasureMode,
     pub key_cache: VirtualListKeyCacheMode,
+    /// Item indices that remain in the active render membership outside the visible window.
+    ///
+    /// Authoring normalizes this set before row construction: indices are sorted, deduplicated,
+    /// and rejected if any member is outside the current item range.
+    pub pinned_indices: Arc<[usize]>,
     pub overscan: usize,
     pub keep_alive: usize,
     pub scroll_margin: Px,
@@ -3067,6 +3072,7 @@ impl VirtualListOptions {
             estimate_row_height,
             measure_mode: VirtualListMeasureMode::Measured,
             key_cache: VirtualListKeyCacheMode::AllKeys,
+            pinned_indices: Arc::from([]),
             overscan,
             keep_alive: 0,
             scroll_margin: Px(0.0),
@@ -3077,6 +3083,11 @@ impl VirtualListOptions {
 
     pub fn keep_alive(mut self, keep_alive: usize) -> Self {
         self.keep_alive = keep_alive;
+        self
+    }
+
+    pub fn pinned_indices(mut self, indices: impl IntoIterator<Item = usize>) -> Self {
+        self.pinned_indices = Arc::from(indices.into_iter().collect::<Vec<_>>());
         self
     }
 
@@ -3107,6 +3118,7 @@ impl std::fmt::Debug for VirtualListOptions {
             .field("estimate_row_height", &self.estimate_row_height)
             .field("measure_mode", &self.measure_mode)
             .field("key_cache", &self.key_cache)
+            .field("pinned_indices", &self.pinned_indices)
             .field("overscan", &self.overscan)
             .field("keep_alive", &self.keep_alive)
             .field("scroll_margin", &self.scroll_margin)

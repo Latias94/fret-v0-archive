@@ -115,15 +115,10 @@ impl UiTree {
             return;
         }
 
-        let offset_point = inputs.scroll_handle.offset();
-        let offset_axis = match inputs.axis {
-            fret_core::Axis::Vertical => offset_point.y,
-            fret_core::Axis::Horizontal => offset_point.x,
-        };
-        let deferred_scroll_to_item = inputs.scroll_handle.deferred_scroll_to_item().is_some()
-            || inputs
-                .scroll_handle
-                .scroll_to_item_consumed_in_frame(app.frame_id());
+        let frame_id = app.frame_id();
+        let scroll_to_item_consumed_in_frame = inputs
+            .scroll_handle
+            .scroll_to_item_consumed_in_frame(frame_id);
         let retained_host = phase.with_window_state(app, window, |state| {
             state.has_retained_virtual_list_host_state(inputs.element)
         });
@@ -157,6 +152,40 @@ impl UiTree {
                 state.items_revision = inputs.items_revision;
 
                 let content_extent = state.metrics.total_height();
+                let pending_scroll_command =
+                    state.pending_scroll_command(&inputs.scroll_handle, frame_id);
+                let placement_offset = match inputs.axis {
+                    fret_core::Axis::Vertical => state.offset_y,
+                    fret_core::Axis::Horizontal => state.offset_x,
+                };
+                let deferred_scroll_to_item = pending_scroll_command.is_some_and(|(_, command)| {
+                    matches!(
+                        command,
+                        crate::scroll::VirtualListScrollCommand::Item { .. }
+                    )
+                }) || scroll_to_item_consumed_in_frame;
+                let mut offset_axis = placement_offset;
+                let applied_scroll_command_revision =
+                    pending_scroll_command.map(|(revision, command)| {
+                        offset_axis = match command {
+                            crate::scroll::VirtualListScrollCommand::Offset(offset) => {
+                                match inputs.axis {
+                                    fret_core::Axis::Vertical => offset.y,
+                                    fret_core::Axis::Horizontal => offset.x,
+                                }
+                            }
+                            crate::scroll::VirtualListScrollCommand::Item { index, strategy } => {
+                                state.metrics.scroll_offset_for_item(
+                                    index,
+                                    viewport,
+                                    placement_offset,
+                                    strategy,
+                                )
+                            }
+                        };
+                        state.commit_scroll_command(revision);
+                        revision
+                    });
                 let offset_axis = state.metrics.clamp_offset(offset_axis, viewport);
                 match inputs.axis {
                     fret_core::Axis::Vertical => {
@@ -370,6 +399,7 @@ impl UiTree {
                     extent_revision: state.metrics.extent_revision(),
                     viewport,
                     offset: offset_axis,
+                    applied_scroll_command_revision,
                     deferred_scroll_to_item,
                     window_mismatch,
                     window_shift_kind,
@@ -382,6 +412,10 @@ impl UiTree {
                 .debug_stats
                 .virtual_window_membership_index_lookups
                 .saturating_add(update.membership_index_lookups as u64);
+        }
+
+        if let Some(revision) = update.applied_scroll_command_revision {
+            inputs.scroll_handle.acknowledge_command(revision, frame_id);
         }
 
         inputs

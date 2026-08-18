@@ -678,6 +678,83 @@ fn placement_virtual_list_rejects_invalid_extents_before_any_row_builder() {
     windows.shutdown(&mut app).unwrap();
 }
 
+#[test]
+fn placement_virtual_list_rejects_out_of_range_pins_before_any_row_builder() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let current = publish_baseline(&mut app, &mut windows, window, bounds);
+    let row_renders = Rc::new(Cell::new(0));
+    let mut invalid = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from([11, 22, 33]),
+        Rc::clone(&row_renders),
+    );
+    invalid.options = invalid.options.pinned_indices([1, 3]);
+    let list = app.new_entity(invalid).unwrap();
+
+    let error = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "placement-virtual-list-invalid-pin",
+            list,
+        )
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        AuthoringError::InvalidVirtualListSpec {
+            reason: "pinned row indices must be inside the item range"
+        }
+    ));
+    assert_eq!(row_renders.get(), 0);
+    assert_eq!(current_product(&windows, &app, window).id, current);
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn placement_virtual_list_normalizes_and_renders_pinned_membership() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut pinned = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from_iter(0..100),
+        Rc::clone(&row_renders),
+    );
+    pinned.options = VirtualListOptions::fixed(Px(20.0), 0).pinned_indices([99, 0, 99]);
+    let list = app.new_entity(pinned).unwrap();
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "placement-virtual-list-pinned-membership",
+            list.clone(),
+        )
+        .unwrap();
+    let product = current_product(&windows, &app, window);
+    let virtual_window = product
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the publication owns one pinned virtual Window product");
+
+    assert_eq!(virtual_window.pinned_indices.as_ref(), &[0, 99]);
+    assert_eq!(
+        virtual_window
+            .active
+            .iter()
+            .map(|membership| membership.index)
+            .collect::<Vec<_>>(),
+        vec![0, 99]
+    );
+    assert_eq!(row_renders.get(), 2);
+    assert!(virtual_window.has_exact_rendered_membership());
+
+    windows.shutdown(&mut app).unwrap();
+}
+
 struct TwoPlacementVirtualList {
     list: Entity<PlacementVirtualList>,
     show_second: bool,
@@ -813,6 +890,302 @@ fn one_list_entity_has_independent_code_free_products_in_two_placements() {
         product.retained_field_inventory(),
         super::WindowUiProductInventory::Complete
     );
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn one_list_entity_republishes_independent_windows_after_one_placement_moves() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from_iter(0..100),
+        Rc::clone(&row_renders),
+    );
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list,
+            show_second: true,
+        })
+        .unwrap();
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "two-placement-independent-window",
+            root.clone(),
+        )
+        .unwrap();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    app.take_invalidated_view_placements();
+    app.advance_frame();
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "two-placement-independent-window",
+            root.clone(),
+        )
+        .unwrap();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    app.take_invalidated_view_placements();
+
+    let (first_binding, second_binding) = {
+        let product = current_product(&windows, &app, window);
+        let first_placement = coordinate_for_key(product, "first").placement;
+        let first = product
+            .candidate
+            .virtual_windows
+            .values()
+            .find(|virtual_window| virtual_window.binding.placement == first_placement)
+            .expect("the keyed occurrence owns one virtual Window product")
+            .binding;
+        let second = product
+            .candidate
+            .virtual_windows
+            .values()
+            .find(|virtual_window| virtual_window.binding.placement != first_placement)
+            .expect("the sibling occurrence owns one virtual Window product")
+            .binding;
+        (first, second)
+    };
+
+    windows
+        .current_product_mut(&app, window)
+        .unwrap()
+        .unwrap()
+        ._element_state
+        .with_virtual_list_state(second_binding.element, |state| {
+            state.offset_y = Px(200.0);
+        });
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+
+    let invalidated = app.take_invalidated_view_placements();
+    assert_eq!(invalidated.len(), 1);
+    assert_eq!(invalidated[0].publication_id(), first_binding.publication);
+    assert_eq!(invalidated[0].placement_id(), second_binding.placement);
+
+    let (first_requested, second_requested) = {
+        let product = current_product(&windows, &app, window);
+        let requested = |binding: crate::virtual_list::VirtualListBinding| {
+            let node = product
+                .candidate
+                .frame
+                .instances
+                .node_for_element(binding.element)
+                .expect("the exact virtual-list element remains indexed");
+            product
+                .candidate
+                .tree
+                .virtual_list_prepaint_window(node)
+                .and_then(|output| output.window_range)
+                .expect("prepaint computes one placement-local requested Window")
+        };
+        (requested(first_binding), requested(second_binding))
+    };
+    assert_ne!(first_requested, second_requested);
+    assert_eq!(first_requested.start_index, 0);
+    assert!(second_requested.start_index > 0);
+
+    app.advance_frame();
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "two-placement-independent-window",
+            root.clone(),
+        )
+        .unwrap();
+    let product = current_product(&windows, &app, window);
+    let first = product
+        .candidate
+        .virtual_windows
+        .values()
+        .find(|virtual_window| virtual_window.binding.placement == first_binding.placement)
+        .expect("the keyed placement survives republication");
+    let second = product
+        .candidate
+        .virtual_windows
+        .values()
+        .find(|virtual_window| virtual_window.binding.placement == second_binding.placement)
+        .expect("the moved placement survives republication");
+
+    assert_eq!(first.geometry.rendered_range, Some(first_requested));
+    assert_eq!(second.geometry.rendered_range, Some(second_requested));
+    assert_ne!(first.active.as_ref(), second.active.as_ref());
+    assert!(first.has_exact_rendered_membership());
+    assert!(second.has_exact_rendered_membership());
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn pending_virtual_list_scroll_command_survives_ordinary_republication() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view =
+        PlacementVirtualList::new(Arc::<[crate::ItemKey]>::from_iter(0..100), row_renders);
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list,
+            show_second: false,
+        })
+        .unwrap();
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "pending-scroll-command-republication",
+            root.clone(),
+        )
+        .unwrap();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    app.take_invalidated_view_placements();
+
+    let target = 50;
+    scroll.scroll_to_item(target, crate::scroll::ScrollStrategy::Start);
+    let command_revision = scroll.revision();
+    app.advance_frame();
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "pending-scroll-command-republication",
+            root.clone(),
+        )
+        .unwrap();
+
+    let binding = current_product(&windows, &app, window)
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the replacement retains one virtual Window")
+        .binding;
+    let rendered = current_product(&windows, &app, window)
+        .candidate
+        .virtual_windows
+        .get(&binding.element)
+        .and_then(|window| window.geometry.rendered_range)
+        .expect("the pending command selects a replacement render Window");
+    assert!(rendered.start_index <= target && target <= rendered.end_index);
+    assert_eq!(
+        scroll.deferred_scroll_to_item(),
+        Some((target, crate::scroll::ScrollStrategy::Start))
+    );
+
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    assert!(scroll.deferred_scroll_to_item().is_none());
+    let state = current_product(&windows, &app, window)
+        ._element_state
+        .virtual_list_state(binding.element)
+        .expect("the replacement retains exact placement-local state");
+    assert_eq!(state.offset_y, Px(1_000.0));
+    assert_eq!(state.last_scroll_command_revision, command_revision);
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn consumed_virtual_list_scroll_command_is_not_replayed_into_a_later_placement() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view =
+        PlacementVirtualList::new(Arc::<[crate::ItemKey]>::from_iter(0..100), row_renders);
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list,
+            show_second: false,
+        })
+        .unwrap();
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "consumed-scroll-command-new-placement",
+            root.clone(),
+        )
+        .unwrap();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    app.take_invalidated_view_placements();
+
+    let target = 50;
+    scroll.scroll_to_item(target, crate::scroll::ScrollStrategy::Start);
+    app.advance_frame();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    assert!(scroll.deferred_scroll_to_item().is_none());
+    app.take_invalidated_view_placements();
+
+    app.advance_frame();
+    root.update(&mut app, |root, _cx| root.show_second = true)
+        .unwrap();
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "consumed-scroll-command-new-placement",
+            root.clone(),
+        )
+        .unwrap();
+
+    let product = current_product(&windows, &app, window);
+    let first_placement = coordinate_for_key(product, "first").placement;
+    let first = product
+        .candidate
+        .virtual_windows
+        .values()
+        .find(|window| window.binding.placement == first_placement)
+        .expect("the existing placement survives");
+    let second = product
+        .candidate
+        .virtual_windows
+        .values()
+        .find(|window| window.binding.placement != first_placement)
+        .expect("the later placement is published");
+    let first_range = first
+        .geometry
+        .rendered_range
+        .expect("the existing placement preserves its requested Window");
+    let second_range = second
+        .geometry
+        .rendered_range
+        .expect("the new placement starts with one bounded Window");
+
+    assert!(first_range.start_index <= target && target <= first_range.end_index);
+    assert_eq!(second_range.start_index, 0);
+    assert_ne!(first.active.as_ref(), second.active.as_ref());
 
     windows.shutdown(&mut app).unwrap();
 }
@@ -1208,7 +1581,7 @@ fn measured_prepaint_seed_requires_the_exact_extent_revision() {
         Px(10_000.0),
     );
     assert!(requested.start_index > 100);
-    let (virtual_window, output, extent) = {
+    let (virtual_window, output, extent, placement) = {
         let product = current_product(&windows, &app, window);
         let virtual_window = product
             .candidate
@@ -1227,12 +1600,14 @@ fn measured_prepaint_seed_requires_the_exact_extent_revision() {
             .tree
             .virtual_list_prepaint_window(node)
             .expect("prepaint publishes the measured extent revision");
-        let extent = product
+        let state = product
             ._element_state
             .virtual_list_state(binding.element)
-            .expect("the measured list retains its exact extent authority")
-            .extent_snapshot();
-        (virtual_window, output, extent)
+            .expect("the measured list retains its exact extent authority");
+        let extent = state.extent_snapshot();
+        let placement =
+            state.placement_seed(virtual_window.geometry.axis, virtual_window.keys.as_ref());
+        (virtual_window, output, extent, placement)
     };
     assert_eq!(output.binding, Some(binding));
     assert_eq!(
@@ -1244,7 +1619,14 @@ fn measured_prepaint_seed_requires_the_exact_extent_revision() {
     let options = list
         .read(&app, |list| list.options.clone())
         .expect("the measured list remains live");
-    let seed = virtual_window.render_seed(output.window_range, extent);
+    let requested_range = output.window_range.map(|range| {
+        crate::virtual_list::SealedVirtualRange::new(
+            range,
+            output.items_revision,
+            output.extent_revision,
+        )
+    });
+    let seed = virtual_window.render_seed(requested_range, extent, placement);
     assert_eq!(
         seed.compatible_range(
             binding.element,
@@ -1320,7 +1702,7 @@ fn measured_prepaint_seed_requires_the_exact_extent_revision() {
 }
 
 #[test]
-fn changed_items_revision_rejects_a_prepaint_render_seed() {
+fn changed_items_revision_remaps_a_prepaint_render_seed_by_stable_key() {
     let (mut app, window, mut windows, bounds) = setup();
     let row_renders = Rc::new(Cell::new(0));
     let mut list_view = PlacementVirtualList::new(
@@ -1372,17 +1754,443 @@ fn changed_items_revision_rejects_a_prepaint_render_seed() {
         .expect("the replacement owns one virtual Window product");
 
     assert_eq!(virtual_window.items_revision, 1);
+    assert_eq!(virtual_window.geometry.rendered_range, Some(requested));
     assert_eq!(
-        virtual_window.geometry.rendered_range,
-        Some(crate::virtual_list::VirtualRange {
-            start_index: 0,
-            end_index: 0,
-            overscan: 0,
-            count: 1_000,
-        })
+        row_renders.get(),
+        rows_before_republication + crate::virtual_list::default_range_extractor(requested).len()
     );
-    assert_ne!(virtual_window.geometry.rendered_range, Some(requested));
-    assert_eq!(row_renders.get(), rows_before_republication + 1);
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn unchanged_items_revision_rejects_key_drift_before_any_row_builder() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from([10, 20, 30, 40]),
+        Rc::clone(&row_renders),
+    );
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list: list.clone(),
+            show_second: false,
+        })
+        .unwrap();
+
+    let current = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "unchanged-revision-key-drift",
+            root.clone(),
+        )
+        .unwrap();
+    let rows_before_rejection = row_renders.get();
+
+    list.update(&mut app, |list, _cx| {
+        list.keys = Arc::from([20, 10, 30, 40]);
+    })
+    .unwrap();
+
+    let error = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "unchanged-revision-key-drift",
+            root.clone(),
+        )
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        AuthoringError::InvalidVirtualListSpec {
+            reason: "items_revision must change when the keyed item sequence changes"
+        }
+    ));
+    assert_eq!(row_renders.get(), rows_before_rejection);
+    assert_eq!(current_product(&windows, &app, window).id, current);
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn unchanged_items_revision_rejects_key_count_change_before_any_row_builder() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from([10, 20, 30, 40]),
+        Rc::clone(&row_renders),
+    );
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list: list.clone(),
+            show_second: false,
+        })
+        .unwrap();
+
+    let current = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "unchanged-revision-key-count-drift",
+            root.clone(),
+        )
+        .unwrap();
+    let rows_before_rejection = row_renders.get();
+
+    list.update(&mut app, |list, _cx| {
+        list.keys = Arc::from([10, 20, 30, 40, 50]);
+    })
+    .unwrap();
+
+    let error = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "unchanged-revision-key-count-drift",
+            root.clone(),
+        )
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        AuthoringError::InvalidVirtualListSpec {
+            reason: "items_revision must change when the keyed item sequence changes"
+        }
+    ));
+    assert_eq!(row_renders.get(), rows_before_rejection);
+    assert_eq!(current_product(&windows, &app, window).id, current);
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn visible_only_key_cache_rejects_unchanged_revision_key_drift_before_row_code() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from([10, 20, 30, 40]),
+        Rc::clone(&row_renders),
+    );
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    list_view.options.key_cache = crate::element::VirtualListKeyCacheMode::VisibleOnly;
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list: list.clone(),
+            show_second: false,
+        })
+        .unwrap();
+
+    let current = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "visible-only-unchanged-revision-key-drift",
+            root.clone(),
+        )
+        .unwrap();
+    let rows_before_rejection = row_renders.get();
+
+    list.update(&mut app, |list, _cx| {
+        list.keys = Arc::from([20, 10, 30, 40]);
+    })
+    .unwrap();
+
+    let error = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "visible-only-unchanged-revision-key-drift",
+            root.clone(),
+        )
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        AuthoringError::InvalidVirtualListSpec {
+            reason: "items_revision must change when the keyed item sequence changes"
+        }
+    ));
+    assert_eq!(row_renders.get(), rows_before_rejection);
+    assert_eq!(current_product(&windows, &app, window).id, current);
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn keyed_mutation_without_a_surviving_seed_member_uses_a_fresh_bounded_window() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from_iter(0..1_000),
+        Rc::clone(&row_renders),
+    );
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list: list.clone(),
+            show_second: false,
+        })
+        .unwrap();
+
+    let (_, _, requested) = publish_and_request_deep_virtual_window(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        "keyed-mutation-without-survivor",
+        &root,
+        &scroll,
+        Px(10_000.0),
+    );
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "keyed-mutation-without-survivor",
+            root.clone(),
+        )
+        .unwrap();
+    assert!(requested.start_index > 100);
+
+    list.update(&mut app, |list, _cx| {
+        list.keys = Arc::from_iter(10_000..11_000);
+        list.options.items_revision = list.options.items_revision.saturating_add(1);
+    })
+    .unwrap();
+
+    let rows_before_republication = row_renders.get();
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "keyed-mutation-without-survivor",
+            root.clone(),
+        )
+        .unwrap();
+    let product = current_product(&windows, &app, window);
+    let virtual_window = product
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the replacement owns one virtual Window product");
+    let rendered = virtual_window
+        .geometry
+        .rendered_range
+        .expect("the replacement falls back to one fresh bounded Window");
+    let state = product
+        ._element_state
+        .virtual_list_state(virtual_window.binding.element)
+        .expect("the replacement retains exact placement geometry");
+    let expected = state
+        .metrics
+        .visible_range(state.offset_y, state.viewport_h, 0)
+        .expect("the retained viewport produces one bounded Window");
+
+    assert_ne!(rendered, requested);
+    assert_eq!(state.offset_y, Px(0.0));
+    assert_eq!(rendered, expected);
+    assert_eq!(rendered.start_index, 0);
+    assert_eq!(
+        row_renders.get(),
+        rows_before_republication + rendered.end_index + 1
+    );
+    assert!(virtual_window.has_exact_rendered_membership());
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn warmed_ten_thousand_keyed_mutation_preserves_anchor_measurement_and_pins_without_scans() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from_iter(0..10_000),
+        Rc::clone(&row_renders),
+    );
+    list_view.options = VirtualListOptions::new(Px(20.0), 0).pinned_indices([9_999, 0, 9_999]);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list: list.clone(),
+            show_second: false,
+        })
+        .unwrap();
+
+    let (_, _, requested) = publish_and_request_deep_virtual_window(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        "warmed-keyed-mutation",
+        &root,
+        &scroll,
+        Px(100_000.0),
+    );
+    assert!(requested.start_index > 1_000);
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "warmed-keyed-mutation",
+            root.clone(),
+        )
+        .unwrap();
+
+    let (element, anchor_index, anchor_key, anchor_local_offset) = {
+        let product = current_product(&windows, &app, window);
+        let virtual_window = product
+            .candidate
+            .virtual_windows
+            .values()
+            .next()
+            .expect("the warmed publication owns one virtual Window product");
+        assert_eq!(virtual_window.geometry.rendered_range, Some(requested));
+        assert_eq!(virtual_window.pinned_indices.as_ref(), &[0, 9_999]);
+        let anchor_index = requested.start_index;
+        let anchor_key = list
+            .read(&app, |list| list.keys[anchor_index])
+            .expect("the list Entity remains live");
+        let state = product
+            ._element_state
+            .virtual_list_state(virtual_window.binding.element)
+            .expect("the warmed publication retains exact placement geometry");
+        let anchor_start = state.metrics.offset_for_index(anchor_index);
+        let anchor_local_offset = Px((state.offset_y.0 - anchor_start.0).max(0.0));
+        (
+            virtual_window.binding.element,
+            anchor_index,
+            anchor_key,
+            anchor_local_offset,
+        )
+    };
+    windows
+        .current_product_mut(&app, window)
+        .unwrap()
+        .unwrap()
+        ._element_state
+        .with_virtual_list_state(element, |state| {
+            assert!(state.metrics.set_measured_height(anchor_index, Px(37.0)));
+            assert_eq!(state.metrics.height_at(anchor_index), Px(37.0));
+        });
+
+    let mut next_keys = (0..10_000).collect::<Vec<crate::ItemKey>>();
+    next_keys.remove(123);
+    next_keys.rotate_left(137);
+    next_keys.insert(0, 20_000);
+    let expected_anchor_index = next_keys
+        .iter()
+        .position(|key| *key == anchor_key)
+        .expect("the stable anchor key survives the mutation");
+    list.update(&mut app, |list, _cx| {
+        list.keys = Arc::from(next_keys);
+        list.options.items_revision = list.options.items_revision.saturating_add(1);
+        list.options.pinned_indices = Arc::from([9_998, 1, 9_998]);
+    })
+    .unwrap();
+
+    let rows_before_republication = row_renders.get();
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "warmed-keyed-mutation",
+            root.clone(),
+        )
+        .unwrap();
+    let product = current_product(&windows, &app, window);
+    let virtual_window = product
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the mutated publication owns one virtual Window product");
+    let remapped = virtual_window
+        .geometry
+        .rendered_range
+        .expect("the stable anchor remaps the warmed Window");
+    let active_indices = virtual_window
+        .active
+        .iter()
+        .map(|membership| membership.index)
+        .collect::<Vec<_>>();
+    let state = product
+        ._element_state
+        .virtual_list_state(virtual_window.binding.element)
+        .expect("the replacement keeps exact virtual-list state");
+    let remapped_anchor_start = state.metrics.offset_for_index(expected_anchor_index);
+    let remapped_local_offset = Px((state.offset_y.0 - remapped_anchor_start.0).max(0.0));
+    let expected_range = state
+        .metrics
+        .visible_range(state.offset_y, state.viewport_h, 0)
+        .expect("the remapped anchor produces one bounded Window");
+
+    assert_eq!(remapped.start_index, expected_anchor_index);
+    assert_eq!(remapped.count, 10_000);
+    assert_eq!(remapped, expected_range);
+    assert!((remapped_local_offset.0 - anchor_local_offset.0).abs() <= 0.01);
+    assert_eq!(virtual_window.pinned_indices.as_ref(), &[1, 9_998]);
+    assert!(active_indices.contains(&1));
+    assert!(active_indices.contains(&9_998));
+    assert!(active_indices.contains(&expected_anchor_index));
+    assert!(virtual_window.has_exact_rendered_membership());
+    assert!(active_indices.len() <= 64);
+    assert_eq!(
+        row_renders.get(),
+        rows_before_republication.saturating_add(active_indices.len())
+    );
+    assert_eq!(
+        product
+            ._element_state
+            .virtual_list_state(virtual_window.binding.element)
+            .expect("the replacement keeps exact virtual-list state")
+            .metrics
+            .height_at(expected_anchor_index),
+        Px(37.0)
+    );
+
+    windows
+        .current_product_mut(&app, window)
+        .unwrap()
+        .unwrap()
+        .candidate
+        .tree
+        .set_debug_enabled(true);
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    let stats = current_product(&windows, &app, window)
+        .candidate
+        .tree
+        .debug_stats();
+    assert!(
+        stats.virtual_window_membership_index_lookups <= 256,
+        "the 10k mutation must stay bounded by the mounted Window, not the item count: {} lookups",
+        stats.virtual_window_membership_index_lookups
+    );
+    assert_eq!(stats.retained_subtree_membership_scan_roots, 0);
+    assert_eq!(stats.retained_subtree_membership_scan_nodes, 0);
+    assert_eq!(stats.parent_pointer_repair_passes, 0);
 
     windows.shutdown(&mut app).unwrap();
 }
@@ -1478,7 +2286,7 @@ fn seeded_virtual_list_row_panic_preserves_the_previous_publication() {
             show_second: false,
         })
         .unwrap();
-    let (current, _, requested) = publish_and_request_deep_virtual_window(
+    let (current, binding, requested) = publish_and_request_deep_virtual_window(
         &mut app,
         window,
         &mut windows,
@@ -1489,6 +2297,36 @@ fn seeded_virtual_list_row_panic_preserves_the_previous_publication() {
         Px(10_000.0),
     );
     assert!(requested.start_index > 100);
+
+    let (virtual_window_before, state_before) = {
+        let product = current_product(&windows, &app, window);
+        let virtual_window = product
+            .candidate
+            .virtual_windows
+            .get(&binding.element)
+            .expect("the current publication owns the seeded virtual Window")
+            .clone();
+        let state = product
+            ._element_state
+            .virtual_list_state(binding.element)
+            .expect("the current publication owns placement-local virtual-list state");
+        (
+            virtual_window,
+            (
+                state.offset_x,
+                state.offset_y,
+                state.viewport_w,
+                state.viewport_h,
+                state.window_range,
+                state.render_window_range,
+                state.items_revision,
+                state.key_cache,
+                state.metrics.extent_revision(),
+                state.metrics.count(),
+                state.last_scroll_command_revision,
+            ),
+        )
+    };
 
     list.update(&mut app, |list, _cx| list.panic_on_row = true)
         .unwrap();
@@ -1508,6 +2346,34 @@ fn seeded_virtual_list_row_panic_preserves_the_previous_publication() {
     assert_eq!(
         windows.publications.get(&current).map(|product| product.id),
         Some(current)
+    );
+    let product = windows
+        .publications
+        .get(&current)
+        .expect("the failed candidate leaves the exact old publication retained");
+    assert_eq!(
+        product.candidate.virtual_windows.get(&binding.element),
+        Some(&virtual_window_before)
+    );
+    let state = product
+        ._element_state
+        .virtual_list_state(binding.element)
+        .expect("the failed candidate cannot retire current placement state");
+    assert_eq!(
+        (
+            state.offset_x,
+            state.offset_y,
+            state.viewport_w,
+            state.viewport_h,
+            state.window_range,
+            state.render_window_range,
+            state.items_revision,
+            state.key_cache,
+            state.metrics.extent_revision(),
+            state.metrics.count(),
+            state.last_scroll_command_revision,
+        ),
+        state_before
     );
     assert_eq!(
         app.restart_reason(),

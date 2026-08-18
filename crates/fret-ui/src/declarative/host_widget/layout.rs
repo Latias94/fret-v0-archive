@@ -1654,14 +1654,16 @@ impl ElementKernelState {
                     Rect::new(cx.bounds.origin, cx.available),
                 ) {
                     self.products.scroll_child_transform = Some(super::ScrollChildTransform {
-                        handle: props.scroll_handle,
+                        source: super::ScrollChildTransformSource::SharedHandle(
+                            props.scroll_handle,
+                        ),
                         axis: props.axis,
                     });
                     return size;
                 }
                 let size = self.layout_positioned_container_impl(cx, window, props.layout);
                 self.products.scroll_child_transform = Some(super::ScrollChildTransform {
-                    handle: props.scroll_handle,
+                    source: super::ScrollChildTransformSource::SharedHandle(props.scroll_handle),
                     axis: props.axis,
                 });
                 size

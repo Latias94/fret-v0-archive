@@ -13,6 +13,7 @@ pub(super) struct IndexedMeasurements {
     gap: u32,
     padding_start: u32,
     keys: Vec<ItemKey>,
+    index_by_key: HashMap<ItemKey, usize>,
     sizes: Vec<u32>,
     measured: Vec<bool>,
     sums: Fenwick,
@@ -26,6 +27,7 @@ impl IndexedMeasurements {
             gap: _,
             padding_start: _,
             keys: _,
+            index_by_key: _,
             sizes: _,
             measured: _,
             sums,
@@ -83,6 +85,7 @@ impl IndexedMeasurements {
         self.padding_start = padding_start;
         self.keys.clear();
         self.keys.extend(keys);
+        self.rebuild_key_index();
         self.rebuild(count);
     }
 
@@ -99,12 +102,14 @@ impl IndexedMeasurements {
         self.gap = gap;
         self.padding_start = padding_start;
         self.keys.clear();
+        self.index_by_key.clear();
         self.measured_by_key.clear();
         for index in 0..count {
             let cached_key = key_at(index);
             let key = cached_key.unwrap_or(index as ItemKey);
             if let Some(cached_key) = cached_key {
                 self.keys.push(cached_key);
+                self.index_by_key.entry(cached_key).or_insert(index);
             }
             self.measured_by_key.insert(key, measurement_at(index));
         }
@@ -147,12 +152,14 @@ impl IndexedMeasurements {
         let count = self.count();
         self.keys.clear();
         self.keys.extend(keys);
+        self.rebuild_key_index();
         self.rebuild(count);
     }
 
     pub(super) fn replace_keys_without_index(&mut self, keys: impl IntoIterator<Item = ItemKey>) {
         self.keys.clear();
         self.keys.extend(keys);
+        self.rebuild_key_index();
         self.sizes.clear();
         self.measured.clear();
         self.sums = Fenwick::default();
@@ -181,7 +188,15 @@ impl IndexedMeasurements {
     }
 
     pub(super) fn cached_index(&self, key: ItemKey) -> Option<usize> {
-        self.keys.iter().position(|candidate| *candidate == key)
+        self.index_by_key.get(&key).copied()
+    }
+
+    fn rebuild_key_index(&mut self) {
+        self.index_by_key.clear();
+        self.index_by_key.reserve(self.keys.len());
+        for (index, key) in self.keys.iter().copied().enumerate() {
+            self.index_by_key.entry(key).or_insert(index);
+        }
     }
 
     pub(super) fn item_size(&self, index: usize) -> Option<u32> {
@@ -372,6 +387,22 @@ mod tests {
         assert!(measurements.is_measured(0));
         assert_eq!(measurements.item_size(1), Some(10));
         assert!(!measurements.is_measured(1));
+    }
+
+    #[test]
+    fn indexed_measurements_rebuild_the_exact_key_index_with_first_duplicate_semantics() {
+        let mut measurements = IndexedMeasurements::default();
+        measurements.configure(4, 10, 0, 0, true);
+        measurements.sync_keys(&[30, 10, 30, 20]);
+
+        assert_eq!(measurements.cached_index(30), Some(0));
+        assert_eq!(measurements.cached_index(20), Some(3));
+
+        measurements.sync_keys(&[20, 30, 10, 40]);
+
+        assert_eq!(measurements.cached_index(30), Some(1));
+        assert_eq!(measurements.cached_index(40), Some(3));
+        assert_eq!(measurements.cached_index(99), None);
     }
 
     #[test]

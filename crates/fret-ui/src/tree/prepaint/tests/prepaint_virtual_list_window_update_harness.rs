@@ -119,8 +119,12 @@ fn observe_virtual_list_prepaint_case(
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
     if let Some(index) = scroll_to_item {
         scroll_handle.scroll_to_item(index, crate::scroll::ScrollStrategy::Nearest);
+        scroll_handle
+            .base_handle()
+            .set_offset(fret_core::Point::new(Px(0.0), Px(scroll_offset_y)));
+    } else {
+        scroll_handle.set_offset(fret_core::Point::new(Px(0.0), Px(scroll_offset_y)));
     }
-    scroll_handle.set_offset(fret_core::Point::new(Px(0.0), Px(scroll_offset_y)));
 
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
         frame.instances.insert(

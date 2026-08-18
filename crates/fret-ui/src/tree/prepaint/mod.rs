@@ -67,6 +67,7 @@ struct VirtualListPrepaintWindowUpdate {
     membership_index_lookups: usize,
     viewport: fret_core::Px,
     offset: fret_core::Px,
+    applied_scroll_command_revision: Option<u64>,
     deferred_scroll_to_item: bool,
     window_mismatch: bool,
     window_shift_kind: crate::tree::UiDebugVirtualListWindowShiftKind,

@@ -816,6 +816,20 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
             return;
         };
 
+        let mut pinned_indices = options.pinned_indices.to_vec();
+        pinned_indices.sort_unstable();
+        pinned_indices.dedup();
+        if pinned_indices
+            .last()
+            .is_some_and(|index| *index >= keys.len())
+        {
+            self.fail(AuthoringError::InvalidVirtualListSpec {
+                reason: "pinned row indices must be inside the item range",
+            });
+            return;
+        }
+        options.pinned_indices = Arc::from(pinned_indices);
+
         let estimate = options.estimate_row_height.0;
         if !estimate.is_finite() || estimate <= 0.0 {
             self.fail(AuthoringError::InvalidVirtualListSpec {
@@ -876,51 +890,61 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
         let items_revision = options.items_revision;
         let item_count = keys.len();
         let keep_alive_budget = options.keep_alive;
+        let pinned_indices = Arc::clone(&options.pinned_indices);
         let initial_window_item_count = options.overscan.saturating_mul(2).saturating_add(1);
         let keys_for_lookup = Arc::clone(&keys);
         let mut active = Vec::new();
         let elements = &mut *self.elements;
         let build = &mut *self.build;
-        let (list, rendered_range, extent_revision) = elements
-            .virtual_list_with_layout_and_keys_and_window(
-                crate::element::LayoutStyle::default(),
-                item_count,
-                options,
-                &scroll_handle,
-                Some(placement),
-                Some(initial_window_item_count),
-                move |index| keys_for_lookup[index],
-                crate::virtual_list::default_range_extractor,
-                |elements, items| {
-                    let mut lowering = ElementLoweringCx::new(elements, build);
-                    let mut prepared = Vec::with_capacity(items.len());
-                    for (visible_index, item) in items.iter().copied().enumerate() {
-                        let key = item.key.into_element_key();
-                        let Some(prepared_key) =
-                            lowering.prepare_keyed_at(callsite, key, visible_index)
-                        else {
-                            return Vec::new();
-                        };
-                        prepared.push((prepared_key, item));
-                    }
+        let rendered = elements.virtual_list_with_layout_and_keys_and_window(
+            crate::element::LayoutStyle::default(),
+            item_count,
+            options,
+            &scroll_handle,
+            Some(placement),
+            Some(initial_window_item_count),
+            Some(&keys),
+            move |index| keys_for_lookup[index],
+            crate::virtual_list::default_range_extractor,
+            |elements, items| {
+                let mut lowering = ElementLoweringCx::new(elements, build);
+                let mut prepared = Vec::with_capacity(items.len());
+                for (visible_index, item) in items.iter().copied().enumerate() {
+                    let key = item.key.into_element_key();
+                    let Some(prepared_key) =
+                        lowering.prepare_keyed_at(callsite, key, visible_index)
+                    else {
+                        return Vec::new();
+                    };
+                    prepared.push((prepared_key, item));
+                }
 
-                    let mut rows = Vec::with_capacity(prepared.len());
-                    active.reserve(prepared.len());
-                    for (prepared_key, item) in prepared {
-                        active.push(crate::virtual_list::VirtualRowMembership {
-                            key: item.key,
-                            index: item.index,
-                            element: prepared_key.element,
-                        });
-                        let value = row(item.index, item.key);
-                        lowering.lower_prepared_keyed_at(callsite, prepared_key, value, &mut rows);
-                        if lowering.has_failed() {
-                            break;
-                        }
+                let mut rows = Vec::with_capacity(prepared.len());
+                active.reserve(prepared.len());
+                for (prepared_key, item) in prepared {
+                    active.push(crate::virtual_list::VirtualRowMembership {
+                        key: item.key,
+                        index: item.index,
+                        element: prepared_key.element,
+                    });
+                    let value = row(item.index, item.key);
+                    lowering.lower_prepared_keyed_at(callsite, prepared_key, value, &mut rows);
+                    if lowering.has_failed() {
+                        break;
                     }
-                    rows
-                },
-            );
+                }
+                rows
+            },
+        );
+        let (list, rendered_range, extent_revision) = match rendered {
+            Ok(rendered) => rendered,
+            Err(crate::virtual_list::VirtualWindowSeedError::ItemsRevisionKeyMismatch) => {
+                build.fail(AuthoringError::InvalidVirtualListSpec {
+                    reason: "items_revision must change when the keyed item sequence changes",
+                });
+                return;
+            }
+        };
         if build.error.is_some() {
             return;
         }
@@ -937,7 +961,9 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
             },
             items_revision,
             item_count,
+            keys,
             keep_alive_budget,
+            pinned_indices,
             geometry: crate::virtual_list::VirtualWindowGeometry {
                 axis: props.axis,
                 measure_mode: props.measure_mode,

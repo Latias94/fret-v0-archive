@@ -280,11 +280,11 @@
           { "op": "invalidate_scroll_handles" },
           { "op": "clear_all_invalidations" },
           {
-            "op": "set_scroll_offset",
+            "op": "set_virtual_list_placement_offset",
+            "node": "list",
             "handle": "main",
             "x": 0.0,
-            "y": 250.0,
-            "mode": "internal"
+            "y": 250.0
           },
           { "op": "invalidate_scroll_handles" },
           { "op": "clear_all_invalidations" },
@@ -329,7 +329,7 @@
         ]
       },
       "evidence": {
-        "note": "Virtual lists are stricter than generic windowed scroll paint: even a revision-only bump must trigger a window update when the visible range escaped the cached overscan window."
+        "note": "Virtual-list placement state, not shared handle telemetry, owns the mounted offset. A revision-only command bump must still trigger a window update when that exact placement escaped its cached overscan window."
       }
     },
     {

@@ -4774,10 +4774,12 @@ impl<'a> ElementContext<'a> {
             scroll_handle,
             None,
             initial_window_item_count,
+            None,
             item_key_at,
             range_extractor,
             f,
         )
+        .expect("an unbound virtual list cannot receive a retained render seed")
         .0
     }
 
@@ -4790,19 +4792,20 @@ impl<'a> ElementContext<'a> {
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
         placement: Option<ViewPlacementId>,
         initial_window_item_count: Option<usize>,
+        expected_keys: Option<&[crate::ItemKey]>,
         mut item_key_at: impl FnMut(usize) -> crate::ItemKey,
         range_extractor: impl FnOnce(crate::virtual_list::VirtualRange) -> Vec<usize>,
         f: F,
-    ) -> (AnyElement, Option<crate::virtual_list::VirtualRange>, u64)
+    ) -> Result<
+        (AnyElement, Option<crate::virtual_list::VirtualRange>, u64),
+        crate::virtual_list::VirtualWindowSeedError,
+    >
     where
         F: FnOnce(&mut Self, &[crate::virtual_list::VirtualItem]) -> I,
         I: IntoIterator<Item = AnyElement>,
     {
         self.scope(|cx| {
             let id = cx.root_id();
-
-            let scroll_handle = scroll_handle.clone();
-            scroll_handle.set_items_count(len);
 
             let key_cache = match options.measure_mode {
                 crate::element::VirtualListMeasureMode::Measured => {
@@ -4815,6 +4818,14 @@ impl<'a> ElementContext<'a> {
                 let seed = cx.virtual_window_render_seeds?.get(&id).cloned()?;
                 Some((placement, seed))
             });
+            if let (Some(keys), Some((placement, seed))) = (expected_keys, render_seed.as_ref())
+                && seed.has_same_revision_key_mismatch(id, *placement, options.items_revision, keys)
+            {
+                return Err(crate::virtual_list::VirtualWindowSeedError::ItemsRevisionKeyMismatch);
+            }
+
+            let scroll_handle = scroll_handle.clone();
+            scroll_handle.set_items_count(len);
 
             struct VirtualListRangeSelection {
                 range: Option<crate::virtual_list::VirtualRange>,
@@ -4823,28 +4834,39 @@ impl<'a> ElementContext<'a> {
                 extent_revision: u64,
             }
 
+            let frame_id = cx.app.frame_id();
             let range_selection = cx.with_virtual_list_state(|state| {
                 let had_render_seed = render_seed.is_some();
                 let render_seed = render_seed.and_then(|(placement, seed)| {
-                    if !seed.matches_spec(id, placement, len, &options, key_cache)
-                        || !state.adopt_extent_snapshot(seed.extent_snapshot())
+                    if !seed.matches_extent_spec(id, placement, &options, key_cache)
+                        || !seed.adopt_state(state)
                     {
                         return None;
                     }
                     Some((placement, seed))
                 });
                 let axis = options.axis;
-                let (viewport, offset) = match axis {
-                    fret_core::Axis::Vertical => (state.viewport_h, state.offset_y),
-                    fret_core::Axis::Horizontal => (state.viewport_w, state.offset_x),
-                };
+                let (viewport, mut offset) = state.axis_viewport_and_offset(axis);
+                let pending_scroll_command = state.pending_scroll_command(&scroll_handle, frame_id);
+                let scroll_to_item_command =
+                    pending_scroll_command.and_then(|(_, command)| match command {
+                        crate::scroll::VirtualListScrollCommand::Item { index, strategy } => {
+                            Some((index, strategy))
+                        }
+                        crate::scroll::VirtualListScrollCommand::Offset(_) => None,
+                    });
+                let offset_command =
+                    pending_scroll_command.and_then(|(_, command)| match command {
+                        crate::scroll::VirtualListScrollCommand::Offset(offset) => Some(offset),
+                        crate::scroll::VirtualListScrollCommand::Item { .. } => None,
+                    });
 
                 // For large scroll jumps, rendering the full overscan window can produce a
                 // one-frame layout spike (we're attaching and solving many item roots at once).
                 //
                 // Prefer rendering the true visible window for the jump frame and let overscan
                 // catch up on subsequent frames.
-                let mut overscan_for_range = if scroll_handle.deferred_scroll_to_item().is_some() {
+                let mut overscan_for_range = if scroll_to_item_command.is_some() {
                     0
                 } else {
                     crate::virtual_list::overscan_for_items_change(
@@ -4953,28 +4975,46 @@ impl<'a> ElementContext<'a> {
                         );
                     }
 
-                    if key_cache == crate::element::VirtualListKeyCacheMode::AllKeys {
-                        let has_deferred_scroll = scroll_handle.deferred_scroll_to_item().is_some();
-                        if !has_deferred_scroll
-                            && let Some((key, offset_in_viewport)) = prev_anchor
-                            && let Some(index) = state.metrics.cached_index(key)
-                        {
-                            let start = state.metrics.offset_for_index(index);
-                            let desired = Px(start.0 + offset_in_viewport.0);
-                            let prev = scroll_handle.offset();
-                            let clamped = state.metrics.clamp_offset(desired, viewport);
-                            match axis {
-                                fret_core::Axis::Vertical => {
-                                    scroll_handle
-                                        .set_offset(fret_core::Point::new(prev.x, clamped));
-                                    state.offset_y = clamped;
-                                }
-                                fret_core::Axis::Horizontal => {
-                                    scroll_handle
-                                        .set_offset(fret_core::Point::new(clamped, prev.y));
-                                    state.offset_x = clamped;
-                                }
+                    let has_deferred_scroll = scroll_to_item_command.is_some();
+                    if !has_deferred_scroll {
+                        let seed_anchor_offset =
+                            render_seed.as_ref().and_then(|(placement, seed)| {
+                                seed.anchor_offset_after_reconfigure(
+                                    id,
+                                    *placement,
+                                    len,
+                                    &options,
+                                    key_cache,
+                                    &state.metrics,
+                                )
+                            });
+                        let restored_offset = match seed_anchor_offset {
+                            Some(Some(offset)) => Some(offset),
+                            Some(None) => Some(Px(0.0)),
+                            None if key_cache
+                                == crate::element::VirtualListKeyCacheMode::AllKeys =>
+                            {
+                                prev_anchor.and_then(|(key, offset_in_viewport)| {
+                                    let index = state.metrics.cached_index(key)?;
+                                    let start = state.metrics.offset_for_index(index);
+                                    let desired = Px(start.0 + offset_in_viewport.0);
+                                    Some(state.metrics.clamp_offset(desired, viewport))
+                                })
                             }
+                            None => None,
+                        };
+                        if let Some(restored_offset) = restored_offset {
+                            let prev = scroll_handle.offset();
+                            match axis {
+                                fret_core::Axis::Vertical => scroll_handle.set_offset_internal(
+                                    fret_core::Point::new(prev.x, restored_offset),
+                                ),
+                                fret_core::Axis::Horizontal => scroll_handle.set_offset_internal(
+                                    fret_core::Point::new(restored_offset, prev.y),
+                                ),
+                            }
+                            state.set_axis_offset(axis, restored_offset);
+                            offset = restored_offset;
                         }
                     }
                 } else {
@@ -5031,21 +5071,24 @@ impl<'a> ElementContext<'a> {
                 // scroll handle offset so "window jump" frames can rebuild the correct visible
                 // items without requiring a follow-up rerender.
                 let mut preview_offset = offset;
-                if state.has_final_viewport && viewport.0 > 0.0 && len > 0 {
-                    let handle_offset = scroll_handle.offset();
-                    let handle_axis = match axis {
-                        fret_core::Axis::Vertical => handle_offset.y,
-                        fret_core::Axis::Horizontal => handle_offset.x,
+                if state.has_final_viewport
+                    && viewport.0 > 0.0
+                    && len > 0
+                    && let Some(command_offset) = offset_command
+                {
+                    let command_axis = match axis {
+                        fret_core::Axis::Vertical => command_offset.y,
+                        fret_core::Axis::Horizontal => command_offset.x,
                     };
-                    let handle_axis = state.metrics.clamp_offset(handle_axis, viewport);
-                    if (handle_axis.0 - offset.0).abs() > 0.01 {
+                    let command_axis = state.metrics.clamp_offset(command_axis, viewport);
+                    if (command_axis.0 - offset.0).abs() > 0.01 {
                         // If the handle jumps far outside the previously committed visible range,
                         // skip overscan for this render so we don't attach/solve a large window of
                         // off-screen items in a single frame.
                         if overscan_for_range > 0 {
                             let prev_visible = state.metrics.visible_range(offset, viewport, 0);
                             let next_visible =
-                                state.metrics.visible_range(handle_axis, viewport, 0);
+                                state.metrics.visible_range(command_axis, viewport, 0);
                             let large_jump = match (prev_visible, next_visible) {
                                 (Some(prev), Some(next)) => {
                                     let prev_len = prev
@@ -5058,7 +5101,7 @@ impl<'a> ElementContext<'a> {
                                     next.start_index.abs_diff(prev.start_index) > threshold
                                 }
                                 _ => {
-                                    let delta_px = (handle_axis.0 - offset.0).abs();
+                                    let delta_px = (command_axis.0 - offset.0).abs();
                                     delta_px > (viewport.0 * 3.0)
                                 }
                             };
@@ -5068,7 +5111,7 @@ impl<'a> ElementContext<'a> {
                                 range = None;
                             }
                         }
-                        preview_offset = handle_axis;
+                        preview_offset = command_axis;
                     }
                 }
 
@@ -5078,7 +5121,7 @@ impl<'a> ElementContext<'a> {
                 if state.has_final_viewport
                     && viewport.0 > 0.0
                     && len > 0
-                    && let Some((index, strategy)) = scroll_handle.deferred_scroll_to_item()
+                    && let Some((index, strategy)) = scroll_to_item_command
                 {
                     let desired = state
                         .metrics
@@ -5166,6 +5209,7 @@ impl<'a> ElementContext<'a> {
                 .into_iter()
                 .filter(|&idx| idx < len)
                 .collect::<Vec<_>>();
+            indices.extend(options.pinned_indices.iter().copied());
             indices.sort_unstable();
             indices.dedup();
 
@@ -5214,7 +5258,7 @@ impl<'a> ElementContext<'a> {
                 }),
                 children,
             );
-            (element, rendered_range, range_selection.extent_revision)
+            Ok((element, rendered_range, range_selection.extent_revision))
         })
     }
 

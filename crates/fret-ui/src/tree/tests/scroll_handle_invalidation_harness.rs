@@ -80,6 +80,12 @@ enum TreeStep {
         #[serde(default)]
         mode: ScrollOffsetMode,
     },
+    SetVirtualListPlacementOffset {
+        node: String,
+        handle: String,
+        x: f32,
+        y: f32,
+    },
     SetViewCacheFlags {
         node: String,
         enabled: bool,
@@ -151,10 +157,15 @@ impl HarnessScrollHandle {
     }
 
     fn set_offset(&self, offset: Point, mode: ScrollOffsetMode) {
-        let handle = self.base_handle();
-        match mode {
-            ScrollOffsetMode::External => handle.set_offset(offset),
-            ScrollOffsetMode::Internal => handle.set_offset_internal(offset),
+        match (self, mode) {
+            (Self::Scroll(handle), ScrollOffsetMode::External) => handle.set_offset(offset),
+            (Self::VirtualList(handle), ScrollOffsetMode::External) => handle.set_offset(offset),
+            (Self::Scroll(handle), ScrollOffsetMode::Internal) => {
+                handle.set_offset_internal(offset)
+            }
+            (Self::VirtualList(handle), ScrollOffsetMode::Internal) => {
+                handle.base_handle().set_offset_internal(offset)
+            }
         }
     }
 
@@ -367,6 +378,32 @@ fn apply_step(
         TreeStep::SetScrollOffset { handle, x, y, mode } => {
             lookup_handle(scroll_handles, handle)?.set_offset(Point::new(Px(*x), Px(*y)), *mode);
         }
+        TreeStep::SetVirtualListPlacementOffset { node, handle, x, y } => {
+            let node = lookup_existing_node(ui, ids, node)?;
+            let handle = lookup_handle(scroll_handles, handle)?.as_virtual_list(handle)?;
+            let element = crate::declarative::with_window_frame(app, window, |window_frame| {
+                let record = window_frame?.instances.get(node)?;
+                let crate::declarative::frame::ElementInstance::VirtualList(props) =
+                    &record.instance
+                else {
+                    return None;
+                };
+                (props.scroll_handle.base_handle().binding_key()
+                    == handle.base_handle().binding_key())
+                .then_some(record.element)
+            })
+            .ok_or_else(|| {
+                ScenarioObserveError::new(
+                    "virtual-list placement offset requires a matching live node and handle",
+                )
+            })?;
+            let offset = Point::new(Px(*x), Px(*y));
+            handle.base_handle().set_offset_internal(offset);
+            crate::elements::with_virtual_list_state(app, window, element, |state| {
+                state.offset_x = offset.x;
+                state.offset_y = offset.y;
+            });
+        }
         TreeStep::SetViewCacheFlags {
             node,
             enabled,
@@ -523,6 +560,7 @@ fn seed_virtual_list_state(
 
     crate::elements::with_virtual_list_state(app, window, element, |state| {
         state.viewport_h = viewport;
+        state.offset_y = initial_offset;
         state.metrics = metrics;
         state.render_window_range = render_window;
     });

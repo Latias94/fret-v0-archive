@@ -545,7 +545,25 @@ impl WindowUiPublication {
             {
                 continue;
             }
-            let Some(extent) = self
+            let Some(node) = self.candidate.frame.instances.node_for_element(element) else {
+                continue;
+            };
+            let is_current_virtual_list =
+                self.candidate
+                    .frame
+                    .instances
+                    .get(node)
+                    .is_some_and(|record| {
+                        matches!(
+                            &record.instance,
+                            crate::declarative::frame::ElementInstance::VirtualList(_)
+                                if record.element == element
+                        )
+                    });
+            if !is_current_virtual_list {
+                continue;
+            }
+            let Some((extent, placement)) = self
                 ._element_state
                 .virtual_list_state(element)
                 .filter(|state| {
@@ -557,7 +575,12 @@ impl WindowUiPublication {
                         && state.metrics.gap() == product.geometry.gap
                         && state.metrics.scroll_margin() == product.geometry.scroll_margin
                 })
-                .map(crate::virtual_list::VirtualListState::extent_snapshot)
+                .map(|state| {
+                    (
+                        state.extent_snapshot(),
+                        state.placement_seed(product.geometry.axis, product.keys.as_ref()),
+                    )
+                })
             else {
                 continue;
             };
@@ -565,8 +588,8 @@ impl WindowUiPublication {
                 .candidate
                 .frame
                 .instances
-                .node_for_element(element)
-                .and_then(|node| self.candidate.tree.virtual_list_prepaint_window(node))
+                .get(node)
+                .and_then(|_| self.candidate.tree.virtual_list_prepaint_window(node))
                 .filter(|output| {
                     let expected_effective_overscan = product
                         .geometry
@@ -588,8 +611,19 @@ impl WindowUiPublication {
                         && output.rendered_range == product.geometry.rendered_range
                 })
                 .copied();
-            let requested_range = output.and_then(|output| output.window_range);
-            seeds.insert(element, product.render_seed(requested_range, extent));
+            let requested_range = output.and_then(|output| {
+                output.window_range.map(|range| {
+                    crate::virtual_list::SealedVirtualRange::new(
+                        range,
+                        output.items_revision,
+                        output.extent_revision,
+                    )
+                })
+            });
+            seeds.insert(
+                element,
+                product.render_seed(requested_range, extent, placement),
+            );
         }
         Ok(seeds)
     }

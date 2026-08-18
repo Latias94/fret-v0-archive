@@ -1924,7 +1924,7 @@ fn view_cache_scroll_windowed_paint_revision_only_bump_after_internal_offset_upd
 }
 
 #[test]
-fn view_cache_virtual_list_revision_only_bump_after_internal_offset_update_marks_window_update() {
+fn view_cache_virtual_list_revision_only_bump_after_placement_offset_update_marks_window_update() {
     let mut app = crate::test_host::TestHost::new();
 
     let mut ui: UiTree = UiTree::new();
@@ -2032,6 +2032,9 @@ fn view_cache_virtual_list_revision_only_bump_after_internal_offset_update_marks
         fret_core::Px(0.0),
         fret_core::Px(250.0),
     ));
+    crate::elements::with_virtual_list_state(&mut app, window, vlist_element, |state| {
+        state.offset_y = fret_core::Px(250.0);
+    });
     ui.invalidate_scroll_handle_bindings_for_changed_handles(
         &mut app,
         crate::layout_pass::LayoutPassKind::Final,

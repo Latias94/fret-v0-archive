@@ -39,7 +39,7 @@ fn apply_virtual_list_scroll_delta(
     props: &crate::element::VirtualListProps,
     delta: Point,
     modifiers: Modifiers,
-) -> (bool, bool) {
+) -> (bool, bool, Option<Px>) {
     cx.phase.with_window_state(&mut *cx.app, window, |window_state| {
         window_state.with_virtual_list_state(element, |state| {
         let axis = props.axis;
@@ -55,13 +55,13 @@ fn apply_virtual_list_scroll_delta(
             fret_core::Axis::Horizontal => Px(state.viewport_w.0.max(0.0)),
         };
         if viewport.0 <= 0.0 || props.len == 0 {
-            return (false, false);
+            return (false, false, None);
         }
 
         let prev = props.scroll_handle.offset();
         let prev_offset = match axis {
-            fret_core::Axis::Vertical => prev.y,
-            fret_core::Axis::Horizontal => prev.x,
+            fret_core::Axis::Vertical => state.offset_y,
+            fret_core::Axis::Horizontal => state.offset_x,
         };
         let offset = state.metrics.clamp_offset(prev_offset, viewport);
 
@@ -121,17 +121,20 @@ fn apply_virtual_list_scroll_delta(
                 fret_core::Axis::Vertical => {
                     props
                         .scroll_handle
-                        .set_offset(fret_core::Point::new(prev.x, next));
+                        .set_offset_internal(fret_core::Point::new(prev.x, next));
+                    state.offset_y = next;
                 }
                 fret_core::Axis::Horizontal => {
                     props
                         .scroll_handle
-                        .set_offset(fret_core::Point::new(next, prev.y));
+                        .set_offset_internal(fret_core::Point::new(next, prev.y));
+                    state.offset_x = next;
                 }
             }
-            (true, needs_visible_range_rerender)
+            props.scroll_handle.note_placement_offset_changed();
+            (true, needs_visible_range_rerender, Some(next))
         } else {
-            (false, false)
+            (false, false, None)
         }
         })
     })
@@ -167,12 +170,13 @@ pub(super) fn handle_virtual_list(
 
     let mut consumed = false;
     let mut needs_visible_range_rerender = false;
+    let mut next_offset = None;
 
     match event {
         Event::Pointer(fret_core::PointerEvent::Wheel {
             delta, modifiers, ..
         }) => {
-            (consumed, needs_visible_range_rerender) =
+            (consumed, needs_visible_range_rerender, next_offset) =
                 apply_virtual_list_scroll_delta(cx, window, element, &props, *delta, *modifiers);
         }
         Event::Pointer(fret_core::PointerEvent::Down {
@@ -219,7 +223,7 @@ pub(super) fn handle_virtual_list(
                 && let Some(delta) =
                     cx.update_touch_pan(*pointer_id, *position, TOUCH_PAN_SCROLL_THRESHOLD_PX)
             {
-                (consumed, needs_visible_range_rerender) =
+                (consumed, needs_visible_range_rerender, next_offset) =
                     apply_virtual_list_scroll_delta(cx, window, element, &props, delta, *modifiers);
                 if consumed && cx.captured != Some(cx.node) {
                     cx.capture_pointer(cx.node);
@@ -252,13 +256,10 @@ pub(super) fn handle_virtual_list(
     }
 
     if consumed {
+        if let Some(next_offset) = next_offset {
+            this.set_virtual_list_scroll_offset(props.axis, next_offset);
+        }
         let inv = Invalidation::HitTestOnly;
-        super::invalidate_scroll_handle_bindings(
-            cx,
-            window,
-            props.scroll_handle.base_handle().binding_key(),
-            inv,
-        );
         // VirtualList scrolling is applied via a children-only render transform, so hit-testing
         // must be invalidated to refresh coordinate mapping under the updated offset. This does
         // not force a layout pass.

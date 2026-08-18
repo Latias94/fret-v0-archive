@@ -91,7 +91,9 @@ pub(crate) struct VirtualWindowProduct {
     pub(crate) binding: VirtualListBinding,
     pub(crate) items_revision: u64,
     pub(crate) item_count: usize,
+    pub(crate) keys: Arc<[crate::ItemKey]>,
     pub(crate) keep_alive_budget: usize,
+    pub(crate) pinned_indices: Arc<[usize]>,
     pub(crate) geometry: VirtualWindowGeometry,
     pub(crate) active: Arc<[VirtualRowMembership]>,
 }
@@ -135,6 +137,46 @@ impl VirtualExtentSnapshot {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VirtualWindowSeedError {
+    ItemsRevisionKeyMismatch,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SealedVirtualRange {
+    range: VirtualRange,
+    items_revision: u64,
+    extent_revision: u64,
+}
+
+impl SealedVirtualRange {
+    pub(crate) const fn new(
+        range: VirtualRange,
+        items_revision: u64,
+        extent_revision: u64,
+    ) -> Self {
+        Self {
+            range,
+            items_revision,
+            extent_revision,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct VirtualScrollAnchor {
+    key: crate::ItemKey,
+    local_offset: Px,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct VirtualPlacementSeed {
+    viewport: Px,
+    offset: Px,
+    anchor: Option<VirtualScrollAnchor>,
+    last_consumed_command_revision: u64,
+}
+
 /// Code-free handoff from one current publication into the next normal View render.
 ///
 /// The seed never retains row construction code or tree nodes. It is useful only while the exact
@@ -144,13 +186,32 @@ pub(crate) struct VirtualWindowRenderSeed {
     binding: VirtualListBinding,
     items_revision: u64,
     item_count: usize,
+    keys: Arc<[crate::ItemKey]>,
     keep_alive_budget: usize,
     geometry: VirtualWindowGeometry,
     extent: VirtualExtentSnapshot,
-    requested_range: Option<VirtualRange>,
+    placement: VirtualPlacementSeed,
+    requested_range: Option<SealedVirtualRange>,
 }
 
 impl VirtualWindowRenderSeed {
+    pub(crate) fn matches_extent_spec(
+        &self,
+        element: crate::GlobalElementId,
+        placement: ViewPlacementId,
+        options: &crate::element::VirtualListOptions,
+        key_cache: VirtualListKeyCacheMode,
+    ) -> bool {
+        self.binding.element == element
+            && self.binding.placement == placement
+            && self.geometry.axis == options.axis
+            && self.geometry.measure_mode == options.measure_mode
+            && self.geometry.key_cache == key_cache
+            && self.geometry.estimate_row_height == options.estimate_row_height
+            && self.geometry.gap == options.gap
+            && self.geometry.scroll_margin == options.scroll_margin
+    }
+
     pub(crate) fn matches_spec(
         &self,
         element: crate::GlobalElementId,
@@ -159,22 +220,32 @@ impl VirtualWindowRenderSeed {
         options: &crate::element::VirtualListOptions,
         key_cache: VirtualListKeyCacheMode,
     ) -> bool {
-        self.binding.element == element
-            && self.binding.placement == placement
+        self.matches_extent_spec(element, placement, options, key_cache)
             && self.items_revision == options.items_revision
             && self.item_count == item_count
             && self.keep_alive_budget == options.keep_alive
-            && self.geometry.axis == options.axis
-            && self.geometry.measure_mode == options.measure_mode
-            && self.geometry.key_cache == key_cache
             && self.geometry.requested_overscan == options.overscan
-            && self.geometry.estimate_row_height == options.estimate_row_height
-            && self.geometry.gap == options.gap
-            && self.geometry.scroll_margin == options.scroll_margin
     }
 
-    pub(crate) fn extent_snapshot(&self) -> &VirtualExtentSnapshot {
-        &self.extent
+    pub(crate) fn has_same_revision_key_mismatch(
+        &self,
+        element: crate::GlobalElementId,
+        placement: ViewPlacementId,
+        items_revision: u64,
+        keys: &[crate::ItemKey],
+    ) -> bool {
+        self.binding.element == element
+            && self.binding.placement == placement
+            && self.items_revision == items_revision
+            && self.keys.as_ref() != keys
+    }
+
+    pub(crate) fn adopt_state(&self, state: &mut VirtualListState) -> bool {
+        if !state.adopt_extent_snapshot(&self.extent) {
+            return false;
+        }
+        state.adopt_placement_seed(self.geometry.axis, self.placement);
+        true
     }
 
     pub(crate) fn compatible_range(
@@ -192,39 +263,95 @@ impl VirtualWindowRenderSeed {
             return None;
         }
 
-        self.requested_range.filter(|range| {
-            range.count == item_count
-                && range.count > 0
-                && range.start_index <= range.end_index
-                && range.end_index < range.count
-                && range.overscan <= options.overscan
-        })
+        self.requested_range
+            .filter(|sealed| {
+                sealed.items_revision == options.items_revision
+                    && sealed.extent_revision == extent_revision
+            })
+            .map(|sealed| sealed.range)
+            .filter(|range| {
+                range.count == item_count
+                    && range.count > 0
+                    && range.start_index <= range.end_index
+                    && range.end_index < range.count
+                    && range.overscan <= options.overscan
+            })
+    }
+
+    pub(crate) fn anchor_offset_after_reconfigure(
+        &self,
+        element: crate::GlobalElementId,
+        placement: ViewPlacementId,
+        item_count: usize,
+        options: &crate::element::VirtualListOptions,
+        key_cache: VirtualListKeyCacheMode,
+        current_metrics: &VirtualListMetrics,
+    ) -> Option<Option<Px>> {
+        if !self.matches_extent_spec(element, placement, options, key_cache)
+            || (self.items_revision == options.items_revision && self.item_count == item_count)
+            || item_count == 0
+            || current_metrics.count() != item_count
+        {
+            return None;
+        }
+
+        if key_cache != VirtualListKeyCacheMode::AllKeys
+            || self.extent.key_cache != VirtualListKeyCacheMode::AllKeys
+        {
+            return Some(None);
+        }
+
+        let Some(anchor) = self.placement.anchor else {
+            return Some(None);
+        };
+        let Some(index) = current_metrics.cached_index(anchor.key) else {
+            return Some(None);
+        };
+        let desired = Px(current_metrics.offset_for_index(index).0 + anchor.local_offset.0);
+        Some(Some(
+            current_metrics.clamp_offset(desired, self.placement.viewport),
+        ))
     }
 }
 
 impl VirtualWindowProduct {
     pub(crate) fn render_seed(
         &self,
-        requested_range: Option<VirtualRange>,
+        requested_range: Option<SealedVirtualRange>,
         extent: VirtualExtentSnapshot,
+        placement: VirtualPlacementSeed,
     ) -> VirtualWindowRenderSeed {
         debug_assert!(extent.retained_product_is_code_free());
         let requested_range = requested_range
-            .filter(|range| {
-                range.count == self.item_count
+            .filter(|sealed| {
+                let range = sealed.range;
+                sealed.items_revision == self.items_revision
+                    && range.count == self.item_count
                     && range.count > 0
                     && range.start_index <= range.end_index
                     && range.end_index < range.count
                     && range.overscan <= self.geometry.requested_overscan
             })
-            .or(self.geometry.rendered_range);
+            .or_else(|| {
+                (self.geometry.extent_revision == extent.extent_revision()).then(|| {
+                    self.geometry.rendered_range.map(|range| {
+                        SealedVirtualRange::new(
+                            range,
+                            self.items_revision,
+                            self.geometry.extent_revision,
+                        )
+                    })
+                })?
+            });
         VirtualWindowRenderSeed {
             binding: self.binding,
             items_revision: self.items_revision,
             item_count: self.item_count,
+            keys: Arc::clone(&self.keys),
             keep_alive_budget: self.keep_alive_budget,
             geometry: self.geometry,
             extent,
+            placement,
             requested_range,
         }
     }
@@ -273,16 +400,62 @@ impl VirtualWindowProduct {
     }
 
     pub(crate) fn has_exact_rendered_membership(&self) -> bool {
-        let Some(rendered_range) = self.geometry.rendered_range else {
-            return self.active.is_empty();
-        };
-        let Some((start, end)) = self.requested_membership_bounds(Some(rendered_range)) else {
+        if self.keys.len() != self.item_count
+            || self
+                .pinned_indices
+                .windows(2)
+                .any(|pair| pair[0] >= pair[1])
+            || self
+                .pinned_indices
+                .last()
+                .is_some_and(|index| *index >= self.item_count)
+            || self
+                .active
+                .windows(2)
+                .any(|pair| pair[0].index >= pair[1].index)
+        {
             return false;
+        }
+
+        let rendered_bounds = match self.geometry.rendered_range {
+            Some(rendered_range) => {
+                let Some(bounds) = self.requested_membership_bounds(Some(rendered_range)) else {
+                    return false;
+                };
+                Some(bounds)
+            }
+            None => None,
         };
-        end.saturating_sub(start).saturating_add(1) == self.active.len()
-            && (start..=end)
-                .zip(self.active.iter())
-                .all(|(index, membership)| index == membership.index)
+        let in_rendered_window = |index: usize| {
+            rendered_bounds.is_some_and(|(start, end)| start <= index && index <= end)
+        };
+        let expected_len = rendered_bounds.map_or(0, |(start, end)| {
+            end.saturating_sub(start).saturating_add(1)
+        }) + self
+            .pinned_indices
+            .iter()
+            .filter(|index| !in_rendered_window(**index))
+            .count();
+        if self.active.len() != expected_len {
+            return false;
+        }
+
+        self.active.iter().all(|membership| {
+            membership.index < self.item_count
+                && self.keys.get(membership.index) == Some(&membership.key)
+                && (in_rendered_window(membership.index)
+                    || self.pinned_indices.binary_search(&membership.index).is_ok())
+        }) && rendered_bounds.is_none_or(|(start, end)| {
+            (start..=end).all(|index| {
+                self.active
+                    .binary_search_by_key(&index, |membership| membership.index)
+                    .is_ok()
+            })
+        }) && self.pinned_indices.iter().all(|index| {
+            self.active
+                .binary_search_by_key(index, |membership| membership.index)
+                .is_ok()
+        })
     }
 
     pub(crate) fn retained_product_is_code_free(&self) -> bool {
@@ -290,10 +463,14 @@ impl VirtualWindowProduct {
             binding,
             items_revision: _,
             item_count: _,
+            keys,
             keep_alive_budget: _,
+            pinned_indices,
             geometry,
             active,
         } = self;
+        let _: &Arc<[crate::ItemKey]> = keys;
+        let _: &Arc<[usize]> = pinned_indices;
         binding.retained_product_is_code_free()
             && geometry.retained_product_is_code_free()
             && active

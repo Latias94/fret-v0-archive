@@ -492,8 +492,18 @@ fn prepaint_marks_scroll_to_item_window_updates_with_distinct_invalidation_detai
     // Simulate a pending scroll-to-item request. This should classify subsequent window updates
     // distinctly from scroll-offset-driven updates.
     scroll_handle.scroll_to_item(900, crate::scroll::ScrollStrategy::Nearest);
+    assert_eq!(
+        scroll_handle.deferred_scroll_to_item(),
+        Some((900, crate::scroll::ScrollStrategy::Nearest))
+    );
     // Force an escape mismatch by jumping the offset far beyond the rendered overscan.
-    scroll_handle.set_offset(fret_core::Point::new(Px(0.0), Px(620.0)));
+    scroll_handle
+        .base_handle()
+        .set_offset(fret_core::Point::new(Px(0.0), Px(620.0)));
+    assert_eq!(
+        scroll_handle.deferred_scroll_to_item(),
+        Some((900, crate::scroll::ScrollStrategy::Nearest))
+    );
 
     let record = InteractionRecord {
         node: vlist_node,

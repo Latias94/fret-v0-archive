@@ -296,6 +296,14 @@ impl NodeKernel {
         }
     }
 
+    pub(super) fn set_virtual_list_scroll_offset(&mut self, axis: fret_core::Axis, offset: Px) {
+        match self {
+            Self::Element(element) => element.set_virtual_list_scroll_offset(axis, offset),
+            #[cfg(test)]
+            Self::TestBehavior(_) => {}
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn test_behavior(behavior: impl TestNodeBehavior + 'static) -> Self {
         Self::TestBehavior(Box::new(behavior))

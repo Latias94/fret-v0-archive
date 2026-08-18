@@ -301,14 +301,25 @@ impl SemanticsHookKind {
 
 #[derive(Debug, Clone)]
 struct ScrollChildTransform {
-    handle: crate::scroll::ScrollHandle,
+    source: ScrollChildTransformSource,
     axis: crate::element::ScrollAxis,
+}
+
+#[derive(Debug, Clone)]
+enum ScrollChildTransformSource {
+    SharedHandle(crate::scroll::ScrollHandle),
+    PlacementOffset(Point),
 }
 
 impl ScrollChildTransform {
     fn retained_product_is_code_free(&self) -> bool {
-        let Self { handle, axis: _ } = self;
-        handle.retained_product_is_code_free()
+        let Self { source, axis: _ } = self;
+        match source {
+            ScrollChildTransformSource::SharedHandle(handle) => {
+                handle.retained_product_is_code_free()
+            }
+            ScrollChildTransformSource::PlacementOffset(_) => true,
+        }
     }
 }
 
@@ -615,7 +626,10 @@ impl ElementKernelState {
         _bounds: Rect,
     ) -> Option<fret_core::Transform2D> {
         let scroll = self.products.scroll_child_transform.as_ref()?;
-        let offset = scroll.handle.offset();
+        let offset = match &scroll.source {
+            ScrollChildTransformSource::SharedHandle(handle) => handle.offset(),
+            ScrollChildTransformSource::PlacementOffset(offset) => *offset,
+        };
         let offset_x = if scroll.axis.scroll_x() {
             Px(-offset.x.0)
         } else {
@@ -629,6 +643,20 @@ impl ElementKernelState {
 
         let transform = fret_core::Transform2D::translation(Point::new(offset_x, offset_y));
         (transform != fret_core::Transform2D::IDENTITY).then_some(transform)
+    }
+
+    pub(crate) fn set_virtual_list_scroll_offset(&mut self, axis: fret_core::Axis, offset: Px) {
+        let point = match axis {
+            fret_core::Axis::Vertical => Point::new(Px(0.0), offset),
+            fret_core::Axis::Horizontal => Point::new(offset, Px(0.0)),
+        };
+        self.products.scroll_child_transform = Some(ScrollChildTransform {
+            source: ScrollChildTransformSource::PlacementOffset(point),
+            axis: match axis {
+                fret_core::Axis::Vertical => crate::element::ScrollAxis::Y,
+                fret_core::Axis::Horizontal => crate::element::ScrollAxis::X,
+            },
+        });
     }
 
     pub(crate) fn clip_hit_test_corner_radii(&self, _bounds: Rect) -> Option<fret_core::Corners> {
@@ -1143,7 +1171,7 @@ mod tests {
             crate::declarative::KernelElementKind::Spacer,
         ));
         state.products.scroll_child_transform = Some(ScrollChildTransform {
-            handle: crate::scroll::ScrollHandle::default(),
+            source: ScrollChildTransformSource::SharedHandle(crate::scroll::ScrollHandle::default()),
             axis: crate::element::ScrollAxis::Y,
         });
         state.products.managed_surface_hit_test_mask = Some(
