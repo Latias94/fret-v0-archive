@@ -85,6 +85,80 @@ struct DetachedWindowUiPublication {
     scroll_bindings: Vec<ScrollHandleBinding>,
 }
 
+fn virtual_list_scroll_receiver_command_id(
+    publication: WindowPublicationId,
+    candidate: &DetachedWindowUiCandidate,
+    element: crate::GlobalElementId,
+    product: &VirtualWindowProduct,
+) -> Option<crate::scroll::VirtualListScrollCommandId> {
+    if product.binding.publication != publication
+        || product.binding.element != element
+        || !product.has_exact_rendered_membership()
+        || !candidate
+            .view_placement_elements
+            .contains(product.binding.placement, element)
+    {
+        return None;
+    }
+    let node = candidate.frame.instances.node_for_element(element)?;
+    let record = candidate.frame.instances.get(node)?;
+    match &record.instance {
+        crate::declarative::frame::ElementInstance::VirtualList(props)
+            if record.element == element =>
+        {
+            Some(props.scroll_handle.current_command_id())
+        }
+        _ => None,
+    }
+}
+
+fn finalize_virtual_list_scroll_receivers(
+    publication: WindowPublicationId,
+    candidate: &DetachedWindowUiCandidate,
+    element_state: &mut WindowElementState,
+) -> Result<(), AuthoringError> {
+    for (&element, product) in &candidate.virtual_windows {
+        let valid =
+            virtual_list_scroll_receiver_command_id(publication, candidate, element, product)
+                .is_some()
+                && element_state.virtual_list_state(element).is_some_and(
+                    crate::virtual_list::VirtualListState::can_finalize_scroll_receiver,
+                );
+        if !valid {
+            return Err(AuthoringError::VirtualListReceiverStateMismatch {
+                placement: product.binding.placement,
+            });
+        }
+    }
+
+    for (&element, product) in &candidate.virtual_windows {
+        let command_watermark =
+            virtual_list_scroll_receiver_command_id(publication, candidate, element, product)
+                .expect("a validated virtual-list receiver retains its exact command handle");
+        let state = element_state
+            .virtual_list_state_mut(element)
+            .expect("a validated virtual-list receiver retains exact kernel state");
+        let finalized = state.finalize_scroll_receiver(command_watermark);
+        debug_assert!(
+            finalized,
+            "a validated receiver must finalize without fallback"
+        );
+    }
+    Ok(())
+}
+
+impl DetachedWindowUiPublication {
+    fn finalize_virtual_list_scroll_receivers(&mut self) -> Result<(), AuthoringError> {
+        finalize_virtual_list_scroll_receivers(self.id, &self.candidate, &mut self.element_state)
+    }
+}
+
+impl WindowUiPublication {
+    fn finalize_virtual_list_scroll_receivers(&mut self) -> Result<(), AuthoringError> {
+        finalize_virtual_list_scroll_receivers(self.id, &self.candidate, &mut self._element_state)
+    }
+}
+
 struct DetachedWindowUiBuild {
     cleanup_reporter: WindowPublicationSiblingCleanupReporter,
     cleanup_guard: Option<WindowPublicationSiblingCleanupGuard>,
@@ -856,7 +930,7 @@ impl WindowUiPublication {
             if !is_current_virtual_list {
                 continue;
             }
-            let Some((extent, placement)) = self
+            let Some(state) = self
                 ._element_state
                 .virtual_list_state(element)
                 .filter(|state| {
@@ -868,14 +942,18 @@ impl WindowUiPublication {
                         && state.metrics.gap() == product.geometry.gap
                         && state.metrics.scroll_margin() == product.geometry.scroll_margin
                 })
-                .map(|state| {
-                    (
-                        state.extent_snapshot(),
-                        state.placement_seed(product.geometry.axis, product.keys.as_ref()),
-                    )
-                })
             else {
-                continue;
+                return Err(AuthoringError::VirtualListReceiverStateMismatch {
+                    placement: product.binding.placement,
+                });
+            };
+            let extent = state.extent_snapshot();
+            let Some(placement) =
+                state.placement_seed(product.geometry.axis, product.keys.as_ref())
+            else {
+                return Err(AuthoringError::VirtualListReceiverStateMismatch {
+                    placement: product.binding.placement,
+                });
             };
             let output = self
                 .candidate
@@ -2394,6 +2472,13 @@ impl InitialWindowUiProductLedger {
         self.reporters.push((publication, reporter));
     }
 
+    fn finalize_virtual_list_scroll_receivers(&mut self) -> Result<(), AuthoringError> {
+        for product in self.products.values_mut() {
+            product.finalize_virtual_list_scroll_receivers()?;
+        }
+        Ok(())
+    }
+
     fn cleanup_unpublished(
         &mut self,
         installed: Option<&mut HashMap<WindowPublicationId, WindowUiPublication>>,
@@ -2810,6 +2895,29 @@ where
             };
         }
     };
+    if let Err(error) = products.finalize_virtual_list_scroll_receivers() {
+        let roots = match batch.abort_after_unpublished_ui_cleanup(|publication, request| {
+            products.cleanup_unpublished(None, publication, request)
+        }) {
+            Ok(roots) => match restorer.restore(roots) {
+                Ok(roots) => roots,
+                Err(cleanup_error) => {
+                    return PreparedInitialWindowUiBatchOutcome::PrecommitRecoveryRequired {
+                        member: None,
+                        error: cleanup_error.into(),
+                    };
+                }
+            },
+            Err(cleanup_error) => {
+                return PreparedInitialWindowUiBatchOutcome::PrecommitRecoveryRequired {
+                    member: None,
+                    error: cleanup_error.into(),
+                };
+            }
+        };
+        products.disarm();
+        return PreparedInitialWindowUiBatchOutcome::Rejected { roots, error };
+    }
     let commit = match batch.reserve_head_commit(app, authority) {
         Ok(commit) => commit,
         Err(rejected) => {
@@ -4557,6 +4665,10 @@ where
         }?;
         let mut prepared = PreparedDetachedWindowUiBuild::from_parts(build, runtime, cleanup_guard);
         prepared.flush_owner_reaping()?;
+        prepared
+            .build_mut()
+            .product_mut()
+            .finalize_virtual_list_scroll_receivers()?;
         let cleanup_reporter = prepared.split_mut().1.cleanup_reporter();
         let product = prepared
             .build_mut()
@@ -5311,7 +5423,7 @@ mod tests {
         CanvasProps, ElementKind, InteractivityGateProps, LayoutStyle, Length, ManagedSurfaceProps,
         PressableProps, ScrollAxis, ScrollProps, SizeStyle, SpacerProps, StackProps,
         TextInputProps, TextInputRegionProps, TextProps, VirtualListKeyCacheMode,
-        VirtualListMeasureMode, VirtualListProps,
+        VirtualListMeasureMode, VirtualListOptions, VirtualListProps,
     };
     use crate::elements::{ElementRuntime, WindowElementState};
     use crate::interaction_snapshot::{
@@ -6076,6 +6188,21 @@ mod tests {
         }
     }
 
+    struct InitialVirtualListView {
+        scroll: VirtualListScrollHandle,
+    }
+
+    impl View for InitialVirtualListView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            cx.virtual_list(
+                Arc::<[crate::ItemKey]>::from_iter(0..100),
+                VirtualListOptions::fixed(Px(20.0), 0),
+                &self.scroll,
+                |_index, _key| ElementNode::new(ElementKind::Spacer(SpacerProps::default())),
+            )
+        }
+    }
+
     struct InitialPairFirstView {
         label: &'static str,
         renders: Rc<Cell<usize>>,
@@ -6502,6 +6629,91 @@ mod tests {
             assert!(ui.publications.contains_key(&publication));
         }
         assert_eq!(ui.publications.len(), 2);
+        drop(accepted);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
+        ui.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn initial_window_ui_batch_registers_virtual_list_receivers_after_build() {
+        let (mut app, mut ui, windows, bounds) = initial_batch_setup(0x3444_7103, 0x3444_7104);
+        let scroll = VirtualListScrollHandle::new();
+        scroll.scroll_to_item(50, crate::scroll::ScrollStrategy::Start);
+        let first = app
+            .new_entity(InitialVirtualListView {
+                scroll: scroll.clone(),
+            })
+            .unwrap();
+        let second = app
+            .new_entity(InitialVirtualListView {
+                scroll: scroll.clone(),
+            })
+            .unwrap();
+        let members = vec![
+            InitialWindowUiBatchMember::new(windows[0].0, bounds, "initial-list-first", first),
+            InitialWindowUiBatchMember::new(windows[1].0, bounds, "initial-list-second", second),
+        ];
+        let accepted = match ui.publish_initial_window_batch(&mut app, members) {
+            InitialWindowUiBatchOutcome::Accepted(accepted) => accepted,
+            InitialWindowUiBatchOutcome::Rejected { error, .. } => {
+                panic!("the initial VirtualList batch rejected: {error}")
+            }
+            InitialWindowUiBatchOutcome::PrecommitRecoveryRequired { error, .. } => {
+                panic!("the initial VirtualList batch required precommit recovery: {error}")
+            }
+            InitialWindowUiBatchOutcome::RecoveryRequired(_) => {
+                panic!("the initial VirtualList batch unexpectedly required recovery")
+            }
+        };
+
+        let mut services = LayoutPanicServices;
+        for (window, _) in windows {
+            ui.layout_window(&mut app, window, &mut services, bounds, 1.0)
+                .unwrap();
+            let product = ui
+                .current_product(&app, window)
+                .unwrap()
+                .expect("every initial Window owns one current UI product");
+            let virtual_window = product
+                .candidate
+                .virtual_windows
+                .values()
+                .next()
+                .expect("every initial root owns one VirtualList placement");
+            let state = product
+                ._element_state
+                .virtual_list_state(virtual_window.binding.element)
+                .expect("every initial placement retains exact VirtualList state");
+            assert_eq!(state.offset_y, Px(0.0));
+            assert_eq!(state.last_scroll_command_id, None);
+        }
+
+        scroll.scroll_to_item(40, crate::scroll::ScrollStrategy::Start);
+        let command_id = scroll.current_command_id();
+        for (window, _) in windows {
+            ui.layout_window(&mut app, window, &mut services, bounds, 1.0)
+                .unwrap();
+            let product = ui
+                .current_product(&app, window)
+                .unwrap()
+                .expect("every initial Window remains current");
+            let virtual_window = product
+                .candidate
+                .virtual_windows
+                .values()
+                .next()
+                .expect("every initial root retains one VirtualList placement");
+            let state = product
+                ._element_state
+                .virtual_list_state(virtual_window.binding.element)
+                .expect("every registered receiver retains exact VirtualList state");
+            assert_eq!(state.offset_y, Px(800.0));
+            assert_eq!(state.last_scroll_command_id, Some(command_id));
+        }
+
         drop(accepted);
         assert_eq!(
             app.restart_reason(),

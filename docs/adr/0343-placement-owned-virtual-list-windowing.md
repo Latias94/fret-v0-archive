@@ -20,7 +20,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-08-18
+Last amended: 2026-08-19
 
 Decision owner: virtual-list data inputs, row-construction authority, prepaint window products,
 placement-local invalidation, transactional membership, bounded keep-alive, and virtualizer failure
@@ -178,6 +178,21 @@ nearest-survivor/start fallback.
 
 Programmatic reveal is a typed code-free request addressed to the binding and key/index. It updates
 virtualizer state and invalidates the placement; it never invokes a row builder directly.
+
+Every explicit reveal call mints one non-reused typed command identity from a stable handle
+namespace and a monotonic per-handle sequence, independently of base scroll offset and revision
+telemetry. A bound placement begins as an unpublished receiver and cannot consume a command that
+predates its publication. After all author code for the frame has settled, the Window publication
+registers every candidate placement with the handle's current command identity as its watermark
+before the head becomes visible. Only later identities are eligible for that placement.
+
+An exact placement carries its watermark and last-consumed identity across ordinary republication,
+independently of whether extent or specification state can be adopted. A new placement registers a
+fresh watermark and never inherits an older placement's command history. One shared command may be
+consumed once by every placement that was already registered when the command was issued; repeating
+an identical request creates a distinct command rather than relying on value equality or telemetry
+revision. Replacing the handle starts a new command namespace and registers that namespace at the
+same publication boundary, so sequence reuse cannot alias the retired handle's history.
 
 ### HandlerId is never an element factory
 

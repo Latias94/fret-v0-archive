@@ -892,11 +892,14 @@ their named downstream units.
    proves bounded row construction, exact index lookup, pin membership, measurement continuity,
    zero retained-subtree scans, and no parent-pointer repair. This closes the keyed mutation portion
    of the matrix through Window-level republication, not final isolated placement rerender.
-   The eighth slice introduced a typed VirtualList command envelope, but a later contract audit
-   found that the seed can still copy the handle's current revision instead of the placement's last
-   consumed revision, `last_consumed` is not bounded to the exact mounted receiver cohort, and base
-   telemetry still participates in geometry authority. U9c must replace that inference with exact
-   command identity plus a bounded publication receiver set before command handoff is closed.
+   The eighth slice introduced a typed VirtualList command envelope. The thirteenth slice closes its
+   receiver lifetime: each explicit request mints a fresh `(handle namespace, sequence)` identity
+   independent of base telemetry; a placement registers the current identity as its publication
+   watermark only after all author code for the frame settles; and exact watermark/last-consumed
+   state survives ordinary republication independently of extent/spec compatibility. Prepublication
+   commands do not reach a new placement, a replacement handle starts a fresh namespace, a later
+   placement cannot replay an older command, and one shared command reaches every placement that
+   was already registered when it was issued.
    The ninth slice builds a code-free exact element-membership index per ordinary View placement
    during lowering and requires it at both current-product lookup and cross-publication seed
    capture. A malformed sibling-placement binding is rejected as one indexed miss while the valid

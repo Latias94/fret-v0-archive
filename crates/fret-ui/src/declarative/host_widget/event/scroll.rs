@@ -131,7 +131,6 @@ fn apply_virtual_list_scroll_delta(
                     state.offset_x = next;
                 }
             }
-            props.scroll_handle.note_placement_offset_changed();
             (true, needs_visible_range_rerender, Some(next))
         } else {
             (false, false, None)

@@ -103,6 +103,9 @@ pub enum AuthoringError {
     DuplicateVirtualListBinding { element: GlobalElementId },
     #[error("invalid virtual-list specification: {reason}")]
     InvalidVirtualListSpec { reason: &'static str },
+    #[doc(hidden)]
+    #[error("virtual-list placement {placement:?} has no exact publication receiver state")]
+    VirtualListReceiverStateMismatch { placement: ViewPlacementId },
     #[error("runtime publication {publication:?} has no matching UI product")]
     MissingWindowPublication { publication: WindowPublicationId },
     #[error("unable to reserve storage for another Window UI publication")]
@@ -943,6 +946,10 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
                 build.fail(AuthoringError::InvalidVirtualListSpec {
                     reason: "items_revision must change when the keyed item sequence changes",
                 });
+                return;
+            }
+            Err(crate::virtual_list::VirtualWindowSeedError::ReceiverStateMismatch) => {
+                build.fail(AuthoringError::VirtualListReceiverStateMismatch { placement });
                 return;
             }
         };

@@ -2726,6 +2726,13 @@ impl WindowElementState {
         self.virtual_list_state.get(element)
     }
 
+    pub(crate) fn virtual_list_state_mut(
+        &mut self,
+        element: GlobalElementId,
+    ) -> Option<&mut crate::virtual_list::VirtualListState> {
+        self.virtual_list_state.get_mut(element)
+    }
+
     pub(crate) fn with_retained_virtual_list_host_state<R>(
         &mut self,
         element: GlobalElementId,

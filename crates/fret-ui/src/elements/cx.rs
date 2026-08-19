@@ -4848,7 +4848,6 @@ impl<'a> ElementContext<'a> {
             }
 
             let scroll_handle = scroll_handle.clone();
-            scroll_handle.set_items_count(len);
 
             struct VirtualListRangeSelection {
                 range: Option<crate::virtual_list::VirtualRange>,
@@ -4859,10 +4858,24 @@ impl<'a> ElementContext<'a> {
 
             let frame_id = cx.app.frame_id();
             let range_selection = cx.with_virtual_list_state(|state| {
+                if let Some(placement) = placement {
+                    if let Some((seed_placement, seed)) = render_seed.as_ref()
+                        && *seed_placement == placement
+                        && seed.matches_binding(id, placement)
+                    {
+                        if !seed.adopt_receiver_state(state) {
+                            return Err(
+                                crate::virtual_list::VirtualWindowSeedError::ReceiverStateMismatch,
+                            );
+                        }
+                    } else {
+                        state.prepare_bound_scroll_receiver();
+                    }
+                }
                 let had_render_seed = render_seed.is_some();
                 let render_seed = render_seed.and_then(|(placement, seed)| {
                     if !seed.matches_extent_spec(id, placement, &options, key_cache)
-                        || !seed.adopt_state(state)
+                        || !seed.adopt_extent_and_placement_state(state)
                     {
                         return None;
                     }
@@ -5213,13 +5226,13 @@ impl<'a> ElementContext<'a> {
                 }
 
                 state.render_window_range = range;
-                VirtualListRangeSelection {
+                Ok(VirtualListRangeSelection {
                     range,
                     effective_overscan: overscan_for_range,
                     deferred_overscan_catchup,
                     extent_revision: state.metrics.extent_revision(),
-                }
-            });
+                })
+            })?;
 
             if range_selection.deferred_overscan_catchup {
                 cx.request_frame();

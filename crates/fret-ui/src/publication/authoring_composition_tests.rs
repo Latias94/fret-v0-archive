@@ -1239,7 +1239,7 @@ fn pending_virtual_list_scroll_command_survives_ordinary_republication() {
 
     let target = 50;
     scroll.scroll_to_item(target, crate::scroll::ScrollStrategy::Start);
-    let command_revision = scroll.revision();
+    let command_id = scroll.current_command_id();
     app.advance_frame();
     windows
         .publish_window(
@@ -1279,7 +1279,339 @@ fn pending_virtual_list_scroll_command_survives_ordinary_republication() {
         .virtual_list_state(binding.element)
         .expect("the replacement retains exact placement-local state");
     assert_eq!(state.offset_y, Px(1_000.0));
-    assert_eq!(state.last_scroll_command_revision, command_revision);
+    assert_eq!(state.last_scroll_command_id, Some(command_id));
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn pending_virtual_list_command_survives_extent_spec_drift_for_the_same_placement() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view =
+        PlacementVirtualList::new(Arc::<[crate::ItemKey]>::from_iter(0..100), row_renders);
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list: list.clone(),
+            show_second: false,
+        })
+        .unwrap();
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "pending-command-extent-spec-drift",
+            root.clone(),
+        )
+        .unwrap();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    app.take_invalidated_view_placements();
+    let initial_placement = current_product(&windows, &app, window)
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the initial publication retains one virtual Window")
+        .binding
+        .placement;
+
+    let target = 50;
+    scroll.scroll_to_item(target, crate::scroll::ScrollStrategy::Start);
+    let command_id = scroll.current_command_id();
+    list.update(&mut app, |list, _cx| {
+        list.options = VirtualListOptions::fixed(Px(24.0), 0);
+    })
+    .unwrap();
+    app.advance_frame();
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "pending-command-extent-spec-drift",
+            root.clone(),
+        )
+        .unwrap();
+
+    let binding = current_product(&windows, &app, window)
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the replacement retains the existing virtual Window placement")
+        .binding;
+    assert_eq!(binding.placement, initial_placement);
+    app.take_invalidated_view_placements();
+
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    assert!(scroll.deferred_scroll_to_item().is_none());
+    let state = current_product(&windows, &app, window)
+        ._element_state
+        .virtual_list_state(binding.element)
+        .expect("the replacement retains exact placement-local state");
+    assert_eq!(state.offset_y, Px(1_200.0));
+    assert_eq!(state.last_scroll_command_id, Some(command_id));
+    assert!(
+        app.take_invalidated_view_placements()
+            .into_iter()
+            .any(|invalidation| invalidation.placement_id() == initial_placement),
+        "the extent-drift layout must queue the same exact placement for its target Window"
+    );
+
+    app.advance_frame();
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "pending-command-extent-spec-drift",
+            root.clone(),
+        )
+        .unwrap();
+    let replacement = current_product(&windows, &app, window)
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the settled replacement retains one virtual Window");
+    let rendered = replacement
+        .geometry
+        .rendered_range
+        .expect("the settled replacement renders the commanded target Window");
+    assert_eq!(replacement.binding.placement, initial_placement);
+    assert!(rendered.start_index <= target && target <= rendered.end_index);
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn initial_virtual_list_placement_does_not_consume_a_prepublication_command() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view =
+        PlacementVirtualList::new(Arc::<[crate::ItemKey]>::from_iter(0..100), row_renders);
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list,
+            show_second: false,
+        })
+        .unwrap();
+
+    scroll.scroll_to_item(50, crate::scroll::ScrollStrategy::Start);
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "prepublication-scroll-command",
+            root.clone(),
+        )
+        .unwrap();
+
+    let binding = current_product(&windows, &app, window)
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the initial placement publishes one bounded Window")
+        .binding;
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    let state = current_product(&windows, &app, window)
+        ._element_state
+        .virtual_list_state(binding.element)
+        .expect("the initial placement retains exact local state");
+    assert_eq!(state.offset_y, Px(0.0));
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn replacement_scroll_handle_registers_a_fresh_command_namespace() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view =
+        PlacementVirtualList::new(Arc::<[crate::ItemKey]>::from_iter(0..100), row_renders);
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list: list.clone(),
+            show_second: false,
+        })
+        .unwrap();
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "replacement-scroll-handle",
+            root.clone(),
+        )
+        .unwrap();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    let placement = current_product(&windows, &app, window)
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the initial publication retains one virtual Window")
+        .binding
+        .placement;
+
+    let replacement = VirtualListScrollHandle::new();
+    replacement.scroll_to_item(50, crate::scroll::ScrollStrategy::Start);
+    list.update(&mut app, |list, _cx| {
+        list.scroll = replacement.clone();
+    })
+    .unwrap();
+    app.advance_frame();
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "replacement-scroll-handle",
+            root.clone(),
+        )
+        .unwrap();
+
+    let binding = current_product(&windows, &app, window)
+        .candidate
+        .virtual_windows
+        .values()
+        .next()
+        .expect("the replacement retains the existing virtual Window placement")
+        .binding;
+    assert_eq!(binding.placement, placement);
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    let state = current_product(&windows, &app, window)
+        ._element_state
+        .virtual_list_state(binding.element)
+        .expect("the replacement handle registers exact receiver state");
+    assert_eq!(state.offset_y, Px(0.0));
+    assert_eq!(state.last_scroll_command_id, None);
+
+    replacement.scroll_to_item(40, crate::scroll::ScrollStrategy::Start);
+    let command_id = replacement.current_command_id();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    let state = current_product(&windows, &app, window)
+        ._element_state
+        .virtual_list_state(binding.element)
+        .expect("the replacement handle keeps its committed receiver state");
+    assert_eq!(state.offset_y, Px(800.0));
+    assert_eq!(state.last_scroll_command_id, Some(command_id));
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn pending_virtual_list_command_targets_only_the_preexisting_placement() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view =
+        PlacementVirtualList::new(Arc::<[crate::ItemKey]>::from_iter(0..100), row_renders);
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list,
+            show_second: false,
+        })
+        .unwrap();
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "pending-command-existing-placement",
+            root.clone(),
+        )
+        .unwrap();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    app.take_invalidated_view_placements();
+
+    let target = 50;
+    scroll.scroll_to_item(target, crate::scroll::ScrollStrategy::Start);
+    root.update(&mut app, |root, _cx| root.show_second = true)
+        .unwrap();
+    app.advance_frame();
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "pending-command-existing-placement",
+            root.clone(),
+        )
+        .unwrap();
+
+    let product = current_product(&windows, &app, window);
+    let first_placement = coordinate_for_key(product, "first").placement;
+    let first = product
+        .candidate
+        .virtual_windows
+        .values()
+        .find(|window| window.binding.placement == first_placement)
+        .expect("the preexisting placement survives republication");
+    let second = product
+        .candidate
+        .virtual_windows
+        .values()
+        .find(|window| window.binding.placement != first_placement)
+        .expect("the new placement joins the replacement publication");
+    let first_range = first
+        .geometry
+        .rendered_range
+        .expect("the preexisting placement consumes the pending command");
+    let second_range = second
+        .geometry
+        .rendered_range
+        .expect("the new placement starts with one bounded Window");
+
+    assert!(first_range.start_index <= target && target <= first_range.end_index);
+    assert_eq!(second_range.start_index, 0);
+
+    let first_element = first.binding.element;
+    let second_element = second.binding.element;
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    let product = current_product(&windows, &app, window);
+    let first_state = product
+        ._element_state
+        .virtual_list_state(first_element)
+        .expect("the preexisting placement retains exact local state");
+    let second_state = product
+        ._element_state
+        .virtual_list_state(second_element)
+        .expect("the new placement retains exact local state");
+    assert_eq!(first_state.offset_y, Px(1_000.0));
+    assert_eq!(second_state.offset_y, Px(0.0));
 
     windows.shutdown(&mut app).unwrap();
 }
@@ -1323,7 +1655,6 @@ fn consumed_virtual_list_scroll_command_is_not_replayed_into_a_later_placement()
     assert!(scroll.deferred_scroll_to_item().is_none());
     app.take_invalidated_view_placements();
 
-    app.advance_frame();
     root.update(&mut app, |root, _cx| root.show_second = true)
         .unwrap();
     windows
@@ -2723,8 +3054,9 @@ fn measured_prepaint_seed_requires_the_exact_extent_revision() {
             .virtual_list_state(binding.element)
             .expect("the measured list retains its exact extent authority");
         let extent = state.extent_snapshot();
-        let placement =
-            state.placement_seed(virtual_window.geometry.axis, virtual_window.keys.as_ref());
+        let placement = state
+            .placement_seed(virtual_window.geometry.axis, virtual_window.keys.as_ref())
+            .expect("the committed measured list retains its receiver registration");
         (virtual_window, output, extent, placement)
     };
     assert_eq!(output.binding, Some(binding));
@@ -3458,7 +3790,7 @@ fn seeded_virtual_list_row_panic_preserves_the_previous_publication() {
                 state.key_cache,
                 state.metrics.extent_revision(),
                 state.metrics.count(),
-                state.last_scroll_command_revision,
+                state.last_scroll_command_id,
             ),
         )
     };
@@ -3523,7 +3855,7 @@ fn seeded_virtual_list_row_panic_preserves_the_previous_publication() {
             state.key_cache,
             state.metrics.extent_revision(),
             state.metrics.count(),
-            state.last_scroll_command_revision,
+            state.last_scroll_command_id,
         ),
         state_before
     );

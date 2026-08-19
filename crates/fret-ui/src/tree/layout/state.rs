@@ -598,7 +598,7 @@ impl UiTree {
 
                     let applied = phase.with_window_state(app, window, |window_state| {
                         window_state.with_virtual_list_state(vlist_element, |state| {
-                            let Some((command_revision, command)) =
+                            let Some((command_id, command)) =
                                 state.pending_scroll_command(&vlist_scroll_handle, frame_id)
                             else {
                                 return None;
@@ -639,7 +639,7 @@ impl UiTree {
                                 fret_core::Axis::Vertical => state.offset_y = desired,
                                 fret_core::Axis::Horizontal => state.offset_x = desired,
                             }
-                            state.commit_scroll_command(command_revision);
+                            state.commit_scroll_command(command_id);
 
                             Some(desired)
                         })
@@ -793,7 +793,7 @@ impl UiTree {
                     // treated as HitTestOnly (wheel/inertial/transform-only updates). This avoids
                     // a "layout-or-nothing" coupling for consumers that observe `VirtualListState`.
                     let frame_id = app.frame_id();
-                    let (updated_offset, requires_deferred_consumption, applied_revision) = phase
+                    let (updated_offset, requires_deferred_consumption, applied_command_id) = phase
                         .with_window_state(app, window, |window_state| {
                             window_state.with_virtual_list_state(record.element, |state| {
                                 state.metrics.ensure_with_mode(
@@ -823,7 +823,7 @@ impl UiTree {
                                     );
                                 }
 
-                                let (requires_deferred_consumption, applied_revision) =
+                                let (requires_deferred_consumption, applied_command_id) =
                                     match pending_command {
                                         Some((
                                             _,
@@ -832,7 +832,7 @@ impl UiTree {
                                             },
                                         )) => (true, None),
                                         Some((
-                                            revision,
+                                            id,
                                             crate::scroll::VirtualListScrollCommand::Offset(
                                                 requested_offset,
                                             ),
@@ -845,8 +845,8 @@ impl UiTree {
                                                 .metrics
                                                 .clamp_offset(requested_axis, viewport);
                                             state.set_axis_offset(props.axis, offset_axis);
-                                            state.commit_scroll_command(revision);
-                                            (false, Some(revision))
+                                            state.commit_scroll_command(id);
+                                            (false, Some(id))
                                         }
                                         None => (false, None),
                                     };
@@ -859,12 +859,12 @@ impl UiTree {
                                 (
                                     Some(state.axis_viewport_and_offset(props.axis).1),
                                     requires_deferred_consumption,
-                                    applied_revision,
+                                    applied_command_id,
                                 )
                             })
                         });
-                    if let Some(revision) = applied_revision {
-                        props.scroll_handle.acknowledge_command(revision, frame_id);
+                    if let Some(id) = applied_command_id {
+                        props.scroll_handle.acknowledge_command(id, frame_id);
                     }
                     if let Some(updated_offset) = updated_offset {
                         self.with_node_kernel_mut(node, |kernel, _tree| {

@@ -103,11 +103,13 @@ revision into the next detached draft with shared copy-on-write custody; extent 
 the stale requested range and retains the newer measured values. The seventh slice rebuilds an exact
 key-to-index map, remaps surviving requested ranges after insert/remove/reorder, preserves keyed
 measurements, includes normalized pins in active membership, and uses a fresh bounded fallback when
-no previous member survives. The eighth slice introduced a typed item/offset command envelope, but a
-later audit found that the publication seed can still mistake a newly issued command for an already
-consumed one, `last_consumed` is not bounded to the exact mounted receiver cohort, and shared base
-telemetry still participates in geometry authority. Exact command identity plus a bounded receiver
-set therefore remains an active U9c correction. The ninth slice builds a code-free exact
+no previous member survives. The eighth slice introduced a typed item/offset command envelope. The
+thirteenth slice replaces its inferred revision handoff with a non-reused `(handle namespace,
+sequence)` identity and an exact publication receiver watermark. Candidate placements register only
+after all author code for the frame settles; existing placements carry watermark/last-consumed state
+through ordinary republication independently of extent/spec adoption; a replacement handle starts a
+fresh namespace; new placements reject commands that predate their publication; and every placement
+already registered at issue time may consume the shared command once. The ninth slice builds a code-free exact
 element-membership index per ordinary View
 placement and requires it for current published VirtualList lookup plus cross-publication seed
 handoff. A malformed sibling-placement binding becomes one indexed miss while the valid sibling
@@ -126,8 +128,8 @@ resource-free Stack/Spacer subtrees. It preflights every child edge, node kernel
 element identity, prop, and overlap before the head swap, then transfers only each old kernel and
 measurement cache into the committed current topology. Descendant drift rejects the whole subtree,
 candidate panic preserves the archive, and eviction or host removal still destroys each row once.
-Typed command closure, broader/resource-bearing row families, final placement-local rerender, and
-legacy path deletion still gate U9c and M2.
+Broader/resource-bearing row families, final placement-local rerender, and legacy path deletion
+still gate U9c and M2.
 Current publication layout and paint, recursive measurement, pointer/keyboard/timer and
 accessibility dispatch, stateless action-state mutation, semantics, command snapshots, platform
 text input, ManagedSurface state, and virtual-list diagnostics now use one borrowed exact-product

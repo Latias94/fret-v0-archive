@@ -165,27 +165,21 @@ impl UiTree {
                     )
                 }) || scroll_to_item_consumed_in_frame;
                 let mut offset_axis = placement_offset;
-                let applied_scroll_command_revision =
-                    pending_scroll_command.map(|(revision, command)| {
-                        offset_axis = match command {
-                            crate::scroll::VirtualListScrollCommand::Offset(offset) => {
-                                match inputs.axis {
-                                    fret_core::Axis::Vertical => offset.y,
-                                    fret_core::Axis::Horizontal => offset.x,
-                                }
+                let applied_scroll_command_id = pending_scroll_command.map(|(id, command)| {
+                    offset_axis = match command {
+                        crate::scroll::VirtualListScrollCommand::Offset(offset) => {
+                            match inputs.axis {
+                                fret_core::Axis::Vertical => offset.y,
+                                fret_core::Axis::Horizontal => offset.x,
                             }
-                            crate::scroll::VirtualListScrollCommand::Item { index, strategy } => {
-                                state.metrics.scroll_offset_for_item(
-                                    index,
-                                    viewport,
-                                    placement_offset,
-                                    strategy,
-                                )
-                            }
-                        };
-                        state.commit_scroll_command(revision);
-                        revision
-                    });
+                        }
+                        crate::scroll::VirtualListScrollCommand::Item { index, strategy } => state
+                            .metrics
+                            .scroll_offset_for_item(index, viewport, placement_offset, strategy),
+                    };
+                    state.commit_scroll_command(id);
+                    id
+                });
                 let offset_axis = state.metrics.clamp_offset(offset_axis, viewport);
                 match inputs.axis {
                     fret_core::Axis::Vertical => {
@@ -399,7 +393,7 @@ impl UiTree {
                     extent_revision: state.metrics.extent_revision(),
                     viewport,
                     offset: offset_axis,
-                    applied_scroll_command_revision,
+                    applied_scroll_command_id,
                     deferred_scroll_to_item,
                     window_mismatch,
                     window_shift_kind,
@@ -414,8 +408,8 @@ impl UiTree {
                 .saturating_add(update.membership_index_lookups as u64);
         }
 
-        if let Some(revision) = update.applied_scroll_command_revision {
-            inputs.scroll_handle.acknowledge_command(revision, frame_id);
+        if let Some(id) = update.applied_scroll_command_id {
+            inputs.scroll_handle.acknowledge_command(id, frame_id);
         }
 
         inputs

@@ -1264,7 +1264,6 @@ impl ElementKernelState {
         props: crate::element::VirtualListProps,
     ) -> Size {
         let axis = props.axis;
-        props.scroll_handle.set_items_count(props.len);
         let frame_id = cx.app.frame_id();
         let (
             mut metrics,
@@ -1358,7 +1357,7 @@ impl ElementKernelState {
             needs_redraw = true;
         }
 
-        let pending_command_revision = pending_scroll_command.map(|(revision, _)| revision);
+        let pending_command_id = pending_scroll_command.map(|(id, _)| id);
         let handle_offset = props.scroll_handle.offset();
         let handle_offset_axis = match axis {
             fret_core::Axis::Vertical => handle_offset.y,
@@ -1393,7 +1392,7 @@ impl ElementKernelState {
         // otherwise clear the request before the real layout happens.
         let is_probe_layout = cx.pass_kind == crate::layout_pass::LayoutPassKind::Probe;
 
-        let mut applied_command_revision = None;
+        let mut applied_command_id = None;
         if !is_probe_layout
             && viewport.0 > 0.0
             && props.len > 0
@@ -1401,17 +1400,17 @@ impl ElementKernelState {
         {
             deferred_scroll_consumed = true;
             offset = metrics.scroll_offset_for_item(index, viewport, offset, strategy);
-            applied_command_revision = pending_command_revision;
+            applied_command_id = pending_command_id;
         } else if !is_probe_layout
             && viewport.0 > 0.0
             && props.len > 0
             && command_offset_axis.is_some()
         {
-            applied_command_revision = pending_command_revision;
+            applied_command_id = pending_command_id;
         }
 
-        if let Some(revision) = applied_command_revision {
-            props.scroll_handle.acknowledge_command(revision, frame_id);
+        if let Some(id) = applied_command_id {
+            props.scroll_handle.acknowledge_command(id, frame_id);
         }
 
         offset = metrics.clamp_offset(offset, viewport);
@@ -1780,8 +1779,8 @@ impl ElementKernelState {
 
                         state.window_range = window_range;
                         state.deferred_scroll_offset_hint = None;
-                        if let Some(revision) = applied_command_revision {
-                            state.commit_scroll_command(revision);
+                        if let Some(id) = applied_command_id {
+                            state.commit_scroll_command(id);
                         }
                     }
                     state.items_revision = props.items_revision;

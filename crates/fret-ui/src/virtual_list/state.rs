@@ -6,7 +6,22 @@ use super::{
     VirtualExtentSnapshot, VirtualListMetrics, VirtualPlacementSeed, VirtualRange,
     VirtualScrollAnchor,
 };
-use crate::scroll::{VirtualListScrollCommand, VirtualListScrollHandle};
+use crate::scroll::{
+    VirtualListScrollCommand, VirtualListScrollCommandId, VirtualListScrollHandle,
+};
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum VirtualListScrollReceiver {
+    /// Migration-only unbound element state keeps the legacy frame-wide command behavior.
+    #[default]
+    Unbound,
+    /// A new placement exists only in the detached candidate and receives no earlier command.
+    PendingPublication,
+    /// One committed placement receives commands newer than its publication watermark.
+    Registered {
+        command_watermark: VirtualListScrollCommandId,
+    },
+}
 
 /// Sealed cross-frame kernel state for a virtual list.
 #[derive(Debug, Default, Clone)]
@@ -23,8 +38,8 @@ pub(crate) struct VirtualListState {
     pub(crate) has_final_viewport: bool,
     pub(crate) initial_viewport_overscan_catchup: usize,
     pub(crate) deferred_scroll_offset_hint: Option<Px>,
-    pub(crate) scroll_command_initialized: bool,
-    pub(crate) last_scroll_command_revision: u64,
+    scroll_receiver: VirtualListScrollReceiver,
+    pub(crate) last_scroll_command_id: Option<VirtualListScrollCommandId>,
     pub(crate) metrics: VirtualListMetrics,
     pub(crate) items_revision: u64,
     pub(crate) key_cache: VirtualListKeyCacheMode,
@@ -73,7 +88,28 @@ impl VirtualListState {
         true
     }
 
-    pub(crate) fn adopt_placement_seed(&mut self, axis: Axis, seed: VirtualPlacementSeed) {
+    pub(crate) fn prepare_bound_scroll_receiver(&mut self) {
+        if self.scroll_receiver == VirtualListScrollReceiver::Unbound {
+            self.scroll_receiver = VirtualListScrollReceiver::PendingPublication;
+        }
+    }
+
+    pub(crate) fn adopt_scroll_receiver_seed(&mut self, seed: VirtualPlacementSeed) -> bool {
+        match self.scroll_receiver {
+            VirtualListScrollReceiver::Unbound | VirtualListScrollReceiver::PendingPublication => {
+                self.scroll_receiver = VirtualListScrollReceiver::Registered {
+                    command_watermark: seed.command_watermark,
+                };
+                self.last_scroll_command_id = seed.last_consumed_command_id;
+                true
+            }
+            VirtualListScrollReceiver::Registered { command_watermark } => {
+                command_watermark == seed.command_watermark
+            }
+        }
+    }
+
+    pub(crate) fn adopt_placement_geometry_seed(&mut self, axis: Axis, seed: VirtualPlacementSeed) {
         match axis {
             Axis::Vertical => {
                 self.viewport_h = seed.viewport;
@@ -85,15 +121,17 @@ impl VirtualListState {
             }
         }
         self.has_final_viewport = seed.viewport.0 > 0.0;
-        self.scroll_command_initialized = true;
-        self.last_scroll_command_revision = seed.last_consumed_command_revision;
     }
 
     pub(crate) fn placement_seed(
         &self,
         axis: Axis,
         keys: &[crate::ItemKey],
-    ) -> VirtualPlacementSeed {
+    ) -> Option<VirtualPlacementSeed> {
+        let VirtualListScrollReceiver::Registered { command_watermark } = self.scroll_receiver
+        else {
+            return None;
+        };
         let (viewport, offset) = match axis {
             Axis::Vertical => (self.viewport_h, self.offset_y),
             Axis::Horizontal => (self.viewport_w, self.offset_x),
@@ -110,36 +148,61 @@ impl VirtualListState {
                     local_offset: Px((offset.0 - start.0).max(0.0)),
                 })
             });
-        VirtualPlacementSeed {
+        Some(VirtualPlacementSeed {
             viewport,
             offset,
             anchor,
-            last_consumed_command_revision: self.last_scroll_command_revision,
+            command_watermark,
+            last_consumed_command_id: self.last_scroll_command_id,
+        })
+    }
+
+    pub(crate) fn finalize_scroll_receiver(
+        &mut self,
+        command_watermark: VirtualListScrollCommandId,
+    ) -> bool {
+        match self.scroll_receiver {
+            VirtualListScrollReceiver::PendingPublication => {
+                self.scroll_receiver = VirtualListScrollReceiver::Registered { command_watermark };
+                true
+            }
+            VirtualListScrollReceiver::Registered {
+                command_watermark: previous,
+            } if previous.shares_handle(command_watermark) => true,
+            VirtualListScrollReceiver::Registered { .. } => {
+                self.scroll_receiver = VirtualListScrollReceiver::Registered { command_watermark };
+                self.last_scroll_command_id = None;
+                true
+            }
+            VirtualListScrollReceiver::Unbound => false,
         }
+    }
+
+    pub(crate) fn can_finalize_scroll_receiver(&self) -> bool {
+        !matches!(self.scroll_receiver, VirtualListScrollReceiver::Unbound)
     }
 
     pub(crate) fn pending_scroll_command(
         &mut self,
         handle: &VirtualListScrollHandle,
         frame_id: fret_core::FrameId,
-    ) -> Option<(u64, VirtualListScrollCommand)> {
-        let command = handle.pending_command(frame_id);
-        if !self.scroll_command_initialized {
-            self.scroll_command_initialized = true;
-            if command.is_none() {
-                return None;
+    ) -> Option<(VirtualListScrollCommandId, VirtualListScrollCommand)> {
+        let (id, command) = match self.scroll_receiver {
+            VirtualListScrollReceiver::Unbound => handle.pending_command(frame_id)?,
+            VirtualListScrollReceiver::PendingPublication => return None,
+            VirtualListScrollReceiver::Registered { command_watermark } => {
+                let (id, command) = handle.current_command()?;
+                if !id.is_after(command_watermark) {
+                    return None;
+                }
+                (id, command)
             }
-        }
-        let (revision, command) = command?;
-        if self.last_scroll_command_revision == revision {
-            return None;
-        }
-        Some((revision, command))
+        };
+        (self.last_scroll_command_id != Some(id)).then_some((id, command))
     }
 
-    pub(crate) fn commit_scroll_command(&mut self, revision: u64) {
-        self.scroll_command_initialized = true;
-        self.last_scroll_command_revision = revision;
+    pub(crate) fn commit_scroll_command(&mut self, id: VirtualListScrollCommandId) {
+        self.last_scroll_command_id = Some(id);
     }
 
     pub(crate) fn axis_viewport_and_offset(&self, axis: Axis) -> (Px, Px) {
@@ -168,8 +231,8 @@ impl VirtualListState {
             has_final_viewport: _,
             initial_viewport_overscan_catchup: _,
             deferred_scroll_offset_hint: _,
-            scroll_command_initialized: _,
-            last_scroll_command_revision: _,
+            scroll_receiver: _,
+            last_scroll_command_id: _,
             metrics,
             items_revision: _,
             key_cache: _,

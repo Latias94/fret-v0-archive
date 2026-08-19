@@ -8,7 +8,7 @@ use fret_runtime::window_publication::{ViewPlacementId, WindowPublicationId};
 use crate::authoring::{Element, ElementLoweringCx, ElementOutput, IntoElement};
 use crate::declarative::frame::DetachedFrameSubtree;
 use crate::element::{VirtualListKeyCacheMode, VirtualListMeasureMode};
-use crate::scroll::ScrollStrategy;
+use crate::scroll::{ScrollStrategy, VirtualListScrollCommandId};
 use crate::tree::DetachedUiSubtree;
 
 mod metrics;
@@ -350,6 +350,7 @@ impl VirtualExtentSnapshot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum VirtualWindowSeedError {
     ItemsRevisionKeyMismatch,
+    ReceiverStateMismatch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -384,7 +385,8 @@ pub(crate) struct VirtualPlacementSeed {
     viewport: Px,
     offset: Px,
     anchor: Option<VirtualScrollAnchor>,
-    last_consumed_command_revision: u64,
+    command_watermark: VirtualListScrollCommandId,
+    last_consumed_command_id: Option<VirtualListScrollCommandId>,
 }
 
 /// Code-free handoff from one current publication into the next normal View render.
@@ -405,6 +407,14 @@ pub(crate) struct VirtualWindowRenderSeed {
 }
 
 impl VirtualWindowRenderSeed {
+    pub(crate) fn matches_binding(
+        &self,
+        element: crate::GlobalElementId,
+        placement: ViewPlacementId,
+    ) -> bool {
+        self.binding.element == element && self.binding.placement == placement
+    }
+
     pub(crate) fn matches_extent_spec(
         &self,
         element: crate::GlobalElementId,
@@ -412,8 +422,7 @@ impl VirtualWindowRenderSeed {
         options: &crate::element::VirtualListOptions,
         key_cache: VirtualListKeyCacheMode,
     ) -> bool {
-        self.binding.element == element
-            && self.binding.placement == placement
+        self.matches_binding(element, placement)
             && self.geometry.axis == options.axis
             && self.geometry.measure_mode == options.measure_mode
             && self.geometry.key_cache == key_cache
@@ -450,11 +459,15 @@ impl VirtualWindowRenderSeed {
             && self.keys.as_ref() != keys
     }
 
-    pub(crate) fn adopt_state(&self, state: &mut VirtualListState) -> bool {
+    pub(crate) fn adopt_receiver_state(&self, state: &mut VirtualListState) -> bool {
+        state.adopt_scroll_receiver_seed(self.placement)
+    }
+
+    pub(crate) fn adopt_extent_and_placement_state(&self, state: &mut VirtualListState) -> bool {
         if !state.adopt_extent_snapshot(&self.extent) {
             return false;
         }
-        state.adopt_placement_seed(self.geometry.axis, self.placement);
+        state.adopt_placement_geometry_seed(self.geometry.axis, self.placement);
         true
     }
 
