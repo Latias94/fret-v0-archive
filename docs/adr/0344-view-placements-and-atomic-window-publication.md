@@ -303,6 +303,11 @@ With exclusive relevant runtime/UI authority, prepare performs:
 Prepare creates no reachability. Dropping an uncommitted preparation keeps the old head and sends
 candidate cleanup through panic-isolated retirement.
 
+Candidate-created placements omitted from the prepared product remain addressable until placement
+ranks, subscription indexes, handler membership, dependency copies, and every cleanup-result
+allocation have succeeded. Only then may prepare remove those placements and hand their exact
+owners to retirement. Any earlier error leaves the complete candidate available to ordinary abort.
+
 Prepared/draft/attempt/swap types and carrier-completion hooks are sealed `#[doc(hidden)]`
 sibling-crate integration machinery. They are not taught facade/prelude APIs. Their Rust
 visibility exists only to cross the `fret-runtime`/`fret-ui` crate boundary and is not a

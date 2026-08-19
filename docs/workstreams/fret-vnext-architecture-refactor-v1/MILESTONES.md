@@ -128,6 +128,9 @@ resource-free Stack/Spacer subtrees. It preflights every child edge, node kernel
 element identity, prop, and overlap before the head swap, then transfers only each old kernel and
 measurement cache into the committed current topology. Descendant drift rejects the whole subtree,
 candidate panic preserves the archive, and eviction or host removal still destroys each row once.
+The shared publication kernel now likewise preflights every placement/subscription/handler product
+and cleanup-result allocation before removing omitted candidate placements, so a rejected prepare
+retains exact owner authority for ordinary abort.
 Broader/resource-bearing row families, final placement-local rerender, and legacy path deletion
 still gate U9c and M2.
 Current publication layout and paint, recursive measurement, pointer/keyboard/timer and

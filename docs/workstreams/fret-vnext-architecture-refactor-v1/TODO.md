@@ -923,7 +923,10 @@ their named downstream units.
    identity, prop, and overlapping claim before the head swap; postcommit transfers only each old
    kernel and measurement cache into the current topology. Descendant prop drift rejects the whole
    subtree, candidate panic preserves the old archive, and budget eviction or host removal still
-   destroys each row once. Typed command closure, broader/resource-bearing row kinds, final
+   destroys each row once. The shared Window publication kernel now also completes every fallible
+   placement/subscription/handler preflight before omitted candidate cleanup, so a late prepare
+   rejection leaves exact placement owners available to ordinary abort instead of stranding an
+   anonymous owner. Typed command closure, broader/resource-bearing row kinds, final
    placement-local rerender, and physical deletion of the migration-only retained callback and
    mini-reconcile path remain. The kernel ready-source queue already has independent zero-idle-scan
    and exactly-once transition evidence, but these substrates alone do not close the unit.

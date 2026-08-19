@@ -2330,6 +2330,76 @@ fn candidate_abort_isolates_placement_carrier_drop_panic() {
 }
 
 #[test]
+fn failed_prepare_preserves_candidate_placements_until_abort_owns_their_cleanup() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+    let retained_entity = app.new_entity(0_u64).unwrap();
+    let omitted_entity = app.new_entity(1_u64).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let publication = draft.id();
+    let retained = app
+        .create_view_placement(&draft, retained_entity.id())
+        .unwrap();
+    let omitted = app
+        .create_view_placement(&draft, omitted_entity.id())
+        .unwrap();
+    let (retained_owner, omitted_owner) = {
+        let publications = app.runtime().window_publications.borrow();
+        (
+            publications.placement_owner(retained).unwrap(),
+            publications.placement_owner(omitted).unwrap(),
+        )
+    };
+    let attempt = app.begin_view_render(&draft, retained).unwrap().seal();
+    app.runtime()
+        .window_publications
+        .borrow()
+        .fail_next_subscription_index_prepare_for_test();
+
+    let error = match app.prepare_window_publication(&authority, draft, vec![attempt]) {
+        Ok(_) => panic!("the injected subscription-index failure must reject preparation"),
+        Err(error) => error,
+    };
+
+    assert!(matches!(
+        error,
+        WindowPublicationError::SubscriptionSourceAccounting { publication: failed }
+            if failed == publication
+    ));
+    assert!(matches!(
+        app.owner_state(retained_owner),
+        Err(OwnerError::Stale { owner }) if owner == retained_owner
+    ));
+    assert!(matches!(
+        app.owner_state(omitted_owner),
+        Err(OwnerError::Stale { owner }) if owner == omitted_owner
+    ));
+    assert!(matches!(
+        app.view_placement_rank(retained),
+        Err(WindowPublicationError::StalePlacement { placement }) if placement == retained
+    ));
+    assert!(matches!(
+        app.view_placement_rank(omitted),
+        Err(WindowPublicationError::StalePlacement { placement }) if placement == omitted
+    ));
+    assert!(
+        !app.runtime()
+            .window_publications
+            .borrow()
+            .has_placements_for_entity(retained_entity.id())
+    );
+    assert!(
+        !app.runtime()
+            .window_publications
+            .borrow()
+            .has_placements_for_entity(omitted_entity.id())
+    );
+    assert_eq!(app.window_publication_head(window).unwrap(), None);
+    assert_eq!(app.restart_reason(), None);
+}
+
+#[test]
 fn retired_head_isolates_placement_carrier_drop_panic() {
     let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();

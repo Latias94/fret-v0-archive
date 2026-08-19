@@ -162,6 +162,8 @@ pub(crate) struct WindowPublicationStore {
     invalidated_set: HashSet<(ViewPlacementId, WindowPublicationId)>,
     #[cfg(test)]
     panic_next_head_query: Cell<bool>,
+    #[cfg(test)]
+    fail_next_subscription_index_prepare: Cell<bool>,
 }
 
 impl WindowPublicationStore {
@@ -182,6 +184,8 @@ impl WindowPublicationStore {
             invalidated_set: HashSet::new(),
             #[cfg(test)]
             panic_next_head_query: Cell::new(false),
+            #[cfg(test)]
+            fail_next_subscription_index_prepare: Cell::new(false),
         }
     }
 
@@ -940,7 +944,8 @@ impl WindowPublicationStore {
         if state != PublicationState::Draft {
             return Err(WindowPublicationError::DraftAlreadyConsumed { publication });
         }
-        if self.head(window) != expected_head {
+        let current_head = self.head(window);
+        if current_head != expected_head {
             return Err(WindowPublicationError::StalePublication { publication });
         }
         if self.publications.iter().any(|(slot, candidate)| {
@@ -948,7 +953,7 @@ impl WindowPublicationStore {
             candidate_id != publication
                 && candidate.window == window
                 && candidate.state == PublicationState::Prepared
-                && candidate.expected_head == self.head(window)
+                && candidate.expected_head == current_head
         }) {
             return Err(WindowPublicationError::PreparedPublicationExists { window });
         }
@@ -972,59 +977,114 @@ impl WindowPublicationStore {
         self.invalidated_set
             .try_reserve(required_resource_retry_migrations.len())
             .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
-        let retained: HashSet<_> = products.iter().map(|product| product.placement).collect();
-        let omitted_candidates: Vec<_> = created_placements
-            .into_iter()
-            .filter(|placement| !retained.contains(placement))
-            .collect();
-        let removed_placement_owners = omitted_candidates
-            .into_iter()
-            .filter_map(|placement| self.remove_placement_record(placement))
-            .collect();
-        let placement_ranks = products
-            .iter()
-            .map(|product| Ok((product.placement, self.placement(product.placement)?.rank)))
-            .collect::<Result<HashMap<_, _>, WindowPublicationError>>()?;
+        let mut retained = HashSet::new();
+        retained
+            .try_reserve(products.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        for product in &products {
+            if !retained.insert(product.placement) {
+                return Err(WindowPublicationError::DuplicatePlacement {
+                    placement: product.placement,
+                });
+            }
+        }
+        let mut omitted_candidates = Vec::new();
+        omitted_candidates
+            .try_reserve(created_placements.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        for placement in created_placements {
+            if retained.contains(&placement) {
+                continue;
+            }
+            let record = self.placement(placement)?;
+            if record.created_in != publication {
+                return Err(WindowPublicationError::PlacementPublicationMismatch {
+                    placement,
+                    publication,
+                });
+            }
+            omitted_candidates.push(placement);
+        }
+        let mut placement_ranks = HashMap::new();
+        placement_ranks
+            .try_reserve(products.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        for product in &products {
+            placement_ranks.insert(product.placement, self.placement(product.placement)?.rank);
+        }
+        #[cfg(test)]
+        if self.fail_next_subscription_index_prepare.replace(false) {
+            return Err(WindowPublicationError::SubscriptionSourceAccounting { publication });
+        }
         let subscription_index = subscription_index::prepare(
             publication,
             &placement_ranks,
             subscriptions,
             new_subscription_sources,
         )?;
-        let mut resource_dependencies = Vec::with_capacity(products.len());
-        let record = self.publication_mut(publication)?;
-        record.placements = products
-            .into_iter()
-            .map(|product| {
-                let dependencies = product.resource_dependencies;
-                resource_dependencies.push((product.placement, dependencies.clone()));
-                (
-                    product.placement,
-                    PublishedPlacementProduct {
-                        placement: product.placement,
-                        owner: product.owner,
-                        owner_revision: product.owner_revision,
-                        attempt: product.attempt,
-                        scope_stamp: product.scope_stamp,
-                        resource_dependencies: dependencies,
-                        extension_point_dependencies: product.extension_point_dependencies,
-                        entity_dependencies: product.entity_dependencies,
-                    },
-                )
-            })
-            .collect();
-        debug_assert!(handlers.iter().all(|handler| match handler.membership {
-            WindowHandlerMembership::WindowRoot => true,
-            WindowHandlerMembership::Placement(placement) => {
-                record.placements.contains_key(&placement)
+        let mut resource_dependencies = Vec::new();
+        resource_dependencies
+            .try_reserve(products.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        let mut published_placements = HashMap::new();
+        published_placements
+            .try_reserve(products.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        for product in products {
+            let mut graph_dependencies = Vec::new();
+            graph_dependencies
+                .try_reserve(product.resource_dependencies.len())
+                .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+            graph_dependencies.extend_from_slice(&product.resource_dependencies);
+            resource_dependencies.push((product.placement, graph_dependencies));
+            let previous = published_placements.insert(
+                product.placement,
+                PublishedPlacementProduct {
+                    placement: product.placement,
+                    owner: product.owner,
+                    owner_revision: product.owner_revision,
+                    attempt: product.attempt,
+                    scope_stamp: product.scope_stamp,
+                    resource_dependencies: product.resource_dependencies,
+                    extension_point_dependencies: product.extension_point_dependencies,
+                    entity_dependencies: product.entity_dependencies,
+                },
+            );
+            debug_assert!(previous.is_none());
+        }
+        for handler in &handlers {
+            if let WindowHandlerMembership::Placement(placement) = handler.membership
+                && !published_placements.contains_key(&placement)
+            {
+                return Err(WindowPublicationError::StalePlacement { placement });
             }
-        }));
+        }
+        for subscription in subscription_index.products.values() {
+            if !published_placements.contains_key(&subscription.identity.placement) {
+                return Err(WindowPublicationError::StalePlacement {
+                    placement: subscription.identity.placement,
+                });
+            }
+        }
+        let mut removed_placement_owners = Vec::new();
+        removed_placement_owners
+            .try_reserve(omitted_candidates.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+
+        // Every fallible validation and allocation completes above. From this point onward the
+        // detached candidate is committed to the prepared state without an error return path.
+        for placement in omitted_candidates {
+            removed_placement_owners.push(
+                self.remove_placement_record(placement)
+                    .expect("a prevalidated omitted placement must remain live until commit"),
+            );
+        }
+        let record = self
+            .publications
+            .get_mut(publication.slot)
+            .expect("a prevalidated publication must remain live until prepare commit");
+        record.placements = published_placements;
         record.handlers = handlers;
-        debug_assert!(subscription_index.products.values().all(|subscription| {
-            record
-                .placements
-                .contains_key(&subscription.identity.placement)
-        }));
         record.subscriptions = subscription_index.products;
         record.subscription_source_ranks = subscription_index.source_ranks;
         record.subscription_activation_sources = subscription_index.activation_sources;
@@ -1244,6 +1304,11 @@ impl WindowPublicationStore {
     #[cfg(test)]
     pub(super) fn panic_next_head_query_for_test(&self) {
         self.panic_next_head_query.set(true);
+    }
+
+    #[cfg(test)]
+    pub(super) fn fail_next_subscription_index_prepare_for_test(&self) {
+        self.fail_next_subscription_index_prepare.set(true);
     }
 
     pub(super) fn publication_window(
