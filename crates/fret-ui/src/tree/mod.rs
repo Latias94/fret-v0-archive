@@ -28,7 +28,9 @@ mod bounds_tree;
 mod commands;
 mod debug;
 mod detached;
-pub(crate) use detached::DetachedUiLeaf;
+pub(crate) use detached::{
+    DetachedUiSubtree, PreparedUiSubtreeDetachment, PreparedUiSubtreeReattachment,
+};
 mod dispatch;
 mod dispatch_snapshot;
 mod frame_arena;

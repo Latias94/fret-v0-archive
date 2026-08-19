@@ -6,10 +6,10 @@ use fret_core::Px;
 use fret_runtime::window_publication::{ViewPlacementId, WindowPublicationId};
 
 use crate::authoring::{Element, ElementLoweringCx, ElementOutput, IntoElement};
-use crate::declarative::frame::DetachedFrameLeaf;
+use crate::declarative::frame::DetachedFrameSubtree;
 use crate::element::{VirtualListKeyCacheMode, VirtualListMeasureMode};
 use crate::scroll::ScrollStrategy;
-use crate::tree::DetachedUiLeaf;
+use crate::tree::DetachedUiSubtree;
 
 mod metrics;
 mod state;
@@ -56,8 +56,8 @@ impl VirtualRowMembership {
 /// One exact inactive row whose mounted sealed state moved out of a retired publication.
 pub(crate) struct DetachedVirtualRow {
     membership: VirtualRowMembership,
-    tree: Option<DetachedUiLeaf>,
-    frame: Option<DetachedFrameLeaf>,
+    tree: Option<DetachedUiSubtree>,
+    frame: Option<DetachedFrameSubtree>,
 }
 
 #[cfg(test)]
@@ -82,12 +82,13 @@ pub(crate) fn detached_virtual_row_drop_count_for_test() -> usize {
 impl DetachedVirtualRow {
     pub(crate) fn new(
         membership: VirtualRowMembership,
-        tree: DetachedUiLeaf,
-        frame: DetachedFrameLeaf,
+        tree: DetachedUiSubtree,
+        frame: DetachedFrameSubtree,
     ) -> Self {
-        debug_assert_eq!(tree.original_node(), frame.original_node());
+        debug_assert_eq!(tree.original_root(), frame.original_root());
         debug_assert_eq!(tree.element(), Some(membership.element));
         debug_assert_eq!(frame.element(), membership.element);
+        debug_assert_eq!(tree.node_count(), frame.node_count());
         Self {
             membership,
             tree: Some(tree),
@@ -99,29 +100,33 @@ impl DetachedVirtualRow {
         self.membership
     }
 
-    pub(crate) fn tree(&self) -> &DetachedUiLeaf {
+    pub(crate) fn tree(&self) -> &DetachedUiSubtree {
         self.tree
             .as_ref()
-            .expect("a retained detached row owns one tree leaf")
+            .expect("a retained detached row owns one tree subtree")
     }
 
-    pub(crate) fn frame(&self) -> &DetachedFrameLeaf {
+    pub(crate) fn frame(&self) -> &DetachedFrameSubtree {
         self.frame
             .as_ref()
-            .expect("a retained detached row owns one frame leaf")
+            .expect("a retained detached row owns one frame subtree")
     }
 
     pub(crate) fn into_parts(
         mut self,
-    ) -> (VirtualRowMembership, DetachedUiLeaf, DetachedFrameLeaf) {
+    ) -> (
+        VirtualRowMembership,
+        DetachedUiSubtree,
+        DetachedFrameSubtree,
+    ) {
         let tree = self
             .tree
             .take()
-            .expect("a detached virtual row retains one tree leaf until transfer");
+            .expect("a detached virtual row retains one tree subtree until transfer");
         let frame = self
             .frame
             .take()
-            .expect("a detached virtual row retains one frame leaf until transfer");
+            .expect("a detached virtual row retains one frame subtree until transfer");
         (self.membership, tree, frame)
     }
 
@@ -130,19 +135,39 @@ impl DetachedVirtualRow {
             && self
                 .tree
                 .as_ref()
-                .is_some_and(DetachedUiLeaf::retained_product_is_code_free)
+                .is_some_and(DetachedUiSubtree::retained_product_is_code_free)
             && self
                 .frame
                 .as_ref()
-                .is_some_and(DetachedFrameLeaf::retained_product_is_code_free)
+                .is_some_and(DetachedFrameSubtree::retained_product_is_code_free)
+    }
+
+    #[cfg(test)]
+    fn node_count_for_test(&self) -> usize {
+        self.tree
+            .as_ref()
+            .expect("a retained detached row owns its tree subtree")
+            .node_count()
     }
 
     #[cfg(test)]
     fn measured_size_for_test(&self) -> fret_core::Size {
         self.tree
             .as_ref()
-            .expect("a retained detached row owns its tree leaf")
-            .measured_size_for_test()
+            .expect("a retained detached row owns its tree subtree")
+            .measured_size_for_element_for_test(self.membership.element)
+            .expect("a detached virtual row retains its root element")
+    }
+
+    #[cfg(test)]
+    fn measured_size_for_element_for_test(
+        &self,
+        element: crate::GlobalElementId,
+    ) -> Option<fret_core::Size> {
+        self.tree
+            .as_ref()
+            .expect("a retained detached row owns its tree subtree")
+            .measured_size_for_element_for_test(element)
     }
 }
 
@@ -192,6 +217,26 @@ impl DetachedVirtualRowArchive {
             .map(DetachedVirtualRow::measured_size_for_test)
     }
 
+    #[cfg(test)]
+    pub(crate) fn measured_size_for_element_for_exact_for_test(
+        &self,
+        membership: VirtualRowMembership,
+        element: crate::GlobalElementId,
+    ) -> Option<fret_core::Size> {
+        self.rows
+            .iter()
+            .find(|row| row.membership == membership)
+            .and_then(|row| row.measured_size_for_element_for_test(element))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn retained_node_count_for_test(&self) -> usize {
+        self.rows
+            .iter()
+            .map(DetachedVirtualRow::node_count_for_test)
+            .sum()
+    }
+
     fn retained_product_is_code_free(&self) -> bool {
         self.rows
             .iter()
@@ -233,7 +278,7 @@ impl VirtualWindowGeometry {
 /// Code-free output of one placement-owned virtual-list render window.
 ///
 /// The row builder and key lookup never enter this product. Geometry, active membership, and the
-/// bounded move-only archive of already sealed detached leaves are published with the exact
+/// bounded move-only archive of already sealed detached subtrees are published with the exact
 /// placement.
 pub(crate) struct VirtualWindowProduct {
     pub(crate) binding: VirtualListBinding,
@@ -750,7 +795,7 @@ impl VirtualWindowProduct {
 
     #[cfg(test)]
     pub(crate) fn detached_node_count_for_test(&self) -> usize {
-        self.detached.len()
+        self.detached.retained_node_count_for_test()
     }
 
     #[cfg(test)]
@@ -764,6 +809,16 @@ impl VirtualWindowProduct {
         membership: VirtualRowMembership,
     ) -> Option<fret_core::Size> {
         self.detached.measured_size_for_exact_for_test(membership)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn detached_measured_size_for_element_for_test(
+        &self,
+        membership: VirtualRowMembership,
+        element: crate::GlobalElementId,
+    ) -> Option<fret_core::Size> {
+        self.detached
+            .measured_size_for_element_for_exact_for_test(membership, element)
     }
 
     pub(crate) fn retained_product_is_code_free(&self) -> bool {

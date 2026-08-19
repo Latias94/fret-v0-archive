@@ -1844,7 +1844,7 @@ pub struct RingStyle {
     pub corner_radii: Corners,
 }
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct StackProps {
     pub layout: LayoutStyle,
 }

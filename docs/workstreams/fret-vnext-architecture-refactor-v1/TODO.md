@@ -892,13 +892,11 @@ their named downstream units.
    proves bounded row construction, exact index lookup, pin membership, measurement continuity,
    zero retained-subtree scans, and no parent-pointer repair. This closes the keyed mutation portion
    of the matrix through Window-level republication, not final isolated placement rerender.
-   The eighth slice separates typed VirtualList command identity from base-handle telemetry. The
-   render seed carries each placement's last consumed command revision, so an item/offset command
-   issued immediately before ordinary republication remains pending. Every placement mounted in
-   the command's consumption frame applies it against its own geometry; a later placement cannot
-   replay it. Wheel movement stays placement-local, base telemetry cannot mint or replace a typed
-   command, exact scrollbar routing uses the typed offset path, and reissuing an identical command
-   receives a fresh revision after placement-local movement.
+   The eighth slice introduced a typed VirtualList command envelope, but a later contract audit
+   found that the seed can still copy the handle's current revision instead of the placement's last
+   consumed revision, `last_consumed` is not bounded to the exact mounted receiver cohort, and base
+   telemetry still participates in geometry authority. U9c must replace that inference with exact
+   command identity plus a bounded publication receiver set before command handoff is closed.
    The ninth slice builds a code-free exact element-membership index per ordinary View placement
    during lowering and requires it at both current-product lookup and cross-publication seed
    capture. A malformed sibling-placement binding is rejected as one indexed miss while the valid
@@ -917,10 +915,15 @@ their named downstream units.
    head swap, a move-only transfer preserves only the archived kernel and measurement caches while
    the candidate's topology, frame props, invalidation, and element identity stay authoritative.
    Prop drift rebuilds and releases the old row once; row-code panic preserves the old archive.
-   Broader row-kind and resource-bearing/multi-node custody/reuse, final placement-local rerender,
-   and physical deletion of the migration-only retained callback and mini-reconcile path remain. The kernel
-   ready-source queue already has independent zero-idle-scan and exactly-once transition evidence,
-   but these substrates alone do not close the unit.
+   The twelfth slice generalizes the same move-only custody to complete sealed resource-free
+   Stack/Spacer subtrees. Precommit validates every child edge, node kernel, frame record, element
+   identity, prop, and overlapping claim before the head swap; postcommit transfers only each old
+   kernel and measurement cache into the current topology. Descendant prop drift rejects the whole
+   subtree, candidate panic preserves the old archive, and budget eviction or host removal still
+   destroys each row once. Typed command closure, broader/resource-bearing row kinds, final
+   placement-local rerender, and physical deletion of the migration-only retained callback and
+   mini-reconcile path remain. The kernel ready-source queue already has independent zero-idle-scan
+   and exactly-once transition evidence, but these substrates alone do not close the unit.
 5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land
    U10a, U12, U13, U11a, U15a, and U15b. U15a
    first retargets unmigrated consumers to existing legacy owner crates and removes the old

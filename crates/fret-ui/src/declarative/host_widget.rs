@@ -109,6 +109,44 @@ struct TextCache {
 }
 
 impl TextCache {
+    fn is_empty_for_virtual_row_custody(&self) -> bool {
+        let Self {
+            blob,
+            metrics,
+            ink_pad_top: _,
+            ink_pad_bottom: _,
+            prepared_scale_factor_bits,
+            measured_scale_factor_bits,
+            prepared_by_width,
+            last_text,
+            last_rich,
+            last_style,
+            last_wrap,
+            last_overflow,
+            last_align,
+            last_ink_overflow,
+            last_width,
+            last_measure_width,
+            last_font_stack_key,
+        } = self;
+
+        blob.is_none()
+            && metrics.is_none()
+            && prepared_scale_factor_bits.is_none()
+            && measured_scale_factor_bits.is_none()
+            && prepared_by_width.is_empty()
+            && last_text.is_none()
+            && last_rich.is_none()
+            && last_style.is_none()
+            && last_wrap.is_none()
+            && last_overflow.is_none()
+            && last_align.is_none()
+            && last_ink_overflow.is_none()
+            && last_width.is_none()
+            && last_measure_width.is_none()
+            && last_font_stack_key.is_none()
+    }
+
     fn retained_product_is_code_free(&self) -> bool {
         let Self {
             blob: _,
@@ -197,6 +235,11 @@ impl SvgCacheKey {
 }
 
 impl SvgCache {
+    fn is_empty_for_virtual_row_custody(&self) -> bool {
+        let Self { key, svg } = self;
+        key.is_none() && svg.is_none()
+    }
+
     fn retained_product_is_code_free(&self) -> bool {
         let Self { key, svg: _ } = self;
         key.as_ref()
@@ -212,6 +255,15 @@ struct KernelLocalState {
 }
 
 impl KernelLocalState {
+    fn is_empty_for_virtual_row_custody(&self) -> bool {
+        let Self {
+            text_input,
+            text_area,
+            resizable_panel_group,
+        } = self;
+        text_input.is_none() && text_area.is_none() && resizable_panel_group.is_none()
+    }
+
     fn retained_product_is_code_free(&self) -> bool {
         let Self {
             text_input,
@@ -244,6 +296,36 @@ struct KernelPhaseProducts {
 }
 
 impl KernelPhaseProducts {
+    fn is_resource_free_for_virtual_row_custody(&self) -> bool {
+        let Self {
+            text_cache,
+            deferred_paint_text_blobs,
+            svg_cache,
+            canvas_cache,
+            render_transform,
+            scroll_child_transform,
+            managed_surface_hit_test_mask,
+            hit_testable: _,
+            hit_test_children: _,
+            focus_traversal_children: _,
+            semantics_present: _,
+            semantics_children: _,
+            semantics_hook: _,
+            is_focusable: _,
+            can_scroll_descendant: _,
+            clips_hit_test: _,
+            clip_hit_test_corner_radii: _,
+        } = self;
+
+        text_cache.is_empty_for_virtual_row_custody()
+            && deferred_paint_text_blobs.is_empty()
+            && svg_cache.is_empty_for_virtual_row_custody()
+            && canvas_cache.has_no_hosted_resources()
+            && render_transform.is_none()
+            && scroll_child_transform.is_none()
+            && managed_surface_hit_test_mask.is_none()
+    }
+
     fn retained_product_is_code_free(&self) -> bool {
         let Self {
             text_cache,
@@ -339,6 +421,19 @@ impl ElementKernelState {
         record.retained_product_is_code_free()
             && local.retained_product_is_code_free()
             && products.retained_product_is_code_free()
+    }
+
+    pub(crate) fn can_transfer_virtual_row_custody(&self) -> bool {
+        let Self {
+            record,
+            local,
+            products,
+        } = self;
+        matches!(
+            record.kind(),
+            KernelElementKind::Stack | KernelElementKind::Spacer
+        ) && local.is_empty_for_virtual_row_custody()
+            && products.is_resource_free_for_virtual_row_custody()
     }
 
     pub(crate) fn new(record: ElementRecord) -> Self {

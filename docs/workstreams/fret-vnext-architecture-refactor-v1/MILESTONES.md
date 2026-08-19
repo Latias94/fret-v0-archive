@@ -89,7 +89,7 @@ current-head execution, ordinary publication, lifetime anchoring, required-missi
 Extension attribution fail closed; every remaining legacy retained path blocks false old-epoch
 zero; and a retained-UI Extension departure reaches runtime `RestartRequired` before `Closing`.
 U9c independently replaces the vNext retained row lifecycle and closes the 10k scan/ready-queue
-debt before M2 exits. Its first eleven production slices now own frame-local bounded row construction,
+debt before M2 exits. Its first twelve production slices now own frame-local bounded row construction,
 an exact code-free publication/placement/list product, product-owned render geometry plus shared
 active-row membership, direct current-product prepaint invalidation of only the matching placement,
 and exact ordinary-`ViewCache` membership replay through seeded live-element point lookups with zero
@@ -103,11 +103,12 @@ revision into the next detached draft with shared copy-on-write custody; extent 
 the stale requested range and retains the newer measured values. The seventh slice rebuilds an exact
 key-to-index map, remaps surviving requested ranges after insert/remove/reorder, preserves keyed
 measurements, includes normalized pins in active membership, and uses a fresh bounded fallback when
-no previous member survives. The eighth slice separates typed item/offset commands from shared
-base-handle telemetry: pending commands survive ordinary republication through each placement's
-consumed watermark, all placements mounted in the consumption frame apply the command independently,
-later placements do not replay it, and an identical command can be reissued after placement-local
-wheel movement. The ninth slice builds a code-free exact element-membership index per ordinary View
+no previous member survives. The eighth slice introduced a typed item/offset command envelope, but a
+later audit found that the publication seed can still mistake a newly issued command for an already
+consumed one, `last_consumed` is not bounded to the exact mounted receiver cohort, and shared base
+telemetry still participates in geometry authority. Exact command identity plus a bounded receiver
+set therefore remains an active U9c correction. The ninth slice builds a code-free exact
+element-membership index per ordinary View
 placement and requires it for current published VirtualList lookup plus cross-publication seed
 handoff. A malformed sibling-placement binding becomes one indexed miss while the valid sibling
 remains usable, without a retained topology scan. This is prerequisite evidence for final
@@ -120,8 +121,13 @@ loop for exact one-node Spacer rows:
 normal row code creates the current candidate, precommit proves exact membership, key/spec, and prop
 compatibility, then post-swap transfer preserves only the archived kernel and measurement caches.
 Current topology, frame props, and invalidation remain authoritative; prop drift rebuilds and row
-panic preserves the old archive. Broader row families, resource-bearing/multi-node custody, final
-placement-local rerender, and legacy path deletion still gate U9c and M2.
+panic preserves the old archive. The twelfth slice extends that move-only custody to complete sealed
+resource-free Stack/Spacer subtrees. It preflights every child edge, node kernel, frame record,
+element identity, prop, and overlap before the head swap, then transfers only each old kernel and
+measurement cache into the committed current topology. Descendant drift rejects the whole subtree,
+candidate panic preserves the archive, and eviction or host removal still destroys each row once.
+Typed command closure, broader/resource-bearing row families, final placement-local rerender, and
+legacy path deletion still gate U9c and M2.
 Current publication layout and paint, recursive measurement, pointer/keyboard/timer and
 accessibility dispatch, stateless action-state mutation, semantics, command snapshots, platform
 text input, ManagedSurface state, and virtual-list diagnostics now use one borrowed exact-product

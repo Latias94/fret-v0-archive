@@ -1,72 +1,119 @@
 use super::*;
 
-/// Move-only custody for one sealed leaf removed from a retired Window publication.
+/// Move-only custody for one sealed resource-free subtree removed from a retired publication.
 ///
-/// The first U9c transfer slice deliberately admits only leaf rows whose complete retained state
-/// lives in the production node kernel plus one exact frame record. Keeping the concrete `Node`
-/// here proves this is real mounted-state custody rather than a key-only cache entry.
-pub(crate) struct DetachedUiLeaf {
+/// The subtree keeps real mounted node kernels and their warm measurement state. Its topology is
+/// addressed only by the original child-edge order; candidate parent pointers and node slots never
+/// become transfer authority.
+pub(crate) struct DetachedUiSubtree {
+    nodes: Vec<DetachedUiSubtreeNode>,
+}
+
+struct DetachedUiSubtreeNode {
     original_node: NodeId,
     node: Node,
 }
 
-impl DetachedUiLeaf {
-    pub(crate) fn original_node(&self) -> NodeId {
-        self.original_node
+struct PreparedUiSubtreeShape {
+    nodes: Vec<NodeId>,
+    children: Vec<NodeId>,
+    child_ranges: Vec<std::ops::Range<usize>>,
+}
+
+/// Allocation-complete authority to remove one exact subtree after the head swap.
+pub(crate) struct PreparedUiSubtreeDetachment {
+    shape: PreparedUiSubtreeShape,
+    detached: Vec<DetachedUiSubtreeNode>,
+}
+
+impl PreparedUiSubtreeDetachment {
+    pub(crate) fn nodes(&self) -> &[NodeId] {
+        &self.shape.nodes
+    }
+
+    pub(crate) fn children_at(&self, index: usize) -> &[NodeId] {
+        &self.shape.children[self.shape.child_ranges[index].clone()]
+    }
+}
+
+/// Exact candidate-node mapping for one preflighted detached subtree.
+pub(crate) struct PreparedUiSubtreeReattachment {
+    shape: PreparedUiSubtreeShape,
+}
+
+impl PreparedUiSubtreeReattachment {
+    pub(crate) fn targets(&self) -> &[NodeId] {
+        &self.shape.nodes
+    }
+
+    pub(crate) fn children_at(&self, index: usize) -> &[NodeId] {
+        &self.shape.children[self.shape.child_ranges[index].clone()]
+    }
+}
+
+impl DetachedUiSubtree {
+    pub(crate) fn original_root(&self) -> NodeId {
+        self.nodes
+            .first()
+            .expect("a detached virtual row subtree retains one root")
+            .original_node
     }
 
     pub(crate) fn element(&self) -> Option<GlobalElementId> {
-        self.node.element
+        self.nodes.first().and_then(|entry| entry.node.element)
+    }
+
+    pub(crate) fn node_count(&self) -> usize {
+        self.nodes.len()
     }
 
     pub(crate) fn retained_product_is_code_free(&self) -> bool {
-        self.node.retained_product_is_code_free()
+        !self.nodes.is_empty()
+            && self.nodes.iter().all(|entry| {
+                let DetachedUiSubtreeNode {
+                    original_node: _,
+                    node,
+                } = entry;
+                node.retained_product_is_code_free()
+            })
     }
 
-    fn element_record(&self) -> Option<crate::declarative::ElementRecord> {
-        self.node
-            .kernel
-            .as_ref()
-            .and_then(NodeKernel::element_record)
-    }
-
-    fn into_node(self) -> Node {
-        self.node
+    fn node_at(&self, index: usize) -> &DetachedUiSubtreeNode {
+        &self.nodes[index]
     }
 
     #[cfg(test)]
-    pub(crate) fn measured_size_for_test(&self) -> Size {
-        self.node.measured_size
+    pub(crate) fn measured_size_for_element_for_test(
+        &self,
+        element: GlobalElementId,
+    ) -> Option<Size> {
+        self.nodes
+            .iter()
+            .find(|entry| entry.node.element == Some(element))
+            .map(|entry| entry.node.measured_size)
     }
 }
 
 impl UiTree {
-    /// Whether one exact row root can be moved into the initial detached-row implementation.
-    ///
-    /// Interactive, stateful, boundary-owning, resource-bearing, and multi-node rows remain
-    /// active-only until their exact transfer and release receipts are added. Spacer is the first
-    /// eligible production kind because its complete warm state lives in `Node` and its frame
-    /// record without requiring `UiServices` during eviction.
-    pub(crate) fn can_detach_virtual_row_leaf(&self, root: NodeId) -> bool {
-        let Some(node) = self.nodes.get(root) else {
-            return false;
-        };
-        if !node.children.is_empty()
-            || self.root_to_layer.contains_key(&root)
-            || self.focus == Some(root)
+    fn virtual_row_subtree_node_is_eligible_at(&self, id: NodeId, node: &Node) -> bool {
+        if self.root_to_layer.contains_key(&id)
+            || self.focus == Some(id)
             || self.pending_focus_target == node.element
-            || self.captured.values().any(|captured| *captured == root)
-            || !self.pointer_gestures.is_empty()
-            || self.view_boundaries.contains_live_node(root)
+            || self.captured.values().any(|captured| *captured == id)
+            || self.view_boundaries.contains_live_node(id)
             || node.view_cache.enabled
             || !node.retained_product_is_code_free()
         {
             return false;
         }
-        let Some(record) = node.kernel.as_ref().and_then(NodeKernel::element_record) else {
+        let Some(kernel) = node.kernel.as_ref() else {
             return false;
         };
-        if node.element != Some(record.element())
+        let Some(record) = kernel.element_record() else {
+            return false;
+        };
+        if !kernel.can_transfer_virtual_row_custody()
+            || node.element != Some(record.element())
             || self.activation_handlers.contains_key(&record.element())
             || self
                 .overlay_dismiss_handlers
@@ -74,98 +121,231 @@ impl UiTree {
         {
             return false;
         }
-        matches!(record.kind(), crate::declarative::KernelElementKind::Spacer)
-    }
-
-    /// Move one previously validated leaf out of the retiring tree without cleaning its kernel.
-    ///
-    /// The retiring publication is no longer observable after the head swap, so its auxiliary
-    /// indexes may die with the old tree. The moved node becomes self-contained and is owned only
-    /// by the replacement publication's detached membership bucket.
-    pub(crate) fn take_detached_virtual_row_leaf(&mut self, root: NodeId) -> DetachedUiLeaf {
-        assert!(
-            self.can_detach_virtual_row_leaf(root),
-            "a detached virtual row must still match its prepared sealed-leaf proof"
-        );
-        let mut node = self
-            .nodes
-            .remove(root)
-            .expect("a prepared detached virtual row leaf remains in the retiring tree");
-        node.parent = None;
-        DetachedUiLeaf {
-            original_node: root,
-            node,
+        match record.kind() {
+            crate::declarative::KernelElementKind::Stack => true,
+            crate::declarative::KernelElementKind::Spacer => node.children.is_empty(),
+            _ => false,
         }
     }
 
-    /// Whether one exact candidate leaf can accept the warm state of a detached sealed row.
-    ///
-    /// The current candidate has already run the row builder and therefore owns the authoritative
-    /// frame props, topology, and invalidation state. Reattachment only transfers state whose
-    /// compatibility is completely described by the sealed node record.
-    pub(crate) fn can_reattach_virtual_row_leaf(
+    fn prepare_virtual_row_subtree_shape(
         &self,
         root: NodeId,
-        detached: &DetachedUiLeaf,
-    ) -> bool {
-        let Some(current) = self.nodes.get(root) else {
-            return false;
-        };
-        self.can_detach_virtual_row_leaf(root)
-            && detached.retained_product_is_code_free()
-            && current.element == detached.element()
-            && current.kernel.as_ref().and_then(NodeKernel::element_record)
-                == detached.element_record()
+    ) -> Result<Option<PreparedUiSubtreeShape>, ()> {
+        if !self.pointer_gestures.is_empty() {
+            return Ok(None);
+        }
+
+        let mut stack = Vec::new();
+        stack.try_reserve_exact(1).map_err(|_| ())?;
+        stack.push(root);
+        let mut nodes = Vec::new();
+        let mut children = Vec::new();
+        let mut child_ranges = Vec::new();
+
+        while let Some(id) = stack.pop() {
+            if nodes.contains(&id) {
+                return Ok(None);
+            }
+            let Some(node) = self.nodes.get(id) else {
+                return Ok(None);
+            };
+            if !self.virtual_row_subtree_node_is_eligible_at(id, node) {
+                return Ok(None);
+            }
+
+            nodes.try_reserve_exact(1).map_err(|_| ())?;
+            child_ranges.try_reserve_exact(1).map_err(|_| ())?;
+            children
+                .try_reserve_exact(node.children.len())
+                .map_err(|_| ())?;
+            stack
+                .try_reserve_exact(node.children.len())
+                .map_err(|_| ())?;
+
+            nodes.push(id);
+            let child_start = children.len();
+            children.extend_from_slice(&node.children);
+            child_ranges.push(child_start..children.len());
+            stack.extend(node.children.iter().rev().copied());
+        }
+
+        if nodes.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(PreparedUiSubtreeShape {
+            nodes,
+            children,
+            child_ranges,
+        }))
     }
 
-    /// Transfer one previously validated detached leaf into the current candidate node.
-    ///
-    /// The candidate node identity, parent, frame props, and dirty state stay authoritative. Only
-    /// the sealed kernel-local and measurement state moves, so the next layout/prepaint pass still
-    /// observes the new publication while retaining compatible warm data.
-    pub(crate) fn reattach_virtual_row_leaf(&mut self, root: NodeId, detached: DetachedUiLeaf) {
-        assert!(
-            self.can_reattach_virtual_row_leaf(root, &detached),
-            "a detached virtual row must still match its prepared reattachment proof"
-        );
-        let mut detached = detached.into_node();
-        let current = self
-            .nodes
-            .get_mut(root)
-            .expect("a prepared virtual row target remains in the committed candidate");
-        let current_record = current
-            .kernel
-            .as_ref()
-            .and_then(NodeKernel::element_record)
-            .expect("a sealed virtual row target retains one element record");
-        let mut kernel = detached
-            .kernel
-            .take()
-            .expect("a detached sealed virtual row retains one production kernel");
-        assert_eq!(
-            kernel.replace_element_record(current_record),
-            Some(current_record),
-            "a prepared virtual row reattachment retains the same sealed element record"
-        );
+    /// Prepare one exact Stack/Spacer subtree for post-commit move-only custody.
+    pub(crate) fn prepare_detached_virtual_row_subtree(
+        &self,
+        root: NodeId,
+    ) -> Result<Option<PreparedUiSubtreeDetachment>, ()> {
+        let Some(shape) = self.prepare_virtual_row_subtree_shape(root)? else {
+            return Ok(None);
+        };
+        let mut detached = Vec::new();
+        detached
+            .try_reserve_exact(shape.nodes.len())
+            .map_err(|_| ())?;
+        Ok(Some(PreparedUiSubtreeDetachment { shape, detached }))
+    }
 
-        current.kernel = Some(kernel);
-        current.measured_size = detached.measured_size;
-        current.measure_cache = detached.measure_cache.take();
-        current.text_wrap_none_measure_cache = detached.text_wrap_none_measure_cache.take();
-        current.text_wrapped_measure_cache = detached.text_wrapped_measure_cache.take();
+    /// Prepare an exact current subtree mapping for one archived Stack/Spacer row.
+    pub(crate) fn prepare_virtual_row_subtree_reattachment(
+        &self,
+        root: NodeId,
+        detached: &DetachedUiSubtree,
+    ) -> Result<Option<PreparedUiSubtreeReattachment>, ()> {
+        let Some(shape) = self.prepare_virtual_row_subtree_shape(root)? else {
+            return Ok(None);
+        };
+        if shape.nodes.len() != detached.nodes.len() {
+            return Ok(None);
+        }
+        for (index, &target) in shape.nodes.iter().enumerate() {
+            let current = self
+                .nodes
+                .get(target)
+                .expect("a prepared virtual row shape retains each candidate node");
+            let previous = &detached.node_at(index).node;
+            if current.element != previous.element
+                || current.children.len() != previous.children.len()
+                || current.kernel.as_ref().and_then(NodeKernel::element_record)
+                    != previous
+                        .kernel
+                        .as_ref()
+                        .and_then(NodeKernel::element_record)
+            {
+                return Ok(None);
+            }
+        }
+        Ok(Some(PreparedUiSubtreeReattachment { shape }))
+    }
+
+    fn prepared_detachment_still_matches(&self, prepared: &PreparedUiSubtreeDetachment) -> bool {
+        prepared.nodes().iter().enumerate().all(|(index, &id)| {
+            self.nodes.get(id).is_some_and(|node| {
+                self.virtual_row_subtree_node_is_eligible_at(id, node)
+                    && node.children == prepared.children_at(index)
+            })
+        })
+    }
+
+    /// Remove one preallocated subtree from the retiring publication without service cleanup.
+    pub(crate) fn take_detached_virtual_row_subtree(
+        &mut self,
+        prepared: PreparedUiSubtreeDetachment,
+    ) -> DetachedUiSubtree {
+        assert!(
+            self.prepared_detachment_still_matches(&prepared),
+            "a detached virtual row subtree must still match its prepared proof"
+        );
+        let PreparedUiSubtreeDetachment {
+            shape,
+            mut detached,
+        } = prepared;
+        for id in shape.nodes {
+            let mut node = self
+                .nodes
+                .remove(id)
+                .expect("a prepared detached virtual row node remains in the retiring tree");
+            if detached.is_empty() {
+                node.parent = None;
+            }
+            detached.push(DetachedUiSubtreeNode {
+                original_node: id,
+                node,
+            });
+        }
+        DetachedUiSubtree { nodes: detached }
+    }
+
+    fn prepared_reattachment_still_matches(
+        &self,
+        prepared: &PreparedUiSubtreeReattachment,
+        detached: &DetachedUiSubtree,
+    ) -> bool {
+        prepared.targets().len() == detached.nodes.len()
+            && prepared
+                .targets()
+                .iter()
+                .enumerate()
+                .all(|(index, &target)| {
+                    let Some(current) = self.nodes.get(target) else {
+                        return false;
+                    };
+                    let previous = &detached.node_at(index).node;
+                    self.virtual_row_subtree_node_is_eligible_at(target, current)
+                        && current.element == previous.element
+                        && current.children.len() == previous.children.len()
+                        && current.kernel.as_ref().and_then(NodeKernel::element_record)
+                            == previous
+                                .kernel
+                                .as_ref()
+                                .and_then(NodeKernel::element_record)
+                })
+    }
+
+    /// Move only sealed kernel and measurement state into the current candidate subtree.
+    pub(crate) fn reattach_virtual_row_subtree(
+        &mut self,
+        prepared: PreparedUiSubtreeReattachment,
+        detached: DetachedUiSubtree,
+    ) {
+        assert!(
+            self.prepared_reattachment_still_matches(&prepared, &detached),
+            "a detached virtual row subtree must still match its prepared reattachment proof"
+        );
+        for (target, mut detached) in prepared.shape.nodes.into_iter().zip(detached.nodes) {
+            let current = self
+                .nodes
+                .get_mut(target)
+                .expect("a prepared virtual row target remains in the committed candidate");
+            let current_record = current
+                .kernel
+                .as_ref()
+                .and_then(NodeKernel::element_record)
+                .expect("a sealed virtual row target retains one element record");
+            let mut kernel = detached
+                .node
+                .kernel
+                .take()
+                .expect("a detached sealed virtual row retains one production kernel");
+            assert_eq!(
+                kernel.replace_element_record(current_record),
+                Some(current_record),
+                "a prepared virtual row reattachment retains the same sealed element record"
+            );
+
+            current.kernel = Some(kernel);
+            current.measured_size = detached.node.measured_size;
+            current.measure_cache = detached.node.measure_cache.take();
+            current.text_wrap_none_measure_cache =
+                detached.node.text_wrap_none_measure_cache.take();
+            current.text_wrapped_measure_cache = detached.node.text_wrapped_measure_cache.take();
+        }
     }
 
     #[cfg(test)]
-    pub(crate) fn set_virtual_row_measured_size_for_test(&mut self, root: NodeId, size: Size) {
-        assert!(self.can_detach_virtual_row_leaf(root));
+    pub(crate) fn set_virtual_row_measured_size_for_test(&mut self, node: NodeId, size: Size) {
+        let entry = self
+            .nodes
+            .get(node)
+            .expect("a test virtual row node remains live");
+        assert!(self.virtual_row_subtree_node_is_eligible_at(node, entry));
         self.nodes
-            .get_mut(root)
+            .get_mut(node)
             .expect("a test virtual row node remains live")
             .measured_size = size;
     }
 
     #[cfg(test)]
-    pub(crate) fn virtual_row_measured_size_for_test(&self, root: NodeId) -> Option<Size> {
-        self.nodes.get(root).map(|node| node.measured_size)
+    pub(crate) fn virtual_row_measured_size_for_test(&self, node: NodeId) -> Option<Size> {
+        self.nodes.get(node).map(|node| node.measured_size)
     }
 }

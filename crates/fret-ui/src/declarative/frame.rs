@@ -84,83 +84,148 @@ impl WindowFrame {
         instances
     }
 
-    pub(crate) fn can_detach_virtual_row_leaf(&self, node: NodeId) -> bool {
-        self.instances
-            .get(node)
-            .is_some_and(FrameElementRecord::retained_product_is_code_free)
-            && self
-                .children
-                .get(node)
-                .is_none_or(|children| children.is_empty())
-    }
-
-    pub(crate) fn take_detached_virtual_row_leaf(&mut self, node: NodeId) -> DetachedFrameLeaf {
-        assert!(
-            self.can_detach_virtual_row_leaf(node),
-            "a detached virtual row frame leaf must still match its prepared proof"
-        );
-        DetachedFrameLeaf {
-            original_node: node,
-            record: self
-                .instances
-                .remove(node)
-                .expect("a prepared detached virtual row retains its exact frame record"),
-            children: self.children.remove(node),
-            accessibility_hook_stamp: self.accessibility_hook_stamps.remove(node),
-        }
-    }
-
-    /// Whether the current frame leaf has exactly the props needed to reuse a detached Spacer.
-    ///
-    /// The first reattachment slice intentionally compares only the one admitted production row
-    /// kind. Broader row families need their own complete compatibility descriptors before they may
-    /// reuse retained state.
-    pub(crate) fn can_reattach_virtual_row_leaf(
+    pub(crate) fn prepare_detached_virtual_row_subtree(
         &self,
-        node: NodeId,
-        detached: &DetachedFrameLeaf,
+        tree: &crate::tree::PreparedUiSubtreeDetachment,
+    ) -> Result<Option<PreparedFrameSubtreeDetachment>, ()> {
+        let mut nodes = Vec::new();
+        nodes
+            .try_reserve_exact(tree.nodes().len())
+            .map_err(|_| ())?;
+        let mut detached = Vec::new();
+        detached
+            .try_reserve_exact(tree.nodes().len())
+            .map_err(|_| ())?;
+
+        for (index, &node) in tree.nodes().iter().enumerate() {
+            let Some(record) = self.instances.get(node) else {
+                return Ok(None);
+            };
+            let frame_children = self.children.get(node).map_or(&[][..], AsRef::as_ref);
+            if !record.supports_virtual_row_subtree_custody()
+                || !record.retained_product_is_code_free()
+                || frame_children != tree.children_at(index)
+            {
+                return Ok(None);
+            }
+            nodes.push(node);
+        }
+
+        Ok(Some(PreparedFrameSubtreeDetachment { nodes, detached }))
+    }
+
+    fn prepared_detachment_still_matches(&self, prepared: &PreparedFrameSubtreeDetachment) -> bool {
+        prepared.nodes.iter().all(|node| {
+            self.instances.get(*node).is_some_and(|record| {
+                record.supports_virtual_row_subtree_custody()
+                    && record.retained_product_is_code_free()
+            })
+        })
+    }
+
+    pub(crate) fn take_detached_virtual_row_subtree(
+        &mut self,
+        prepared: PreparedFrameSubtreeDetachment,
+    ) -> DetachedFrameSubtree {
+        assert!(
+            self.prepared_detachment_still_matches(&prepared),
+            "a detached virtual row frame subtree must still match its prepared proof"
+        );
+        let PreparedFrameSubtreeDetachment {
+            nodes,
+            mut detached,
+        } = prepared;
+        for node in nodes {
+            detached.push(DetachedFrameSubtreeNode {
+                original_node: node,
+                record: self
+                    .instances
+                    .remove(node)
+                    .expect("a prepared detached virtual row retains its exact frame record"),
+                children: self.children.remove(node),
+                accessibility_hook_stamp: self.accessibility_hook_stamps.remove(node),
+            });
+        }
+        DetachedFrameSubtree { nodes: detached }
+    }
+
+    pub(crate) fn can_reattach_virtual_row_subtree(
+        &self,
+        prepared: &crate::tree::PreparedUiSubtreeReattachment,
+        detached: &DetachedFrameSubtree,
     ) -> bool {
-        let Some(current) = self.instances.get(node) else {
-            return false;
-        };
-        self.can_detach_virtual_row_leaf(node)
-            && detached.retained_product_is_code_free()
-            && current.element == detached.record.element
-            && matches!(
-                (&current.instance, &detached.record.instance),
-                (ElementInstance::Spacer(current), ElementInstance::Spacer(previous))
-                    if current == previous
-            )
+        prepared.targets().len() == detached.nodes.len()
+            && prepared.targets().iter().enumerate().all(|(index, &node)| {
+                let Some(current) = self.instances.get(node) else {
+                    return false;
+                };
+                let previous = &detached.nodes[index];
+                let current_children = self.children.get(node).map_or(&[][..], AsRef::as_ref);
+                current.compatible_virtual_row_subtree_state(&previous.record)
+                    && current_children == prepared.children_at(index)
+                    && current_children.len()
+                        == previous.children.as_deref().map_or(0, <[NodeId]>::len)
+            })
     }
 }
 
-/// Exact frame-local half of one move-only detached row leaf.
-pub(crate) struct DetachedFrameLeaf {
+pub(crate) struct PreparedFrameSubtreeDetachment {
+    nodes: Vec<NodeId>,
+    detached: Vec<DetachedFrameSubtreeNode>,
+}
+
+/// Exact frame-local half of one move-only detached row subtree.
+pub(crate) struct DetachedFrameSubtree {
+    nodes: Vec<DetachedFrameSubtreeNode>,
+}
+
+struct DetachedFrameSubtreeNode {
     original_node: NodeId,
     record: FrameElementRecord,
     children: Option<Arc<[NodeId]>>,
     accessibility_hook_stamp: Option<AccessibilityHookStamp>,
 }
 
-impl DetachedFrameLeaf {
-    pub(crate) fn original_node(&self) -> NodeId {
-        self.original_node
+impl DetachedFrameSubtree {
+    pub(crate) fn original_root(&self) -> NodeId {
+        self.nodes
+            .first()
+            .expect("a detached virtual row frame subtree retains one root")
+            .original_node
     }
 
     pub(crate) fn element(&self) -> GlobalElementId {
-        self.record.element
+        self.nodes
+            .first()
+            .expect("a detached virtual row frame subtree retains one root")
+            .record
+            .element
+    }
+
+    pub(crate) fn node_count(&self) -> usize {
+        self.nodes.len()
     }
 
     pub(crate) fn retained_product_is_code_free(&self) -> bool {
-        self.record.retained_product_is_code_free()
-            && self
-                .children
-                .as_deref()
-                .is_none_or(|children| children.is_empty())
-            && self
-                .accessibility_hook_stamp
-                .as_ref()
-                .is_none_or(AccessibilityHookStamp::retained_product_is_code_free)
+        !self.nodes.is_empty()
+            && self.nodes.iter().all(|node| {
+                let DetachedFrameSubtreeNode {
+                    original_node: _,
+                    record,
+                    children,
+                    accessibility_hook_stamp,
+                } = node;
+                record.retained_product_is_code_free()
+                    && children.as_deref().is_none_or(|children| {
+                        children.iter().all(|child| {
+                            let _: &NodeId = child;
+                            true
+                        })
+                    })
+                    && accessibility_hook_stamp
+                        .as_ref()
+                        .is_none_or(AccessibilityHookStamp::retained_product_is_code_free)
+            })
     }
 }
 
@@ -525,6 +590,34 @@ impl FrameElementRecord {
             layout_direction,
         );
         instance.retained_product_is_code_free()
+    }
+
+    fn supports_virtual_row_subtree_custody(&self) -> bool {
+        self.semantics_decoration.is_none()
+            && matches!(
+                self.instance,
+                ElementInstance::Stack(_) | ElementInstance::Spacer(_)
+            )
+    }
+
+    fn compatible_virtual_row_subtree_state(&self, previous: &Self) -> bool {
+        let metadata_compatible = self.element == previous.element
+            && self.inherited_foreground == previous.inherited_foreground
+            && self.inherited_text_style == previous.inherited_text_style
+            && self.semantics_decoration.is_none()
+            && previous.semantics_decoration.is_none()
+            && self.key_context == previous.key_context
+            && self.layout_direction == previous.layout_direction;
+        let instance_compatible = match (&self.instance, &previous.instance) {
+            (ElementInstance::Stack(current), ElementInstance::Stack(previous)) => {
+                current == previous
+            }
+            (ElementInstance::Spacer(current), ElementInstance::Spacer(previous)) => {
+                current == previous
+            }
+            _ => false,
+        };
+        metadata_compatible && instance_compatible
     }
 }
 

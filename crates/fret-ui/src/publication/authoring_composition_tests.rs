@@ -14,9 +14,9 @@ use fret_runtime::{Application, Entity, RuntimeRestartReason};
 use super::{WindowUiPublication, WindowUiRuntime};
 use crate::action::ActivateReason;
 use crate::authoring::{
-    ActivateOutcome, AuthoringError, EitherElement, Fragment, ParentElement, pressable,
+    ActivateOutcome, AuthoringError, EitherElement, ElementNode, Fragment, ParentElement, pressable,
 };
-use crate::element::{PressableProps, SpacerProps, TextProps, VirtualListOptions};
+use crate::element::{PressableProps, SpacerProps, StackProps, TextProps, VirtualListOptions};
 use crate::element_key::IntoElementKey;
 use crate::{
     ComponentCx, ElementKey, GlobalElementId, IntoElement, RenderOnce, View, ViewCx,
@@ -575,12 +575,21 @@ struct PlacementVirtualList {
     row_renders: Rc<Cell<usize>>,
     panic_on_row: bool,
     spacer_rows: bool,
+    stack_spacer_rows: bool,
     spacer_min: Px,
+    stack_gap: Px,
 }
 
 enum PlacementVirtualRow {
     Spacer(SpacerProps),
+    StackSpacers(Box<PlacementVirtualStackSpacers>),
     Text(Box<TextProps>),
+}
+
+struct PlacementVirtualStackSpacers {
+    stack: StackProps,
+    first: SpacerProps,
+    second: SpacerProps,
 }
 
 impl IntoElement for PlacementVirtualRow {
@@ -599,6 +608,18 @@ impl crate::authoring::Element for PlacementVirtualRow {
     ) {
         let kind = match self {
             Self::Spacer(props) => crate::element::ElementKind::Spacer(props),
+            Self::StackSpacers(props) => {
+                let PlacementVirtualStackSpacers {
+                    stack,
+                    first,
+                    second,
+                } = *props;
+                let stack = ElementNode::new(crate::element::ElementKind::Stack(stack))
+                    .child(PlacementVirtualRow::Spacer(first))
+                    .child(PlacementVirtualRow::Spacer(second));
+                crate::authoring::Element::lower(stack, cx, output);
+                return;
+            }
             Self::Text(props) => crate::element::ElementKind::Text(*props),
         };
         output.emit(cx.element(kind, Vec::new()));
@@ -614,12 +635,19 @@ impl PlacementVirtualList {
             row_renders,
             panic_on_row: false,
             spacer_rows: false,
+            stack_spacer_rows: false,
             spacer_min: Px(0.0),
+            stack_gap: Px(0.0),
         }
     }
 
     fn with_spacer_rows(mut self) -> Self {
         self.spacer_rows = true;
+        self
+    }
+
+    fn with_stack_spacer_rows(mut self) -> Self {
+        self.stack_spacer_rows = true;
         self
     }
 }
@@ -629,7 +657,9 @@ impl View for PlacementVirtualList {
         let row_renders = Rc::clone(&self.row_renders);
         let panic_on_row = self.panic_on_row;
         let spacer_rows = self.spacer_rows;
+        let stack_spacer_rows = self.stack_spacer_rows;
         let spacer_min = self.spacer_min;
+        let stack_gap = self.stack_gap;
         cx.virtual_list(
             Arc::clone(&self.keys),
             self.options.clone(),
@@ -640,7 +670,21 @@ impl View for PlacementVirtualList {
                     !panic_on_row,
                     "intentional placement virtual-list row panic"
                 );
-                if spacer_rows {
+                if stack_spacer_rows {
+                    let mut stack = StackProps::default();
+                    stack.layout.margin.right = stack_gap.into();
+                    PlacementVirtualRow::StackSpacers(Box::new(PlacementVirtualStackSpacers {
+                        stack,
+                        first: SpacerProps {
+                            min: spacer_min,
+                            ..SpacerProps::default()
+                        },
+                        second: SpacerProps {
+                            min: Px(2.0),
+                            ..SpacerProps::default()
+                        },
+                    }))
+                } else if spacer_rows {
                     PlacementVirtualRow::Spacer(SpacerProps {
                         min: spacer_min,
                         ..SpacerProps::default()
@@ -1825,7 +1869,7 @@ fn committed_virtual_window_moves_retired_leaf_rows_into_bounded_detached_custod
     assert_eq!(
         virtual_window.detached_node_count_for_test(),
         virtual_window.detached_membership_for_test().len(),
-        "the initial implementation admits only one real sealed leaf node per retained row"
+        "this Spacer fixture retains one real sealed leaf node per row"
     );
     assert!(virtual_window.detached_rows_are_code_free_for_test());
 
@@ -1869,6 +1913,56 @@ fn committed_virtual_window_moves_retired_leaf_rows_into_bounded_detached_custod
     );
 }
 
+#[test]
+fn resource_bearing_virtual_rows_do_not_enter_service_free_detached_custody() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from_iter(0..10_000),
+        Rc::clone(&row_renders),
+    );
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0).keep_alive(1);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list,
+            show_second: false,
+        })
+        .unwrap();
+
+    let (_, binding, _) = publish_and_request_deep_virtual_window(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        "virtual-resource-bearing-active-only",
+        &root,
+        &scroll,
+        Px(10_000.0),
+    );
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "virtual-resource-bearing-active-only",
+            root.clone(),
+        )
+        .unwrap();
+
+    let virtual_window = current_product(&windows, &app, window)
+        .candidate
+        .virtual_windows
+        .get(&binding.element)
+        .expect("the replacement retains the exact virtual Window");
+    assert!(virtual_window.detached_membership_for_test().is_empty());
+    assert_eq!(virtual_window.detached_node_count_for_test(), 0);
+    assert!(row_renders.get() > 0);
+
+    windows.shutdown(&mut app).unwrap();
+}
+
 struct DetachedSpacerRowFixture {
     list: Entity<PlacementVirtualList>,
     root: Entity<TwoPlacementVirtualList>,
@@ -1876,6 +1970,22 @@ struct DetachedSpacerRowFixture {
     binding: crate::virtual_list::VirtualListBinding,
     membership: crate::virtual_list::VirtualRowMembership,
     marker: Size,
+    current: WindowPublicationId,
+    row_renders: Rc<Cell<usize>>,
+    detached_drops_before: usize,
+}
+
+struct DetachedStackRowFixture {
+    list: Entity<PlacementVirtualList>,
+    root: Entity<TwoPlacementVirtualList>,
+    scroll: VirtualListScrollHandle,
+    binding: crate::virtual_list::VirtualListBinding,
+    membership: crate::virtual_list::VirtualRowMembership,
+    root_marker: Size,
+    first_child: GlobalElementId,
+    first_child_marker: Size,
+    second_child: GlobalElementId,
+    second_child_marker: Size,
     current: WindowPublicationId,
     row_renders: Rc<Cell<usize>>,
     detached_drops_before: usize,
@@ -1969,6 +2079,153 @@ fn publish_detached_spacer_row_fixture(
         binding,
         membership,
         marker,
+        current,
+        row_renders,
+        detached_drops_before,
+    }
+}
+
+fn publish_detached_stack_row_fixture(
+    app: &mut Application,
+    window: AppWindowId,
+    windows: &mut WindowUiRuntime,
+    bounds: Rect,
+    root_name: &str,
+) -> DetachedStackRowFixture {
+    let detached_drops_before = crate::virtual_list::detached_virtual_row_drop_count_for_test();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from_iter(0..10_000),
+        Rc::clone(&row_renders),
+    )
+    .with_stack_spacer_rows();
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0).keep_alive(1);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list: list.clone(),
+            show_second: false,
+        })
+        .unwrap();
+
+    let (_, binding, _) = publish_and_request_deep_virtual_window(
+        app,
+        window,
+        windows,
+        bounds,
+        root_name,
+        &root,
+        &scroll,
+        Px(10_000.0),
+    );
+    let (membership, node, first_child, second_child) = {
+        let product = current_product(windows, app, window);
+        let virtual_window = product
+            .candidate
+            .virtual_windows
+            .get(&binding.element)
+            .expect("the initial publication owns one exact virtual Window");
+        let membership = *virtual_window
+            .active
+            .first()
+            .expect("the initial one-row Window owns one active membership");
+        let node = product
+            .candidate
+            .frame
+            .instances
+            .node_for_element(membership.element)
+            .expect("the initial active row remains indexed");
+        let children = product
+            .candidate
+            .frame
+            .children
+            .get(node)
+            .expect("the Stack row retains its exact child edge order");
+        let [first_child, second_child] = children.as_ref() else {
+            panic!("the sealed Stack row must own exactly two Spacer children");
+        };
+        let first_child = product
+            .candidate
+            .frame
+            .instances
+            .get(*first_child)
+            .expect("the first Spacer child retains a frame record")
+            .element;
+        let second_child = product
+            .candidate
+            .frame
+            .instances
+            .get(*second_child)
+            .expect("the second Spacer child retains a frame record")
+            .element;
+        (membership, node, first_child, second_child)
+    };
+    let root_marker = Size::new(Px(321.0), Px(654.0));
+    let first_child_marker = Size::new(Px(111.0), Px(222.0));
+    let second_child_marker = Size::new(Px(333.0), Px(444.0));
+    let (first_child_node, second_child_node) = {
+        let product = windows.current_product(app, window).unwrap().unwrap();
+        (
+            product
+                .candidate
+                .frame
+                .instances
+                .node_for_element(first_child)
+                .expect("the first child remains indexed"),
+            product
+                .candidate
+                .frame
+                .instances
+                .node_for_element(second_child)
+                .expect("the second child remains indexed"),
+        )
+    };
+    {
+        let tree = &mut windows
+            .current_product_mut(app, window)
+            .unwrap()
+            .unwrap()
+            .candidate
+            .tree;
+        tree.set_virtual_row_measured_size_for_test(node, root_marker);
+        tree.set_virtual_row_measured_size_for_test(first_child_node, first_child_marker);
+        tree.set_virtual_row_measured_size_for_test(second_child_node, second_child_marker);
+    }
+
+    let current = windows
+        .publish_window(app, window, bounds, root_name, root.clone())
+        .unwrap();
+    let virtual_window = current_product(windows, app, window)
+        .candidate
+        .virtual_windows
+        .get(&binding.element)
+        .expect("the shifted publication owns the exact virtual Window");
+    assert_eq!(virtual_window.detached_node_count_for_test(), 3);
+    assert_eq!(
+        virtual_window.detached_measured_size_for_test(membership),
+        Some(root_marker)
+    );
+    assert_eq!(
+        virtual_window.detached_measured_size_for_element_for_test(membership, first_child),
+        Some(first_child_marker)
+    );
+    assert_eq!(
+        virtual_window.detached_measured_size_for_element_for_test(membership, second_child),
+        Some(second_child_marker)
+    );
+
+    DetachedStackRowFixture {
+        list,
+        root,
+        scroll,
+        binding,
+        membership,
+        root_marker,
+        first_child,
+        first_child_marker,
+        second_child,
+        second_child_marker,
         current,
         row_renders,
         detached_drops_before,
@@ -2084,6 +2341,192 @@ fn exact_detached_virtual_row_reattaches_sealed_warm_state() {
 }
 
 #[test]
+fn exact_detached_virtual_row_subtree_reattaches_every_sealed_node() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let fixture = publish_detached_stack_row_fixture(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        "virtual-detached-subtree-reattach",
+    );
+    request_virtual_window_start(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        fixture.binding,
+        &fixture.scroll,
+    );
+    let renders_before = fixture.row_renders.get();
+
+    let replacement = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "virtual-detached-subtree-reattach",
+            fixture.root.clone(),
+        )
+        .unwrap();
+    let product = current_product(&windows, &app, window);
+    let virtual_window = product
+        .candidate
+        .virtual_windows
+        .get(&fixture.binding.element)
+        .expect("the replacement owns the exact virtual Window");
+    let root = product
+        .candidate
+        .frame
+        .instances
+        .node_for_element(fixture.membership.element)
+        .expect("the reattached Stack row remains indexed");
+    let first_child = product
+        .candidate
+        .frame
+        .instances
+        .node_for_element(fixture.first_child)
+        .expect("the reattached first Spacer remains indexed");
+    let second_child = product
+        .candidate
+        .frame
+        .instances
+        .node_for_element(fixture.second_child)
+        .expect("the reattached second Spacer remains indexed");
+
+    assert_ne!(replacement, fixture.current);
+    assert!(virtual_window.active_contains_exact(fixture.membership));
+    assert_eq!(
+        product
+            .candidate
+            .tree
+            .virtual_row_measured_size_for_test(root),
+        Some(fixture.root_marker)
+    );
+    assert_eq!(
+        product
+            .candidate
+            .tree
+            .virtual_row_measured_size_for_test(first_child),
+        Some(fixture.first_child_marker)
+    );
+    assert_eq!(
+        product
+            .candidate
+            .tree
+            .virtual_row_measured_size_for_test(second_child),
+        Some(fixture.second_child_marker)
+    );
+    assert_eq!(
+        virtual_window.detached_measured_size_for_test(fixture.membership),
+        None,
+        "an active multi-node row cannot remain duplicated in detached custody"
+    );
+    assert!(
+        fixture.row_renders.get() > renders_before,
+        "the current row builder remains the compatibility authority before subtree reuse"
+    );
+    assert_eq!(
+        crate::virtual_list::detached_virtual_row_drop_count_for_test(),
+        fixture.detached_drops_before,
+        "subtree reattachment transfers rather than releases the archived row"
+    );
+
+    let detached_rows_after_reattach = virtual_window.detached_membership_for_test().len();
+    windows.shutdown(&mut app).unwrap();
+    assert_eq!(
+        crate::virtual_list::detached_virtual_row_drop_count_for_test(),
+        fixture
+            .detached_drops_before
+            .saturating_add(detached_rows_after_reattach)
+    );
+}
+
+#[test]
+fn changed_nested_props_reject_detached_virtual_row_subtree_reuse() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let fixture = publish_detached_stack_row_fixture(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        "virtual-detached-subtree-prop-mismatch",
+    );
+    fixture
+        .list
+        .update(&mut app, |list, _cx| list.spacer_min = Px(9.0))
+        .unwrap();
+    request_virtual_window_start(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        fixture.binding,
+        &fixture.scroll,
+    );
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "virtual-detached-subtree-prop-mismatch",
+            fixture.root.clone(),
+        )
+        .unwrap();
+    let product = current_product(&windows, &app, window);
+    let virtual_window = product
+        .candidate
+        .virtual_windows
+        .get(&fixture.binding.element)
+        .expect("the replacement owns the exact virtual Window");
+    let root = product
+        .candidate
+        .frame
+        .instances
+        .node_for_element(fixture.membership.element)
+        .expect("the rebuilt Stack row remains indexed");
+    let first_child = product
+        .candidate
+        .frame
+        .instances
+        .node_for_element(fixture.first_child)
+        .expect("the rebuilt first Spacer remains indexed");
+
+    assert!(virtual_window.active_contains_exact(fixture.membership));
+    assert_ne!(
+        product
+            .candidate
+            .tree
+            .virtual_row_measured_size_for_test(root),
+        Some(fixture.root_marker)
+    );
+    assert_ne!(
+        product
+            .candidate
+            .tree
+            .virtual_row_measured_size_for_test(first_child),
+        Some(fixture.first_child_marker),
+        "one incompatible descendant must reject the entire subtree transfer"
+    );
+    assert_eq!(
+        crate::virtual_list::detached_virtual_row_drop_count_for_test(),
+        fixture.detached_drops_before.saturating_add(1),
+        "the incompatible archived subtree must release as one exact row"
+    );
+
+    let detached_rows_after_rebuild = virtual_window.detached_membership_for_test().len();
+    windows.shutdown(&mut app).unwrap();
+    assert_eq!(
+        crate::virtual_list::detached_virtual_row_drop_count_for_test(),
+        fixture
+            .detached_drops_before
+            .saturating_add(1)
+            .saturating_add(detached_rows_after_rebuild)
+    );
+}
+
+#[test]
 fn changed_spacer_props_reject_detached_virtual_row_reuse() {
     let (mut app, window, mut windows, bounds) = setup();
     let fixture = publish_detached_spacer_row_fixture(
@@ -2157,7 +2600,7 @@ fn changed_spacer_props_reject_detached_virtual_row_reuse() {
 #[test]
 fn panicking_reattach_candidate_preserves_current_detached_custody() {
     let (mut app, window, mut windows, bounds) = setup();
-    let fixture = publish_detached_spacer_row_fixture(
+    let fixture = publish_detached_stack_row_fixture(
         &mut app,
         window,
         &mut windows,
@@ -2207,8 +2650,15 @@ fn panicking_reattach_candidate_preserves_current_detached_custody() {
         .expect("the failed candidate preserves the current virtual Window");
     assert_eq!(
         virtual_window.detached_measured_size_for_test(fixture.membership),
-        Some(fixture.marker)
+        Some(fixture.root_marker)
     );
+    assert_eq!(
+        virtual_window
+            .detached_measured_size_for_element_for_test(fixture.membership, fixture.first_child,),
+        Some(fixture.first_child_marker),
+        "the failed candidate must preserve descendant custody in the current publication"
+    );
+    assert_eq!(virtual_window.detached_node_count_for_test(), 3);
     assert_eq!(
         crate::virtual_list::detached_virtual_row_drop_count_for_test(),
         fixture.detached_drops_before

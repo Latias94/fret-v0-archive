@@ -271,6 +271,14 @@ impl NodeKernel {
         }
     }
 
+    pub(super) fn can_transfer_virtual_row_custody(&self) -> bool {
+        match self {
+            Self::Element(element) => element.can_transfer_virtual_row_custody(),
+            #[cfg(test)]
+            Self::TestBehavior(_) => false,
+        }
+    }
+
     pub(super) fn element(record: crate::declarative::ElementRecord) -> Self {
         Self::Element(Box::new(crate::declarative::ElementKernelState::new(
             record,

@@ -1187,6 +1187,30 @@ fn canvas_cache_policy_is_code_free(policy: &CanvasCachePolicy) -> bool {
 }
 
 impl CanvasCache {
+    pub(crate) fn has_no_hosted_resources(&self) -> bool {
+        let Self {
+            frame: _,
+            policy: _,
+            text_by_key,
+            text_key_by_blob,
+            shared_text_by_fingerprint,
+            shared_text_key_by_blob,
+            path_by_key,
+            path_key_by_id,
+            svg_by_key,
+            svg_key_by_id,
+        } = self;
+
+        text_by_key.is_empty()
+            && text_key_by_blob.is_empty()
+            && shared_text_by_fingerprint.is_empty()
+            && shared_text_key_by_blob.is_empty()
+            && path_by_key.is_empty()
+            && path_key_by_id.is_empty()
+            && svg_by_key.is_empty()
+            && svg_key_by_id.is_empty()
+    }
+
     pub(crate) fn retained_product_is_code_free(&self) -> bool {
         let Self {
             frame: _,
