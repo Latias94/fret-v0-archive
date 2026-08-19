@@ -214,9 +214,14 @@ publication identity and the unique live placement IDs that requested work. A ho
 inspect that batch only during the synchronous handoff; it cannot construct a batch from raw IDs or
 widen it to another publication generation. Runtime membership is checked again before any author
 code runs, and the UI product checks the same placement set before taking its root authoring route.
-The current adapter may still use that exact batch to schedule a Window-level detached rebuild. A
-future placement-local patch must consume the same capability and preserve all untouched sibling
-products rather than reintroducing a Window-wide invalidation authority.
+The current adapter may still use that exact batch to schedule a Window-level detached rebuild.
+The runtime placement plan now validates the complete invalidated/preserved/retired partition before
+prepare and carries eligible untouched siblings into the same detached candidate. Carried products
+retain their exact attempt and dependency authority; physical Handler and source identities remain
+stable while publication-local handler membership is rebound to the candidate. Candidate abort
+leaves the old head and its physical custody authoritative, while one head swap makes only the new
+membership reachable. This is runtime carry-forward substrate, not the final placement-local UI
+authoring route: the current UI adapter still rebuilds the Window shell.
 
 ### Failure and teardown are transactional
 

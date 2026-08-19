@@ -32,7 +32,8 @@ pub use authority::{
 pub use contract::{
     InvalidatedViewPlacement, PreparedWindowHandlerBinding, PreparedWindowHandlerInvocation,
     RejectedWindowDeclaration, RenderAttemptId, ViewPlacementId, WindowHandlerBinding,
-    WindowHandlerKindId, WindowHandlerSiteId, WindowPublicationError, WindowPublicationId,
+    WindowHandlerBindingReplacement, WindowHandlerKindId, WindowHandlerSiteId,
+    WindowPublicationError, WindowPublicationId, WindowPublicationPlacementPlan,
 };
 #[doc(hidden)]
 pub use handler_binding::{PendingEntityHandler, PendingWindowHandler, PendingWindowRootHandler};

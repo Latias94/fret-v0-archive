@@ -115,6 +115,44 @@ pub struct WindowHandlerBinding {
     pub(super) kind: WindowHandlerKindId,
 }
 
+/// One exact current-head handler rebound into a replacement Window publication without rerunning
+/// the placement that authored it.
+///
+/// The old binding remains valid only while its source publication is current. The replacement is
+/// installed in the detached candidate and becomes reachable only after the target publication wins
+/// the Window head swap.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WindowHandlerBindingReplacement {
+    pub(super) previous: WindowHandlerBinding,
+    pub(super) replacement: WindowHandlerBinding,
+}
+
+impl WindowHandlerBindingReplacement {
+    pub const fn previous(self) -> WindowHandlerBinding {
+        self.previous
+    }
+
+    pub const fn replacement(self) -> WindowHandlerBinding {
+        self.replacement
+    }
+}
+
+/// Exact code-free partition for placements not rebuilt by one ordinary Window publication.
+///
+/// `preserved` members keep their current runtime product and code bindings. `retired` members are
+/// deliberately absent from the replacement. Every other current member must supply a fresh render
+/// attempt; preparation rejects a partial or overlapping partition before installing code.
+#[doc(hidden)]
+#[must_use = "consume the placement plan with its exact Window publication draft"]
+pub struct WindowPublicationPlacementPlan {
+    pub(super) publication: WindowPublicationId,
+    pub(super) source_publication: WindowPublicationId,
+    pub(super) invalidated: Vec<ViewPlacementId>,
+    pub(super) preserved: Vec<ViewPlacementId>,
+    pub(super) retired: Vec<ViewPlacementId>,
+}
+
 impl WindowHandlerBinding {
     pub const fn publication_id(self) -> WindowPublicationId {
         self.publication
@@ -127,10 +165,6 @@ impl WindowHandlerBinding {
 
     pub const fn kind(self) -> WindowHandlerKindId {
         self.kind
-    }
-
-    pub(crate) const fn slot(self) -> u32 {
-        self.slot
     }
 }
 
@@ -295,6 +329,8 @@ pub enum WindowPublicationError {
     },
     #[error("placement {placement:?} appears more than once in one publication")]
     DuplicatePlacement { placement: ViewPlacementId },
+    #[error("placement carry-forward does not partition current publication {publication:?}")]
+    PlacementPlanMismatch { publication: WindowPublicationId },
     #[error("attempt {attempt:?} was superseded by a newer attempt")]
     SupersededAttempt { attempt: RenderAttemptId },
     #[error("Entity {entity:?} changed while placement {placement:?} was rendering")]

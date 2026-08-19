@@ -313,6 +313,19 @@ sibling-crate integration machinery. They are not taught facade/prelude APIs. Th
 visibility exists only to cross the `fret-runtime`/`fret-ui` crate boundary and is not a
 compatibility promise; carrier completion is never an `Application` facade method.
 
+### Placement carry-forward rebinds membership, not code custody
+
+When a placement-aware plan preserves an untouched sibling, prepare copies only its validated
+code-free publication product and reacquires its exact pins and dependency proofs. The physical
+HandlerId, source identity, and render-attempt identity remain under their existing runtime
+custody; the candidate receives fresh publication-local Handler bindings and subscription
+membership. No carried source is activated a second time, and no old-only retirement path may
+unregister a source or handler that the new head still reaches. A candidate abort therefore leaves
+the old publication and its physical custody unchanged; after the single head swap, old bindings
+are stale and the rebound current membership is the only dispatch path. The current UI adapter
+still supplies a Window-level rebuild, so this mechanism does not claim final placement-local
+authoring or placement-local retained UI ownership.
+
 ### Commit is exactly one infallible head swap
 
 Commit:

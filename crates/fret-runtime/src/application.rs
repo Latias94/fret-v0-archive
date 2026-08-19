@@ -2322,7 +2322,10 @@ impl Application {
             return Err(error);
         }
         let reachability = match binding {
-            Some(binding) => entry.metadata.require_window_binding(binding),
+            Some(binding) if binding.handler_id() == handler => {
+                entry.metadata.require_window_binding(binding)
+            }
+            Some(_) => Err(HandlerError::WindowPublicationCapabilityRequired),
             None => entry.metadata.require_direct(),
         };
         if let Err(error) = reachability {

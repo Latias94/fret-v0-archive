@@ -372,7 +372,7 @@ impl WindowSubscriptionRegistry {
         ))
     }
 
-    fn active_registration_metadata(
+    pub(in crate::window_publication) fn active_registration_metadata(
         &self,
         source: WindowSubscriptionSourceId,
     ) -> Option<(crate::resource::ScopeId, CodeOrigin, SourceDriverKind)> {

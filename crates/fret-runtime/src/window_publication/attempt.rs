@@ -472,6 +472,10 @@ impl PreparedPinBatch {
     pub(super) fn new(pins: PreparedAttemptPins) -> Self {
         Self { _pins: pins }
     }
+
+    pub(super) fn append(&mut self, mut other: Self) {
+        self._pins.append(&mut other._pins);
+    }
 }
 
 fn release_render_pin(pin: EntityRenderPin) -> bool {

@@ -4,6 +4,21 @@ use super::super::{ViewPlacementId, WindowPublicationId};
 use super::{RemovedPublicationProducts, RemovedWindowProducts, WindowPublicationStore};
 
 impl WindowPublicationStore {
+    fn current_head_uses_handler(
+        &self,
+        window: ScopeId,
+        handler: crate::handler::HandlerId,
+    ) -> bool {
+        self.head(window)
+            .and_then(|publication| self.publication(publication).ok())
+            .is_some_and(|publication| {
+                publication
+                    .handlers
+                    .iter()
+                    .any(|product| product.binding.handler_id() == handler)
+            })
+    }
+
     pub(in crate::window_publication) fn abort(
         &mut self,
         publication: WindowPublicationId,
@@ -24,13 +39,15 @@ impl WindowPublicationStore {
             .iter()
             .filter_map(|placement| self.remove_placement_record(*placement))
             .collect();
+        let handlers = record
+            .handlers
+            .into_iter()
+            .map(|handler| handler.binding)
+            .filter(|binding| !self.current_head_uses_handler(record.window, binding.handler_id()))
+            .collect();
         Some(RemovedPublicationProducts {
             window: record.window,
-            handlers: record
-                .handlers
-                .into_iter()
-                .map(|handler| handler.binding)
-                .collect(),
+            handlers,
             subscription_sources: record
                 .subscriptions
                 .into_values()
@@ -66,13 +83,15 @@ impl WindowPublicationStore {
             }
         }
         self.remove_invalidations_for_publication(publication);
+        let handlers = retired
+            .handlers
+            .into_iter()
+            .map(|handler| handler.binding)
+            .filter(|binding| !self.current_head_uses_handler(retired.window, binding.handler_id()))
+            .collect();
         Some(RemovedPublicationProducts {
             window: retired.window,
-            handlers: retired
-                .handlers
-                .into_iter()
-                .map(|handler| handler.binding)
-                .collect(),
+            handlers,
             subscription_sources: retired
                 .subscriptions
                 .into_values()

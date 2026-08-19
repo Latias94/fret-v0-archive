@@ -1,4 +1,5 @@
 use std::cell::{Cell, RefCell, RefMut};
+use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
@@ -11,7 +12,7 @@ use crate::census::{
 use crate::entity::{Entity, EntityId};
 use crate::execution::{DispatcherHandle, FutureSpawner};
 use crate::extension::ExtensionTransaction;
-use crate::owner::OwnerKind;
+use crate::owner::{CodeOrigin, OwnerKind};
 use crate::resource::ScopeId;
 use crate::restart::RuntimeRestartReason;
 use crate::task::dispose_panic_payload;
@@ -24,20 +25,21 @@ use super::authority::{
     ExtensionWindowUiReconstructionTarget, UnpublishedWindowUiCleanupProof,
     UnpublishedWindowUiCleanupRequest, WindowUiRetentionRegistration,
 };
-use super::handler_binding::InstalledWindowHandlerBatch;
+use super::handler_binding::{InstalledWindowHandlerBatch, PublishedWindowHandler};
 use super::integration::{InitialWindowPublicationAttemptLease, WindowPublicationFrameScope};
 use super::store::{
-    PreparedPlacementFreshness, PreparedPlacementProduct, ReservedFreshHeadBatch,
-    WindowPublicationStore,
+    PlacementCarryForwardSnapshot, PreparedPlacementFreshness, PreparedPlacementProduct,
+    ReservedFreshHeadBatch, WindowPublicationStore,
 };
 use super::subscription_binding::{
     ActivatedWindowSubscriptionSourceBatch, InstalledWindowSubscriptionBatch,
     PendingWindowSubscriptionParts, PreparedInitialWindowSubscriptionActivationBatch,
-    PreparedWindowSubscriptionActivationBatch,
+    PreparedWindowSubscriptionActivationBatch, PublishedWindowSubscription,
 };
 use super::{
     PendingWindowHandler, PendingWindowSubscription, PreparedWindowHandlerBinding, ViewPlacementId,
-    WindowPublicationError, WindowPublicationId, WindowSubscriptionActivationOutcome,
+    WindowHandlerBinding, WindowHandlerBindingReplacement, WindowPublicationError,
+    WindowPublicationId, WindowPublicationPlacementPlan, WindowSubscriptionActivationOutcome,
     WindowUiAuthority, WindowUiProductAttribution, WindowUiRetention,
 };
 
@@ -556,10 +558,114 @@ impl Drop for WindowPublicationDraft {
     }
 }
 
+pub(super) struct PreparedPlacementCarryForward {
+    pub(super) source_publication: WindowPublicationId,
+    pub(super) products: Vec<PreparedPlacementProduct>,
+    pub(super) pins: Option<PreparedPinBatch>,
+    pub(super) handlers: Vec<PublishedWindowHandler>,
+    pub(super) subscriptions: Vec<PublishedWindowSubscription>,
+    pub(super) subscription_origins: Vec<CodeOrigin>,
+}
+
+impl PreparedPlacementCarryForward {
+    pub(super) fn new(
+        snapshot: PlacementCarryForwardSnapshot,
+        pins: PreparedPinBatch,
+        subscription_origins: Vec<CodeOrigin>,
+    ) -> Self {
+        Self {
+            source_publication: snapshot.source_publication,
+            products: snapshot.products,
+            pins: Some(pins),
+            handlers: snapshot.handlers,
+            subscriptions: snapshot.subscriptions,
+            subscription_origins,
+        }
+    }
+
+    fn rebind(
+        self,
+        publication: WindowPublicationId,
+        first_slot: usize,
+    ) -> Result<ReboundPlacementCarryForward, WindowPublicationError> {
+        let total = first_slot
+            .checked_add(self.handlers.len())
+            .ok_or(WindowPublicationError::HandlerBindingCapacity { publication })?;
+        if total > u32::MAX as usize {
+            return Err(WindowPublicationError::HandlerBindingCapacity { publication });
+        }
+
+        let mut replacements = Vec::new();
+        replacements
+            .try_reserve_exact(self.handlers.len())
+            .map_err(|_| WindowPublicationError::HandlerBindingCapacity { publication })?;
+        let mut bindings = HashMap::new();
+        bindings
+            .try_reserve(self.handlers.len())
+            .map_err(|_| WindowPublicationError::HandlerBindingCapacity { publication })?;
+        let mut handlers = Vec::new();
+        handlers
+            .try_reserve_exact(self.handlers.len())
+            .map_err(|_| WindowPublicationError::HandlerBindingCapacity { publication })?;
+        for (index, handler) in self.handlers.into_iter().enumerate() {
+            let slot = u32::try_from(first_slot + index)
+                .expect("the complete carried handler count was prevalidated");
+            let replacement = WindowHandlerBinding {
+                publication,
+                handler: handler.binding.handler,
+                slot,
+                kind: handler.binding.kind,
+            };
+            let prior = bindings.insert(handler.binding, replacement);
+            debug_assert!(prior.is_none());
+            replacements.push(WindowHandlerBindingReplacement {
+                previous: handler.binding,
+                replacement,
+            });
+            handlers.push(PublishedWindowHandler {
+                binding: replacement,
+                membership: handler.membership,
+            });
+        }
+
+        let mut subscriptions = Vec::new();
+        subscriptions
+            .try_reserve_exact(self.subscriptions.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        for mut subscription in self.subscriptions {
+            subscription.callback = bindings.get(&subscription.callback).copied().ok_or(
+                WindowPublicationError::StaleHandlerBinding {
+                    binding: subscription.callback,
+                },
+            )?;
+            subscriptions.push(subscription);
+        }
+
+        Ok(ReboundPlacementCarryForward {
+            source_publication: Some(self.source_publication),
+            handlers,
+            subscriptions,
+            replacements,
+            subscription_origins: self.subscription_origins,
+        })
+    }
+}
+
+#[derive(Default)]
+pub(super) struct ReboundPlacementCarryForward {
+    pub(super) source_publication: Option<WindowPublicationId>,
+    pub(super) handlers: Vec<PublishedWindowHandler>,
+    pub(super) subscriptions: Vec<PublishedWindowSubscription>,
+    pub(super) replacements: Vec<WindowHandlerBindingReplacement>,
+    pub(super) subscription_origins: Vec<CodeOrigin>,
+}
+
 pub(super) struct WindowPublicationPreparation {
     draft: Option<WindowPublicationDraft>,
     attempts: Option<Vec<SealedViewRenderAttempt>>,
     pins: Option<PreparedPinBatch>,
+    placement_plan: Option<WindowPublicationPlacementPlan>,
+    carry_forward: Option<PreparedPlacementCarryForward>,
     pending_handlers: Option<Vec<PendingWindowHandler>>,
     pending_subscriptions: Option<Vec<PendingWindowSubscription>>,
     subscription_parts: Option<Vec<PendingWindowSubscriptionParts>>,
@@ -579,12 +685,26 @@ impl WindowPublicationPreparation {
             draft: Some(draft),
             attempts: Some(attempts),
             pins: None,
+            placement_plan: None,
+            carry_forward: None,
             pending_handlers: Some(pending_handlers),
             pending_subscriptions: Some(pending_subscriptions),
             subscription_parts: None,
             installed_handlers: None,
             installed_subscriptions: None,
         }
+    }
+
+    pub(super) fn with_placement_plan(
+        draft: WindowPublicationDraft,
+        attempts: Vec<SealedViewRenderAttempt>,
+        pending_handlers: Vec<PendingWindowHandler>,
+        pending_subscriptions: Vec<PendingWindowSubscription>,
+        placement_plan: WindowPublicationPlacementPlan,
+    ) -> Self {
+        let mut preparation = Self::new(draft, attempts, pending_handlers, pending_subscriptions);
+        preparation.placement_plan = Some(placement_plan);
+        preparation
     }
 
     pub(super) fn id(&self) -> WindowPublicationId {
@@ -618,6 +738,18 @@ impl WindowPublicationPreparation {
             .expect("an active preparation must retain its sealed attempts")
     }
 
+    pub(super) fn placement_plan(&self) -> Option<&WindowPublicationPlacementPlan> {
+        self.placement_plan.as_ref()
+    }
+
+    pub(super) fn set_carry_forward(&mut self, carry_forward: PreparedPlacementCarryForward) {
+        assert!(
+            self.carry_forward.is_none(),
+            "placement carry-forward can be prepared only once"
+        );
+        self.carry_forward = Some(carry_forward);
+    }
+
     pub(super) fn build_products(&mut self) -> Vec<PreparedPlacementProduct> {
         let attempt_count = self
             .attempts
@@ -644,7 +776,29 @@ impl WindowPublicationPreparation {
             pins.push(attempt.pins);
         }
         self.pins = Some(PreparedPinBatch::new(pins));
+        if let Some(carry_forward) = self.carry_forward.as_mut() {
+            products.append(&mut carry_forward.products);
+            self.pins
+                .as_mut()
+                .expect("render attempts install one prepared pin batch")
+                .append(
+                    carry_forward
+                        .pins
+                        .take()
+                        .expect("prepared placement carry-forward retains its pins"),
+                );
+        }
         products
+    }
+
+    pub(super) fn take_rebound_carry_forward(
+        &mut self,
+        first_slot: usize,
+    ) -> Result<ReboundPlacementCarryForward, WindowPublicationError> {
+        match self.carry_forward.take() {
+            Some(carry_forward) => carry_forward.rebind(self.id(), first_slot),
+            None => Ok(ReboundPlacementCarryForward::default()),
+        }
     }
 
     pub(super) fn admission(&self) -> &WindowPublicationAdmission {
@@ -978,6 +1132,7 @@ pub(super) struct PreparedWindowPublicationParts {
     pub(super) window: ScopeId,
     pub(super) attempt_pins: PreparedPinBatch,
     pub(super) handler_bindings: Vec<PreparedWindowHandlerBinding>,
+    pub(super) handler_binding_replacements: Vec<WindowHandlerBindingReplacement>,
     pub(super) external_ui_attribution: WindowUiProductAttribution,
     pub(super) cleanup_barrier: WindowPublicationCleanupBarrier,
 }
@@ -995,6 +1150,7 @@ pub struct PreparedWindowPublication<'app, 'authority> {
     pub(super) window: ScopeId,
     pub(super) attempt_pins: Option<PreparedPinBatch>,
     pub(super) handler_bindings: Vec<PreparedWindowHandlerBinding>,
+    pub(super) handler_binding_replacements: Vec<WindowHandlerBindingReplacement>,
     pub(super) external_ui_attribution: Option<WindowUiProductAttribution>,
     pub(super) cleanup_barrier: Option<WindowPublicationCleanupBarrier>,
     pub(super) active: bool,
@@ -2858,6 +3014,13 @@ impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
     #[doc(hidden)]
     pub fn handler_bindings(&self) -> &[PreparedWindowHandlerBinding] {
         &self.handler_bindings
+    }
+
+    /// Exact runtime-issued rebinding for handlers carried from the current head without rerunning
+    /// their author placements.
+    #[doc(hidden)]
+    pub fn handler_binding_replacements(&self) -> &[WindowHandlerBindingReplacement] {
+        &self.handler_binding_replacements
     }
 
     /// Take the runtime-derived provenance inventory for this exact prepared publication.

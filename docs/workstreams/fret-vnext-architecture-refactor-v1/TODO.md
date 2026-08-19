@@ -936,6 +936,13 @@ their named downstream units.
    membership is checked before the counted root authoring route is taken. The current adapter still
    performs a Window-level rebuild after this validation, so this slice is an exact boundary for the
    future detached placement patch, not evidence that final placement-local rerender is complete.
+   The following runtime slice adds a sealed placement plan for that handoff: invalidated,
+   preserved, and retired members are validated before prepare, eligible siblings carry their exact
+   attempt/dependency proofs and physical Handler/source identities into the detached candidate, and
+   publication-local handler membership is rebound only after validation. Candidate abort leaves the
+   old head authoritative; one committed head swap makes the new membership reachable. The UI
+   adapter still rebuilds the Window shell, so final placement-local authoring and resource-bearing
+   detached reuse remain open.
 5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land
    U10a, U12, U13, U11a, U15a, and U15b. U15a
    first retargets unmigrated consumers to existing legacy owner crates and removes the old

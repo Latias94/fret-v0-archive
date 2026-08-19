@@ -136,6 +136,11 @@ lifecycle-to-UI port. It keeps the current publication and unique live placement
 filters detached coordinates before scheduling, and revalidates runtime/UI membership before root
 authoring. The current consumer still rebuilds the Window shell; this is the capability boundary
 for final placement-local rerender, not its completion.
+The next runtime slice consumes a sealed invalidated/preserved/retired placement plan during that
+handoff. It carries validated sibling attempts, dependencies, and physical Handler/source custody
+into the detached candidate, rebinds publication-local membership, and proves candidate abort versus
+one-head-swap reachability. The UI consumer remains Window-level; resource-bearing detached reuse and
+final placement-local authoring remain future work.
 Broader/resource-bearing row families, final placement-local rerender, and legacy path deletion
 still gate U9c and M2.
 Current publication layout and paint, recursive measurement, pointer/keyboard/timer and

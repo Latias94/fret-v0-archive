@@ -10,7 +10,7 @@ use crate::resource::{Resource, ResourceError, ScopeId};
 use crate::restart::RuntimeEntryError;
 use crate::stable_id::define_stable_id;
 use crate::ui_integration::HandlerRuntimeFailureReporter;
-use crate::window_publication::{WindowHandlerBinding, WindowPublicationId};
+use crate::window_publication::WindowHandlerBinding;
 use crate::{ClipboardToken, ShareSheetToken, TimerToken};
 
 pub(crate) type HandlerRegistry = CodeRegistry<HandlerFn, HandlerMetadata>;
@@ -428,10 +428,10 @@ pub(crate) struct HandlerMetadata {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HandlerReachability {
     Direct,
-    WindowPublication {
-        publication: WindowPublicationId,
-        slot: u32,
-    },
+    /// Physical handler custody is publication-neutral. The Window publication store validates
+    /// the exact current binding before this registry entry can be taken, so an unchanged
+    /// placement may carry one HandlerId into a replacement head while old bindings become stale.
+    WindowPublication,
 }
 
 impl HandlerMetadata {
@@ -446,8 +446,6 @@ impl HandlerMetadata {
 
     pub(crate) fn new_window_erased(
         route: HandlerRoute,
-        publication: WindowPublicationId,
-        slot: u32,
         payload_type: TypeId,
         response_type: TypeId,
     ) -> Self {
@@ -455,7 +453,7 @@ impl HandlerMetadata {
             route,
             payload_type,
             response_type,
-            reachability: HandlerReachability::WindowPublication { publication, slot },
+            reachability: HandlerReachability::WindowPublication,
         }
     }
 
@@ -466,7 +464,7 @@ impl HandlerMetadata {
     pub(crate) fn require_direct(self) -> Result<(), HandlerError> {
         match self.reachability {
             HandlerReachability::Direct => Ok(()),
-            HandlerReachability::WindowPublication { .. } => {
+            HandlerReachability::WindowPublication => {
                 Err(HandlerError::WindowPublicationCapabilityRequired)
             }
         }
@@ -474,17 +472,11 @@ impl HandlerMetadata {
 
     pub(crate) fn require_window_binding(
         self,
-        binding: WindowHandlerBinding,
+        _binding: WindowHandlerBinding,
     ) -> Result<(), HandlerError> {
         match self.reachability {
-            HandlerReachability::WindowPublication { publication, slot }
-                if publication == binding.publication_id() && slot == binding.slot() =>
-            {
-                Ok(())
-            }
-            HandlerReachability::Direct | HandlerReachability::WindowPublication { .. } => {
-                Err(HandlerError::WindowPublicationCapabilityRequired)
-            }
+            HandlerReachability::WindowPublication => Ok(()),
+            HandlerReachability::Direct => Err(HandlerError::WindowPublicationCapabilityRequired),
         }
     }
 

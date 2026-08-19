@@ -67,7 +67,14 @@ impl PendingHandlerMembership {
 
     fn published(self) -> WindowHandlerMembership {
         match self {
-            Self::WindowRoot(_) => WindowHandlerMembership::WindowRoot,
+            Self::WindowRoot(PendingWindowRootProvenance::RuntimeRoot) => {
+                WindowHandlerMembership::WindowRoot { authored_by: None }
+            }
+            Self::WindowRoot(PendingWindowRootProvenance::EnclosingView { attempt, .. }) => {
+                WindowHandlerMembership::WindowRoot {
+                    authored_by: Some(attempt.placement_id()),
+                }
+            }
             Self::Placement { attempt, .. } => {
                 WindowHandlerMembership::Placement(attempt.placement_id())
             }
@@ -401,8 +408,19 @@ pub(super) struct PublishedWindowHandler {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum WindowHandlerMembership {
-    WindowRoot,
+    WindowRoot {
+        authored_by: Option<ViewPlacementId>,
+    },
     Placement(ViewPlacementId),
+}
+
+impl WindowHandlerMembership {
+    pub(super) const fn authored_by(self) -> Option<ViewPlacementId> {
+        match self {
+            Self::WindowRoot { authored_by } => authored_by,
+            Self::Placement(placement) => Some(placement),
+        }
+    }
 }
 
 struct InstalledWindowHandler {
@@ -826,8 +844,6 @@ impl RuntimeInner {
             );
             let metadata = HandlerMetadata::new_window_erased(
                 parts.route,
-                publication,
-                slot,
                 parts.payload_type,
                 parts.response_type,
             );

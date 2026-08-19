@@ -1,4 +1,5 @@
 use super::*;
+use crate::lifecycle::LifecycleWindowInvalidationBatch;
 use crate::window_publication::WindowHandlerKindId;
 
 mod ready_index;
@@ -435,6 +436,388 @@ fn matching_window_subscription_reuses_source_and_routes_to_the_new_callback() {
     assert_eq!(probe.activations.get(), 1);
     assert_eq!(probe.receivers.borrow().len(), 1);
     assert_eq!(spawner.poll_drivers(), vec![Poll::Pending]);
+}
+
+#[test]
+fn placement_carry_forward_abort_then_commit_preserves_handler_source_and_attempt_identity() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+    let preserved_entity = app.new_entity(0_u64).unwrap();
+    let rebuilt_entity = app.new_entity(0_u64).unwrap();
+    let probe = TestSubscriptionProbe::new();
+    let spawner = RetainedDriverSpawner::default();
+    let runtime = Rc::clone(app.runtime());
+
+    let first_draft = app.begin_window_publication(&authority, window).unwrap();
+    let first_publication = first_draft.id();
+    let preserved_placement = app
+        .create_view_placement(&first_draft, preserved_entity.id())
+        .unwrap();
+    let rebuilt_placement = app
+        .create_view_placement(&first_draft, rebuilt_entity.id())
+        .unwrap();
+    let preserved_attempt = app
+        .begin_view_render(&first_draft, preserved_placement)
+        .unwrap();
+    let preserved_attempt_id = preserved_attempt.id();
+    let rebuilt_attempt = app
+        .begin_view_render(&first_draft, rebuilt_placement)
+        .unwrap();
+    let rebuilt_attempt_id = rebuilt_attempt.id();
+    let handler = first_draft
+        .stateless_handler_from_view::<u32, u32>(&preserved_attempt, |_, value| value + 1)
+        .bind(
+            RETIREMENT_ORDER_HANDLER_KIND,
+            HandlerCategory::Event,
+            RETIREMENT_ORDER_HANDLER_PROTOCOL,
+        );
+    let subscription = test_window_subscription(&preserved_attempt, "carried-source", 1, 1, &probe);
+    let first = app
+        .prepare_window_publication_with_handlers_and_subscriptions(
+            &authority,
+            first_draft,
+            vec![preserved_attempt.seal(), rebuilt_attempt.seal()],
+            vec![handler],
+            vec![subscription],
+        )
+        .unwrap();
+    let first_binding = first.handler_bindings()[0].binding();
+    let first = unsafe { first.publish_code_free_for_test() };
+    assert_eq!(
+        first.complete_with_spawner(&spawner),
+        WindowSubscriptionActivationOutcome::Activated
+    );
+    assert_eq!(probe.activations.get(), 1);
+    let receiver = probe.receiver(0);
+    let first_sources = app
+        .runtime()
+        .window_publications
+        .borrow()
+        .publication_subscription_sources(first_publication)
+        .unwrap();
+    assert_eq!(first_sources.len(), 1);
+    assert_eq!(
+        app.runtime()
+            .window_publications
+            .borrow()
+            .publication_placement_attempt_for_test(first_publication, preserved_placement)
+            .unwrap(),
+        preserved_attempt_id
+    );
+    assert_eq!(
+        app.runtime()
+            .window_publications
+            .borrow()
+            .publication_placement_attempt_for_test(first_publication, rebuilt_placement)
+            .unwrap(),
+        rebuilt_attempt_id
+    );
+
+    let invalidations =
+        LifecycleWindowInvalidationBatch::for_test(first_publication, vec![rebuilt_placement]);
+    let discarded_draft = app.begin_window_publication(&authority, window).unwrap();
+    let discarded_publication = discarded_draft.id();
+    let discarded_rebuilt_attempt = app
+        .begin_view_render(&discarded_draft, rebuilt_placement)
+        .unwrap();
+    let discarded_rebuilt_attempt_id = discarded_rebuilt_attempt.id();
+    let discarded_plan = app
+        .plan_window_publication_placements(
+            &authority,
+            &discarded_draft,
+            &invalidations,
+            vec![preserved_placement],
+            Vec::new(),
+        )
+        .unwrap();
+    let discarded = app
+        .prepare_window_publication_with_placement_plan(
+            &authority,
+            discarded_draft,
+            vec![discarded_rebuilt_attempt.seal()],
+            Vec::new(),
+            Vec::new(),
+            discarded_plan,
+        )
+        .unwrap();
+    let discarded_binding = discarded
+        .handler_binding_replacements()
+        .iter()
+        .copied()
+        .find(|replacement| replacement.previous() == first_binding)
+        .expect("the preserved View handler must receive one candidate binding")
+        .replacement();
+    assert_eq!(discarded_binding.handler_id(), first_binding.handler_id());
+    assert_eq!(
+        runtime
+            .window_publications
+            .borrow()
+            .publication_subscription_sources(discarded_publication)
+            .unwrap(),
+        first_sources
+    );
+    assert_eq!(
+        runtime
+            .window_publications
+            .borrow()
+            .publication_placement_attempt_for_test(discarded_publication, preserved_placement)
+            .unwrap(),
+        preserved_attempt_id
+    );
+    assert_eq!(
+        runtime
+            .window_publications
+            .borrow()
+            .publication_placement_attempt_for_test(discarded_publication, rebuilt_placement)
+            .unwrap(),
+        discarded_rebuilt_attempt_id
+    );
+    assert_eq!(
+        runtime
+            .window_publications
+            .borrow()
+            .resolve_current_handler(first_binding, RETIREMENT_ORDER_HANDLER_KIND)
+            .unwrap()
+            .0,
+        first_binding.handler_id()
+    );
+    assert!(matches!(
+        runtime
+            .window_publications
+            .borrow()
+            .resolve_current_handler(discarded_binding, RETIREMENT_ORDER_HANDLER_KIND),
+        Err(WindowPublicationError::StaleHandlerBinding { .. })
+    ));
+
+    drop(discarded);
+
+    assert_eq!(
+        app.window_publication_head(window).unwrap(),
+        Some(first_publication)
+    );
+    assert_eq!(probe.activations.get(), 1);
+    assert_eq!(probe.unregisters.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        app.runtime().window_subscriptions.borrow().source_count(),
+        1
+    );
+    assert_eq!(
+        app.invoke_window_typed_handler::<u32, u32>(
+            first_binding,
+            RETIREMENT_ORDER_HANDLER_KIND,
+            7,
+        )
+        .unwrap(),
+        8
+    );
+    assert!(matches!(
+        app.invoke_window_typed_handler::<u32, u32>(
+            discarded_binding,
+            RETIREMENT_ORDER_HANDLER_KIND,
+            7,
+        ),
+        Err(WindowPublicationError::StalePublication { publication })
+            if publication == discarded_publication
+    ));
+    assert!(receiver.submit(Arc::<[u8]>::from([2_u8])).is_ok());
+    assert_eq!(preserved_entity.read(&app, |value| *value).unwrap(), 0);
+
+    let committed_draft = app.begin_window_publication(&authority, window).unwrap();
+    let committed_publication = committed_draft.id();
+    let committed_rebuilt_attempt = app
+        .begin_view_render(&committed_draft, rebuilt_placement)
+        .unwrap();
+    let committed_rebuilt_attempt_id = committed_rebuilt_attempt.id();
+    let committed_plan = app
+        .plan_window_publication_placements(
+            &authority,
+            &committed_draft,
+            &invalidations,
+            vec![preserved_placement],
+            Vec::new(),
+        )
+        .unwrap();
+    let committed = app
+        .prepare_window_publication_with_placement_plan(
+            &authority,
+            committed_draft,
+            vec![committed_rebuilt_attempt.seal()],
+            Vec::new(),
+            Vec::new(),
+            committed_plan,
+        )
+        .unwrap();
+    let committed_binding = committed
+        .handler_binding_replacements()
+        .iter()
+        .copied()
+        .find(|replacement| replacement.previous() == first_binding)
+        .expect("the preserved View handler must receive one committed binding")
+        .replacement();
+    assert_eq!(committed_binding.handler_id(), first_binding.handler_id());
+    assert_eq!(
+        runtime
+            .window_publications
+            .borrow()
+            .publication_subscription_sources(committed_publication)
+            .unwrap(),
+        first_sources
+    );
+    let committed = unsafe { committed.publish_code_free_for_test() };
+
+    assert_eq!(
+        runtime.window_publications.borrow().head(window),
+        Some(committed_publication)
+    );
+    assert!(matches!(
+        runtime
+            .window_publications
+            .borrow()
+            .resolve_current_handler(first_binding, RETIREMENT_ORDER_HANDLER_KIND),
+        Err(WindowPublicationError::StalePublication { publication })
+            if publication == first_publication
+    ));
+    assert_eq!(
+        runtime
+            .window_publications
+            .borrow()
+            .resolve_current_handler(committed_binding, RETIREMENT_ORDER_HANDLER_KIND)
+            .unwrap()
+            .0,
+        committed_binding.handler_id()
+    );
+    assert_eq!(
+        runtime
+            .window_publications
+            .borrow()
+            .publication_placement_attempt_for_test(committed_publication, preserved_placement)
+            .unwrap(),
+        preserved_attempt_id
+    );
+    assert_eq!(
+        runtime
+            .window_publications
+            .borrow()
+            .publication_placement_attempt_for_test(committed_publication, rebuilt_placement)
+            .unwrap(),
+        committed_rebuilt_attempt_id
+    );
+    assert_eq!(probe.activations.get(), 1);
+    assert_eq!(probe.unregisters.load(Ordering::SeqCst), 0);
+    assert_eq!(runtime.window_subscriptions.borrow().source_count(), 1);
+    assert_eq!(
+        committed.complete_with_spawner(&spawner),
+        WindowSubscriptionActivationOutcome::Activated
+    );
+    assert_eq!(probe.activations.get(), 1);
+    assert!(matches!(
+        app.invoke_window_typed_handler::<u32, u32>(
+            first_binding,
+            RETIREMENT_ORDER_HANDLER_KIND,
+            9,
+        ),
+        Err(WindowPublicationError::StalePublication { publication })
+            if publication == first_publication
+    ));
+    assert_eq!(
+        app.invoke_window_typed_handler::<u32, u32>(
+            committed_binding,
+            RETIREMENT_ORDER_HANDLER_KIND,
+            9,
+        )
+        .unwrap(),
+        10
+    );
+    assert!(receiver.submit(Arc::<[u8]>::from([3_u8])).is_ok());
+    assert_eq!(app.drain_window_subscriptions(window).unwrap(), 2);
+    assert_eq!(preserved_entity.read(&app, |value| *value).unwrap(), 5);
+    assert_eq!(app.restart_reason(), None);
+}
+
+#[test]
+fn placement_carry_forward_rejects_overlapping_fresh_and_preserved_members() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+    let preserved_entity = app.new_entity(()).unwrap();
+    let rebuilt_entity = app.new_entity(()).unwrap();
+    let spawner = RetainedDriverSpawner::default();
+
+    let first_draft = app.begin_window_publication(&authority, window).unwrap();
+    let first_publication = first_draft.id();
+    let preserved_placement = app
+        .create_view_placement(&first_draft, preserved_entity.id())
+        .unwrap();
+    let rebuilt_placement = app
+        .create_view_placement(&first_draft, rebuilt_entity.id())
+        .unwrap();
+    let preserved_attempt = app
+        .begin_view_render(&first_draft, preserved_placement)
+        .unwrap();
+    let rebuilt_attempt = app
+        .begin_view_render(&first_draft, rebuilt_placement)
+        .unwrap();
+    let first = unsafe {
+        app.prepare_window_publication(
+            &authority,
+            first_draft,
+            vec![preserved_attempt.seal(), rebuilt_attempt.seal()],
+        )
+        .unwrap()
+        .publish_code_free_for_test()
+    };
+    assert_eq!(
+        first.complete_with_spawner(&spawner),
+        WindowSubscriptionActivationOutcome::Activated
+    );
+
+    let invalidations =
+        LifecycleWindowInvalidationBatch::for_test(first_publication, vec![rebuilt_placement]);
+    let candidate = app.begin_window_publication(&authority, window).unwrap();
+    let candidate_publication = candidate.id();
+    let candidate_attempt = app
+        .begin_view_render(&candidate, rebuilt_placement)
+        .unwrap();
+    let plan = app
+        .plan_window_publication_placements(
+            &authority,
+            &candidate,
+            &invalidations,
+            vec![preserved_placement, rebuilt_placement],
+            Vec::new(),
+        )
+        .unwrap();
+    let error = match app.prepare_window_publication_with_placement_plan(
+        &authority,
+        candidate,
+        vec![candidate_attempt.seal()],
+        Vec::new(),
+        Vec::new(),
+        plan,
+    ) {
+        Ok(_) => {
+            panic!("an exact placement plan must reject overlapping fresh and preserved members")
+        }
+        Err(error) => error,
+    };
+
+    assert!(matches!(
+        error,
+        WindowPublicationError::PlacementPlanMismatch { publication }
+            if publication == candidate_publication
+    ));
+    assert_eq!(
+        app.window_publication_head(window).unwrap(),
+        Some(first_publication)
+    );
+    assert!(
+        !app.runtime()
+            .window_publications
+            .borrow()
+            .contains_publication(candidate_publication)
+    );
+    assert_eq!(app.restart_reason(), None);
 }
 
 #[test]

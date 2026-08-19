@@ -120,6 +120,13 @@ pub(super) struct PreparedPublicationProducts {
     pub(super) removed_placement_owners: Vec<OwnerId>,
 }
 
+pub(super) struct PlacementCarryForwardSnapshot {
+    pub(super) source_publication: WindowPublicationId,
+    pub(super) products: Vec<PreparedPlacementProduct>,
+    pub(super) handlers: Vec<PublishedWindowHandler>,
+    pub(super) subscriptions: Vec<PublishedWindowSubscription>,
+}
+
 pub(super) struct ReservedFreshHeadBatch {
     members: Vec<ReservedFreshHeadBatchMember>,
 }
@@ -1096,6 +1103,197 @@ impl WindowPublicationStore {
         })
     }
 
+    pub(super) fn prepare_placement_carry_forward(
+        &self,
+        publication: WindowPublicationId,
+        source_publication: WindowPublicationId,
+        invalidated: &[ViewPlacementId],
+        preserved: &[ViewPlacementId],
+        retired: &[ViewPlacementId],
+        rebuilt: &HashSet<ViewPlacementId>,
+    ) -> Result<PlacementCarryForwardSnapshot, WindowPublicationError> {
+        let target = self.publication(publication)?;
+        let source = self.publication(source_publication)?;
+        if target.state != PublicationState::Draft
+            || target.expected_head != Some(source_publication)
+            || target.window != source.window
+            || self.head(target.window) != Some(source_publication)
+        {
+            return Err(WindowPublicationError::PlacementPlanMismatch { publication });
+        }
+
+        let mut preserved_set = HashSet::new();
+        preserved_set
+            .try_reserve(preserved.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        for placement in preserved {
+            if !preserved_set.insert(*placement) {
+                return Err(WindowPublicationError::DuplicatePlacement {
+                    placement: *placement,
+                });
+            }
+        }
+        let mut retired_set = HashSet::new();
+        retired_set
+            .try_reserve(retired.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        for placement in retired {
+            if preserved_set.contains(placement) || !retired_set.insert(*placement) {
+                return Err(WindowPublicationError::DuplicatePlacement {
+                    placement: *placement,
+                });
+            }
+        }
+
+        let mut invalidated_set = HashSet::new();
+        invalidated_set
+            .try_reserve(invalidated.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        for placement in invalidated {
+            if !invalidated_set.insert(*placement) {
+                return Err(WindowPublicationError::DuplicatePlacement {
+                    placement: *placement,
+                });
+            }
+        }
+
+        for placement in preserved_set
+            .iter()
+            .chain(retired_set.iter())
+            .chain(invalidated_set.iter())
+        {
+            if !source.placements.contains_key(placement) {
+                return Err(WindowPublicationError::StalePlacement {
+                    placement: *placement,
+                });
+            }
+        }
+        if preserved_set
+            .iter()
+            .any(|placement| rebuilt.contains(placement))
+            || retired_set
+                .iter()
+                .any(|placement| rebuilt.contains(placement))
+            || invalidated_set
+                .iter()
+                .any(|placement| preserved_set.contains(placement))
+            || invalidated_set
+                .iter()
+                .any(|placement| !rebuilt.contains(placement) && !retired_set.contains(placement))
+        {
+            return Err(WindowPublicationError::PlacementPlanMismatch { publication });
+        }
+        if source.placements.keys().any(|placement| {
+            !preserved_set.contains(placement)
+                && !retired_set.contains(placement)
+                && !rebuilt.contains(placement)
+        }) {
+            return Err(WindowPublicationError::PlacementPlanMismatch { publication });
+        }
+
+        let mut products = Vec::new();
+        products
+            .try_reserve_exact(preserved_set.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        for placement in &preserved_set {
+            let source_product =
+                source
+                    .placements
+                    .get(placement)
+                    .ok_or(WindowPublicationError::StalePlacement {
+                        placement: *placement,
+                    })?;
+            let placement_record = self.placement(*placement)?;
+            if placement_record.detached
+                || placement_record.window != source.window
+                || placement_record.entity != source_product.owner
+                || source_product.attempt.placement != *placement
+            {
+                return Err(WindowPublicationError::StalePlacement {
+                    placement: *placement,
+                });
+            }
+            products.push((
+                placement_record.rank,
+                PreparedPlacementProduct {
+                    placement: *placement,
+                    owner: source_product.owner,
+                    owner_revision: source_product.owner_revision,
+                    attempt: source_product.attempt,
+                    scope_stamp: source_product.scope_stamp,
+                    resource_dependencies: source_product.resource_dependencies.clone(),
+                    extension_point_dependencies: source_product
+                        .extension_point_dependencies
+                        .clone(),
+                    entity_dependencies: source_product.entity_dependencies.clone(),
+                },
+            ));
+        }
+        products.sort_unstable_by_key(|(rank, _)| *rank);
+        let products = products
+            .into_iter()
+            .map(|(_, product)| product)
+            .collect::<Vec<_>>();
+
+        let mut handlers = Vec::new();
+        handlers
+            .try_reserve_exact(source.handlers.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        for handler in &source.handlers {
+            let preserve = match handler.membership.authored_by() {
+                None => true,
+                Some(placement) => {
+                    if !source.placements.contains_key(&placement) {
+                        return Err(WindowPublicationError::StaleHandlerBinding {
+                            binding: handler.binding,
+                        });
+                    }
+                    preserved_set.contains(&placement)
+                }
+            };
+            if preserve {
+                handlers.push(*handler);
+            }
+        }
+        let mut preserved_bindings = HashSet::new();
+        preserved_bindings
+            .try_reserve(handlers.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        preserved_bindings.extend(handlers.iter().map(|handler| handler.binding));
+        let mut ranked_subscriptions = Vec::new();
+        ranked_subscriptions
+            .try_reserve_exact(source.subscriptions.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        for subscription in source.subscriptions.values() {
+            if !preserved_set.contains(&subscription.identity.placement) {
+                continue;
+            }
+            if !preserved_bindings.contains(&subscription.callback) {
+                return Err(WindowPublicationError::StaleHandlerBinding {
+                    binding: subscription.callback,
+                });
+            }
+            let rank = self.placement(subscription.identity.placement)?.rank;
+            ranked_subscriptions.push((rank, subscription.clone()));
+        }
+        ranked_subscriptions.sort_unstable_by(|(left_rank, left), (right_rank, right)| {
+            left_rank
+                .cmp(right_rank)
+                .then_with(|| left.identity.key.cmp(&right.identity.key))
+        });
+        let subscriptions = ranked_subscriptions
+            .into_iter()
+            .map(|(_, subscription)| subscription)
+            .collect();
+
+        Ok(PlacementCarryForwardSnapshot {
+            source_publication,
+            products,
+            handlers,
+            subscriptions,
+        })
+    }
+
     pub(super) fn publish_head(
         &mut self,
         publication: WindowPublicationId,
@@ -1311,6 +1509,19 @@ impl WindowPublicationStore {
         self.fail_next_subscription_index_prepare.set(true);
     }
 
+    #[cfg(test)]
+    pub(super) fn publication_placement_attempt_for_test(
+        &self,
+        publication: WindowPublicationId,
+        placement: ViewPlacementId,
+    ) -> Result<RenderAttemptId, WindowPublicationError> {
+        self.publication(publication)?
+            .placements
+            .get(&placement)
+            .map(|product| product.attempt)
+            .ok_or(WindowPublicationError::StalePlacement { placement })
+    }
+
     pub(super) fn publication_window(
         &self,
         publication: WindowPublicationId,
@@ -1335,7 +1546,9 @@ impl WindowPublicationStore {
             return Err(WindowPublicationError::StaleHandlerBinding { binding });
         };
         let current_member = match product.membership {
-            WindowHandlerMembership::WindowRoot => true,
+            WindowHandlerMembership::WindowRoot { authored_by } => {
+                authored_by.is_none_or(|placement| record.placements.contains_key(&placement))
+            }
             WindowHandlerMembership::Placement(placement) => {
                 record.placements.contains_key(&placement)
             }
