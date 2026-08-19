@@ -575,6 +575,7 @@ struct PlacementVirtualList {
     row_renders: Rc<Cell<usize>>,
     panic_on_row: bool,
     spacer_rows: bool,
+    spacer_min: Px,
 }
 
 enum PlacementVirtualRow {
@@ -613,6 +614,7 @@ impl PlacementVirtualList {
             row_renders,
             panic_on_row: false,
             spacer_rows: false,
+            spacer_min: Px(0.0),
         }
     }
 
@@ -627,6 +629,7 @@ impl View for PlacementVirtualList {
         let row_renders = Rc::clone(&self.row_renders);
         let panic_on_row = self.panic_on_row;
         let spacer_rows = self.spacer_rows;
+        let spacer_min = self.spacer_min;
         cx.virtual_list(
             Arc::clone(&self.keys),
             self.options.clone(),
@@ -638,7 +641,10 @@ impl View for PlacementVirtualList {
                     "intentional placement virtual-list row panic"
                 );
                 if spacer_rows {
-                    PlacementVirtualRow::Spacer(SpacerProps::default())
+                    PlacementVirtualRow::Spacer(SpacerProps {
+                        min: spacer_min,
+                        ..SpacerProps::default()
+                    })
                 } else {
                     PlacementVirtualRow::Text(Box::new(TextProps::new(format!(
                         "row {index}:{key}"
@@ -1861,6 +1867,357 @@ fn committed_virtual_window_moves_retired_leaf_rows_into_bounded_detached_custod
             .saturating_add(current_detached_count),
         "shutdown cannot destroy already retired detached rows again"
     );
+}
+
+struct DetachedSpacerRowFixture {
+    list: Entity<PlacementVirtualList>,
+    root: Entity<TwoPlacementVirtualList>,
+    scroll: VirtualListScrollHandle,
+    binding: crate::virtual_list::VirtualListBinding,
+    membership: crate::virtual_list::VirtualRowMembership,
+    marker: Size,
+    current: WindowPublicationId,
+    row_renders: Rc<Cell<usize>>,
+    detached_drops_before: usize,
+}
+
+fn publish_detached_spacer_row_fixture(
+    app: &mut Application,
+    window: AppWindowId,
+    windows: &mut WindowUiRuntime,
+    bounds: Rect,
+    root_name: &str,
+) -> DetachedSpacerRowFixture {
+    let detached_drops_before = crate::virtual_list::detached_virtual_row_drop_count_for_test();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from_iter(0..10_000),
+        Rc::clone(&row_renders),
+    )
+    .with_spacer_rows();
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0).keep_alive(1);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list: list.clone(),
+            show_second: false,
+        })
+        .unwrap();
+
+    let (_, binding, _) = publish_and_request_deep_virtual_window(
+        app,
+        window,
+        windows,
+        bounds,
+        root_name,
+        &root,
+        &scroll,
+        Px(10_000.0),
+    );
+    let (membership, node) = {
+        let product = current_product(windows, app, window);
+        let virtual_window = product
+            .candidate
+            .virtual_windows
+            .get(&binding.element)
+            .expect("the initial publication owns one exact virtual Window");
+        let membership = *virtual_window
+            .active
+            .first()
+            .expect("the initial one-row Window owns one active membership");
+        let node = product
+            .candidate
+            .frame
+            .instances
+            .node_for_element(membership.element)
+            .expect("the initial active row remains indexed");
+        (membership, node)
+    };
+    let marker = Size::new(Px(321.0), Px(654.0));
+    windows
+        .current_product_mut(app, window)
+        .unwrap()
+        .unwrap()
+        .candidate
+        .tree
+        .set_virtual_row_measured_size_for_test(node, marker);
+
+    let current = windows
+        .publish_window(app, window, bounds, root_name, root.clone())
+        .unwrap();
+    let virtual_window = current_product(windows, app, window)
+        .candidate
+        .virtual_windows
+        .get(&binding.element)
+        .expect("the shifted publication owns the exact virtual Window");
+    assert_eq!(
+        virtual_window.detached_measured_size_for_test(membership),
+        Some(marker),
+        "the first commit must move the exact measured state into detached custody"
+    );
+    assert_eq!(
+        crate::virtual_list::detached_virtual_row_drop_count_for_test(),
+        detached_drops_before,
+        "moving a row into detached custody cannot release its sealed state"
+    );
+
+    DetachedSpacerRowFixture {
+        list,
+        root,
+        scroll,
+        binding,
+        membership,
+        marker,
+        current,
+        row_renders,
+        detached_drops_before,
+    }
+}
+
+fn request_virtual_window_start(
+    app: &mut Application,
+    window: AppWindowId,
+    windows: &mut WindowUiRuntime,
+    bounds: Rect,
+    binding: crate::virtual_list::VirtualListBinding,
+    scroll: &VirtualListScrollHandle,
+) {
+    app.take_invalidated_view_placements();
+    scroll.set_offset(Point::new(Px(0.0), Px(0.0)));
+    app.advance_frame();
+    windows
+        .layout_window(app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    let product = current_product(windows, app, window);
+    let node = product
+        .candidate
+        .frame
+        .instances
+        .node_for_element(binding.element)
+        .expect("the current list element remains indexed");
+    let requested = product
+        .candidate
+        .tree
+        .virtual_list_prepaint_window(node)
+        .expect("prepaint publishes the requested start Window")
+        .window_range
+        .expect("the start viewport produces one non-empty Window");
+    assert_eq!(requested.start_index, 0);
+}
+
+#[test]
+fn exact_detached_virtual_row_reattaches_sealed_warm_state() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let fixture = publish_detached_spacer_row_fixture(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        "virtual-detached-reattach",
+    );
+    request_virtual_window_start(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        fixture.binding,
+        &fixture.scroll,
+    );
+    let renders_before = fixture.row_renders.get();
+
+    let replacement = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "virtual-detached-reattach",
+            fixture.root.clone(),
+        )
+        .unwrap();
+    let product = current_product(&windows, &app, window);
+    let virtual_window = product
+        .candidate
+        .virtual_windows
+        .get(&fixture.binding.element)
+        .expect("the replacement owns the exact virtual Window");
+    let target = product
+        .candidate
+        .frame
+        .instances
+        .node_for_element(fixture.membership.element)
+        .expect("the reattached row remains indexed in the current frame");
+
+    assert_ne!(replacement, fixture.current);
+    assert!(virtual_window.active_contains_exact(fixture.membership));
+    assert_eq!(
+        product
+            .candidate
+            .tree
+            .virtual_row_measured_size_for_test(target),
+        Some(fixture.marker)
+    );
+    assert_eq!(
+        virtual_window.detached_measured_size_for_test(fixture.membership),
+        None,
+        "an active reattached row cannot remain duplicated in detached custody"
+    );
+    assert!(
+        fixture.row_renders.get() > renders_before,
+        "normal View rendering must still validate the current row before state reuse"
+    );
+    assert_eq!(
+        crate::virtual_list::detached_virtual_row_drop_count_for_test(),
+        fixture.detached_drops_before,
+        "reattachment transfers rather than releases the detached state"
+    );
+
+    let detached_after_reattach = virtual_window.detached_node_count_for_test();
+    windows.shutdown(&mut app).unwrap();
+    assert_eq!(
+        crate::virtual_list::detached_virtual_row_drop_count_for_test(),
+        fixture
+            .detached_drops_before
+            .saturating_add(detached_after_reattach),
+        "shutdown releases only rows that remain detached"
+    );
+}
+
+#[test]
+fn changed_spacer_props_reject_detached_virtual_row_reuse() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let fixture = publish_detached_spacer_row_fixture(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        "virtual-detached-prop-mismatch",
+    );
+    fixture
+        .list
+        .update(&mut app, |list, _cx| list.spacer_min = Px(1.0))
+        .unwrap();
+    request_virtual_window_start(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        fixture.binding,
+        &fixture.scroll,
+    );
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "virtual-detached-prop-mismatch",
+            fixture.root.clone(),
+        )
+        .unwrap();
+    let product = current_product(&windows, &app, window);
+    let virtual_window = product
+        .candidate
+        .virtual_windows
+        .get(&fixture.binding.element)
+        .expect("the replacement owns the exact virtual Window");
+    let target = product
+        .candidate
+        .frame
+        .instances
+        .node_for_element(fixture.membership.element)
+        .expect("the rebuilt row remains indexed in the current frame");
+
+    assert!(virtual_window.active_contains_exact(fixture.membership));
+    assert_ne!(
+        product
+            .candidate
+            .tree
+            .virtual_row_measured_size_for_test(target),
+        Some(fixture.marker),
+        "changed row props must keep the new candidate state authoritative"
+    );
+    assert_eq!(
+        crate::virtual_list::detached_virtual_row_drop_count_for_test(),
+        fixture.detached_drops_before.saturating_add(1),
+        "an incompatible detached row must release exactly once"
+    );
+
+    let detached_after_rebuild = virtual_window.detached_node_count_for_test();
+    windows.shutdown(&mut app).unwrap();
+    assert_eq!(
+        crate::virtual_list::detached_virtual_row_drop_count_for_test(),
+        fixture
+            .detached_drops_before
+            .saturating_add(1)
+            .saturating_add(detached_after_rebuild)
+    );
+}
+
+#[test]
+fn panicking_reattach_candidate_preserves_current_detached_custody() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let fixture = publish_detached_spacer_row_fixture(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        "virtual-detached-reattach-panic",
+    );
+    request_virtual_window_start(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        fixture.binding,
+        &fixture.scroll,
+    );
+    fixture
+        .list
+        .update(&mut app, |list, _cx| list.panic_on_row = true)
+        .unwrap();
+    let renders_before = fixture.row_renders.get();
+
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        let _ = windows.publish_window(
+            &mut app,
+            window,
+            bounds,
+            "virtual-detached-reattach-panic",
+            fixture.root.clone(),
+        );
+    }));
+
+    assert!(panic.is_err());
+    assert_eq!(fixture.row_renders.get(), renders_before.saturating_add(1));
+    assert_eq!(
+        windows
+            .publications
+            .get(&fixture.current)
+            .map(|product| product.id),
+        Some(fixture.current)
+    );
+    let virtual_window = windows
+        .publications
+        .get(&fixture.current)
+        .expect("the failed reattachment candidate preserves the current publication")
+        .candidate
+        .virtual_windows
+        .get(&fixture.binding.element)
+        .expect("the failed candidate preserves the current virtual Window");
+    assert_eq!(
+        virtual_window.detached_measured_size_for_test(fixture.membership),
+        Some(fixture.marker)
+    );
+    assert_eq!(
+        crate::virtual_list::detached_virtual_row_drop_count_for_test(),
+        fixture.detached_drops_before
+    );
+    assert_eq!(
+        app.restart_reason(),
+        Some(RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+    drop(windows);
 }
 
 #[test]

@@ -556,7 +556,14 @@ struct PreparedVirtualRowHandoff {
 
 struct PreparedVirtualListRowHandoff {
     element: crate::GlobalElementId,
+    reattachments: Vec<PreparedVirtualRowReattachment>,
     rows: Vec<PreparedVirtualRowSource>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PreparedVirtualRowReattachment {
+    membership: VirtualRowMembership,
+    target: NodeId,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -578,17 +585,27 @@ impl PreparedVirtualRowHandoff {
         retired: &WindowUiPublication,
         replacement: &mut DetachedWindowUiPublication,
     ) -> Result<Self, AuthoringError> {
+        let DetachedWindowUiCandidate {
+            tree: retired_tree,
+            frame: retired_frame,
+            virtual_windows: retired_windows,
+            view_placement_elements: _,
+        } = &retired.candidate;
+        let DetachedWindowUiCandidate {
+            tree: replacement_tree,
+            frame: replacement_frame,
+            virtual_windows: replacement_windows,
+            view_placement_elements: _,
+        } = &mut replacement.candidate;
         let mut elements = Vec::new();
         elements
-            .try_reserve_exact(retired.candidate.virtual_windows.len())
+            .try_reserve_exact(retired_windows.len())
             .map_err(|_| AuthoringError::PublicationCapacity)?;
         elements.extend(
-            retired
-                .candidate
-                .virtual_windows
+            retired_windows
                 .keys()
                 .copied()
-                .filter(|element| replacement.candidate.virtual_windows.contains_key(element)),
+                .filter(|element| replacement_windows.contains_key(element)),
         );
         elements.sort_unstable_by_key(|element| element.0);
 
@@ -597,56 +614,81 @@ impl PreparedVirtualRowHandoff {
             .try_reserve_exact(elements.len())
             .map_err(|_| AuthoringError::PublicationCapacity)?;
         for element in elements {
-            let retired_window = retired
-                .candidate
-                .virtual_windows
+            let retired_window = retired_windows
                 .get(&element)
                 .expect("a prepared virtual handoff element comes from the retired product");
-            let replacement_window = replacement
-                .candidate
-                .virtual_windows
+            let replacement_window = replacement_windows
                 .get_mut(&element)
                 .expect("a prepared virtual handoff element exists in the replacement product");
-            if replacement_window.keep_alive_budget == 0
-                || !retired_window.can_transfer_detached_rows_to(replacement_window)
-            {
+            if !retired_window.can_transfer_detached_rows_to(replacement_window) {
                 continue;
             }
+
+            let reattachment_count = retired_window
+                .detached_archive()
+                .iter()
+                .filter(|row| {
+                    let membership = row.membership();
+                    replacement_window.active_contains_exact(membership)
+                        && replacement_frame
+                            .instances
+                            .node_for_element(membership.element)
+                            .is_some_and(|target| {
+                                replacement_tree.can_reattach_virtual_row_leaf(target, row.tree())
+                                    && replacement_frame
+                                        .can_reattach_virtual_row_leaf(target, row.frame())
+                            })
+                })
+                .count();
+            let mut reattachments = Vec::new();
+            reattachments
+                .try_reserve_exact(reattachment_count)
+                .map_err(|_| AuthoringError::PublicationCapacity)?;
+            reattachments.extend(retired_window.detached_archive().iter().filter_map(|row| {
+                let membership = row.membership();
+                if !replacement_window.active_contains_exact(membership) {
+                    return None;
+                }
+                let target = replacement_frame
+                    .instances
+                    .node_for_element(membership.element)?;
+                (replacement_tree.can_reattach_virtual_row_leaf(target, row.tree())
+                    && replacement_frame.can_reattach_virtual_row_leaf(target, row.frame()))
+                .then_some(PreparedVirtualRowReattachment { membership, target })
+            }));
+            debug_assert_eq!(reattachments.len(), reattachment_count);
 
             let candidate_count = retired_window
                 .detached_archive()
                 .iter()
-                .filter(|row| !replacement_window.active_contains_key(row.membership().key))
+                .filter(|row| !replacement_window.active_contains_exact(row.membership()))
                 .count()
                 .saturating_add(
                     retired_window
                         .active
                         .iter()
                         .filter(|membership| {
-                            !replacement_window.active_contains_key(membership.key)
-                                && retired
-                                    .candidate
-                                    .frame
+                            !replacement_window.active_contains_exact(**membership)
+                                && retired_frame
                                     .instances
                                     .node_for_element(membership.element)
                                     .is_some_and(|node| {
-                                        retired.candidate.tree.can_detach_virtual_row_leaf(node)
-                                            && retired
-                                                .candidate
-                                                .frame
-                                                .can_detach_virtual_row_leaf(node)
+                                        retired_tree.can_detach_virtual_row_leaf(node)
+                                            && retired_frame.can_detach_virtual_row_leaf(node)
                                     })
                         })
                         .count(),
                 );
             let retained_count = candidate_count.min(replacement_window.keep_alive_budget);
-            if retained_count == 0 {
+            if reattachments.is_empty() && retained_count == 0 {
                 continue;
             }
 
-            replacement_window
-                .prepare_detached_capacity(retained_count)
-                .map_err(|_| AuthoringError::PublicationCapacity)?;
+            if retained_count > 0 {
+                replacement_window
+                    .prepare_detached_capacity(retained_count)
+                    .map_err(|_| AuthoringError::PublicationCapacity)?;
+            }
             let mut rows = Vec::new();
             rows.try_reserve_exact(candidate_count)
                 .map_err(|_| AuthoringError::PublicationCapacity)?;
@@ -654,20 +696,18 @@ impl PreparedVirtualRowHandoff {
                 retired_window
                     .detached_archive()
                     .iter()
-                    .filter(|row| !replacement_window.active_contains_key(row.membership().key))
+                    .filter(|row| !replacement_window.active_contains_exact(row.membership()))
                     .map(|row| PreparedVirtualRowSource::Archived(row.membership())),
             );
             rows.extend(retired_window.active.iter().filter_map(|membership| {
-                if replacement_window.active_contains_key(membership.key) {
+                if replacement_window.active_contains_exact(*membership) {
                     return None;
                 }
-                let node = retired
-                    .candidate
-                    .frame
+                let node = retired_frame
                     .instances
                     .node_for_element(membership.element)?;
-                (retired.candidate.tree.can_detach_virtual_row_leaf(node)
-                    && retired.candidate.frame.can_detach_virtual_row_leaf(node))
+                (retired_tree.can_detach_virtual_row_leaf(node)
+                    && retired_frame.can_detach_virtual_row_leaf(node))
                 .then_some(PreparedVirtualRowSource::Active {
                     membership: *membership,
                     node,
@@ -680,23 +720,52 @@ impl PreparedVirtualRowHandoff {
                 rows.drain(..keep_from);
             }
             debug_assert_eq!(rows.len(), retained_count);
-            lists.push(PreparedVirtualListRowHandoff { element, rows });
+            lists.push(PreparedVirtualListRowHandoff {
+                element,
+                reattachments,
+                rows,
+            });
         }
         Ok(Self { lists })
     }
 
     fn apply(self, retired: &mut WindowUiPublication, replacement: &mut WindowUiPublication) {
+        let DetachedWindowUiCandidate {
+            tree: retired_tree,
+            frame: retired_frame,
+            virtual_windows: retired_windows,
+            view_placement_elements: _,
+        } = &mut retired.candidate;
+        let DetachedWindowUiCandidate {
+            tree: replacement_tree,
+            frame: replacement_frame,
+            virtual_windows: replacement_windows,
+            view_placement_elements: _,
+        } = &mut replacement.candidate;
         for prepared in self.lists {
-            let retired_window = retired
-                .candidate
-                .virtual_windows
+            let retired_window = retired_windows
                 .get_mut(&prepared.element)
                 .expect("a committed virtual handoff retains the retired list product");
-            let replacement_window = replacement
-                .candidate
-                .virtual_windows
+            let replacement_window = replacement_windows
                 .get_mut(&prepared.element)
                 .expect("a committed virtual handoff retains the replacement list product");
+            for prepared in prepared.reattachments {
+                let row = retired_window
+                    .detached_archive_mut()
+                    .take_exact(prepared.membership)
+                    .expect("a prepared reattached row remains in exact retired custody");
+                let (membership, tree, frame) = row.into_parts();
+                assert_eq!(
+                    membership, prepared.membership,
+                    "a prepared reattachment consumes its exact row membership"
+                );
+                assert!(
+                    replacement_frame.can_reattach_virtual_row_leaf(prepared.target, &frame),
+                    "a committed virtual row frame target retains its prepared compatibility"
+                );
+                replacement_tree.reattach_virtual_row_leaf(prepared.target, tree);
+                drop(frame);
+            }
             for source in prepared.rows {
                 let row = match source {
                     PreparedVirtualRowSource::Archived(membership) => retired_window
@@ -704,8 +773,8 @@ impl PreparedVirtualRowHandoff {
                         .take_exact(membership)
                         .expect("a prepared archived row remains in exact retired custody"),
                     PreparedVirtualRowSource::Active { membership, node } => {
-                        let tree = retired.candidate.tree.take_detached_virtual_row_leaf(node);
-                        let frame = retired.candidate.frame.take_detached_virtual_row_leaf(node);
+                        let tree = retired_tree.take_detached_virtual_row_leaf(node);
+                        let frame = retired_frame.take_detached_virtual_row_leaf(node);
                         DetachedVirtualRow::new(membership, tree, frame)
                     }
                 };

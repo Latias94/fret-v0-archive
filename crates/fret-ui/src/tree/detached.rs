@@ -22,6 +22,22 @@ impl DetachedUiLeaf {
     pub(crate) fn retained_product_is_code_free(&self) -> bool {
         self.node.retained_product_is_code_free()
     }
+
+    fn element_record(&self) -> Option<crate::declarative::ElementRecord> {
+        self.node
+            .kernel
+            .as_ref()
+            .and_then(NodeKernel::element_record)
+    }
+
+    fn into_node(self) -> Node {
+        self.node
+    }
+
+    #[cfg(test)]
+    pub(crate) fn measured_size_for_test(&self) -> Size {
+        self.node.measured_size
+    }
 }
 
 impl UiTree {
@@ -80,5 +96,76 @@ impl UiTree {
             original_node: root,
             node,
         }
+    }
+
+    /// Whether one exact candidate leaf can accept the warm state of a detached sealed row.
+    ///
+    /// The current candidate has already run the row builder and therefore owns the authoritative
+    /// frame props, topology, and invalidation state. Reattachment only transfers state whose
+    /// compatibility is completely described by the sealed node record.
+    pub(crate) fn can_reattach_virtual_row_leaf(
+        &self,
+        root: NodeId,
+        detached: &DetachedUiLeaf,
+    ) -> bool {
+        let Some(current) = self.nodes.get(root) else {
+            return false;
+        };
+        self.can_detach_virtual_row_leaf(root)
+            && detached.retained_product_is_code_free()
+            && current.element == detached.element()
+            && current.kernel.as_ref().and_then(NodeKernel::element_record)
+                == detached.element_record()
+    }
+
+    /// Transfer one previously validated detached leaf into the current candidate node.
+    ///
+    /// The candidate node identity, parent, frame props, and dirty state stay authoritative. Only
+    /// the sealed kernel-local and measurement state moves, so the next layout/prepaint pass still
+    /// observes the new publication while retaining compatible warm data.
+    pub(crate) fn reattach_virtual_row_leaf(&mut self, root: NodeId, detached: DetachedUiLeaf) {
+        assert!(
+            self.can_reattach_virtual_row_leaf(root, &detached),
+            "a detached virtual row must still match its prepared reattachment proof"
+        );
+        let mut detached = detached.into_node();
+        let current = self
+            .nodes
+            .get_mut(root)
+            .expect("a prepared virtual row target remains in the committed candidate");
+        let current_record = current
+            .kernel
+            .as_ref()
+            .and_then(NodeKernel::element_record)
+            .expect("a sealed virtual row target retains one element record");
+        let mut kernel = detached
+            .kernel
+            .take()
+            .expect("a detached sealed virtual row retains one production kernel");
+        assert_eq!(
+            kernel.replace_element_record(current_record),
+            Some(current_record),
+            "a prepared virtual row reattachment retains the same sealed element record"
+        );
+
+        current.kernel = Some(kernel);
+        current.measured_size = detached.measured_size;
+        current.measure_cache = detached.measure_cache.take();
+        current.text_wrap_none_measure_cache = detached.text_wrap_none_measure_cache.take();
+        current.text_wrapped_measure_cache = detached.text_wrapped_measure_cache.take();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_virtual_row_measured_size_for_test(&mut self, root: NodeId, size: Size) {
+        assert!(self.can_detach_virtual_row_leaf(root));
+        self.nodes
+            .get_mut(root)
+            .expect("a test virtual row node remains live")
+            .measured_size = size;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn virtual_row_measured_size_for_test(&self, root: NodeId) -> Option<Size> {
+        self.nodes.get(root).map(|node| node.measured_size)
     }
 }

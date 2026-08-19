@@ -911,8 +911,14 @@ their named downstream units.
    once, while a failed candidate leaves the old archive untouched. Resource-bearing, interactive,
    and multi-node rows remain active-only because they still need an exact `UiServices` release
    receipt.
-   Detached-to-active reattach/reuse, broader row-kind custody, final placement-local rerender, and
-   physical deletion of the migration-only retained callback and mini-reconcile path remain. The kernel
+   The eleventh slice completes the first sealed detached-to-active reuse path for exact one-node
+   Spacer rows. Normal row code still constructs the current candidate; precommit requires exact
+   membership, full key/spec equality, code-free leaf shape, and identical Spacer props. After the
+   head swap, a move-only transfer preserves only the archived kernel and measurement caches while
+   the candidate's topology, frame props, invalidation, and element identity stay authoritative.
+   Prop drift rebuilds and releases the old row once; row-code panic preserves the old archive.
+   Broader row-kind and resource-bearing/multi-node custody/reuse, final placement-local rerender,
+   and physical deletion of the migration-only retained callback and mini-reconcile path remain. The kernel
    ready-source queue already has independent zero-idle-scan and exactly-once transition evidence,
    but these substrates alone do not close the unit.
 5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land

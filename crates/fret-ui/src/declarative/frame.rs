@@ -109,6 +109,29 @@ impl WindowFrame {
             accessibility_hook_stamp: self.accessibility_hook_stamps.remove(node),
         }
     }
+
+    /// Whether the current frame leaf has exactly the props needed to reuse a detached Spacer.
+    ///
+    /// The first reattachment slice intentionally compares only the one admitted production row
+    /// kind. Broader row families need their own complete compatibility descriptors before they may
+    /// reuse retained state.
+    pub(crate) fn can_reattach_virtual_row_leaf(
+        &self,
+        node: NodeId,
+        detached: &DetachedFrameLeaf,
+    ) -> bool {
+        let Some(current) = self.instances.get(node) else {
+            return false;
+        };
+        self.can_detach_virtual_row_leaf(node)
+            && detached.retained_product_is_code_free()
+            && current.element == detached.record.element
+            && matches!(
+                (&current.instance, &detached.record.instance),
+                (ElementInstance::Spacer(current), ElementInstance::Spacer(previous))
+                    if current == previous
+            )
+    }
 }
 
 /// Exact frame-local half of one move-only detached row leaf.

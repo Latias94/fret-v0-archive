@@ -56,8 +56,8 @@ impl VirtualRowMembership {
 /// One exact inactive row whose mounted sealed state moved out of a retired publication.
 pub(crate) struct DetachedVirtualRow {
     membership: VirtualRowMembership,
-    tree: DetachedUiLeaf,
-    frame: DetachedFrameLeaf,
+    tree: Option<DetachedUiLeaf>,
+    frame: Option<DetachedFrameLeaf>,
 }
 
 #[cfg(test)]
@@ -68,7 +68,9 @@ thread_local! {
 #[cfg(test)]
 impl Drop for DetachedVirtualRow {
     fn drop(&mut self) {
-        DETACHED_VIRTUAL_ROW_DROPS.with(|drops| drops.set(drops.get().saturating_add(1)));
+        if self.tree.is_some() || self.frame.is_some() {
+            DETACHED_VIRTUAL_ROW_DROPS.with(|drops| drops.set(drops.get().saturating_add(1)));
+        }
     }
 }
 
@@ -88,8 +90,8 @@ impl DetachedVirtualRow {
         debug_assert_eq!(frame.element(), membership.element);
         Self {
             membership,
-            tree,
-            frame,
+            tree: Some(tree),
+            frame: Some(frame),
         }
     }
 
@@ -97,10 +99,50 @@ impl DetachedVirtualRow {
         self.membership
     }
 
+    pub(crate) fn tree(&self) -> &DetachedUiLeaf {
+        self.tree
+            .as_ref()
+            .expect("a retained detached row owns one tree leaf")
+    }
+
+    pub(crate) fn frame(&self) -> &DetachedFrameLeaf {
+        self.frame
+            .as_ref()
+            .expect("a retained detached row owns one frame leaf")
+    }
+
+    pub(crate) fn into_parts(
+        mut self,
+    ) -> (VirtualRowMembership, DetachedUiLeaf, DetachedFrameLeaf) {
+        let tree = self
+            .tree
+            .take()
+            .expect("a detached virtual row retains one tree leaf until transfer");
+        let frame = self
+            .frame
+            .take()
+            .expect("a detached virtual row retains one frame leaf until transfer");
+        (self.membership, tree, frame)
+    }
+
     fn retained_product_is_code_free(&self) -> bool {
         self.membership.retained_product_is_code_free()
-            && self.tree.retained_product_is_code_free()
-            && self.frame.retained_product_is_code_free()
+            && self
+                .tree
+                .as_ref()
+                .is_some_and(DetachedUiLeaf::retained_product_is_code_free)
+            && self
+                .frame
+                .as_ref()
+                .is_some_and(DetachedFrameLeaf::retained_product_is_code_free)
+    }
+
+    #[cfg(test)]
+    fn measured_size_for_test(&self) -> fret_core::Size {
+        self.tree
+            .as_ref()
+            .expect("a retained detached row owns its tree leaf")
+            .measured_size_for_test()
     }
 }
 
@@ -137,6 +179,17 @@ impl DetachedVirtualRowArchive {
     pub(crate) fn push_prepared(&mut self, row: DetachedVirtualRow) {
         debug_assert!(self.rows.len() < self.rows.capacity());
         self.rows.push(row);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn measured_size_for_exact_for_test(
+        &self,
+        membership: VirtualRowMembership,
+    ) -> Option<fret_core::Size> {
+        self.rows
+            .iter()
+            .find(|row| row.membership == membership)
+            .map(DetachedVirtualRow::measured_size_for_test)
     }
 
     fn retained_product_is_code_free(&self) -> bool {
@@ -663,8 +716,11 @@ impl VirtualWindowProduct {
             && self.geometry.scroll_margin == next.geometry.scroll_margin
     }
 
-    pub(crate) fn active_contains_key(&self, key: crate::ItemKey) -> bool {
-        self.active.iter().any(|membership| membership.key == key)
+    pub(crate) fn active_contains_exact(&self, membership: VirtualRowMembership) -> bool {
+        self.active
+            .binary_search_by_key(&membership.index, |candidate| candidate.index)
+            .ok()
+            .is_some_and(|index| self.active[index] == membership)
     }
 
     pub(crate) fn prepare_detached_capacity(&mut self, additional: usize) -> Result<(), ()> {
@@ -700,6 +756,14 @@ impl VirtualWindowProduct {
     #[cfg(test)]
     pub(crate) fn detached_rows_are_code_free_for_test(&self) -> bool {
         self.detached.retained_product_is_code_free()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn detached_measured_size_for_test(
+        &self,
+        membership: VirtualRowMembership,
+    ) -> Option<fret_core::Size> {
+        self.detached.measured_size_for_exact_for_test(membership)
     }
 
     pub(crate) fn retained_product_is_code_free(&self) -> bool {

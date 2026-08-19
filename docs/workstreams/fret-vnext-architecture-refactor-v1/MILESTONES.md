@@ -89,7 +89,7 @@ current-head execution, ordinary publication, lifetime anchoring, required-missi
 Extension attribution fail closed; every remaining legacy retained path blocks false old-epoch
 zero; and a retained-UI Extension departure reaches runtime `RestartRequired` before `Closing`.
 U9c independently replaces the vNext retained row lifecycle and closes the 10k scan/ready-queue
-debt before M2 exits. Its first ten production slices now own frame-local bounded row construction,
+debt before M2 exits. Its first eleven production slices now own frame-local bounded row construction,
 an exact code-free publication/placement/list product, product-owned render geometry plus shared
 active-row membership, direct current-product prepaint invalidation of only the matching placement,
 and exact ordinary-`ViewCache` membership replay through seeded live-element point lookups with zero
@@ -115,8 +115,13 @@ placement-local rerender, not detached subtree transfer. The tenth slice adds th
 detached-row custody: an allocation-complete precommit plan selects exact compatible rows, and the
 committed replacement moves sealed resource-free Spacer leaves out of retired active/archive
 membership. Deterministic budget eviction and host removal destroy each row once, while candidate
-panic preserves the old archive. Resource-bearing/multi-node custody, detached-to-active
-reattach/reuse, final placement-local rerender, and legacy path deletion still gate U9c and M2.
+panic preserves the old archive. The eleventh slice completes the first sealed detached-to-active
+loop for exact one-node Spacer rows:
+normal row code creates the current candidate, precommit proves exact membership, key/spec, and prop
+compatibility, then post-swap transfer preserves only the archived kernel and measurement caches.
+Current topology, frame props, and invalidation remain authoritative; prop drift rebuilds and row
+panic preserves the old archive. Broader row families, resource-bearing/multi-node custody, final
+placement-local rerender, and legacy path deletion still gate U9c and M2.
 Current publication layout and paint, recursive measurement, pointer/keyboard/timer and
 accessibility dispatch, stateless action-state mutation, semantics, command snapshots, platform
 text input, ManagedSurface state, and virtual-list diagnostics now use one borrowed exact-product

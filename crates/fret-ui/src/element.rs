@@ -1911,7 +1911,7 @@ pub enum CrossAlign {
     Stretch,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SpacerProps {
     pub layout: LayoutStyle,
     pub min: Px,
