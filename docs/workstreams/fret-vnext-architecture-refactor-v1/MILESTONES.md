@@ -131,6 +131,11 @@ candidate panic preserves the archive, and eviction or host removal still destro
 The shared publication kernel now likewise preflights every placement/subscription/handler product
 and cleanup-result allocation before removing omitted candidate placements, so a rejected prepare
 retains exact owner authority for ordinary abort.
+The following handoff slice carries one runtime-issued exact invalidation batch through the
+lifecycle-to-UI port. It keeps the current publication and unique live placement IDs intact,
+filters detached coordinates before scheduling, and revalidates runtime/UI membership before root
+authoring. The current consumer still rebuilds the Window shell; this is the capability boundary
+for final placement-local rerender, not its completion.
 Broader/resource-bearing row families, final placement-local rerender, and legacy path deletion
 still gate U9c and M2.
 Current publication layout and paint, recursive measurement, pointer/keyboard/timer and

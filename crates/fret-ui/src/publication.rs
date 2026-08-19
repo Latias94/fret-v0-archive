@@ -10,7 +10,7 @@ use fret_runtime::lifecycle::{
     LifecycleInitialWindowBatchPublishReceipt, LifecycleInitialWindowRequest,
     LifecycleInitialWindowRootAdapter, LifecycleInitialWindowStaticBatch,
     LifecycleInitialWindowStaticPublishOutcome, LifecyclePortError,
-    LifecycleTypedInitialWindowRoot,
+    LifecycleTypedInitialWindowRoot, LifecycleWindowInvalidationBatch,
 };
 use fret_runtime::restart::UiWindowExecutionPhase;
 use fret_runtime::window_publication::{
@@ -3658,9 +3658,14 @@ impl LifecycleWindowUiStore {
         app: &mut Application,
         authority: &WindowUiAuthority,
         window: AppWindowId,
-        expected_publication: WindowPublicationId,
+        invalidations: &LifecycleWindowInvalidationBatch,
     ) -> Result<WindowPublicationId, AuthoringError> {
         authority.validate(app)?;
+        let expected_publication = invalidations.publication_id();
+        app.validate_current_view_placement_batch_for_ui(
+            expected_publication,
+            invalidations.placements(),
+        )?;
         let window_scope = app.window_scope_for_platform_window(window)?;
         if app.window_publication_head(window_scope)? != Some(expected_publication) {
             return Err(WindowPublicationError::StalePublication {
@@ -3678,6 +3683,17 @@ impl LifecycleWindowUiStore {
                 platform_window: window,
                 expected: window_scope,
                 actual: current.window_scope,
+            }
+            .into());
+        }
+        if invalidations.placements().iter().copied().any(|placement| {
+            !current
+                .placements
+                .values()
+                .any(|binding| binding.placement == placement)
+        }) {
+            return Err(WindowPublicationError::StalePublication {
+                publication: expected_publication,
             }
             .into());
         }

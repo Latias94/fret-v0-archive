@@ -1586,6 +1586,54 @@ impl Application {
             .take_invalidated()
     }
 
+    /// Validate one exact current placement batch before a UI owner executes replacement code.
+    ///
+    /// The lifecycle is the only producer of the surrounding batch capability. This runtime
+    /// check prevents an owner-crate adapter from widening stale, duplicate, foreign, or
+    /// cross-publication coordinates into an ordinary Window rebuild.
+    #[doc(hidden)]
+    pub fn validate_current_view_placement_batch_for_ui(
+        &self,
+        publication: WindowPublicationId,
+        placements: &[ViewPlacementId],
+    ) -> Result<(), WindowPublicationError> {
+        self.require_user_dispatch_open()?;
+        if placements.is_empty() {
+            return Err(WindowPublicationError::StalePublication { publication });
+        }
+        let publications = self.runtime().window_publications.borrow();
+        let window = publications.publication_window(publication)?;
+        if publications.head(window) != Some(publication) {
+            return Err(WindowPublicationError::StalePublication { publication });
+        }
+        for (index, placement) in placements.iter().copied().enumerate() {
+            if placements[..index].contains(&placement) {
+                return Err(WindowPublicationError::DuplicatePlacement { placement });
+            }
+            if !publications.is_current(publication, placement) {
+                return Err(WindowPublicationError::StalePlacement { placement });
+            }
+        }
+        Ok(())
+    }
+
+    /// Reports whether one queued placement is still a live member of its current publication.
+    ///
+    /// Detached coordinates remain observable through the low-level invalidation queue for
+    /// teardown diagnostics; lifecycle frame admission filters them before constructing an exact
+    /// republish batch.
+    #[doc(hidden)]
+    pub fn current_view_placement_is_live_for_ui(
+        &self,
+        publication: WindowPublicationId,
+        placement: ViewPlacementId,
+    ) -> bool {
+        self.runtime()
+            .window_publications
+            .borrow()
+            .is_current(publication, placement)
+    }
+
     /// Queue one exact current placement after a code-free UI phase changes its requested product.
     ///
     /// This owner-crate bridge deliberately accepts only runtime-issued opaque coordinates. Stale,

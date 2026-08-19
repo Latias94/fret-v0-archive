@@ -207,6 +207,17 @@ covered. If an unexpected jump/resize exceeds current membership, the frame clip
 rows, marks the exact placement dirty, and requests another frame. It never paints an old row under
 a new key. Diagnostics distinguish covered, prefetch, and visible-gap transitions.
 
+### Exact invalidation handoff
+
+The lifecycle drains invalidations as a runtime-issued, borrowed batch containing one current
+publication identity and the unique live placement IDs that requested work. A host or UI port may
+inspect that batch only during the synchronous handoff; it cannot construct a batch from raw IDs or
+widen it to another publication generation. Runtime membership is checked again before any author
+code runs, and the UI product checks the same placement set before taking its root authoring route.
+The current adapter may still use that exact batch to schedule a Window-level detached rebuild. A
+future placement-local patch must consume the same capability and preserve all untouched sibling
+products rather than reintroducing a Window-wide invalidation authority.
+
 ### Failure and teardown are transactional
 
 Spec validation, row failure, or row panic publishes no partial tree, active/keep-alive membership,

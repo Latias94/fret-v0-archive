@@ -27,8 +27,8 @@ use fret_runtime::lifecycle::{
     ApplicationLifecycleInputPort, ApplicationLifecyclePort, LifecycleApplicationStartupError,
     LifecycleApplicationStartupOutcome, LifecycleFinalExitOutcome,
     LifecycleInitialWindowStaticOpenOutcome, LifecyclePortError, LifecycleWindowEventOutcome,
-    LifecycleWindowFrameOutcome, LifecycleWindowId, LifecycleWindowPublication,
-    LifecycleWindowRetirement, LifecycleWindowRetirementToken,
+    LifecycleWindowFrameOutcome, LifecycleWindowId, LifecycleWindowInvalidationBatch,
+    LifecycleWindowPublication, LifecycleWindowRetirement, LifecycleWindowRetirementToken,
 };
 use fret_runtime::resource::ScopeKey;
 use fret_runtime::window_publication::WindowUiAuthority;
@@ -413,22 +413,14 @@ impl ApplicationLifecycleInputPort for TestPort {
         authority: &WindowUiAuthority,
         target: &mut Self::WindowTarget,
         window: LifecycleWindowId,
-        publication: LifecycleWindowPublication,
+        invalidations: &LifecycleWindowInvalidationBatch,
     ) -> Result<fret_runtime::window_publication::WindowPublicationId, LifecyclePortError> {
         if target.platform_window != window.platform_window() {
             return Err(LifecyclePortError::new(0x5445_0010));
         }
-        let LifecycleWindowPublication::Known(expected_publication) = publication else {
-            return Err(LifecyclePortError::new(0x5445_0011));
-        };
         let publication = self
             .ui
-            .republish_window(
-                app,
-                authority,
-                window.platform_window(),
-                expected_publication,
-            )
+            .republish_window(app, authority, window.platform_window(), invalidations)
             .map_err(|_| LifecyclePortError::new(0x5445_0012))?;
         let snapshot = self
             .ui

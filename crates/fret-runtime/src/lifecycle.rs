@@ -45,8 +45,8 @@ use crate::window_publication::InitialWindowPublicationCommitReceipt;
 use crate::window_publication::{
     AcceptedInitialWindowPublication, AcceptedInitialWindowPublicationBatch,
     CommittedInitialWindowPublicationBatch, InitialWindowSourceActivationFailure,
-    InitialWindowSourceActivationHandoff, WindowPublicationError, WindowPublicationId,
-    WindowUiAuthority,
+    InitialWindowSourceActivationHandoff, ViewPlacementId, WindowPublicationError,
+    WindowPublicationId, WindowUiAuthority,
 };
 
 /// Code-free identity for one host-owned Window retirement operation.
@@ -149,7 +149,7 @@ pub trait ApplicationLifecyclePort {
 /// values or the borrowed event beyond the call.
 #[doc(hidden)]
 pub trait ApplicationLifecycleInputPort: ApplicationLifecyclePort {
-    /// Rebuild one exact current Window and return the newly committed publication identity.
+    /// Rebuild one exact current placement batch and return the newly committed Window identity.
     ///
     /// The lifecycle re-reads the runtime head after every return or panic, so an implementation
     /// may report either a reversible pre-commit rejection or a committed recovery failure without
@@ -160,7 +160,7 @@ pub trait ApplicationLifecycleInputPort: ApplicationLifecyclePort {
         authority: &WindowUiAuthority,
         target: &mut Self::WindowTarget,
         window: LifecycleWindowId,
-        publication: LifecycleWindowPublication,
+        invalidations: &LifecycleWindowInvalidationBatch,
     ) -> Result<WindowPublicationId, LifecyclePortError>;
 
     fn dispatch_window_event(
@@ -172,6 +172,35 @@ pub trait ApplicationLifecycleInputPort: ApplicationLifecyclePort {
         publication: LifecycleWindowPublication,
         event: &Event,
     ) -> Result<(), LifecyclePortError>;
+}
+
+/// One runtime-issued exact placement batch for a single current Window publication.
+///
+/// The constructor remains private to the lifecycle. Host/UI ports may inspect the code-free
+/// coordinates only for the borrowed synchronous republish operation; they cannot widen a stale
+/// placement request into another publication generation.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct LifecycleWindowInvalidationBatch {
+    publication: WindowPublicationId,
+    placements: Vec<ViewPlacementId>,
+}
+
+impl LifecycleWindowInvalidationBatch {
+    #[doc(hidden)]
+    pub const fn publication_id(&self) -> WindowPublicationId {
+        self.publication
+    }
+
+    #[doc(hidden)]
+    pub fn placements(&self) -> &[ViewPlacementId] {
+        &self.placements
+    }
+}
+
+struct LifecycleWindowRepublishCandidate {
+    window: LifecycleWindowId,
+    invalidations: LifecycleWindowInvalidationBatch,
 }
 
 /// Runtime-private description of one logical Window requested by a host adapter.
@@ -7314,11 +7343,13 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
 impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
     /// Rebuild every Window whose current View placements were invalidated since the last frame.
     ///
-    /// Multiple placements in one publication collapse into one deterministic Window rebuild. A
+    /// Multiple placements in one publication share one deterministic port call, but their exact
+    /// current placement IDs remain in the borrowed [`LifecycleWindowInvalidationBatch`]. A
     /// reversible pre-commit rejection restores the original invalidation entries for exact retry;
     /// a failed port call that changed its head, runtime recovery, or panic preserves the actual
     /// committed head and returns a recovery disposition instead of pretending the frame rolled
-    /// back.
+    /// back. The current UI adapter still rebuilds the Window shell; a later U9c slice may consume
+    /// this same batch through a detached placement patch.
     #[doc(hidden)]
     pub fn republish_invalidated_windows(&mut self) -> LifecycleWindowFrameOutcome {
         if self
@@ -7355,11 +7386,49 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
                 };
             }
         };
+        let mut live_invalidated = Vec::new();
+        if live_invalidated.try_reserve(invalidated.len()).is_err() {
+            self.app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .request_ui_placement_work_restart_no_unwind();
+            return LifecycleWindowFrameOutcome::RecoveryRequired {
+                window: None,
+                published: 0,
+            };
+        }
+        for entry in invalidated {
+            let is_live = catch_unwind(AssertUnwindSafe(|| {
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .current_view_placement_is_live_for_ui(
+                        entry.publication_id(),
+                        entry.placement_id(),
+                    )
+            }));
+            match is_live {
+                Ok(true) => live_invalidated.push(entry),
+                Ok(false) => {}
+                Err(panic) => {
+                    self.app
+                        .as_ref()
+                        .expect("an active lifecycle retains its Application")
+                        .request_ui_placement_work_restart_no_unwind();
+                    let _ = crate::task::dispose_panic_payload(panic);
+                    return LifecycleWindowFrameOutcome::RecoveryRequired {
+                        window: None,
+                        published: 0,
+                    };
+                }
+            }
+        }
+        let invalidated = live_invalidated;
         if invalidated.is_empty() {
             return LifecycleWindowFrameOutcome::Idle;
         }
 
-        let mut candidates = Vec::new();
+        let mut candidates: Vec<LifecycleWindowRepublishCandidate> = Vec::new();
         if candidates.try_reserve(invalidated.len()).is_err() {
             self.app
                 .as_ref()
@@ -7445,16 +7514,61 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
                     published: 0,
                 };
             }
-            candidates.push((window.id, entry.publication_id()));
+            if let Some(candidate) = candidates.iter_mut().find(|candidate| {
+                candidate.window == window.id
+                    && candidate.invalidations.publication == entry.publication_id()
+            }) {
+                if !candidate
+                    .invalidations
+                    .placements
+                    .contains(&entry.placement_id())
+                {
+                    if candidate.invalidations.placements.try_reserve(1).is_err() {
+                        self.app
+                            .as_ref()
+                            .expect("an active lifecycle retains its Application")
+                            .request_ui_placement_work_restart_no_unwind();
+                        return LifecycleWindowFrameOutcome::RecoveryRequired {
+                            window: Some(window.id),
+                            published: 0,
+                        };
+                    }
+                    candidate
+                        .invalidations
+                        .placements
+                        .push(entry.placement_id());
+                }
+                continue;
+            }
+            let mut placements = Vec::new();
+            if placements.try_reserve(1).is_err() {
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .request_ui_placement_work_restart_no_unwind();
+                return LifecycleWindowFrameOutcome::RecoveryRequired {
+                    window: Some(window.id),
+                    published: 0,
+                };
+            }
+            placements.push(entry.placement_id());
+            candidates.push(LifecycleWindowRepublishCandidate {
+                window: window.id,
+                invalidations: LifecycleWindowInvalidationBatch {
+                    publication: entry.publication_id(),
+                    placements,
+                },
+            });
         }
-        candidates.sort_by_key(|(window, _)| window.platform_window.data().as_ffi());
-        candidates.dedup();
+        candidates.sort_by_key(|candidate| candidate.window.platform_window.data().as_ffi());
         if candidates.is_empty() {
             return LifecycleWindowFrameOutcome::Idle;
         }
 
         let mut published = 0;
-        for (id, expected_publication) in candidates {
+        for candidate in candidates {
+            let id = candidate.window;
+            let expected_publication = candidate.invalidations.publication;
             let still_current = self.windows.get(&id.platform_window).is_some_and(|window| {
                 window.id == id
                     && window.publication == LifecycleWindowPublication::Known(expected_publication)
@@ -7501,7 +7615,7 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
                         authority,
                         &mut window.target,
                         id,
-                        LifecycleWindowPublication::Known(expected_publication),
+                        &candidate.invalidations,
                     )
                 }));
                 let head = catch_unwind(AssertUnwindSafe(|| app.window_publication_head(id.scope)));
@@ -8814,6 +8928,7 @@ mod tests {
         retirement_polls: usize,
         retirement_pending_polls: usize,
         republish_attempts: usize,
+        republish_batches: Vec<(WindowPublicationId, Vec<ViewPlacementId>)>,
         fail_prepare: bool,
         fail_prepare_at: Option<usize>,
         fail_release: bool,
@@ -9184,17 +9299,18 @@ mod tests {
             _authority: &WindowUiAuthority,
             target: &mut Self::WindowTarget,
             window: LifecycleWindowId,
-            publication: LifecycleWindowPublication,
+            invalidations: &LifecycleWindowInvalidationBatch,
         ) -> Result<WindowPublicationId, LifecyclePortError> {
             assert_eq!(target.platform_window, window.platform_window());
-            let LifecycleWindowPublication::Known(publication) = publication else {
-                return Err(PUBLISH_ERROR);
-            };
+            let publication = invalidations.publication_id();
+            assert!(!invalidations.placements().is_empty());
             assert_eq!(
                 app.window_publication_head(window.scope()),
                 Ok(Some(publication))
             );
             self.republish_attempts = self.republish_attempts.saturating_add(1);
+            self.republish_batches
+                .push((publication, invalidations.placements().to_vec()));
             assert!(!self.panic_republish, "Window republication panicked");
             if self.panic_head_query_after_republish {
                 app.panic_next_window_publication_head_query_for_test();
@@ -9432,6 +9548,17 @@ mod tests {
         );
         assert_eq!(lifecycle.port().republish_attempts, 1);
         assert_eq!(lifecycle.app().restart_reason(), None);
+        let first_batch = lifecycle
+            .port()
+            .republish_batches
+            .first()
+            .cloned()
+            .expect("one rejected frame retains the exact attempted placement batch");
+        assert_eq!(first_batch.1.len(), 1);
+        lifecycle
+            .app()
+            .validate_current_view_placement_batch_for_ui(first_batch.0, &first_batch.1)
+            .expect("the rejected batch still names exact current placement membership");
 
         assert_eq!(
             lifecycle.republish_invalidated_windows(),
@@ -9441,6 +9568,7 @@ mod tests {
             }
         );
         assert_eq!(lifecycle.port().republish_attempts, 2);
+        assert_eq!(lifecycle.port().republish_batches[1], first_batch);
         assert_eq!(lifecycle.app().restart_reason(), None);
 
         assert!(matches!(

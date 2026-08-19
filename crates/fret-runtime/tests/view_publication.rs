@@ -283,6 +283,56 @@ fn prepare_rejects_duplicate_attempts_for_one_placement_without_publishing() {
 }
 
 #[test]
+fn ui_republication_batch_requires_exact_unique_current_membership() {
+    let mut app = Application::new();
+    let authority = acquire_window_ui_authority(&mut app);
+    let window = app
+        .create_window_scope(window_key(47), "exact UI republication batch", None)
+        .unwrap();
+    let first = app.new_entity(0_u64).unwrap();
+    let second = app.new_entity(1_u64).unwrap();
+    let (publication, placements) =
+        publish_new_placements(&mut app, &authority, window, &[first.id(), second.id()]);
+
+    app.validate_current_view_placement_batch_for_ui(publication, &placements)
+        .expect("the complete exact current placement batch must validate");
+    assert_eq!(
+        app.validate_current_view_placement_batch_for_ui(
+            publication,
+            &[placements[0], placements[0]],
+        ),
+        Err(WindowPublicationError::DuplicatePlacement {
+            placement: placements[0],
+        })
+    );
+
+    let replacement = app.begin_window_publication(&authority, window).unwrap();
+    let replacement_publication = replacement.id();
+    let attempt = app
+        .begin_view_render(&replacement, placements[0])
+        .unwrap()
+        .seal();
+    let replacement = app
+        .prepare_window_publication(&authority, replacement, vec![attempt])
+        .unwrap();
+    drop(unsafe { replacement.publish_code_free_for_test() });
+
+    assert_eq!(
+        app.validate_current_view_placement_batch_for_ui(publication, &placements),
+        Err(WindowPublicationError::StalePublication { publication })
+    );
+    assert_eq!(
+        app.validate_current_view_placement_batch_for_ui(
+            replacement_publication,
+            &[placements[1]],
+        ),
+        Err(WindowPublicationError::StalePlacement {
+            placement: placements[1],
+        })
+    );
+}
+
+#[test]
 fn render_attempt_rejects_self_dependency_without_publishing() {
     let mut app = Application::new();
     let authority = acquire_window_ui_authority(&mut app);

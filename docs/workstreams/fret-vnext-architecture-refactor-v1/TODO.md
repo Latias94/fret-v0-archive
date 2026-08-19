@@ -930,6 +930,12 @@ their named downstream units.
    placement-local rerender, and physical deletion of the migration-only retained callback and
    mini-reconcile path remain. The kernel ready-source queue already has independent zero-idle-scan
    and exactly-once transition evidence, but these substrates alone do not close the unit.
+   The next handoff slice now carries a runtime-issued exact invalidation batch from the lifecycle
+   frame coordinator into the UI port. The batch retains one current publication and its unique live
+   placement IDs; detached/stale coordinates are filtered before the port call, and runtime plus UI
+   membership is checked before the counted root authoring route is taken. The current adapter still
+   performs a Window-level rebuild after this validation, so this slice is an exact boundary for the
+   future detached placement patch, not evidence that final placement-local rerender is complete.
 5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land
    U10a, U12, U13, U11a, U15a, and U15b. U15a
    first retargets unmigrated consumers to existing legacy owner crates and removes the old
