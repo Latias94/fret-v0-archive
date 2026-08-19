@@ -51,6 +51,7 @@ pub use point::{
 };
 pub(crate) use point::{
     ExtensionPointDependency, ExtensionPointDescriptor, ExtensionPointViewDecodeError,
+    drop_extension_point_value_and_lease,
 };
 pub use registrar::{
     Extension, ExtensionRegistrar, ExtensionStageError, ExtensionStartupWindowOwner,

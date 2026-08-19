@@ -4169,6 +4169,10 @@ pub enum ExtensionRestartReason {
         extension: ExtensionId,
         local_key: LocalContributionKey,
     },
+    ExtensionPointDecodePanicked {
+        extension: ExtensionId,
+        local_key: LocalContributionKey,
+    },
     ActivationDeadlineExceeded {
         extensions: Vec<ExtensionId>,
     },

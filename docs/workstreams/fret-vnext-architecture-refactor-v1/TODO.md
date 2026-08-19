@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-18
+Last updated: 2026-08-19
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -285,7 +285,11 @@ dependency, graph or attachment changes invalidate only current heads whose exac
 changed, and initial multi-Window publication revalidates every stamp before reserving heads. The
 ordinary facade exposes only shared closure-scoped values, while the runtime retains exact provider
 leases through synchronous lowering and isolates decoded-value destructor panic under supervised
-recovery. Root stateless components cannot manufacture placement observation identity.
+recovery. The lower-level owner-crate retained-entry decoder now delegates to the same hardened
+boundary: exact pre/post validation surrounds one provider execution lease, malformed payload is an
+ordinary typed error, deserializer panic names and poisons the exact provider/local key before the
+original payload resumes, and wrapper/value Drop panic is isolated before lease release. Root
+stateless components cannot manufacture placement observation identity.
 
 The first U8a lifecycle-substrate correction makes first-publication UI management provisional.
 Every ordinary candidate created before the first committed head participates in the same

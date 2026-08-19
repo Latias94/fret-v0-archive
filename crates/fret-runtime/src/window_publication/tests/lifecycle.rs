@@ -22,6 +22,8 @@ use crate::window_publication::{
 use serde::{Deserialize, Serialize};
 
 const INITIAL_BATCH_POINT_EXTENSION: ExtensionId = ExtensionId::from_u128(0x3444_01a0);
+const INITIAL_BATCH_POINT_ENTRY: LocalContributionKey =
+    LocalContributionKey::from_u128(0x3444_01a3);
 const INITIAL_BATCH_POINT: ExtensionPoint<InitialBatchPointPayload> = ExtensionPoint::new(
     ExtensionPointId::from_u128(0x3444_01a1),
     "tests.initial-batch-point",
@@ -70,7 +72,7 @@ fn initial_batch_point_extension(version: u16, value: u64) -> Extension {
         .unwrap();
     registrar
         .contribute(
-            LocalContributionKey::from_u128(0x3444_01a3),
+            INITIAL_BATCH_POINT_ENTRY,
             ExtensionScopeTarget::App,
             INITIAL_BATCH_POINT,
             0,
@@ -863,7 +865,12 @@ fn extension_point_decode_panic_without_frame_reservation_requests_runtime_recov
     assert!(panic.is_err());
     assert_eq!(
         app.restart_reason(),
-        Some(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed)
+        Some(crate::restart::RuntimeRestartReason::Extension(
+            crate::extension::ExtensionRestartReason::ExtensionPointDecodePanicked {
+                extension: INITIAL_BATCH_POINT_EXTENSION,
+                local_key: INITIAL_BATCH_POINT_ENTRY,
+            }
+        ))
     );
     assert_eq!(app.census().owner_total(provider_owner), baseline);
 }

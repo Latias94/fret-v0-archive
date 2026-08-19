@@ -36,7 +36,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-08-08
+Last amended: 2026-08-19
 
 Decision owner: scoped ambient/shared state, Resource observation and migration, Extension manifests,
 ExtensionPoints, contribution ownership, and install/replace/uninstall visibility.
@@ -299,6 +299,15 @@ carrier. The ordinary facade cannot return a raw decoded `T` or an owning
 `DecodedExtensionPoint<T>` without such a carrier. Deliberately leaking or cloning through ambient
 side effects violates the same Extension contract as staging-time process side effects and is never
 accepted as safe-point evidence.
+
+Every owner-crate decode entrypoint uses the same hardened boundary. It validates the exact scope,
+provider generation, and provider-local contribution before acquiring one active execution lease;
+the decoded value is validated again before it may escape that boundary. A custom deserializer
+panic records an exact `(ExtensionId, LocalContributionKey)` recovery reason, poisons that provider,
+and resumes the original payload only after the execution lease is released. A normal malformed
+payload remains structured author data and does not start recovery. If a decoded value becomes
+unpublishable or its owning wrapper is dropped, destructor panic is isolated before the exact
+provider lease is released and cannot become a second unwind.
 
 Placement observation uses the same exact resolution chain as Resources. A Window checks its own
 scope, then its currently attached Workspace when present, then App; a detached Window skips the
@@ -632,7 +641,9 @@ Alignment requires reproducible evidence that:
 13. View and Component ExtensionPoint observations invalidate on provider generation, local key,
     payload/schema revision, order, Scope generation, and resolution stamp. A known empty point is
     observable; an unknown point is an error. Decoded values either lower in a counted frame, project
-    sealed code-free data, or move with their lease into an attributed carrier.
+    sealed code-free data, or move with their lease into an attributed carrier. Raw owner-crate
+    entry decoding shares the same exact pre/post validation, deserializer-panic attribution,
+    decoded-value destructor isolation, and provider-lease cleanup as placement observation.
 14. `EachWorkspace` and `EachWindow` consume one factory activation slot and create one child session
     for every current and future matching scope generation. Current-scope activation failure enters
     recovery; future-scope failure rejects that scope before publication; scope and Extension close

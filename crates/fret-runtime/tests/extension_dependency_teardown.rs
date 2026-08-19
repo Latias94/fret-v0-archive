@@ -1,9 +1,13 @@
 use std::cell::RefCell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 mod support;
 
 use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
+use fret_runtime::owner::OwnerState;
+use fret_runtime::restart::RuntimeRestartReason;
 use fret_runtime::{
     Application, Cascade, ContributionMode, Extension, ExtensionError, ExtensionId,
     ExtensionManifest, ExtensionPoint, ExtensionPointCardinality, ExtensionPointId,
@@ -31,10 +35,57 @@ const EXCLUSIVE_PANEL: ExtensionPoint<PanelDescriptor> = ExtensionPoint::new(
     ResourceScopes::APP,
     ExtensionPointCardinality::Exclusive,
 );
+const PANICKING_DECODE_POINT_OWNER: LocalContributionKey = LocalContributionKey::from_u128(0x504);
+const PANICKING_DECODE_ENTRY: LocalContributionKey = LocalContributionKey::from_u128(0x506);
+const PANICKING_DECODE_PANELS: ExtensionPoint<PanickingDecodeDescriptor> = ExtensionPoint::new(
+    ExtensionPointId::from_u128(0x507),
+    "test-panicking-decode-panels",
+    1,
+    ResourceScopes::APP,
+    ExtensionPointCardinality::Multiple,
+);
+const PANICKING_DROP_POINT_OWNER: LocalContributionKey = LocalContributionKey::from_u128(0x508);
+const PANICKING_DROP_ENTRY: LocalContributionKey = LocalContributionKey::from_u128(0x509);
+const PANICKING_DROP_PANELS: ExtensionPoint<PanickingDropDescriptor> = ExtensionPoint::new(
+    ExtensionPointId::from_u128(0x50a),
+    "test-panicking-drop-panels",
+    1,
+    ResourceScopes::APP,
+    ExtensionPointCardinality::Multiple,
+);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct PanelDescriptor {
     name: String,
+}
+
+#[derive(Debug, Serialize)]
+struct PanickingDecodeDescriptor {
+    name: String,
+}
+
+impl<'de> Deserialize<'de> for PanickingDecodeDescriptor {
+    fn deserialize<D>(_deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        panic!("intentional public ExtensionPoint decode panic")
+    }
+}
+
+static PANIC_ON_DECODED_DROP: AtomicBool = AtomicBool::new(false);
+
+#[derive(Debug, Serialize, Deserialize)]
+struct PanickingDropDescriptor {
+    name: String,
+}
+
+impl Drop for PanickingDropDescriptor {
+    fn drop(&mut self) {
+        if PANIC_ON_DECODED_DROP.load(Ordering::SeqCst) {
+            panic!("intentional public ExtensionPoint value drop panic");
+        }
+    }
 }
 
 struct DropRecord {
@@ -163,6 +214,122 @@ fn retained_extension_point_entries_revalidate_their_provider_origin_on_decode()
             && provider == EXTENSION_A
             && local_key == LocalContributionKey::from_u128(0x505)
     ));
+}
+
+#[test]
+fn public_extension_point_decode_panic_poisons_the_exact_provider_and_releases_execution() {
+    let mut app = Application::new();
+    let scope = app.app_scope();
+    let extension = finish(
+        manifest(EXTENSION_A, "panicking-decode-provider", 0),
+        |registrar| {
+            registrar
+                .extension_point(PANICKING_DECODE_POINT_OWNER, PANICKING_DECODE_PANELS)
+                .unwrap();
+            registrar
+                .contribute(
+                    PANICKING_DECODE_ENTRY,
+                    ExtensionScopeTarget::App,
+                    PANICKING_DECODE_PANELS,
+                    0,
+                    ContributionMode::Multiple,
+                    &PanickingDecodeDescriptor {
+                        name: "panel".to_owned(),
+                    },
+                )
+                .unwrap();
+        },
+    );
+    let _ = app.install_extension(extension).unwrap();
+    let entry = app
+        .extension_point_contributions(scope, PANICKING_DECODE_PANELS)
+        .unwrap()
+        .pop()
+        .unwrap();
+    let origin = entry.origin();
+
+    let decoded = catch_unwind(AssertUnwindSafe(|| entry.decode(&app)));
+
+    assert!(decoded.is_err());
+    assert_eq!(
+        app.restart_reason(),
+        Some(RuntimeRestartReason::Extension(
+            fret_runtime::ExtensionRestartReason::ExtensionPointDecodePanicked {
+                extension: EXTENSION_A,
+                local_key: PANICKING_DECODE_ENTRY,
+            }
+        ))
+    );
+    assert_eq!(
+        app.owner_state(origin.owner()).unwrap(),
+        OwnerState::Poisoned
+    );
+    assert_eq!(
+        app.census().count(
+            origin,
+            fret_runtime::census::CodeCarrierKind::ActiveExecution
+        ),
+        0
+    );
+}
+
+#[test]
+fn public_decoded_extension_point_drop_panic_is_isolated_and_releases_execution() {
+    let mut app = Application::new();
+    let scope = app.app_scope();
+    let extension = finish(
+        manifest(EXTENSION_A, "panicking-drop-provider", 0),
+        |registrar| {
+            registrar
+                .extension_point(PANICKING_DROP_POINT_OWNER, PANICKING_DROP_PANELS)
+                .unwrap();
+            let contribution = PanickingDropDescriptor {
+                name: "panel".to_owned(),
+            };
+            registrar
+                .contribute(
+                    PANICKING_DROP_ENTRY,
+                    ExtensionScopeTarget::App,
+                    PANICKING_DROP_PANELS,
+                    0,
+                    ContributionMode::Multiple,
+                    &contribution,
+                )
+                .unwrap();
+            drop(contribution);
+        },
+    );
+    let _ = app.install_extension(extension).unwrap();
+    let entry = app
+        .extension_point_contributions(scope, PANICKING_DROP_PANELS)
+        .unwrap()
+        .pop()
+        .unwrap();
+    let origin = entry.origin();
+    let decoded = entry.decode(&app).unwrap();
+
+    PANIC_ON_DECODED_DROP.store(true, Ordering::SeqCst);
+    let dropped = catch_unwind(AssertUnwindSafe(|| drop(decoded)));
+    PANIC_ON_DECODED_DROP.store(false, Ordering::SeqCst);
+
+    assert!(dropped.is_ok());
+    assert_eq!(
+        app.restart_reason(),
+        Some(RuntimeRestartReason::CarrierValueDropPanicked {
+            owner: origin.owner(),
+        })
+    );
+    assert_eq!(
+        app.owner_state(origin.owner()).unwrap(),
+        OwnerState::Poisoned
+    );
+    assert_eq!(
+        app.census().count(
+            origin,
+            fret_runtime::census::CodeCarrierKind::ActiveExecution
+        ),
+        0
+    );
 }
 
 #[test]

@@ -9,7 +9,7 @@ use crate::census::CodeLease;
 use crate::entity::{Entity, EntityId, EntityRenderPin, ViewRenderEntityReadAdmission};
 use crate::extension::{
     ExtensionId, ExtensionPoint, ExtensionPointDependency, ExtensionPointViewDecodeError,
-    LocalContributionKey,
+    LocalContributionKey, drop_extension_point_value_and_lease,
 };
 use crate::owner::CodeOrigin;
 use crate::resource::{Resource, ResourceDependency, ResourceError, ScopeId};
@@ -308,39 +308,15 @@ impl<T> ViewExtensionPointObservation<T> {
 
 impl<T> Drop for ViewExtensionPointObservation<T> {
     fn drop(&mut self) {
-        let value_panic = self
-            .value
-            .take()
-            .and_then(|value| catch_unwind(AssertUnwindSafe(|| drop(value))).err());
-        if let Some(runtime) = self.runtime.upgrade() {
-            if value_panic.is_some() {
-                runtime.request_restart_no_unwind(
-                    RuntimeRestartReason::UiFrameCarrierDropPanicked {
-                        owner: self.origin.owner(),
-                    },
-                );
-                if let Err(poison_panic) = catch_unwind(AssertUnwindSafe(|| {
-                    runtime.poison_owner(self.origin.owner())
-                })) {
-                    let _ = dispose_panic_payload(poison_panic);
-                }
-            }
-            if let Some(lease) = self.lease.take()
-                && let Err(lease_panic) = catch_unwind(AssertUnwindSafe(|| drop(lease)))
-            {
-                runtime.request_restart_no_unwind(RuntimeRestartReason::AsyncWorkAccounting {
-                    owner: self.origin.owner(),
-                });
-                let _ = dispose_panic_payload(lease_panic);
-            }
-        } else if let Some(lease) = self.lease.take()
-            && let Err(lease_panic) = catch_unwind(AssertUnwindSafe(|| drop(lease)))
-        {
-            let _ = dispose_panic_payload(lease_panic);
-        }
-        if let Some(panic) = value_panic {
-            let _ = dispose_panic_payload(panic);
-        }
+        drop_extension_point_value_and_lease(
+            &self.runtime,
+            self.origin,
+            &mut self.value,
+            &mut self.lease,
+            RuntimeRestartReason::UiFrameCarrierDropPanicked {
+                owner: self.origin.owner(),
+            },
+        );
     }
 }
 

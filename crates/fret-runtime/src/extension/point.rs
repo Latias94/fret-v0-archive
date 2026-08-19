@@ -1,6 +1,7 @@
 use std::marker::PhantomData;
 use std::ops::Deref;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Weak;
 use std::sync::Arc;
 
 use serde::de::DeserializeOwned;
@@ -13,7 +14,7 @@ use crate::resource::{ResourceScopes, ScopeError, ScopeId, ScopeKind};
 use crate::restart::{RuntimeRestartReason, UserDispatchError};
 use crate::task::dispose_panic_payload;
 
-use super::{ExtensionId, ExtensionPointId, LocalContributionKey};
+use super::{ExtensionId, ExtensionPointId, ExtensionRestartReason, LocalContributionKey};
 
 /// Visibility policy for an exclusive or multi-provider contribution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -205,6 +206,11 @@ pub(crate) enum ExtensionPointViewDecodeError {
     },
 }
 
+enum ExtensionPointValueDecodeError {
+    Point(ExtensionPointError),
+    Payload(serde_json::Error),
+}
+
 impl ExtensionPointDescriptor {
     pub(crate) fn validate(&self) -> Result<(), ExtensionPointError> {
         if self.id.is_nil()
@@ -284,6 +290,9 @@ impl<T> ExtensionPointEntry<T> {
     /// The wrapper keeps the provider's code lease alive for as long as the decoded value is
     /// retained. The entry, provider origin, descriptor, and scope are revalidated before
     /// decoding, so a retained entry fails closed after replacement, uninstall, or scope teardown.
+    /// A custom deserializer panic poisons the exact provider and resumes only after runtime
+    /// recovery is recorded. Dropping the returned wrapper isolates a decoded-value destructor
+    /// panic before releasing the provider lease.
     pub fn decode(
         &self,
         app: &crate::Application,
@@ -292,25 +301,25 @@ impl<T> ExtensionPointEntry<T> {
         T: DeserializeOwned,
     {
         app.ensure_scope_open(self.scope)?;
-        app.validate_retained_extension_point(self)?;
+        let runtime = app.runtime();
+        runtime.validate_extension_point_entry(self)?;
         let active = app.enter_user_code(
             self.origin,
             CodeCarrierKind::ActiveExecution,
             "ExtensionPoint decode",
         )?;
-        let value = match serde_json::from_slice(&self.payload) {
-            Ok(value) => value,
-            Err(error) => {
-                drop(active);
-                return Err(error.into());
-            }
-        };
-        app.ensure_scope_open(self.scope)?;
-        app.validate_retained_extension_point(self)?;
-        Ok(DecodedExtensionPoint {
-            value,
-            _lease: active,
-        })
+        runtime
+            .decode_extension_point_with_active(
+                self,
+                active,
+                RuntimeRestartReason::CarrierValueDropPanicked {
+                    owner: self.origin.owner(),
+                },
+            )
+            .map_err(|error| match error {
+                ExtensionPointValueDecodeError::Point(error) => error.into(),
+                ExtensionPointValueDecodeError::Payload(error) => error.into(),
+            })
     }
 
     pub(crate) fn descriptor(&self) -> &ExtensionPointDescriptor {
@@ -330,26 +339,41 @@ impl<T> ExtensionPointEntry<T> {
 
 /// A decoded ExtensionPoint value that remains attributed to its provider generation.
 pub struct DecodedExtensionPoint<T> {
-    value: T,
-    _lease: CodeLease,
+    value: Option<T>,
+    lease: Option<CodeLease>,
+    runtime: Weak<RuntimeInner>,
+    origin: CodeOrigin,
 }
 
 impl<T> DecodedExtensionPoint<T> {
-    fn new(value: T, lease: CodeLease) -> Self {
+    fn new(value: T, lease: CodeLease, runtime: Weak<RuntimeInner>) -> Self {
+        let origin = lease.origin();
         Self {
-            value,
-            _lease: lease,
+            value: Some(value),
+            lease: Some(lease),
+            runtime,
+            origin,
         }
     }
 
-    pub(crate) fn into_parts(self) -> (T, CodeLease) {
-        (self.value, self._lease)
+    pub(crate) fn into_parts(mut self) -> (T, CodeLease) {
+        let value = self
+            .value
+            .take()
+            .expect("a decoded ExtensionPoint retains one value until transfer");
+        let lease = self
+            .lease
+            .take()
+            .expect("a decoded ExtensionPoint retains one provider lease until transfer");
+        (value, lease)
     }
 }
 
 impl<T> AsRef<T> for DecodedExtensionPoint<T> {
     fn as_ref(&self) -> &T {
-        &self.value
+        self.value
+            .as_ref()
+            .expect("a live decoded ExtensionPoint retains one value")
     }
 }
 
@@ -357,7 +381,7 @@ impl<T> Deref for DecodedExtensionPoint<T> {
     type Target = T;
 
     fn deref(&self) -> &Self::Target {
-        &self.value
+        self.as_ref()
     }
 }
 
@@ -365,8 +389,59 @@ impl<T: std::fmt::Debug> std::fmt::Debug for DecodedExtensionPoint<T> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_tuple("DecodedExtensionPoint")
-            .field(&self.value)
+            .field(&self.as_ref())
             .finish()
+    }
+}
+
+impl<T> Drop for DecodedExtensionPoint<T> {
+    fn drop(&mut self) {
+        drop_extension_point_value_and_lease(
+            &self.runtime,
+            self.origin,
+            &mut self.value,
+            &mut self.lease,
+            RuntimeRestartReason::CarrierValueDropPanicked {
+                owner: self.origin.owner(),
+            },
+        );
+    }
+}
+
+pub(crate) fn drop_extension_point_value_and_lease<T>(
+    runtime: &Weak<RuntimeInner>,
+    origin: CodeOrigin,
+    value: &mut Option<T>,
+    lease: &mut Option<CodeLease>,
+    value_drop_reason: RuntimeRestartReason,
+) {
+    let value_panic = value
+        .take()
+        .and_then(|value| catch_unwind(AssertUnwindSafe(|| drop(value))).err());
+    if let Some(runtime) = runtime.upgrade() {
+        if value_panic.is_some() {
+            runtime.request_restart_no_unwind(value_drop_reason);
+            if let Err(poison_panic) =
+                catch_unwind(AssertUnwindSafe(|| runtime.poison_owner(origin.owner())))
+            {
+                let _ = dispose_panic_payload(poison_panic);
+            }
+        }
+        if let Some(lease) = lease.take()
+            && let Err(lease_panic) = catch_unwind(AssertUnwindSafe(|| drop(lease)))
+        {
+            runtime.request_restart_no_unwind(RuntimeRestartReason::AsyncWorkAccounting {
+                owner: origin.owner(),
+            });
+            let _ = dispose_panic_payload(lease_panic);
+        }
+    } else if let Some(lease) = lease.take()
+        && let Err(lease_panic) = catch_unwind(AssertUnwindSafe(|| drop(lease)))
+    {
+        let _ = dispose_panic_payload(lease_panic);
+    }
+    if let Some(panic) = value_panic {
+        let _ = dispose_panic_payload(panic);
     }
 }
 
@@ -423,23 +498,6 @@ pub enum ExtensionPointError {
     },
 }
 
-impl crate::Application {
-    pub(crate) fn validate_retained_extension_point<T>(
-        &self,
-        entry: &ExtensionPointEntry<T>,
-    ) -> Result<(), ExtensionPointError> {
-        let scope_kind = self.scope_kind(entry.scope)?;
-        let scope_key = self.scope_key(entry.scope)?;
-        let ledger = self.runtime().extensions.borrow();
-        ledger.live.snapshot.validate_retained_point_entry(
-            entry,
-            scope_kind,
-            scope_key,
-            &ledger.live.owners,
-        )
-    }
-}
-
 impl RuntimeInner {
     pub(crate) fn observe_extension_point<T>(
         &self,
@@ -478,29 +536,61 @@ impl RuntimeInner {
     where
         T: DeserializeOwned,
     {
-        self.validate_extension_point_entry_for_view(entry)
+        self.validate_extension_point_entry(entry)
             .map_err(ExtensionPointViewDecodeError::Point)?;
         let lease = self.register_static_code(
             entry.origin,
             CodeCarrierKind::ActiveExecution,
             "View ExtensionPoint decode",
         );
+        self.decode_extension_point_with_active(
+            entry,
+            lease,
+            RuntimeRestartReason::UiFrameCarrierDropPanicked {
+                owner: entry.origin.owner(),
+            },
+        )
+        .map_err(|error| match error {
+            ExtensionPointValueDecodeError::Point(error) => {
+                ExtensionPointViewDecodeError::Point(error)
+            }
+            ExtensionPointValueDecodeError::Payload(_) => ExtensionPointViewDecodeError::Payload {
+                point: entry.point_id(),
+                provider: entry.provider(),
+                local_key: entry.local_key(),
+            },
+        })
+    }
+
+    fn decode_extension_point_with_active<T>(
+        &self,
+        entry: &ExtensionPointEntry<T>,
+        lease: CodeLease,
+        value_drop_reason: RuntimeRestartReason,
+    ) -> Result<DecodedExtensionPoint<T>, ExtensionPointValueDecodeError>
+    where
+        T: DeserializeOwned,
+    {
+        debug_assert!(lease.belongs_to(self));
+        debug_assert_eq!(lease.origin(), entry.origin);
         let reap_deferral = self.defer_owner_reaping();
         let decoded = catch_unwind(AssertUnwindSafe(|| serde_json::from_slice(&entry.payload)));
         let value = match decoded {
             Ok(Ok(value)) => value,
-            Ok(Err(_)) => {
+            Ok(Err(error)) => {
                 drop(reap_deferral);
                 self.finish_compound_execution(lease, true, None);
-                return Err(ExtensionPointViewDecodeError::Payload {
-                    point: entry.point_id(),
-                    provider: entry.provider(),
-                    local_key: entry.local_key(),
-                });
+                return Err(ExtensionPointValueDecodeError::Payload(error));
             }
             Err(panic) => {
                 self.commit_innermost_unwind_first_fault_reservation();
-                self.request_restart_no_unwind(RuntimeRestartReason::UiPlacementWorkFailed);
+                self.request_restart_no_unwind(
+                    ExtensionRestartReason::ExtensionPointDecodePanicked {
+                        extension: entry.provider,
+                        local_key: entry.local_key,
+                    }
+                    .into(),
+                );
                 if let Err(poison_panic) =
                     catch_unwind(AssertUnwindSafe(|| self.poison_owner(entry.origin.owner())))
                 {
@@ -508,15 +598,13 @@ impl RuntimeInner {
                 }
                 drop(reap_deferral);
                 self.finish_compound_execution(lease, false, Some(panic));
-                unreachable!("a captured View ExtensionPoint decode panic must resume")
+                unreachable!("a captured ExtensionPoint decode panic must resume")
             }
         };
-        if let Err(error) = self.validate_extension_point_entry_for_view(entry) {
+        if let Err(error) = self.validate_extension_point_entry(entry) {
             let value_panic = catch_unwind(AssertUnwindSafe(|| drop(value))).err();
             if value_panic.is_some() {
-                self.request_restart_no_unwind(RuntimeRestartReason::UiFrameCarrierDropPanicked {
-                    owner: entry.origin.owner(),
-                });
+                self.request_restart_no_unwind(value_drop_reason);
                 if let Err(poison_panic) =
                     catch_unwind(AssertUnwindSafe(|| self.poison_owner(entry.origin.owner())))
                 {
@@ -528,10 +616,10 @@ impl RuntimeInner {
             if let Some(panic) = value_panic {
                 let _ = dispose_panic_payload(panic);
             }
-            return Err(ExtensionPointViewDecodeError::Point(error));
+            return Err(ExtensionPointValueDecodeError::Point(error));
         }
         drop(reap_deferral);
-        Ok(DecodedExtensionPoint::new(value, lease))
+        Ok(DecodedExtensionPoint::new(value, lease, self.weak_self()))
     }
 
     fn resolve_extension_point_entries<T>(
@@ -593,7 +681,7 @@ impl RuntimeInner {
         })
     }
 
-    fn validate_extension_point_entry_for_view<T>(
+    fn validate_extension_point_entry<T>(
         &self,
         entry: &ExtensionPointEntry<T>,
     ) -> Result<(), ExtensionPointError> {
@@ -616,5 +704,177 @@ impl RuntimeInner {
             scope_key,
             &ledger.live.owners,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+
+    use crate::extension::{
+        ExtensionManifest, ExtensionRegistrar, ExtensionScopeTarget, ExtensionVersion,
+    };
+    use crate::owner::{OwnerId, OwnerState};
+
+    use super::*;
+
+    const PROVIDER: ExtensionId = ExtensionId::from_u128(0x5040);
+    const POINT_OWNER: LocalContributionKey = LocalContributionKey::from_u128(0x5041);
+    const ENTRY: LocalContributionKey = LocalContributionKey::from_u128(0x5042);
+    const POINT: ExtensionPoint<RevalidationDropDescriptor> = ExtensionPoint::new(
+        ExtensionPointId::from_u128(0x5043),
+        "tests.revalidation-drop",
+        1,
+        ResourceScopes::APP,
+        ExtensionPointCardinality::Multiple,
+    );
+
+    thread_local! {
+        static REVALIDATION_POISON: RefCell<Option<(Weak<RuntimeInner>, OwnerId)>> = const {
+            RefCell::new(None)
+        };
+        static PANIC_ON_DROP: Cell<bool> = const { Cell::new(false) };
+    }
+
+    #[derive(Serialize)]
+    struct RevalidationDropDescriptor {
+        name: String,
+    }
+
+    #[derive(Deserialize)]
+    struct RevalidationDropWire {
+        name: String,
+    }
+
+    impl<'de> Deserialize<'de> for RevalidationDropDescriptor {
+        fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+        where
+            D: serde::Deserializer<'de>,
+        {
+            let wire = RevalidationDropWire::deserialize(deserializer)?;
+            REVALIDATION_POISON.with(|poison| {
+                if let Some((runtime, owner)) = poison.borrow_mut().take()
+                    && let Some(runtime) = runtime.upgrade()
+                {
+                    runtime.poison_owner(owner);
+                }
+            });
+            Ok(Self { name: wire.name })
+        }
+    }
+
+    impl Drop for RevalidationDropDescriptor {
+        fn drop(&mut self) {
+            if PANIC_ON_DROP.with(Cell::get) {
+                panic!("intentional second-validation value drop panic");
+            }
+        }
+    }
+
+    #[test]
+    fn second_validation_failure_isolates_decoded_value_drop_panic() {
+        let mut app = crate::Application::new();
+        let manifest = ExtensionManifest::new(
+            PROVIDER,
+            "revalidation-drop-provider",
+            ExtensionVersion::new(1, 0, 0),
+        );
+        let mut registrar = ExtensionRegistrar::new(manifest).unwrap();
+        registrar.extension_point(POINT_OWNER, POINT).unwrap();
+        let contribution = RevalidationDropDescriptor {
+            name: "panel".to_owned(),
+        };
+        registrar
+            .contribute(
+                ENTRY,
+                ExtensionScopeTarget::App,
+                POINT,
+                0,
+                ContributionMode::Multiple,
+                &contribution,
+            )
+            .unwrap();
+        drop(contribution);
+        let _ = app.install_extension(registrar.finish()).unwrap();
+        let entry = app
+            .extension_point_contributions(app.app_scope(), POINT)
+            .unwrap()
+            .pop()
+            .unwrap();
+        let origin = entry.origin();
+        REVALIDATION_POISON.with(|poison| {
+            *poison.borrow_mut() = Some((app.runtime().weak_self(), origin.owner()));
+        });
+        PANIC_ON_DROP.set(true);
+
+        let decoded = entry.decode(&app);
+
+        PANIC_ON_DROP.set(false);
+        assert!(matches!(
+            decoded,
+            Err(ExtensionPointDecodeError::Point(
+                ExtensionPointError::EntryUnavailable {
+                    point,
+                    provider,
+                    local_key,
+                }
+            )) if point == POINT.id() && provider == PROVIDER && local_key == ENTRY
+        ));
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::CarrierValueDropPanicked {
+                owner: origin.owner(),
+            })
+        );
+        assert_eq!(
+            app.owner_state(origin.owner()).unwrap(),
+            OwnerState::Poisoned
+        );
+        assert_eq!(
+            app.census().count(origin, CodeCarrierKind::ActiveExecution),
+            0
+        );
+    }
+
+    #[test]
+    fn malformed_payload_remains_an_author_error_without_starting_recovery() {
+        let mut app = crate::Application::new();
+        let manifest = ExtensionManifest::new(
+            PROVIDER,
+            "malformed-payload-provider",
+            ExtensionVersion::new(1, 0, 0),
+        );
+        let mut registrar = ExtensionRegistrar::new(manifest).unwrap();
+        registrar.extension_point(POINT_OWNER, POINT).unwrap();
+        registrar
+            .contribute(
+                ENTRY,
+                ExtensionScopeTarget::App,
+                POINT,
+                0,
+                ContributionMode::Multiple,
+                &RevalidationDropDescriptor {
+                    name: "panel".to_owned(),
+                },
+            )
+            .unwrap();
+        let _ = app.install_extension(registrar.finish()).unwrap();
+        let mut entry = app
+            .extension_point_contributions(app.app_scope(), POINT)
+            .unwrap()
+            .pop()
+            .unwrap();
+        let origin = entry.origin();
+        entry.payload = Arc::from(&b"{"[..]);
+
+        let decoded = entry.decode(&app);
+
+        assert!(matches!(decoded, Err(ExtensionPointDecodeError::Json(_))));
+        assert_eq!(app.restart_reason(), None);
+        assert_eq!(app.owner_state(origin.owner()).unwrap(), OwnerState::Open);
+        assert_eq!(
+            app.census().count(origin, CodeCarrierKind::ActiveExecution),
+            0
+        );
     }
 }

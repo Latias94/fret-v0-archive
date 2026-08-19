@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-18
+Last updated: 2026-08-19
 
 The authoritative unit contract is the vNext plan. This file is only a compact phase view; current
 work belongs in `TODO.md` and observed results belong in `EVIDENCE_AND_GATES.md`.
@@ -70,7 +70,10 @@ operation API. The 2026-08-17 completion audit maps all ten U8a acceptance scena
 production paths, owner-crate behavior tests, and compiler-backed downstream fixtures. U8a is
 complete. Per-scope migration and any additional scoped context are conditional product-driven
 follow-ons rather than hidden U8a blockers; renderer/host integration and native/web adapters remain
-owned by their later units. Diagnostics support is now lifecycle-neutral when no debug telemetry is
+owned by their later units. A 2026-08-19 hardening pass converged retained-entry and placement
+ExtensionPoint decoding on one exact provider execution boundary, including structured malformed
+payload rejection, exact provider/local-key panic attribution, provider poisoning, and isolated
+decoded-value destruction before lease release. Diagnostics support is now lifecycle-neutral when no debug telemetry is
 retained, and CI runs explicit diagnostics-off/on profiles; actual pointer-bearing debug telemetry
 continues to make the exact product incomplete until its representation is owned or interned. The
 activation path canonicalizes receiving-control and returned requests against the exact target,
