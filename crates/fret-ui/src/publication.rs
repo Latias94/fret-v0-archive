@@ -1898,6 +1898,92 @@ pub struct WindowUiRuntime {
     placement_routes_released_scopes: HashSet<fret_runtime::resource::ScopeId>,
 }
 
+/// Move-only custody for the source UI product of a selective publication.
+///
+/// The source is removed from the publication map only while this guard owns it.  Dropping the
+/// guard before the head swap restores the exact source product; consuming it after the swap is
+/// the only way to hand the product to retirement.  The map reserves one extra slot up front so
+/// the restoration path does not need a fallible allocation.
+#[must_use = "a source UI product transfer must be restored or consumed after the head swap"]
+struct SourceWindowUiProductTransfer<'a> {
+    publications: &'a mut HashMap<WindowPublicationId, WindowUiPublication>,
+    publication: WindowPublicationId,
+    product: Option<WindowUiPublication>,
+    committed: bool,
+}
+
+impl<'a> SourceWindowUiProductTransfer<'a> {
+    fn take(
+        publications: &'a mut HashMap<WindowPublicationId, WindowUiPublication>,
+        publication: WindowPublicationId,
+        platform_window: AppWindowId,
+        window_scope: fret_runtime::resource::ScopeId,
+    ) -> Result<Self, AuthoringError> {
+        publications
+            .try_reserve(1)
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        let Some(product) = publications.remove(&publication) else {
+            return Err(AuthoringError::MissingWindowPublication { publication });
+        };
+        if product.platform_window != platform_window || product.window_scope != window_scope {
+            let replaced = publications.insert(publication, product);
+            debug_assert!(replaced.is_none());
+            if let Some(replaced) = replaced {
+                // The map was authenticated before this transfer; a replacement here means the
+                // internal publication invariant was already broken.  Do not run unknown UI
+                // destructors while reporting that invariant failure.
+                std::mem::forget(replaced);
+            }
+            return Err(WindowPublicationError::PlacementPlanMismatch { publication }.into());
+        }
+        Ok(Self {
+            publications,
+            publication,
+            product: Some(product),
+            committed: false,
+        })
+    }
+
+    fn source(&self) -> &WindowUiPublication {
+        self.product
+            .as_ref()
+            .expect("a live source transfer retains its source product")
+    }
+
+    fn publications_mut(&mut self) -> &mut HashMap<WindowPublicationId, WindowUiPublication> {
+        self.publications
+    }
+
+    /// Consume the source only after the runtime head swap has completed.
+    fn take_after_head_swap(mut self) -> WindowUiPublication {
+        self.committed = true;
+        self.product
+            .take()
+            .expect("a source transfer can be consumed exactly once")
+    }
+}
+
+impl Drop for SourceWindowUiProductTransfer<'_> {
+    fn drop(&mut self) {
+        if self.committed {
+            return;
+        }
+        let Some(product) = self.product.take() else {
+            return;
+        };
+        let replaced = self.publications.insert(self.publication, product);
+        debug_assert!(
+            replaced.is_none(),
+            "a precommit source transfer must restore the exact vacant publication slot"
+        );
+        if let Some(replaced) = replaced {
+            // The replacement would be an internal ABA violation.  The source product must not
+            // run arbitrary Drop glue while the recovery path is still being established.
+            std::mem::forget(replaced);
+        }
+    }
+}
+
 /// Lifecycle-owned Window UI products that borrow the application's sole UI authority.
 ///
 /// The host lifecycle owns this store alongside its platform targets. It never acquires or drops
@@ -5218,6 +5304,17 @@ fn publish_complete_placement_patch_into(
         )
     };
 
+    // Move the source product into one linear custody guard before any remaining candidate work.
+    // The old head is still current, so every rejection or panic below must put this exact
+    // product back into the publication map.  Only the successful runtime head swap may consume
+    // it for retirement.
+    let mut source_transfer = SourceWindowUiProductTransfer::take(
+        publications,
+        source_publication,
+        window,
+        window_scope,
+    )?;
+
     let placement_plan = app.plan_window_publication_placements(
         authority,
         &draft,
@@ -5225,7 +5322,8 @@ fn publish_complete_placement_patch_into(
         Vec::new(),
         retired,
     )?;
-    publications
+    source_transfer
+        .publications_mut()
         .try_reserve(1)
         .map_err(|_| AuthoringError::PublicationCapacity)?;
     recovery_reporters
@@ -5275,11 +5373,7 @@ fn publish_complete_placement_patch_into(
         patch.apply();
     }
     let virtual_row_handoff = PreparedVirtualRowHandoff::prepare(
-        publications
-            .get(&source_publication)
-            .ok_or(AuthoringError::MissingWindowPublication {
-                publication: source_publication,
-            })?,
+        source_transfer.source(),
         prepared.build_mut().product_mut(),
     )?;
 
@@ -5348,16 +5442,26 @@ fn publish_complete_placement_patch_into(
         .build_mut()
         .take_product()
         .with_retention(retention);
-    let replaced = publications.insert(target_publication, product);
+    let replaced = source_transfer
+        .publications_mut()
+        .insert(target_publication, product);
     debug_assert!(replaced.is_none());
     recovery_reporters.push((target_publication, cleanup_reporter));
     let runtime = prepared.take_runtime();
     drop(prepared);
     let post_commit = runtime.publish()?;
+    // The head swap is the linearization point.  From here on the source is stale and must never
+    // be restored into the map, even if route reanchoring or retirement reports recovery.
+    let mut source_product = Some(source_transfer.take_after_head_swap());
     if post_commit
         .reanchor_placement_authoring_route(root_route)
         .is_err()
     {
+        std::mem::forget(
+            source_product
+                .take()
+                .expect("the committed source product remains in transfer custody"),
+        );
         return Err(
             AuthoringError::WindowPlacementAuthoringRouteRestartRequired {
                 publication: target_publication,
@@ -5380,18 +5484,39 @@ fn publish_complete_placement_patch_into(
     }
 
     let activation = match post_commit {
-        WindowPublicationPostCommit::Ready(activation) => activation,
+        WindowPublicationPostCommit::Ready(_activation) => {
+            // A replacement that does not ask for source retirement violates the exact
+            // placement plan.  Keep the stale source fail-closed rather than leaving it
+            // destructible in the live UI map.
+            std::mem::forget(
+                source_product
+                    .take()
+                    .expect("the committed source product remains in transfer custody"),
+            );
+            return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
+                publication: target_publication,
+                retired: source_publication,
+            });
+        }
         WindowPublicationPostCommit::RetirementRequired(mut runtime) => {
             let retired_id = runtime.retired_publication_id();
             debug_assert_eq!(retired_id, source_publication);
             let request = runtime.take_retirement_request();
-            let Some(mut retired_product) = publications.remove(&retired_id) else {
+            if retired_id != source_publication {
                 runtime.fail_missing_external_ui_retirement();
+                std::mem::forget(
+                    source_product
+                        .take()
+                        .expect("the committed source product remains in transfer custody"),
+                );
                 return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
                     publication: target_publication,
                     retired: retired_id,
                 });
-            };
+            }
+            let mut retired_product = source_product
+                .take()
+                .expect("the committed source product remains in transfer custody");
             let replacement = publications
                 .get_mut(&target_publication)
                 .expect("the committed head retains its exact UI sibling product");
@@ -6710,9 +6835,9 @@ mod tests {
         DetachedWindowUiBuild, DetachedWindowUiCandidate, DetachedWindowUiPublication,
         InitialWindowUiBatchMember, InitialWindowUiBatchOutcome, LifecycleWindowUiStore,
         PreparedDetachedWindowUiBuild, PreparedLifecycleWindowUiRetirement,
-        WindowUiProductInventory, WindowUiProductInventoryGap, WindowUiPublication,
-        WindowUiRetentionFinish, WindowUiRuntime, drop_ui_publication, drop_ui_publication_field,
-        publish_initial_window_batch_into, with_current_product_phase,
+        SourceWindowUiProductTransfer, WindowUiProductInventory, WindowUiProductInventoryGap,
+        WindowUiPublication, WindowUiRetentionFinish, WindowUiRuntime, drop_ui_publication,
+        drop_ui_publication_field, publish_initial_window_batch_into, with_current_product_phase,
     };
 
     fn handler_tree(
@@ -7444,6 +7569,50 @@ mod tests {
         );
         let windows = WindowUiRuntime::attach(&mut app).unwrap();
         (app, window, windows, bounds)
+    }
+
+    #[test]
+    fn source_ui_product_transfer_restores_exact_product_before_head_swap() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        let root = app.new_entity(InitialBatchView("transfer-source")).unwrap();
+        let publication = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "source-product-transfer",
+                root.clone(),
+            )
+            .unwrap();
+        let window_scope = app.window_scope_for_platform_window(window).unwrap();
+
+        {
+            let transfer = SourceWindowUiProductTransfer::take(
+                &mut windows.publications,
+                publication,
+                window,
+                window_scope,
+            )
+            .unwrap();
+            assert_eq!(transfer.source().id, publication);
+            assert_eq!(transfer.source().platform_window, window);
+            assert_eq!(transfer.source().window_scope, window_scope);
+            assert!(!transfer.publications.contains_key(&publication));
+        }
+
+        assert_eq!(
+            app.window_publication_head(window_scope).unwrap(),
+            Some(publication)
+        );
+        assert_eq!(
+            windows
+                .publications
+                .get(&publication)
+                .expect("dropping a precommit transfer restores the exact source product")
+                .id,
+            publication
+        );
+        windows.shutdown(&mut app).unwrap();
     }
 
     struct InitialBatchView(&'static str);
