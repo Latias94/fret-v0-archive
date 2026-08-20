@@ -244,9 +244,14 @@ and retired placement membership with fresh attempts, declarations, seeds, and n
 VirtualList patch preserves the exact offset, viewport, extent revision, key cache, and command
 watermark while carrying the requested render window; it does not fabricate a post-layout visible
 window before layout runs. Author error, coordinate rejection, panic, or dropping the detached patch
-leaves the current head and current route unchanged. This still does not compose a complete Window
-candidate, reanchor carried routes, or call runtime prepare/publish; those remain the final
-selective-publication boundary.
+leaves the current head and current route unchanged. When the patched placement is the Window root
+and its frozen source closure covers every current placement, the UI owner can now derive the exact
+sibling cleanup guard from the target publication frame and mount one complete detached Window
+candidate without invoking the Window-root authoring route again. The candidate uses the patch's
+replacement bounds and keeps the source product, reused root route, and target draft borrowed;
+nested patches reject before cleanup authority is consumed or mounting begins. Runtime placement
+plan consumption, preserved-sibling composition, route reanchoring, and prepare/publish remain the
+final selective-publication boundary.
 
 ### Failure and teardown are transactional
 

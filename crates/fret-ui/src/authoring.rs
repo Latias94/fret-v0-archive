@@ -517,17 +517,42 @@ pub(crate) struct PreparedPlacementAuthoringPatch<'route, 'draft> {
     source_publication: WindowPublicationId,
     target_publication: WindowPublicationId,
     window_scope: ScopeId,
+    bounds: Rect,
     root_element: GlobalElementId,
     root_binding: ViewPlacementBinding,
+    root_context_placement: InteractionPlacement,
+    source_placement_count: usize,
     rebuilt: Vec<ViewPlacementId>,
     new: Vec<ViewPlacementId>,
     retired: Vec<ViewPlacementId>,
-    _element_state: WindowElementState,
+    element_state: WindowElementState,
     lowering: WindowLoweringProduct,
 }
 
+/// One placement patch whose source closure is the complete current Window placement set.
+///
+/// This is sufficient to mount a complete detached Window product without executing the counted
+/// Window-root route. The caller still owns the reused root placement route and must keep it
+/// source-anchored until a later runtime head commit authorizes reanchoring.
 #[cfg_attr(not(test), allow(dead_code))]
-impl PreparedPlacementAuthoringPatch<'_, '_> {
+pub(crate) struct CompleteWindowPlacementLowering<'route, 'draft> {
+    pub(crate) root_route: &'route mut CountedViewPlacementAuthoringRoute,
+    pub(crate) draft: &'draft WindowPublicationDraft,
+    pub(crate) source_publication: WindowPublicationId,
+    pub(crate) target_publication: WindowPublicationId,
+    pub(crate) window_scope: ScopeId,
+    pub(crate) bounds: Rect,
+    pub(crate) root_element: GlobalElementId,
+    pub(crate) root_binding: ViewPlacementBinding,
+    pub(crate) rebuilt: Vec<ViewPlacementId>,
+    pub(crate) new: Vec<ViewPlacementId>,
+    pub(crate) retired: Vec<ViewPlacementId>,
+    pub(crate) element_state: WindowElementState,
+    pub(crate) lowering: WindowLoweringProduct,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+impl<'route, 'draft> PreparedPlacementAuthoringPatch<'route, 'draft> {
     pub(crate) const fn source_publication(&self) -> WindowPublicationId {
         self.source_publication
     }
@@ -568,9 +593,45 @@ impl PreparedPlacementAuthoringPatch<'_, '_> {
         &self.lowering
     }
 
+    /// Converts this patch only when it replaces the complete current Window placement closure.
+    ///
+    /// Nested placement patches deliberately reject here. Their preserved sibling UI products
+    /// require the later move-only product-transfer composer; treating them as a complete Window
+    /// would silently drop otherwise current UI state.
+    pub(crate) fn into_complete_window_lowering(
+        self,
+        current_placement_count: usize,
+    ) -> Result<CompleteWindowPlacementLowering<'route, 'draft>, AuthoringError> {
+        if self.root_context_placement != InteractionPlacement::WindowRoot
+            || self.source_placement_count != current_placement_count
+            || self.rebuilt.len() + self.retired.len() != self.source_placement_count
+            || !self.rebuilt.contains(&self.root_binding.placement)
+        {
+            return Err(WindowPublicationError::PlacementPlanMismatch {
+                publication: self.target_publication,
+            }
+            .into());
+        }
+        Ok(CompleteWindowPlacementLowering {
+            root_route: self.root_route,
+            draft: self._draft,
+            source_publication: self.source_publication,
+            target_publication: self.target_publication,
+            window_scope: self.window_scope,
+            bounds: self.bounds,
+            root_element: self.root_element,
+            root_binding: self.root_binding,
+            rebuilt: self.rebuilt,
+            new: self.new,
+            retired: self.retired,
+            element_state: self.element_state,
+            lowering: self.lowering,
+        })
+    }
+
     #[cfg(test)]
     pub(crate) fn element_state_for_test(&self) -> &WindowElementState {
-        &self._element_state
+        &self.element_state
     }
 }
 
@@ -2119,12 +2180,15 @@ pub(crate) fn prepare_window_placement_authoring_patch<'route, 'draft>(
         source_publication,
         target_publication,
         window_scope,
+        bounds,
         root_element: seed.element,
         root_binding: seed.binding,
+        root_context_placement: seed.context_placement,
+        source_placement_count: source_closure.ordered.len(),
         rebuilt,
         new,
         retired,
-        _element_state: window_state,
+        element_state: window_state,
         lowering: WindowLoweringProduct {
             elements: lowered,
             overlays: build.overlays,

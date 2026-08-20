@@ -147,6 +147,12 @@ route sets; commit capacity is reserved before visibility, and retirement releas
 placement or Extension owner closure. Invocation requires a fresh admitted render attempt and the
 route does not keep its Entity alive. Final selective placement authoring, route carry/rebinding, and
 resource-bearing detached reuse remain future work.
+The next composition slice turns only a complete Window-root source closure into one detached UI
+candidate. It derives the sibling cleanup guard from the exact target publication frame, preserves
+the patch's replacement bounds, and keeps the reused root route source-anchored while the source
+product and target draft remain borrowed. Nested patches and foreign frames reject before mounting.
+Runtime placement-plan consumption, preserved-sibling composition, route reanchoring, and
+prepare/publish remain future work.
 Broader/resource-bearing row families, final placement-local rerender, and legacy path deletion
 still gate U9c and M2.
 Current publication layout and paint, recursive measurement, pointer/keyboard/timer and

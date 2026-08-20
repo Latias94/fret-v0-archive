@@ -345,9 +345,14 @@ membership. A private detached patch holds the current route and target draft, v
 source head plus exact target draft/attempt/Window coordinates before author code, freezes the exact
 source descendant closure, and reports deterministic rebuilt, new, and retired placement sets while
 owning fresh candidate state and nested routes. The patch has no prepare, publish, or head-swap
-operation; rejection, author failure, panic, and Drop preserve the current route and publication.
-Final selective publication still requires a complete candidate composer plus route
-carry/reanchoring before this patch can join the atomic Window transaction.
+operation; rejection, author failure, panic, and Drop preserve the current route and publication. A
+Window-root patch whose source closure covers the complete current placement set can now be mounted
+as one complete detached Window candidate. The owner derives cleanup authority from the exact target
+publication frame, carries the patch's replacement bounds into the product, keeps the reused root
+route source-anchored, and rejects nested or foreign-frame composition before mounting. Final
+selective publication still requires runtime placement-plan consumption, preserved-sibling
+composition, route reanchoring, and prepare/publish before this candidate can join the atomic Window
+transaction.
 
 ### Commit is exactly one infallible head swap
 

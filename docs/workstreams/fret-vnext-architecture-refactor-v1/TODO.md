@@ -961,8 +961,13 @@ their named downstream units.
    Author rejection, panic, or patch Drop leaves the current head and route reusable. VirtualList
    patching preserves offset, viewport, extent, keyed membership, and command watermark while
    carrying only the requested render range until layout produces a visible range. The patch has no
-   runtime prepare/publish path and no complete UI-product composer, so final selective publication,
-   route reanchoring, and physical retained-callback deletion remain open.
+   runtime prepare/publish path. The following composition slice accepts only a Window-root patch
+   whose frozen source closure covers every current placement. It derives cleanup authority from the
+   exact target publication frame, mounts one complete detached Window candidate with the patch's
+   replacement bounds, and keeps the source product, reused root route, and target draft borrowed.
+   Nested patches and foreign frames reject before mounting or consuming cleanup authority. Runtime
+   placement-plan consumption, preserved-sibling composition, route reanchoring, publication, and
+   physical retained-callback deletion remain open.
 5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land
    U10a, U12, U13, U11a, U15a, and U15b. U15a
    first retargets unmigrated consumers to existing legacy owner crates and removes the old

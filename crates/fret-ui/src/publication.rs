@@ -31,9 +31,10 @@ use fret_runtime::window_publication::{
 use fret_runtime::{Application, Entity};
 
 use crate::authoring::{
-    AuthoringError, CountedViewPlacementAuthoringRoute, CurrentPlacementAuthoringSnapshot, Element,
-    ElementLoweringCx, ElementOutput, IntoElement, UiHandlerAdvertisement,
-    ViewPlacementAuthoringSeed, ViewPlacementBinding, WindowLoweringProduct, WindowOverlayLowering,
+    AuthoringError, CompleteWindowPlacementLowering, CountedViewPlacementAuthoringRoute,
+    CurrentPlacementAuthoringSnapshot, Element, ElementLoweringCx, ElementOutput, IntoElement,
+    PreparedPlacementAuthoringPatch, UiHandlerAdvertisement, ViewPlacementAuthoringSeed,
+    ViewPlacementBinding, WindowLoweringProduct, WindowOverlayLowering,
     lower_initial_window_root_at, lower_window_root_at, placement_authoring_catalog_is_exact,
 };
 #[cfg(feature = "diagnostics")]
@@ -189,6 +190,28 @@ struct DetachedWindowUiBuild {
     handler_advertisements: Option<Vec<UiHandlerAdvertisement>>,
     placement_authoring_routes:
         Option<HashMap<ViewPlacementId, CountedViewPlacementAuthoringRoute>>,
+}
+
+/// One complete detached candidate composed from an exact current root-placement patch.
+///
+/// The current root route remains exclusively borrowed and source-anchored. This candidate owns
+/// only the freshly rendered nested routes and UI state; a later publication transaction must
+/// consume the runtime placement plan before it may reanchor the reused route.
+#[must_use = "a complete placement candidate must be prepared for publication or discarded"]
+#[cfg_attr(not(test), allow(dead_code))]
+struct PreparedCompletePlacementWindowUiBuild<'source, 'route, 'draft> {
+    _source: &'source WindowUiPublication,
+    source_publication: WindowPublicationId,
+    target_publication: WindowPublicationId,
+    window_scope: fret_runtime::resource::ScopeId,
+    root_element: crate::GlobalElementId,
+    root_binding: ViewPlacementBinding,
+    rebuilt: Vec<ViewPlacementId>,
+    new: Vec<ViewPlacementId>,
+    retired: Vec<ViewPlacementId>,
+    root_route: &'route mut CountedViewPlacementAuthoringRoute,
+    _draft: &'draft WindowPublicationDraft,
+    build: DetachedWindowUiBuild,
 }
 
 struct PreparedDetachedWindowUiBuild<R> {
@@ -365,6 +388,13 @@ impl DetachedWindowUiBuild {
     fn new(cleanup_guard: WindowPublicationSiblingCleanupGuard, frame_id: FrameId) -> Self {
         let mut element_state = WindowElementState::default();
         element_state.prepare_detached_for_frame(frame_id);
+        Self::with_prepared_element_state(cleanup_guard, element_state)
+    }
+
+    fn with_prepared_element_state(
+        cleanup_guard: WindowPublicationSiblingCleanupGuard,
+        element_state: WindowElementState,
+    ) -> Self {
         Self {
             cleanup_reporter: cleanup_guard.reporter(),
             cleanup_guard: Some(cleanup_guard),
@@ -968,6 +998,157 @@ impl WindowUiPublication {
             self.capture_virtual_window_render_seeds()?,
             PlacementAuthoringSnapshotSeal::new(),
         )
+    }
+
+    /// Compose a complete detached Window candidate from a root placement patch.
+    ///
+    /// This deliberately accepts only a patch whose source closure covers every current
+    /// placement. A nested patch cannot be mounted as a complete Window because doing so would
+    /// silently discard preserved siblings. The returned candidate keeps the reused root route
+    /// and target draft borrowed until a later publication seam consumes the runtime plan.
+    #[allow(dead_code)]
+    fn compose_complete_placement_patch<'source, 'route, 'draft>(
+        &'source self,
+        app: &Application,
+        frame_scope: &mut WindowPublicationFrameScope,
+        patch: PreparedPlacementAuthoringPatch<'route, 'draft>,
+    ) -> Result<PreparedCompletePlacementWindowUiBuild<'source, 'route, 'draft>, AuthoringError>
+    {
+        let complete = patch.into_complete_window_lowering(self.placements.len())?;
+        if complete.source_publication != self.id
+            || complete.window_scope != self.window_scope
+            || complete.draft.id() != complete.target_publication
+        {
+            return Err(WindowPublicationError::PlacementPlanMismatch {
+                publication: complete.target_publication,
+            }
+            .into());
+        }
+
+        let Some(source_seed) = self
+            .placement_authoring_seeds
+            .get(&complete.root_binding.placement)
+        else {
+            return Err(WindowPublicationError::PlacementPlanMismatch {
+                publication: complete.target_publication,
+            }
+            .into());
+        };
+        if source_seed.publication != self.id
+            || source_seed.window_scope != self.window_scope
+            || source_seed.element != complete.root_element
+            || source_seed.binding != complete.root_binding
+            || source_seed.context_placement
+                != crate::interaction_snapshot::InteractionPlacement::WindowRoot
+        {
+            return Err(WindowPublicationError::PlacementPlanMismatch {
+                publication: complete.target_publication,
+            }
+            .into());
+        }
+        let cleanup_guard = complete
+            .draft
+            .sibling_cleanup_guard_from_publication_frame(frame_scope)?;
+
+        let CompleteWindowPlacementLowering {
+            root_route,
+            draft,
+            source_publication,
+            target_publication,
+            window_scope,
+            bounds,
+            root_element,
+            root_binding,
+            rebuilt,
+            new,
+            retired,
+            element_state,
+            lowering,
+        } = complete;
+        let WindowLoweringProduct {
+            elements: lowered_elements,
+            overlays,
+            placements,
+            virtual_windows,
+            view_placement_elements,
+            interaction_targets,
+            attempts,
+            pending_handlers,
+            pending_subscriptions,
+            handler_advertisements,
+            placement_authoring_seeds,
+            placement_authoring_routes,
+        } = lowering;
+
+        if placements.len() != rebuilt.len() + new.len()
+            || !placements.values().any(|binding| *binding == root_binding)
+        {
+            return Err(WindowPublicationError::PlacementPlanMismatch {
+                publication: target_publication,
+            }
+            .into());
+        }
+
+        let frame_id = app.frame_id();
+        let theme = Theme::global(app).snapshot();
+        let mut build =
+            DetachedWindowUiBuild::with_prepared_element_state(cleanup_guard, element_state);
+        build.install_runtime_parts(
+            attempts,
+            pending_handlers,
+            pending_subscriptions,
+            handler_advertisements,
+        );
+        build.install_placement_authoring_routes(placement_authoring_routes);
+        build.install_virtual_windows(virtual_windows);
+        build.install_view_placement_elements(view_placement_elements);
+        let accessibility_hook_kinds = crate::declarative::AccessibilityHookKinds::from_app(app);
+        let (mounted_root, overlay_focus_restores, scroll_bindings) =
+            mount_detached_window_lowering(
+                &mut build,
+                self.platform_window,
+                bounds,
+                self.root_name.as_ref(),
+                frame_id,
+                accessibility_hook_kinds,
+                lowered_elements,
+                overlays,
+                &theme,
+            )?;
+        build.finish_product(
+            target_publication,
+            self.platform_window,
+            window_scope,
+            bounds,
+            Arc::clone(&self.root_name),
+            mounted_root,
+            placements,
+            placement_authoring_seeds,
+            interaction_targets,
+            overlay_focus_restores,
+            scroll_bindings,
+        );
+        if build.product_mut().retained_field_inventory() != WindowUiProductInventory::Complete {
+            return Err(WindowPublicationError::PublicationRetentionFailed {
+                publication: target_publication,
+            }
+            .into());
+        }
+
+        Ok(PreparedCompletePlacementWindowUiBuild {
+            _source: self,
+            source_publication,
+            target_publication,
+            window_scope,
+            root_element,
+            root_binding,
+            rebuilt,
+            new,
+            retired,
+            root_route,
+            _draft: draft,
+            build,
+        })
     }
 
     fn capture_virtual_window_render_seeds(

@@ -11,7 +11,7 @@ use fret_runtime::window_publication::{
 };
 use fret_runtime::{Application, Entity, RuntimeRestartReason};
 
-use super::{WindowUiPublication, WindowUiRuntime};
+use super::{WindowUiProductInventory, WindowUiPublication, WindowUiRuntime};
 use crate::action::ActivateReason;
 use crate::authoring::{
     ActivateOutcome, AuthoringError, EitherElement, ElementNode, Fragment, ParentElement,
@@ -1172,6 +1172,343 @@ fn placement_patch_preserves_virtual_window_range_extent_and_receiver_state() {
         drop(patch);
         drop(draft);
     }
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn complete_root_placement_patch_composes_one_detached_window_candidate() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let list = app
+        .new_entity(PlacementVirtualList::new(
+            Arc::<[crate::ItemKey]>::from([10, 20, 30, 40, 50]),
+            row_renders,
+        ))
+        .unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list,
+            show_second: true,
+        })
+        .unwrap();
+    let source_publication = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "complete-placement-patch",
+            root.clone(),
+        )
+        .unwrap();
+    let window_scope = app.window_scope_for_platform_window(window).unwrap();
+
+    let super::WindowUiRuntime {
+        authority,
+        publications,
+        placement_authoring_routes,
+        ..
+    } = &mut windows;
+    let authority = authority
+        .as_ref()
+        .expect("the test runtime retains Window UI authority");
+    let current = publications
+        .get(&source_publication)
+        .expect("the source publication remains current");
+    let snapshot = current.capture_placement_authoring_snapshot().unwrap();
+    let root_seed = current
+        .placement_authoring_seeds
+        .values()
+        .find(|seed| {
+            seed.context_placement == crate::interaction_snapshot::InteractionPlacement::WindowRoot
+        })
+        .expect("the current publication retains one Window-root placement seed")
+        .clone();
+    let replacement_bounds = Rect::new(
+        Point::new(Px(4.0), Px(8.0)),
+        Size::new(Px(720.0), Px(540.0)),
+    );
+    let mut frame_scope = app.begin_window_publication_frame_scope();
+    let draft = app
+        .begin_window_publication(authority, window_scope)
+        .unwrap();
+    let target_publication = draft.id();
+    app.bind_window_publication_frame_scope(authority, &draft, &mut frame_scope)
+        .unwrap();
+    let route = placement_authoring_routes
+        .get_mut(&root_seed.binding.placement)
+        .expect("the Window-root placement retains one counted authoring route");
+    let attempt = app
+        .begin_view_render(&draft, root_seed.binding.placement)
+        .unwrap();
+    let patch = prepare_window_placement_authoring_patch(
+        route,
+        attempt,
+        &mut app,
+        window,
+        replacement_bounds,
+        &draft,
+        &snapshot,
+    )
+    .unwrap();
+    let candidate = current
+        .compose_complete_placement_patch(&app, &mut frame_scope, patch)
+        .unwrap();
+
+    assert_eq!(candidate.source_publication, source_publication);
+    assert_eq!(candidate.target_publication, target_publication);
+    assert_eq!(candidate.window_scope, window_scope);
+    assert_eq!(candidate.root_element, root_seed.element);
+    assert_eq!(candidate.root_binding, root_seed.binding);
+    assert_eq!(candidate.rebuilt.len(), current.placements.len());
+    assert!(candidate.new.is_empty());
+    assert!(candidate.retired.is_empty());
+    assert_eq!(
+        candidate.root_route.anchor_publication(),
+        source_publication
+    );
+    let product = candidate.build.product.as_ref().unwrap();
+    assert_eq!(product.id, target_publication);
+    assert_eq!(product.bounds, replacement_bounds);
+    assert_eq!(product.placements.len(), current.placements.len());
+    assert_eq!(product.candidate.virtual_windows.len(), 2);
+    assert!(product.candidate.virtual_windows.values().all(|product| {
+        product.binding.publication == target_publication
+            && candidate.rebuilt.contains(&product.binding.placement)
+    }));
+    let nested_routes = candidate.build.placement_authoring_routes.as_ref().unwrap();
+    assert_eq!(nested_routes.len() + 1, current.placements.len());
+    assert!(nested_routes.values().all(|route| {
+        route.anchor_publication() == target_publication
+            && route.placement_id() != root_seed.binding.placement
+    }));
+    assert!(
+        !nested_routes.contains_key(&root_seed.binding.placement),
+        "the reused Window-root route remains outside the detached candidate"
+    );
+    assert_eq!(
+        product.retained_field_inventory(),
+        WindowUiProductInventory::Complete
+    );
+    assert_eq!(
+        app.window_publication_head(window_scope).unwrap(),
+        Some(source_publication)
+    );
+
+    drop(candidate);
+    drop(draft);
+    frame_scope.finish().unwrap();
+    assert_eq!(
+        app.window_publication_head(window_scope).unwrap(),
+        Some(source_publication)
+    );
+    assert_eq!(
+        placement_authoring_routes
+            .get(&root_seed.binding.placement)
+            .unwrap()
+            .anchor_publication(),
+        source_publication
+    );
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn nested_placement_patch_cannot_discard_preserved_window_siblings() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let list = app
+        .new_entity(PlacementVirtualList::new(
+            Arc::<[crate::ItemKey]>::from([10, 20, 30, 40, 50]),
+            row_renders,
+        ))
+        .unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list,
+            show_second: true,
+        })
+        .unwrap();
+    let source_publication = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "nested-placement-patch",
+            root.clone(),
+        )
+        .unwrap();
+    let window_scope = app.window_scope_for_platform_window(window).unwrap();
+
+    let super::WindowUiRuntime {
+        authority,
+        publications,
+        placement_authoring_routes,
+        ..
+    } = &mut windows;
+    let authority = authority
+        .as_ref()
+        .expect("the test runtime retains Window UI authority");
+    let current = publications
+        .get(&source_publication)
+        .expect("the source publication remains current");
+    let snapshot = current.capture_placement_authoring_snapshot().unwrap();
+    let nested_seed = current
+        .placement_authoring_seeds
+        .values()
+        .find(|seed| {
+            matches!(
+                seed.context_placement,
+                crate::interaction_snapshot::InteractionPlacement::View(_)
+            )
+        })
+        .expect("the current publication retains one nested placement seed")
+        .clone();
+    let mut frame_scope = app.begin_window_publication_frame_scope();
+    let draft = app
+        .begin_window_publication(authority, window_scope)
+        .unwrap();
+    let target_publication = draft.id();
+    app.bind_window_publication_frame_scope(authority, &draft, &mut frame_scope)
+        .unwrap();
+    let route = placement_authoring_routes
+        .get_mut(&nested_seed.binding.placement)
+        .expect("the nested placement retains one counted authoring route");
+    let attempt = app
+        .begin_view_render(&draft, nested_seed.binding.placement)
+        .unwrap();
+    let patch = prepare_window_placement_authoring_patch(
+        route, attempt, &mut app, window, bounds, &draft, &snapshot,
+    )
+    .unwrap();
+    let error = match current.compose_complete_placement_patch(&app, &mut frame_scope, patch) {
+        Ok(_) => panic!("a nested patch cannot be composed as a complete Window"),
+        Err(error) => error,
+    };
+
+    assert!(matches!(
+        error,
+        AuthoringError::WindowPublication(WindowPublicationError::PlacementPlanMismatch {
+            publication
+        }) if publication == target_publication
+    ));
+    assert_eq!(
+        app.window_publication_head(window_scope).unwrap(),
+        Some(source_publication)
+    );
+    assert_eq!(current.id, source_publication);
+
+    drop(draft);
+    frame_scope.finish().unwrap();
+    assert_eq!(
+        placement_authoring_routes
+            .get(&nested_seed.binding.placement)
+            .unwrap()
+            .anchor_publication(),
+        source_publication
+    );
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn complete_placement_patch_rejects_a_foreign_publication_frame_before_mount() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let root = app
+        .new_entity(KeyedChild {
+            label: "frame",
+            activations: 0,
+        })
+        .unwrap();
+    let source_publication = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "complete-placement-patch-frame",
+            root.clone(),
+        )
+        .unwrap();
+    let window_scope = app.window_scope_for_platform_window(window).unwrap();
+
+    let super::WindowUiRuntime {
+        authority,
+        publications,
+        placement_authoring_routes,
+        ..
+    } = &mut windows;
+    let authority = authority
+        .as_ref()
+        .expect("the test runtime retains Window UI authority");
+    let current = publications
+        .get(&source_publication)
+        .expect("the source publication remains current");
+    let snapshot = current.capture_placement_authoring_snapshot().unwrap();
+    let root_seed = current
+        .placement_authoring_seeds
+        .values()
+        .find(|seed| {
+            seed.context_placement == crate::interaction_snapshot::InteractionPlacement::WindowRoot
+        })
+        .expect("the current publication retains one Window-root placement seed")
+        .clone();
+
+    let mut target_frame = app.begin_window_publication_frame_scope();
+    let target = app
+        .begin_window_publication(authority, window_scope)
+        .unwrap();
+    let target_publication = target.id();
+    app.bind_window_publication_frame_scope(authority, &target, &mut target_frame)
+        .unwrap();
+    let route = placement_authoring_routes
+        .get_mut(&root_seed.binding.placement)
+        .expect("the Window-root placement retains one counted authoring route");
+    let attempt = app
+        .begin_view_render(&target, root_seed.binding.placement)
+        .unwrap();
+    let patch = prepare_window_placement_authoring_patch(
+        route, attempt, &mut app, window, bounds, &target, &snapshot,
+    )
+    .unwrap();
+
+    let mut foreign_frame = app.begin_window_publication_frame_scope();
+    let foreign = app
+        .begin_window_publication(authority, window_scope)
+        .unwrap();
+    app.bind_window_publication_frame_scope(authority, &foreign, &mut foreign_frame)
+        .unwrap();
+    let error = match current.compose_complete_placement_patch(&app, &mut foreign_frame, patch) {
+        Ok(_) => panic!("a foreign publication frame cannot own candidate cleanup"),
+        Err(error) => error,
+    };
+
+    assert!(matches!(
+        error,
+        AuthoringError::WindowPublication(
+            WindowPublicationError::PublicationFrameCodeScopeMismatch { publication }
+        ) if publication == target_publication
+    ));
+    assert_eq!(
+        app.window_publication_head(window_scope).unwrap(),
+        Some(source_publication)
+    );
+    assert_eq!(
+        route.anchor_publication(),
+        source_publication,
+        "frame mismatch leaves the current route reusable"
+    );
+    let target_guard = target
+        .sibling_cleanup_guard_from_publication_frame(&mut target_frame)
+        .expect("the exact target frame remains usable after mismatch");
+    let foreign_guard = foreign
+        .sibling_cleanup_guard_from_publication_frame(&mut foreign_frame)
+        .expect("the foreign frame was not consumed by mismatch");
+    drop(target_guard);
+    drop(foreign_guard);
+    drop(target);
+    drop(foreign);
+    target_frame.finish().unwrap();
+    foreign_frame.finish().unwrap();
 
     windows.shutdown(&mut app).unwrap();
 }
