@@ -214,6 +214,36 @@ struct PreparedCompletePlacementWindowUiBuild<'source, 'route, 'draft> {
     build: DetachedWindowUiBuild,
 }
 
+struct PreparedCompletePlacementWindowUiParts<'route> {
+    source_publication: WindowPublicationId,
+    target_publication: WindowPublicationId,
+    window_scope: fret_runtime::resource::ScopeId,
+    root_element: crate::GlobalElementId,
+    root_binding: ViewPlacementBinding,
+    rebuilt: Vec<ViewPlacementId>,
+    new: Vec<ViewPlacementId>,
+    retired: Vec<ViewPlacementId>,
+    root_route: &'route mut CountedViewPlacementAuthoringRoute,
+    build: DetachedWindowUiBuild,
+}
+
+impl<'route> PreparedCompletePlacementWindowUiBuild<'_, 'route, '_> {
+    fn into_parts(self) -> PreparedCompletePlacementWindowUiParts<'route> {
+        PreparedCompletePlacementWindowUiParts {
+            source_publication: self.source_publication,
+            target_publication: self.target_publication,
+            window_scope: self.window_scope,
+            root_element: self.root_element,
+            root_binding: self.root_binding,
+            rebuilt: self.rebuilt,
+            new: self.new,
+            retired: self.retired,
+            root_route: self.root_route,
+            build: self.build,
+        }
+    }
+}
+
 struct PreparedDetachedWindowUiBuild<R> {
     build: Option<DetachedWindowUiBuild>,
     runtime: Option<R>,
@@ -4032,11 +4062,13 @@ impl LifecycleWindowUiStore {
         current_snapshot(&self.publications, app, authority, window)
     }
 
-    /// Rebuild one exact current Window from its counted typed-root authoring route.
+    /// Rebuild one exact current Window from its counted authoring routes.
     ///
-    /// The route is removed only for the lexical invocation and is restored before this method
-    /// returns or resumes an author panic. The current product supplies the latest layout bounds
-    /// and stable root name, so resize/layout changes remain authoritative across publications.
+    /// A Window-root placement invalidation that covers the complete current placement closure
+    /// consumes the placement-local route and runtime placement plan without rerunning the outer
+    /// typed-root route. Nested partial closures still use the temporary full-root fallback until
+    /// preserved sibling UI transfer is wired. Every removed route is restored or replaced before
+    /// this method returns or resumes an author panic.
     #[doc(hidden)]
     pub fn republish_window(
         &mut self,
@@ -4082,6 +4114,33 @@ impl LifecycleWindowUiStore {
             }
             .into());
         }
+        let complete_root_placement = {
+            let snapshot = current.capture_placement_authoring_snapshot()?;
+            let mut complete = None;
+            for placement in invalidations.placements().iter().copied() {
+                let Some(seed) = current.placement_authoring_seeds.get(&placement) else {
+                    continue;
+                };
+                if seed.context_placement
+                    == crate::interaction_snapshot::InteractionPlacement::WindowRoot
+                    && snapshot.covers_complete_window(placement)?
+                {
+                    complete = Some(placement);
+                    break;
+                }
+            }
+            complete
+        };
+        if let Some(placement) = complete_root_placement {
+            return self.republish_complete_root_placement(
+                app,
+                authority,
+                window,
+                window_scope,
+                invalidations,
+                placement,
+            );
+        }
         let bounds = current.bounds;
         let root_name = Arc::clone(&current.root_name);
         let mut route = self.root_authoring_routes.remove(&window).ok_or(
@@ -4121,6 +4180,101 @@ impl LifecycleWindowUiStore {
             Ok(Ok(result)) => result,
             Ok(Err(error)) => Err(error.into()),
             Err(panic) => resume_unwind(panic),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn republish_complete_root_placement(
+        &mut self,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        window: AppWindowId,
+        window_scope: fret_runtime::resource::ScopeId,
+        invalidations: &LifecycleWindowInvalidationBatch,
+        placement: ViewPlacementId,
+    ) -> Result<WindowPublicationId, AuthoringError> {
+        let source_publication = invalidations.publication_id();
+        let bounds = self
+            .publications
+            .get(&source_publication)
+            .ok_or(AuthoringError::MissingWindowPublication {
+                publication: source_publication,
+            })?
+            .bounds;
+        let mut route = self
+            .placement_authoring_routes
+            .remove(&placement)
+            .ok_or(WindowPublicationError::PlacementAuthoringRouteMismatch { placement })?;
+        if route.window_scope() != window_scope
+            || route.anchor_publication() != source_publication
+            || route.placement_id() != placement
+        {
+            let replaced = self.placement_authoring_routes.insert(placement, route);
+            debug_assert!(replaced.is_none());
+            return Err(
+                WindowPublicationError::PlacementAuthoringRouteMismatch { placement }.into(),
+            );
+        }
+
+        let mut frame_scope = app.begin_window_publication_frame_scope();
+        let published = catch_unwind(AssertUnwindSafe(|| {
+            let draft = app.begin_window_publication(authority, window_scope)?;
+            app.bind_window_publication_frame_scope(authority, &draft, &mut frame_scope)?;
+            let parts = {
+                let current = self.publications.get(&source_publication).ok_or(
+                    AuthoringError::MissingWindowPublication {
+                        publication: source_publication,
+                    },
+                )?;
+                let snapshot = current.capture_placement_authoring_snapshot()?;
+                let attempt = app.begin_view_render(&draft, placement)?;
+                let patch = crate::authoring::prepare_window_placement_authoring_patch(
+                    &mut route, attempt, app, window, bounds, &draft, &snapshot,
+                )?;
+                current
+                    .compose_complete_placement_patch(app, &mut frame_scope, patch)?
+                    .into_parts()
+            };
+            publish_complete_placement_patch_into(
+                &mut self.publications,
+                &mut self.recovery_reporters,
+                &mut self.placement_authoring_routes,
+                app,
+                authority,
+                window,
+                invalidations,
+                draft,
+                parts,
+            )
+        }));
+
+        let current_head = app.window_publication_head(window_scope).ok().flatten();
+        if current_head == Some(route.anchor_publication()) {
+            let replaced = self.placement_authoring_routes.insert(placement, route);
+            debug_assert!(
+                replaced.is_none(),
+                "one committed placement retains exactly one counted authoring route"
+            );
+        } else {
+            drop(route);
+        }
+
+        match published {
+            Ok(result) => {
+                let preserves_committed_restart_outcome = result
+                    .as_ref()
+                    .err()
+                    .is_some_and(AuthoringError::preserves_committed_restart_outcome);
+                match frame_scope.finish() {
+                    Ok(()) => result,
+                    Err(_) if preserves_committed_restart_outcome => result,
+                    Err(error) => Err(WindowPublicationError::Runtime(error).into()),
+                }
+            }
+            Err(panic) => {
+                frame_scope.fail_closed();
+                resume_unwind(panic)
+            }
         }
     }
 
@@ -4996,6 +5150,296 @@ fn with_current_product_phase<R>(
         }
         Err(primary) => resume_unwind(primary),
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn publish_complete_placement_patch_into(
+    publications: &mut HashMap<WindowPublicationId, WindowUiPublication>,
+    recovery_reporters: &mut Vec<(WindowPublicationId, WindowPublicationSiblingCleanupReporter)>,
+    placement_authoring_routes: &mut HashMap<ViewPlacementId, CountedViewPlacementAuthoringRoute>,
+    app: &mut Application,
+    authority: &WindowUiAuthority,
+    window: AppWindowId,
+    invalidations: &LifecycleWindowInvalidationBatch,
+    draft: WindowPublicationDraft,
+    parts: PreparedCompletePlacementWindowUiParts<'_>,
+) -> Result<WindowPublicationId, AuthoringError> {
+    let PreparedCompletePlacementWindowUiParts {
+        source_publication,
+        target_publication,
+        window_scope,
+        root_element,
+        root_binding,
+        rebuilt,
+        new,
+        retired,
+        root_route,
+        mut build,
+    } = parts;
+    if draft.id() != target_publication
+        || invalidations.publication_id() != source_publication
+        || app.window_publication_head(window_scope)? != Some(source_publication)
+        || root_route.window_scope() != window_scope
+        || root_route.anchor_publication() != source_publication
+        || root_route.placement_id() != root_binding.placement
+        || root_route.entity_id() != root_binding.entity
+    {
+        return Err(WindowPublicationError::PlacementPlanMismatch {
+            publication: target_publication,
+        }
+        .into());
+    }
+
+    let (interaction_snapshot, source_route_ids) = {
+        let source = publications.get(&source_publication).ok_or(
+            AuthoringError::MissingWindowPublication {
+                publication: source_publication,
+            },
+        )?;
+        if source.platform_window != window
+            || source.window_scope != window_scope
+            || source.placements.get(&root_element) != Some(&root_binding)
+            || source.placements.len() != rebuilt.len() + retired.len()
+            || build.product_mut().placements.len() != rebuilt.len() + new.len()
+        {
+            return Err(WindowPublicationError::PlacementPlanMismatch {
+                publication: target_publication,
+            }
+            .into());
+        }
+        let mut route_ids = Vec::new();
+        route_ids
+            .try_reserve_exact(source.placements.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        route_ids.extend(source.placements.values().map(|binding| binding.placement));
+        (
+            source.capture_interaction_snapshot(window, window_scope, source_publication),
+            route_ids,
+        )
+    };
+
+    let placement_plan = app.plan_window_publication_placements(
+        authority,
+        &draft,
+        invalidations,
+        Vec::new(),
+        retired,
+    )?;
+    publications
+        .try_reserve(1)
+        .map_err(|_| AuthoringError::PublicationCapacity)?;
+    recovery_reporters
+        .try_reserve_exact(1)
+        .map_err(|_| AuthoringError::PublicationCapacity)?;
+
+    let (attempts, pending_handlers, pending_subscriptions, handler_advertisements) =
+        build.take_runtime_parts();
+    let cleanup_guard = build.take_cleanup_guard();
+    let (runtime, build, cleanup_guard) = app
+        .prepare_window_publication_with_placement_plan_and_sibling_cleanup(
+            authority,
+            draft,
+            attempts,
+            pending_handlers,
+            pending_subscriptions,
+            placement_plan,
+            build,
+            cleanup_guard,
+        )?;
+    let mut prepared = PreparedDetachedWindowUiBuild::from_parts(build, runtime, cleanup_guard);
+    prepared.flush_owner_reaping()?;
+    if !prepared
+        .split_mut()
+        .1
+        .handler_binding_replacements()
+        .is_empty()
+    {
+        return Err(AuthoringError::HandlerBindingMismatch);
+    }
+    {
+        let (build, runtime) = prepared.split_mut();
+        build
+            .product_mut()
+            .candidate
+            .tree
+            .seal_handler_bindings(handler_advertisements, runtime.handler_bindings())?;
+    }
+    if let Some(patch) = PreparedInteractionPatch::prepare(
+        &interaction_snapshot,
+        source_publication,
+        window,
+        window_scope,
+        target_publication,
+        prepared.build_mut().product_mut(),
+    ) {
+        patch.apply();
+    }
+    let virtual_row_handoff = PreparedVirtualRowHandoff::prepare(
+        publications
+            .get(&source_publication)
+            .ok_or(AuthoringError::MissingWindowPublication {
+                publication: source_publication,
+            })?,
+        prepared.build_mut().product_mut(),
+    )?;
+
+    let mut attribution = prepared
+        .split_mut()
+        .1
+        .take_external_ui_product_attribution()?;
+    if prepared
+        .build_mut()
+        .product_mut()
+        .retained_field_inventory()
+        == WindowUiProductInventory::Complete
+    {
+        // SAFETY: the inventory exhaustively classifies every field in this detached product.
+        unsafe { attribution.mark_complete() };
+    }
+    // SAFETY: the attribution and cleanup guard belong to this exact prepared publication.
+    let (build, runtime, cleanup_guard) = prepared.into_parts();
+    let (runtime, retention, build, cleanup_guard) = unsafe {
+        runtime.register_external_ui_retention_with_sibling_cleanup(
+            attribution,
+            build,
+            cleanup_guard,
+        )
+    }?;
+    let mut prepared = PreparedDetachedWindowUiBuild::from_parts(build, runtime, cleanup_guard);
+    prepared.flush_owner_reaping()?;
+    prepared
+        .build_mut()
+        .product_mut()
+        .finalize_virtual_list_scroll_receivers()?;
+    let cleanup_reporter = prepared.split_mut().1.cleanup_reporter();
+    let candidate_routes = prepared.build_mut().take_placement_authoring_routes();
+    {
+        let product = prepared.build_mut().product_mut();
+        if candidate_routes.len() + 1 != product.placements.len()
+            || candidate_routes.contains_key(&root_binding.placement)
+            || product.placements.iter().any(|(element, binding)| {
+                if *element == root_element {
+                    *binding != root_binding
+                } else {
+                    candidate_routes
+                        .get(&binding.placement)
+                        .is_none_or(|route| {
+                            !placement_authoring_route_matches(
+                                route,
+                                target_publication,
+                                window_scope,
+                                binding,
+                            )
+                        })
+                }
+            })
+        {
+            return Err(WindowPublicationError::PlacementAuthoringRouteMismatch {
+                placement: root_binding.placement,
+            }
+            .into());
+        }
+    }
+    placement_authoring_routes
+        .try_reserve(candidate_routes.len() + 1)
+        .map_err(|_| AuthoringError::PublicationCapacity)?;
+
+    let product = prepared
+        .build_mut()
+        .take_product()
+        .with_retention(retention);
+    let replaced = publications.insert(target_publication, product);
+    debug_assert!(replaced.is_none());
+    recovery_reporters.push((target_publication, cleanup_reporter));
+    let runtime = prepared.take_runtime();
+    drop(prepared);
+    let post_commit = runtime.publish()?;
+    if post_commit
+        .reanchor_placement_authoring_route(root_route)
+        .is_err()
+    {
+        return Err(
+            AuthoringError::WindowPlacementAuthoringRouteRestartRequired {
+                publication: target_publication,
+                placement: root_binding.placement,
+            },
+        );
+    }
+
+    for placement in source_route_ids {
+        if placement == root_binding.placement {
+            continue;
+        }
+        if let Some(route) = placement_authoring_routes.remove(&placement) {
+            drop(route);
+        }
+    }
+    for (placement, route) in candidate_routes {
+        let replaced = placement_authoring_routes.insert(placement, route);
+        debug_assert!(replaced.is_none());
+    }
+
+    let activation = match post_commit {
+        WindowPublicationPostCommit::Ready(activation) => activation,
+        WindowPublicationPostCommit::RetirementRequired(mut runtime) => {
+            let retired_id = runtime.retired_publication_id();
+            debug_assert_eq!(retired_id, source_publication);
+            let request = runtime.take_retirement_request();
+            let Some(mut retired_product) = publications.remove(&retired_id) else {
+                runtime.fail_missing_external_ui_retirement();
+                return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
+                    publication: target_publication,
+                    retired: retired_id,
+                });
+            };
+            let replacement = publications
+                .get_mut(&target_publication)
+                .expect("the committed head retains its exact UI sibling product");
+            virtual_row_handoff.apply(&mut retired_product, replacement);
+            let retired_reporter = take_initial_window_ui_reporter(recovery_reporters, retired_id);
+            let Some(retired_reporter) = retired_reporter else {
+                runtime.fail_missing_external_ui_retirement();
+                std::mem::forget(retired_product);
+                return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
+                    publication: target_publication,
+                    retired: retired_id,
+                });
+            };
+            match retire_ui_publication(retired_product, request) {
+                WindowUiRetirementFinish::Retired(proof) => {
+                    match runtime.accept_retirement(proof) {
+                        Ok(activation) => activation,
+                        Err(error) => {
+                            return Err(post_commit_retirement_restart_required(
+                                target_publication,
+                                retired_id,
+                                &error,
+                            ));
+                        }
+                    }
+                }
+                WindowUiRetirementFinish::RestartRequired => {
+                    retired_reporter.request_sibling_cleanup_restart_no_unwind();
+                    drop(runtime);
+                    return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
+                        publication: target_publication,
+                        retired: retired_id,
+                    });
+                }
+            }
+        }
+    };
+    if matches!(
+        activation.complete(),
+        WindowSubscriptionActivationOutcome::RestartRequired
+    ) {
+        return Err(
+            AuthoringError::WindowSubscriptionActivationRestartRequired {
+                publication: target_publication,
+            },
+        );
+    }
+    Ok(target_publication)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -6197,7 +6641,7 @@ mod tests {
     use std::task::{Context, Poll, Waker};
 
     use fret_core::{
-        AppWindowId, MaterialDescriptor, MaterialId, MaterialRegistrationError, MouseButton,
+        AppWindowId, Event, MaterialDescriptor, MaterialId, MaterialRegistrationError, MouseButton,
         NodeId, PathCommand, PathConstraints, PathId, PathMetrics, PathStyle, Point, PointerEvent,
         PointerId, PointerType, Px, Rect, Scene, Size, SvgId, TextBlobId, TextConstraints,
         TextInput, TextMetrics,
@@ -6209,12 +6653,13 @@ mod tests {
     };
     use fret_runtime::handler::{HandlerCategory, HandlerProtocolId, HandlerRoute, HandlerTarget};
     use fret_runtime::lifecycle::{
-        ApplicationLifecycle, ApplicationLifecycleBootstrap, ApplicationLifecyclePort,
-        LifecycleFinalExitOutcome, LifecycleInitialWindowBatchOpenOutcome,
-        LifecycleInitialWindowRequest, LifecycleInitialWindowStaticOpenOutcome, LifecyclePortError,
-        LifecycleWindowCloseOutcome, LifecycleWindowId, LifecycleWindowOpenError,
-        LifecycleWindowPublication, LifecycleWindowRequest, LifecycleWindowRetirement,
-        LifecycleWindowRetirementToken,
+        ApplicationLifecycle, ApplicationLifecycleBootstrap, ApplicationLifecycleInputPort,
+        ApplicationLifecyclePort, LifecycleFinalExitOutcome,
+        LifecycleInitialWindowBatchOpenOutcome, LifecycleInitialWindowRequest,
+        LifecycleInitialWindowStaticOpenOutcome, LifecyclePortError, LifecycleWindowCloseOutcome,
+        LifecycleWindowEventOutcome, LifecycleWindowFrameOutcome, LifecycleWindowId,
+        LifecycleWindowOpenError, LifecycleWindowPublication, LifecycleWindowRequest,
+        LifecycleWindowRetirement, LifecycleWindowRetirementToken,
     };
     use fret_runtime::owner::{OwnerError, OwnerState};
     use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeKey};
@@ -7143,6 +7588,37 @@ mod tests {
         }
     }
 
+    struct LifecyclePlacementRepublishView {
+        renders: Rc<Cell<usize>>,
+        activations: Rc<Cell<usize>>,
+        revision: usize,
+    }
+
+    impl View for LifecyclePlacementRepublishView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            self.renders.set(self.renders.get().saturating_add(1));
+            let mut props = PressableProps {
+                layout: LayoutStyle {
+                    size: SizeStyle {
+                        width: Length::Px(Px(120.0)),
+                        height: Length::Px(Px(48.0)),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            props.a11y.test_id = Some(Arc::from(format!("placement-revision-{}", self.revision)));
+            pressable(props).on_activate(cx.listener(|view, reason, _cx| {
+                assert_eq!(reason, ActivateReason::Pointer);
+                view.activations
+                    .set(view.activations.get().saturating_add(1));
+                view.revision = view.revision.saturating_add(1);
+                Ok(ActivateOutcome::none())
+            }))
+        }
+    }
+
     struct LifecycleUiTarget {
         platform_window: AppWindowId,
         released: bool,
@@ -7162,6 +7638,8 @@ mod tests {
         prepared_targets: Rc<Cell<usize>>,
         released_targets: Rc<Cell<usize>>,
         retired_products: Rc<Cell<usize>>,
+        suspend_outer_root_route_during_republish: bool,
+        suspended_outer_root_routes: Option<Rc<Cell<usize>>>,
     }
 
     impl LifecycleUiPort {
@@ -7177,12 +7655,119 @@ mod tests {
                 prepared_targets,
                 released_targets,
                 retired_products,
+                suspend_outer_root_route_during_republish: false,
+                suspended_outer_root_routes: None,
             }
+        }
+
+        fn suspend_outer_root_route_during_republish(
+            mut self,
+            suspensions: Rc<Cell<usize>>,
+        ) -> Self {
+            self.suspend_outer_root_route_during_republish = true;
+            self.suspended_outer_root_routes = Some(suspensions);
+            self
         }
 
         fn record_authoring_error(&mut self, error: AuthoringError) -> LifecyclePortError {
             self.authoring_errors.push(error);
             LifecyclePortError::new(self.authoring_errors.len() as u32)
+        }
+    }
+
+    impl ApplicationLifecycleInputPort for LifecycleUiPort {
+        fn republish_window(
+            &mut self,
+            app: &mut Application,
+            authority: &WindowUiAuthority,
+            target: &mut Self::WindowTarget,
+            window: LifecycleWindowId,
+            invalidations: &fret_runtime::lifecycle::LifecycleWindowInvalidationBatch,
+        ) -> Result<fret_runtime::window_publication::WindowPublicationId, LifecyclePortError>
+        {
+            if target.platform_window != window.platform_window() || target.released {
+                return Err(LifecyclePortError::new(0x3444_7401));
+            }
+            let suspended = self.suspend_outer_root_route_during_republish.then(|| {
+                let route = self
+                    .ui
+                    .root_authoring_routes
+                    .remove(&window.platform_window())
+                    .expect("the lifecycle Window retains one outer typed-root route");
+                if let Some(suspensions) = &self.suspended_outer_root_routes {
+                    suspensions.set(suspensions.get().saturating_add(1));
+                }
+                route
+            });
+            let result =
+                self.ui
+                    .republish_window(app, authority, window.platform_window(), invalidations);
+            if let Some(route) = suspended {
+                let replaced = self
+                    .ui
+                    .root_authoring_routes
+                    .insert(window.platform_window(), route);
+                assert!(replaced.is_none());
+            }
+            match result {
+                Ok(publication) => Ok(publication),
+                Err(error) => Err(self.record_authoring_error(error)),
+            }
+        }
+
+        fn dispatch_window_event(
+            &mut self,
+            app: &mut Application,
+            authority: &WindowUiAuthority,
+            target: &mut Self::WindowTarget,
+            window: LifecycleWindowId,
+            publication: LifecycleWindowPublication,
+            event: &Event,
+        ) -> Result<(), LifecyclePortError> {
+            if target.platform_window != window.platform_window() || target.released {
+                return Err(LifecyclePortError::new(0x3444_7402));
+            }
+            let LifecycleWindowPublication::Known(expected_publication) = publication else {
+                return Err(LifecyclePortError::new(0x3444_7403));
+            };
+            let current = match self
+                .ui
+                .current_snapshot(app, authority, window.platform_window())
+            {
+                Ok(current) => current,
+                Err(error) => return Err(self.record_authoring_error(error)),
+            };
+            if current.as_ref().map(|snapshot| snapshot.publication_id())
+                != Some(expected_publication)
+            {
+                return Err(LifecyclePortError::new(0x3444_7404));
+            }
+            let mut services = LayoutPanicServices;
+            if matches!(event, Event::Pointer(PointerEvent::Down { .. }))
+                && let Err(error) = self.ui.layout_window(
+                    app,
+                    authority,
+                    window.platform_window(),
+                    &mut services,
+                    Rect::new(
+                        Point::new(Px(0.0), Px(0.0)),
+                        Size::new(Px(320.0), Px(180.0)),
+                    ),
+                    1.0,
+                )
+            {
+                return Err(self.record_authoring_error(error));
+            }
+            match self.ui.dispatch_window_event(
+                app,
+                authority,
+                window.platform_window(),
+                &mut services,
+                event,
+            ) {
+                Ok(()) => Ok(()),
+                Err(error) => Err(self.record_authoring_error(error)),
+            }
         }
     }
 
@@ -7766,6 +8351,93 @@ mod tests {
         assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
         assert_eq!(released_targets.get(), 2);
         assert_eq!(retired_products.get(), 2);
+    }
+
+    #[test]
+    fn lifecycle_complete_root_placement_republishes_without_outer_root_authoring() {
+        let prepared_targets = Rc::new(Cell::new(0));
+        let released_targets = Rc::new(Cell::new(0));
+        let retired_products = Rc::new(Cell::new(0));
+        let suspended_outer_routes = Rc::new(Cell::new(0));
+        let renders = Rc::new(Cell::new(0));
+        let activations = Rc::new(Cell::new(0));
+        let port = LifecycleUiPort::new(
+            Rc::clone(&prepared_targets),
+            Rc::clone(&released_targets),
+            Rc::clone(&retired_products),
+        )
+        .suspend_outer_root_route_during_republish(Rc::clone(&suspended_outer_routes));
+        let mut lifecycle = ApplicationLifecycleBootstrap::new(port)
+            .attach_ui()
+            .unwrap_or_else(|_| panic!("the lifecycle must acquire its sole UI authority"));
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let windows = open_lifecycle_ui_batch_with_requests(
+            &mut lifecycle,
+            bounds,
+            vec![LifecycleInitialWindowRequest::new(
+                lifecycle_ui_request(0x3444_7405),
+                LifecyclePlacementRepublishView {
+                    renders: Rc::clone(&renders),
+                    activations: Rc::clone(&activations),
+                    revision: 0,
+                },
+            )],
+        );
+        let window = windows[0];
+        assert_eq!(renders.get(), 1);
+
+        for (pointer, expected) in [(PointerId(1), 1), (PointerId(2), 2)] {
+            let position = Point::new(Px(24.0), Px(24.0));
+            assert_eq!(
+                lifecycle.dispatch_window_event(
+                    window,
+                    &Event::Pointer(PointerEvent::Down {
+                        pointer_id: pointer,
+                        position,
+                        button: MouseButton::Left,
+                        modifiers: Default::default(),
+                        click_count: 1,
+                        pointer_type: PointerType::Mouse,
+                    }),
+                ),
+                LifecycleWindowEventOutcome::Dispatched
+            );
+            assert_eq!(
+                lifecycle.dispatch_window_event(
+                    window,
+                    &Event::Pointer(PointerEvent::Up {
+                        pointer_id: pointer,
+                        position,
+                        button: MouseButton::Left,
+                        modifiers: Default::default(),
+                        is_click: true,
+                        click_count: 1,
+                        pointer_type: PointerType::Mouse,
+                    }),
+                ),
+                LifecycleWindowEventOutcome::Dispatched
+            );
+            assert_eq!(activations.get(), expected);
+            assert_eq!(
+                lifecycle.republish_invalidated_windows(),
+                LifecycleWindowFrameOutcome::Published { windows: 1 }
+            );
+            assert_eq!(renders.get(), expected + 1);
+            assert_eq!(suspended_outer_routes.get(), expected);
+        }
+        assert_eq!(
+            lifecycle.republish_invalidated_windows(),
+            LifecycleWindowFrameOutcome::Idle
+        );
+
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+        assert_eq!(prepared_targets.get(), 1);
+        assert_eq!(released_targets.get(), 1);
+        assert_eq!(retired_products.get(), 1);
     }
 
     #[test]

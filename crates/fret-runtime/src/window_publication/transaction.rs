@@ -1379,6 +1379,37 @@ impl<T> WindowPlacementAuthoringRoute<T> {
         drop(active);
         Ok(result)
     }
+
+    fn reanchor_after_committed_swap(
+        &mut self,
+        runtime: &Rc<RuntimeInner>,
+        window: ScopeId,
+        source_publication: WindowPublicationId,
+        target_publication: WindowPublicationId,
+    ) -> Result<(), WindowPublicationError> {
+        let placement = self.placement;
+        let carrier = self
+            .carrier
+            .as_ref()
+            .expect("a live placement authoring route retains one counted value");
+        if self.window != window
+            || self.anchor_publication != source_publication
+            || !carrier.belongs_to(runtime)
+        {
+            return Err(WindowPublicationError::PlacementAuthoringRouteMismatch { placement });
+        }
+        runtime
+            .window_publications
+            .borrow()
+            .validate_current_placement_authoring_route(
+                window,
+                target_publication,
+                placement,
+                self.entity,
+            )?;
+        self.anchor_publication = target_publication;
+        Ok(())
+    }
 }
 
 /// One inactive first-Window publication that no longer borrows `Application`.
@@ -3125,6 +3156,42 @@ impl std::fmt::Debug for WindowPublicationPostCommit<'_> {
                 .field(swap)
                 .finish(),
         }
+    }
+}
+
+impl WindowPublicationPostCommit<'_> {
+    /// Reanchor one exact counted placement route after the Window head has committed.
+    ///
+    /// A route can move only from the publication retired by this swap to an identical current
+    /// placement/Entity member in the committed publication. The route remains unchanged on
+    /// rejection. Initial publications have no previous route to reanchor and reject this seam.
+    #[doc(hidden)]
+    pub fn reanchor_placement_authoring_route<T>(
+        &self,
+        route: &mut WindowPlacementAuthoringRoute<T>,
+    ) -> Result<(), WindowPublicationError> {
+        let result = match self {
+            Self::Ready(_) => Err(WindowPublicationError::PlacementAuthoringRouteMismatch {
+                placement: route.placement_id(),
+            }),
+            Self::RetirementRequired(swap) => swap.reanchor_placement_authoring_route(route),
+        };
+        if result.is_err() {
+            let runtime = match self {
+                Self::Ready(activation) => activation
+                    .app
+                    .as_deref()
+                    .expect("an active Window activation retains Application authority")
+                    .runtime(),
+                Self::RetirementRequired(swap) => swap
+                    .app
+                    .as_deref()
+                    .expect("an active Window swap retains Application authority")
+                    .runtime(),
+            };
+            runtime.request_restart_no_unwind(RuntimeRestartReason::UiPlacementWorkFailed);
+        }
+        result
     }
 }
 
@@ -4942,6 +5009,22 @@ impl<'app> WindowPublicationSwap<'app> {
             .expect("a public Window publication swap always retires one external product")
     }
 
+    fn reanchor_placement_authoring_route<T>(
+        &self,
+        route: &mut WindowPlacementAuthoringRoute<T>,
+    ) -> Result<(), WindowPublicationError> {
+        let app = self
+            .app
+            .as_deref()
+            .expect("an active Window publication swap retains Application authority");
+        route.reanchor_after_committed_swap(
+            app.runtime(),
+            self.window,
+            self.retired_publication_id(),
+            self.publication,
+        )
+    }
+
     /// Takes the exact request that the retired external product must consume after destruction.
     #[doc(hidden)]
     pub fn take_retirement_request(&mut self) -> WindowPublicationRetirementRequest {
@@ -5292,6 +5375,200 @@ mod retirement_proof_tests {
             0
         );
         app.close_window_scope(window).unwrap();
+        drop(authority);
+    }
+
+    #[test]
+    fn committed_swap_reanchors_only_the_exact_current_placement_route() {
+        let mut app = Application::new();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_7012),
+                "placement authoring route reanchor",
+                None,
+            )
+            .unwrap();
+        let entity = app.new_entity(7_u32).unwrap();
+
+        let source_draft = app.begin_window_publication(&authority, window).unwrap();
+        let source_publication = source_draft.id();
+        let placement = app
+            .create_view_placement(&source_draft, entity.id())
+            .unwrap();
+        let source_attempt = app.begin_view_render(&source_draft, placement).unwrap();
+        let mut route = source_attempt.bind_authoring_route(11_u32).unwrap();
+        let source = app
+            .prepare_window_publication_with_handlers_and_subscriptions(
+                &authority,
+                source_draft,
+                vec![source_attempt.seal()],
+                Vec::new(),
+                Vec::new(),
+            )
+            .unwrap();
+        let source = unsafe { source.publish_code_free_for_test() };
+        assert_eq!(
+            source.complete(),
+            WindowSubscriptionActivationOutcome::Activated
+        );
+        assert_eq!(route.anchor_publication(), source_publication);
+
+        {
+            let invalidations = crate::lifecycle::LifecycleWindowInvalidationBatch::for_test(
+                source_publication,
+                vec![placement],
+            );
+            let target_draft = app.begin_window_publication(&authority, window).unwrap();
+            let target_publication = target_draft.id();
+            let target_attempt = app.begin_view_render(&target_draft, placement).unwrap();
+            let placement_plan = app
+                .plan_window_publication_placements(
+                    &authority,
+                    &target_draft,
+                    &invalidations,
+                    Vec::new(),
+                    Vec::new(),
+                )
+                .unwrap();
+            let target = app
+                .prepare_window_publication_with_placement_plan(
+                    &authority,
+                    target_draft,
+                    vec![target_attempt.seal()],
+                    Vec::new(),
+                    Vec::new(),
+                    placement_plan,
+                )
+                .unwrap();
+            let post_commit = target.publish_inner(false).into_external_post_commit();
+
+            post_commit
+                .reanchor_placement_authoring_route(&mut route)
+                .unwrap();
+            assert_eq!(route.anchor_publication(), target_publication);
+
+            let activation = match post_commit {
+                WindowPublicationPostCommit::RetirementRequired(swap) => {
+                    swap.finish_runtime_retirement()
+                }
+                WindowPublicationPostCommit::Ready(_) => {
+                    panic!("a replacement publication must retain its retired source")
+                }
+            };
+            assert_eq!(
+                activation.complete(),
+                WindowSubscriptionActivationOutcome::Activated
+            );
+        }
+
+        drop(route);
+        drop(entity);
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
+    }
+
+    #[test]
+    fn rejected_committed_route_reanchor_preserves_the_route_and_requests_restart() {
+        let mut app = Application::new();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_7013),
+                "rejected placement authoring route reanchor",
+                None,
+            )
+            .unwrap();
+        let entity = app.new_entity(7_u32).unwrap();
+
+        let source_draft = app.begin_window_publication(&authority, window).unwrap();
+        let placement = app
+            .create_view_placement(&source_draft, entity.id())
+            .unwrap();
+        let source_attempt = app.begin_view_render(&source_draft, placement).unwrap();
+        let mut route = source_attempt.bind_authoring_route(11_u32).unwrap();
+        let source = app
+            .prepare_window_publication_with_handlers_and_subscriptions(
+                &authority,
+                source_draft,
+                vec![source_attempt.seal()],
+                Vec::new(),
+                Vec::new(),
+            )
+            .unwrap();
+        let source = unsafe { source.publish_code_free_for_test() };
+        let source_publication = source.publication_id();
+        assert_eq!(
+            source.complete(),
+            WindowSubscriptionActivationOutcome::Activated
+        );
+
+        {
+            let invalidations = crate::lifecycle::LifecycleWindowInvalidationBatch::for_test(
+                source_publication,
+                vec![placement],
+            );
+            let target_draft = app.begin_window_publication(&authority, window).unwrap();
+            let target_publication = target_draft.id();
+            let target_attempt = app.begin_view_render(&target_draft, placement).unwrap();
+            let placement_plan = app
+                .plan_window_publication_placements(
+                    &authority,
+                    &target_draft,
+                    &invalidations,
+                    Vec::new(),
+                    Vec::new(),
+                )
+                .unwrap();
+            let target = app
+                .prepare_window_publication_with_placement_plan(
+                    &authority,
+                    target_draft,
+                    vec![target_attempt.seal()],
+                    Vec::new(),
+                    Vec::new(),
+                    placement_plan,
+                )
+                .unwrap();
+            let post_commit = target.publish_inner(false).into_external_post_commit();
+            post_commit
+                .reanchor_placement_authoring_route(&mut route)
+                .unwrap();
+
+            let error = post_commit
+                .reanchor_placement_authoring_route(&mut route)
+                .unwrap_err();
+            assert!(matches!(
+                error,
+                WindowPublicationError::PlacementAuthoringRouteMismatch {
+                    placement: rejected
+                } if rejected == placement
+            ));
+            assert_eq!(route.anchor_publication(), target_publication);
+
+            let activation = match post_commit {
+                WindowPublicationPostCommit::RetirementRequired(swap) => {
+                    swap.finish_runtime_retirement()
+                }
+                WindowPublicationPostCommit::Ready(_) => {
+                    panic!("a replacement publication must retain its retired source")
+                }
+            };
+            assert_eq!(
+                activation.complete(),
+                WindowSubscriptionActivationOutcome::RestartRequired
+            );
+        }
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
+
+        drop(route);
+        drop(entity);
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
         drop(authority);
     }
 

@@ -348,11 +348,15 @@ owning fresh candidate state and nested routes. The patch has no prepare, publis
 operation; rejection, author failure, panic, and Drop preserve the current route and publication. A
 Window-root patch whose source closure covers the complete current placement set can now be mounted
 as one complete detached Window candidate. The owner derives cleanup authority from the exact target
-publication frame, carries the patch's replacement bounds into the product, keeps the reused root
-route source-anchored, and rejects nested or foreign-frame composition before mounting. Final
-selective publication still requires runtime placement-plan consumption, preserved-sibling
-composition, route reanchoring, and prepare/publish before this candidate can join the atomic Window
-transaction.
+publication frame, carries the patch's replacement bounds into the product, and rejects nested or
+foreign-frame composition before mounting. For a complete Window-root closure, the lifecycle now
+consumes the exact runtime placement plan, prepares and seals the candidate, registers external UI
+retention, commits one head, reanchors the reused root route to the exact current target, installs
+fresh nested routes, retires the source with an identity-bound proof, applies the VirtualRow handoff,
+and activates sources only after retirement. Precommit rejection preserves the old head and route;
+postcommit route-transfer, retirement, or activation failure reports a committed recovery outcome
+without claiming rollback. Partial/nested invalidation still falls back to full-root authoring until
+preserved sibling UI composition closes the remaining selective-publication boundary.
 
 ### Commit is exactly one infallible head swap
 

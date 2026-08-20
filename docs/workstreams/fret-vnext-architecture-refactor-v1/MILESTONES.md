@@ -151,10 +151,14 @@ The next composition slice turns only a complete Window-root source closure into
 candidate. It derives the sibling cleanup guard from the exact target publication frame, preserves
 the patch's replacement bounds, and keeps the reused root route source-anchored while the source
 product and target draft remain borrowed. Nested patches and foreign frames reject before mounting.
-Runtime placement-plan consumption, preserved-sibling composition, route reanchoring, and
-prepare/publish remain future work.
-Broader/resource-bearing row families, final placement-local rerender, and legacy path deletion
-still gate U9c and M2.
+The following complete-root publication slice consumes the exact runtime placement plan, prepares
+and seals the detached candidate, registers external retention, commits one head, reanchors the
+reused root route, installs fresh nested routes, retires the exact source with its VirtualRow
+handoff, and activates sources only after retirement. Two consecutive press-driven lifecycle frames
+run while the outer typed-root route is unavailable, proving the route reanchor supports repeated
+placement-local publication. Partial/nested invalidation still falls back to full-root authoring.
+Preserved-sibling UI composition, broader/resource-bearing row families, and physical legacy-path
+deletion still gate U9c and M2.
 Current publication layout and paint, recursive measurement, pointer/keyboard/timer and
 accessibility dispatch, stateless action-state mutation, semantics, command snapshots, platform
 text input, ManagedSurface state, and virtual-list diagnostics now use one borrowed exact-product

@@ -424,25 +424,24 @@ trait ScrollOverflowTree {
     ) -> Option<Px>;
 }
 
-struct UiTreeScrollOverflowTree<'a, 'phase> {
-    tree: &'a crate::tree::UiTree,
-    app: &'a mut Application,
-    phase: &'a WindowUiPhase<'phase>,
+struct LayoutScrollOverflowTree<'cx, 'app> {
+    cx: &'cx mut LayoutCx<'app>,
     window: AppWindowId,
 }
 
-impl ScrollOverflowTree for UiTreeScrollOverflowTree<'_, '_> {
+impl ScrollOverflowTree for LayoutScrollOverflowTree<'_, '_> {
     fn children_ref(&self, node: NodeId) -> &[NodeId] {
-        self.tree.children_ref(node)
+        self.cx.tree.children_ref(node)
     }
 
     fn node_bounds(&self, node: NodeId) -> Option<Rect> {
-        self.tree.node_bounds(node)
+        self.cx.tree.node_bounds(node)
     }
 
     fn node_is_absolute(&mut self, node: NodeId) -> bool {
-        self.phase
-            .with_frame_record(self.app, self.window, node, |record| {
+        self.cx
+            .phase
+            .with_frame_record(self.cx.app, self.window, node, |record| {
                 crate::declarative::frame::layout_style_for_instance(&record.instance).position
             })
             .unwrap_or_default()
@@ -450,8 +449,9 @@ impl ScrollOverflowTree for UiTreeScrollOverflowTree<'_, '_> {
     }
 
     fn node_clips_descendant_scroll_overflow(&mut self, node: NodeId) -> bool {
-        self.phase
-            .with_frame_record(self.app, self.window, node, |record| {
+        self.cx
+            .phase
+            .with_frame_record(self.cx.app, self.window, node, |record| {
                 matches!(
                     crate::declarative::frame::layout_style_for_instance(&record.instance).overflow,
                     crate::element::Overflow::Clip
@@ -482,8 +482,9 @@ impl ScrollOverflowTree for UiTreeScrollOverflowTree<'_, '_> {
         }
 
         let style = self
+            .cx
             .phase
-            .with_frame_record(self.app, self.window, node, |record| {
+            .with_frame_record(self.cx.app, self.window, node, |record| {
                 crate::declarative::frame::layout_style_for_instance(&record.instance)
             })
             .unwrap_or_default();
@@ -2869,12 +2870,7 @@ impl ElementKernelState {
                 || defer_this_frame
                 || cached_max_child.is_some()
                 || cached.is_some();
-            let mut tree = UiTreeScrollOverflowTree {
-                tree: cx.tree,
-                app: cx.app,
-                phase: &cx.phase,
-                window,
-            };
+            let children = cx.children;
             let post_layout_shrink_revalidation = post_layout_extents_mode
                 && ((props.axis.scroll_x() && content_w.0 > desired.width.0 + 0.5)
                     || (props.axis.scroll_y() && content_h.0 > desired.height.0 + 0.5))
@@ -2895,9 +2891,10 @@ impl ElementKernelState {
                 || shrink_validation_enabled
                 || post_layout_authoritative_scan;
             let overflow_observation_started = profile_cfg.is_some().then(Instant::now);
+            let mut tree = LayoutScrollOverflowTree { cx, window };
             let (observed, observation) = observe_scroll_overflow_extents(
                 &mut tree,
-                cx.children,
+                children,
                 content_bounds,
                 props.axis,
                 Size::new(content_w, content_h),

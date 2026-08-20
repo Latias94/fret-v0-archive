@@ -965,9 +965,16 @@ their named downstream units.
    whose frozen source closure covers every current placement. It derives cleanup authority from the
    exact target publication frame, mounts one complete detached Window candidate with the patch's
    replacement bounds, and keeps the source product, reused root route, and target draft borrowed.
-   Nested patches and foreign frames reject before mounting or consuming cleanup authority. Runtime
-   placement-plan consumption, preserved-sibling composition, route reanchoring, publication, and
-   physical retained-callback deletion remain open.
+   Nested patches and foreign frames reject before mounting or consuming cleanup authority. The
+   complete-root publication slice now consumes the exact runtime placement plan, prepares Handler
+   and Subscription membership, seals the detached product, registers external retention, commits
+   one head, reanchors the reused root route, installs fresh nested routes, retires the exact source
+   product with the VirtualRow handoff, and activates sources only after retirement. The lifecycle
+   regression removes the outer typed-root route for two consecutive press-driven frames, proving
+   repeated placement-local re-entry rather than a hidden Window-level rebuild. Partial/nested
+   invalidation still uses the full-root fallback; preserved-sibling UI composition,
+   broader/resource-bearing row reuse, and physical retained-callback/mini-reconcile deletion remain
+   open.
 5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land
    U10a, U12, U13, U11a, U15a, and U15b. U15a
    first retargets unmigrated consumers to existing legacy owner crates and removes the old

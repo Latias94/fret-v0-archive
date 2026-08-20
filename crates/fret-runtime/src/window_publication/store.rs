@@ -1624,6 +1624,34 @@ impl WindowPublicationStore {
                 .is_ok_and(|record| !record.detached)
     }
 
+    pub(super) fn validate_current_placement_authoring_route(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        placement: ViewPlacementId,
+        entity: EntityId,
+    ) -> Result<(), WindowPublicationError> {
+        let record = self.publication(publication)?;
+        let product = record
+            .placements
+            .get(&placement)
+            .ok_or(WindowPublicationError::StalePlacement { placement })?;
+        let placement_record = self.placement(placement)?;
+        if record.state != PublicationState::Prepared
+            || record.window != window
+            || self.head(window) != Some(publication)
+            || product.placement != placement
+            || product.owner != entity
+            || product.attempt.placement != placement
+            || placement_record.detached
+            || placement_record.window != window
+            || placement_record.entity != entity
+        {
+            return Err(WindowPublicationError::PlacementAuthoringRouteMismatch { placement });
+        }
+        Ok(())
+    }
+
     pub(super) fn reconstruction_members_are_live_at_checkpoint(
         &self,
         publication: WindowPublicationId,

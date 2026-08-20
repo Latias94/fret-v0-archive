@@ -191,6 +191,13 @@ pub enum AuthoringError {
         publication: WindowPublicationId,
         retired: WindowPublicationId,
     },
+    #[error(
+        "Window UI publication {publication:?} committed, but placement {placement:?} authoring-route transfer requires a supervised restart"
+    )]
+    WindowPlacementAuthoringRouteRestartRequired {
+        publication: WindowPublicationId,
+        placement: ViewPlacementId,
+    },
 }
 
 impl AuthoringError {
@@ -199,6 +206,7 @@ impl AuthoringError {
             self,
             Self::WindowSubscriptionActivationRestartRequired { .. }
                 | Self::WindowPublicationRetirementRestartRequired { .. }
+                | Self::WindowPlacementAuthoringRouteRestartRequired { .. }
                 | Self::ActionRequestDrainRestartRequired { .. }
         )
     }
@@ -482,6 +490,13 @@ impl<'current> CurrentPlacementAuthoringSnapshot<'current> {
                 .collect(),
         })
     }
+
+    pub(crate) fn covers_complete_window(
+        &self,
+        root: ViewPlacementId,
+    ) -> Result<bool, AuthoringError> {
+        Ok(self.source_closure(root)?.ordered.len() == self.placements.len())
+    }
 }
 
 struct PlacementAuthoringSourceClosure {
@@ -642,7 +657,7 @@ pub(crate) trait ViewPlacementAuthoring {
     fn render(
         &mut self,
         attempt: ViewRenderAttempt,
-        elements: &mut ElementContext<'_>,
+        elements: &mut dyn ElementContextAccess<'_>,
         build: &mut ViewBuildState<'_>,
         output: &mut ElementOutput<'_>,
     ) -> Result<(), AuthoringError>;
@@ -656,10 +671,11 @@ impl<V: View> ViewPlacementAuthoring for TypedViewPlacementAuthoring<V> {
     fn render(
         &mut self,
         attempt: ViewRenderAttempt,
-        elements: &mut ElementContext<'_>,
+        elements: &mut dyn ElementContextAccess<'_>,
         build: &mut ViewBuildState<'_>,
         output: &mut ElementOutput<'_>,
     ) -> Result<(), AuthoringError> {
+        let elements = elements.elements();
         let placement = attempt.id().placement_id();
         let mut view_cx = ViewCx::new(attempt);
         let owner_reader = view_cx.owner_reader();
@@ -1569,7 +1585,7 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
                 AuthoringError::from(error)
             })?;
         {
-            let elements = &mut self.elements;
+            let elements = &mut *self.elements;
             let build = &mut self.build;
             let render_result = route.with_render_attempt(attempt, |authoring, attempt| {
                 authoring.render(attempt, elements, build, output)
@@ -1973,9 +1989,9 @@ impl IntoElement for &str {
     }
 }
 
-pub(crate) fn lower_window_root_at<T>(
+pub(crate) fn lower_window_root_at<'app, T>(
     value: T,
-    elements: &mut ElementContext<'_>,
+    elements: &mut impl ElementContextAccess<'app>,
     draft: &WindowPublicationDraft,
     current_placements: &HashMap<GlobalElementId, ViewPlacementBinding>,
     current_key_identities: &HashMap<GlobalElementId, CanonicalElementKeyIdentity>,
@@ -1983,6 +1999,7 @@ pub(crate) fn lower_window_root_at<T>(
 where
     T: IntoElement,
 {
+    let elements = elements.elements();
     let mut build = ViewBuildState::new(draft, current_placements, current_key_identities);
     let mut lowered = Vec::new();
     elements.framework_scope("fret-ui.window-root-content.v1", |elements| {

@@ -247,11 +247,17 @@ window before layout runs. Author error, coordinate rejection, panic, or droppin
 leaves the current head and current route unchanged. When the patched placement is the Window root
 and its frozen source closure covers every current placement, the UI owner can now derive the exact
 sibling cleanup guard from the target publication frame and mount one complete detached Window
-candidate without invoking the Window-root authoring route again. The candidate uses the patch's
-replacement bounds and keeps the source product, reused root route, and target draft borrowed;
-nested patches reject before cleanup authority is consumed or mounting begins. Runtime placement
-plan consumption, preserved-sibling composition, route reanchoring, and prepare/publish remain the
-final selective-publication boundary.
+candidate without invoking the Window-root authoring route again. The lifecycle adapter now carries
+that complete candidate through the runtime's exact invalidated/retired placement plan, Handler and
+Subscription preparation, external retention, one head commit, postcommit root-route reanchoring,
+exact source retirement with the VirtualRow handoff, and source activation. The reused root route
+remains source-anchored before visibility and moves only after the committed target proves the same
+current placement and Entity; fresh nested routes become current before source retirement. A
+lifecycle regression removes the outer typed-root route during two consecutive press-driven frames,
+proving that the second placement-local invocation depends on the first reanchor rather than a
+Window-level rebuild. Nested or partial closures still use the full-root fallback until preserved
+sibling UI composition exists. Broader/resource-bearing row kinds and physical deletion of the
+migration-only retained callback/mini-reconcile path remain open.
 
 ### Failure and teardown are transactional
 
