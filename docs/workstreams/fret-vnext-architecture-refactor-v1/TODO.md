@@ -952,6 +952,17 @@ their named downstream units.
    closes route ownership and teardown, not final selective placement authoring: the current adapter
    still rebuilds the Window shell, while route carry/rebinding and resource-bearing detached reuse
    remain open.
+   The next placement-authoring patch slice records one exact code-free seed per current View
+   placement. The current publication alone mints a sealed snapshot of the complete seed/catalog/key
+   and VirtualList membership. A detached move-only patch then holds the current counted route and
+   target draft, checks the source head plus exact platform Window, scope, target draft, render
+   attempt, placement, Entity, and current product membership before author code, freezes the exact
+   source descendant closure, and reports deterministic rebuilt, new, and retired placement sets.
+   Author rejection, panic, or patch Drop leaves the current head and route reusable. VirtualList
+   patching preserves offset, viewport, extent, keyed membership, and command watermark while
+   carrying only the requested render range until layout produces a visible range. The patch has no
+   runtime prepare/publish path and no complete UI-product composer, so final selective publication,
+   route reanchoring, and physical retained-callback deletion remain open.
 5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land
    U10a, U12, U13, U11a, U15a, and U15b. U15a
    first retargets unmigrated consumers to existing legacy owner crates and removes the old

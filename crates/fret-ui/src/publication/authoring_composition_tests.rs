@@ -14,7 +14,8 @@ use fret_runtime::{Application, Entity, RuntimeRestartReason};
 use super::{WindowUiPublication, WindowUiRuntime};
 use crate::action::ActivateReason;
 use crate::authoring::{
-    ActivateOutcome, AuthoringError, EitherElement, ElementNode, Fragment, ParentElement, pressable,
+    ActivateOutcome, AuthoringError, EitherElement, ElementNode, Fragment, ParentElement,
+    prepare_window_placement_authoring_patch, pressable,
 };
 use crate::element::{PressableProps, SpacerProps, StackProps, TextProps, VirtualListOptions};
 use crate::element_key::IntoElementKey;
@@ -978,9 +979,199 @@ fn one_list_entity_has_independent_code_free_products_in_two_placements() {
     }));
     assert_eq!(row_renders.get(), 6);
     assert_eq!(
+        product.placement_authoring_seeds.len(),
+        product.placements.len()
+    );
+    assert_eq!(
         product.retained_field_inventory(),
         super::WindowUiProductInventory::Complete
     );
+    let mut tampered_seeds = product.placement_authoring_seeds.clone();
+    let seed = tampered_seeds
+        .values_mut()
+        .next()
+        .expect("the non-empty placement product retains one authoring seed");
+    seed.context_lineage = seed.context_lineage.poison();
+    assert_eq!(
+        super::retained_product_inventory(
+            product.id,
+            product.window_scope,
+            &product.candidate,
+            &product.placements,
+            &tampered_seeds,
+            &product.interaction_targets,
+            &product.overlay_focus_restores,
+            &product._element_state,
+            &product.scroll_bindings,
+        ),
+        super::WindowUiProductInventory::Incomplete(
+            super::WindowUiProductInventoryGap::PublicationField
+        )
+    );
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn placement_patch_preserves_virtual_window_range_extent_and_receiver_state() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from_iter(0..1_000),
+        Rc::clone(&row_renders),
+    );
+    list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let source_publication = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "placement-patch-virtual-window",
+            list.clone(),
+        )
+        .unwrap();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    app.take_invalidated_view_placements();
+    scroll.set_offset(Point::new(Px(0.0), Px(4_000.0)));
+    let consumed_command = scroll.current_command_id();
+    app.advance_frame();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+
+    let (binding, expected_window, expected_state, requested_range) = {
+        let product = current_product(&windows, &app, window);
+        let virtual_window = product
+            .candidate
+            .virtual_windows
+            .values()
+            .next()
+            .expect("the current publication owns one virtual Window product");
+        let node = product
+            .candidate
+            .frame
+            .instances
+            .node_for_element(virtual_window.binding.element)
+            .expect("the current virtual Window remains indexed");
+        let requested_range = product
+            .candidate
+            .tree
+            .virtual_list_prepaint_window(node)
+            .and_then(|output| output.window_range)
+            .expect("the deep viewport retains one exact requested range");
+        let state = product
+            ._element_state
+            .virtual_list_state(virtual_window.binding.element)
+            .expect("the current publication owns placement-local virtual-list state");
+        (
+            virtual_window.binding,
+            virtual_window.snapshot(),
+            (
+                state.offset_x,
+                state.offset_y,
+                state.viewport_w,
+                state.viewport_h,
+                state.window_range,
+                state.render_window_range,
+                state.items_revision,
+                state.key_cache,
+                state.metrics.extent_revision(),
+                state.metrics.count(),
+                state.last_scroll_command_id,
+            ),
+            requested_range,
+        )
+    };
+    assert!(requested_range.start_index > 100);
+    assert_eq!(expected_state.10, Some(consumed_command));
+
+    let window_scope = app.window_scope_for_platform_window(window).unwrap();
+    {
+        let super::WindowUiRuntime {
+            authority,
+            publications,
+            placement_authoring_routes,
+            ..
+        } = &mut windows;
+        let authority = authority
+            .as_ref()
+            .expect("the test runtime retains Window UI authority");
+        let current = publications
+            .get(&source_publication)
+            .expect("the source publication remains current");
+        let snapshot = current.capture_placement_authoring_snapshot().unwrap();
+        let route = placement_authoring_routes
+            .get_mut(&binding.placement)
+            .expect("the current placement retains one counted authoring route");
+        let draft = app
+            .begin_window_publication(authority, window_scope)
+            .unwrap();
+        let attempt = app.begin_view_render(&draft, binding.placement).unwrap();
+        let patch = prepare_window_placement_authoring_patch(
+            route, attempt, &mut app, window, bounds, &draft, &snapshot,
+        )
+        .unwrap();
+
+        let replacement = patch
+            .lowering()
+            .virtual_windows
+            .get(&binding.element)
+            .expect("the placement patch retains the exact virtual Window product");
+        assert_eq!(replacement.binding.element, binding.element);
+        assert_eq!(replacement.binding.placement, binding.placement);
+        assert_eq!(replacement.binding.publication, draft.id());
+        assert_eq!(replacement.items_revision, expected_window.items_revision);
+        assert_eq!(replacement.item_count, expected_window.item_count);
+        assert_eq!(replacement.keys, expected_window.keys);
+        assert_eq!(replacement.geometry.axis, expected_window.geometry.axis);
+        assert_eq!(
+            replacement.geometry.measure_mode,
+            expected_window.geometry.measure_mode
+        );
+        assert_eq!(
+            replacement.geometry.extent_revision,
+            expected_window.geometry.extent_revision
+        );
+        assert_eq!(replacement.geometry.rendered_range, Some(requested_range));
+        assert!(replacement.membership_covers(Some(requested_range)));
+
+        let state = patch
+            .element_state_for_test()
+            .virtual_list_state(binding.element)
+            .expect("the patch owns exact placement-local virtual-list state");
+        assert_eq!(
+            (
+                state.offset_x,
+                state.offset_y,
+                state.viewport_w,
+                state.viewport_h,
+                state.items_revision,
+                state.key_cache,
+                state.metrics.extent_revision(),
+                state.metrics.count(),
+                state.last_scroll_command_id,
+            ),
+            (
+                expected_state.0,
+                expected_state.1,
+                expected_state.2,
+                expected_state.3,
+                expected_state.6,
+                expected_state.7,
+                expected_state.8,
+                expected_state.9,
+                expected_state.10,
+            )
+        );
+        assert_eq!(state.window_range, None);
+        assert_eq!(state.render_window_range, Some(requested_range));
+        drop(patch);
+        drop(draft);
+    }
 
     windows.shutdown(&mut app).unwrap();
 }

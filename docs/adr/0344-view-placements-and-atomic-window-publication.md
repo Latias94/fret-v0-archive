@@ -338,6 +338,17 @@ closure. Recovery teardown may observe a route already released by an earlier fa
 every remaining route must still validate against its exact product. The route enters author code
 only through a fresh admitted render attempt and does not keep its Entity alive.
 
+The code-free product additionally retains one exact placement-authoring seed containing the
+authored element coordinate, Entity/placement binding, and outer interaction placement/lineage. The
+current publication alone mints a sealed snapshot of the complete seed/catalog/key/VirtualList
+membership. A private detached patch holds the current route and target draft, validates the current
+source head plus exact target draft/attempt/Window coordinates before author code, freezes the exact
+source descendant closure, and reports deterministic rebuilt, new, and retired placement sets while
+owning fresh candidate state and nested routes. The patch has no prepare, publish, or head-swap
+operation; rejection, author failure, panic, and Drop preserve the current route and publication.
+Final selective publication still requires a complete candidate composer plus route
+carry/reanchoring before this patch can join the atomic Window transaction.
+
 ### Commit is exactly one infallible head swap
 
 Commit:

@@ -404,6 +404,12 @@ impl WindowPublicationDraft {
         self.id
     }
 
+    /// Returns the exact Window scope owned by this detached draft.
+    #[doc(hidden)]
+    pub const fn window_scope(&self) -> ScopeId {
+        self.window
+    }
+
     fn sibling_cleanup_guard_inner(
         &self,
         allow_extension_closing: bool,

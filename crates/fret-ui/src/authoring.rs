@@ -3,9 +3,9 @@ use std::marker::PhantomData;
 use std::panic::Location;
 use std::sync::Arc;
 
-use fret_core::AppWindowId;
+use fret_core::{AppWindowId, Rect};
 use fret_runtime::entity::{Entity, EntityError, EntityId};
-use fret_runtime::resource::ResourceError;
+use fret_runtime::resource::{ResourceError, ScopeId};
 use fret_runtime::subscription::SubscriptionError;
 use fret_runtime::task::TaskError;
 use fret_runtime::window_publication::{
@@ -20,9 +20,13 @@ use crate::element::{
     ViewportSurfaceProps,
 };
 use crate::element_key::CanonicalElementKeyIdentity;
-use crate::elements::{ElementContext, ElementContextAccess, GlobalElementId};
-use crate::interaction_snapshot::{InteractionTargetCatalog, ViewPlacementElementIndex};
+use crate::elements::{ElementContext, ElementContextAccess, GlobalElementId, WindowElementState};
+use crate::interaction_snapshot::{
+    InteractionIdentityLineage, InteractionPlacement, InteractionTargetCatalog,
+    ViewPlacementElementIndex,
+};
 use crate::view::{View, ViewCx, ViewRenderCore};
+use crate::virtual_list::VirtualWindowRenderSeed;
 
 mod activation;
 mod handler;
@@ -216,6 +220,275 @@ impl ViewPlacementBinding {
     }
 }
 
+/// Code-free authoring context required to re-enter one exact View placement occurrence.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ViewPlacementAuthoringSeed {
+    pub(crate) publication: WindowPublicationId,
+    pub(crate) window_scope: ScopeId,
+    pub(crate) element: GlobalElementId,
+    pub(crate) binding: ViewPlacementBinding,
+    pub(crate) context_placement: InteractionPlacement,
+    pub(crate) context_lineage: InteractionIdentityLineage,
+}
+
+impl ViewPlacementAuthoringSeed {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            publication: _,
+            window_scope: _,
+            element: _,
+            binding,
+            context_placement,
+            context_lineage,
+        } = self;
+        binding.retained_product_is_code_free()
+            && context_placement.retained_product_is_code_free()
+            && context_lineage.retained_product_is_code_free()
+    }
+
+    pub(crate) fn matches_current_product(
+        &self,
+        publication: WindowPublicationId,
+        window_scope: ScopeId,
+        placements: &HashMap<GlobalElementId, ViewPlacementBinding>,
+        interaction_targets: &InteractionTargetCatalog,
+    ) -> bool {
+        self.publication == publication
+            && self.window_scope == window_scope
+            && placements.get(&self.element) == Some(&self.binding)
+            && interaction_targets.contains_exact_authoring_context(
+                self.element,
+                self.context_placement,
+                &self.context_lineage,
+            )
+    }
+}
+
+pub(crate) fn placement_authoring_catalog_is_exact(
+    publication: WindowPublicationId,
+    window_scope: ScopeId,
+    placements: &HashMap<GlobalElementId, ViewPlacementBinding>,
+    seeds: &HashMap<ViewPlacementId, ViewPlacementAuthoringSeed>,
+    interaction_targets: &InteractionTargetCatalog,
+) -> bool {
+    placements.len() == seeds.len()
+        && seeds.iter().all(|(placement, seed)| {
+            seed.binding.placement == *placement
+                && seed.matches_current_product(
+                    publication,
+                    window_scope,
+                    placements,
+                    interaction_targets,
+                )
+        })
+        && seeds.iter().all(|(placement, _)| {
+            let mut cursor = *placement;
+            for _ in 0..=seeds.len() {
+                let Some(cursor_seed) = seeds.get(&cursor) else {
+                    return false;
+                };
+                match cursor_seed.context_placement {
+                    InteractionPlacement::WindowRoot => return true,
+                    InteractionPlacement::View(parent) if parent != cursor => cursor = parent,
+                    InteractionPlacement::View(_) => return false,
+                }
+            }
+            false
+        })
+}
+
+fn placement_authoring_patch_catalog_is_exact(
+    publication: WindowPublicationId,
+    window_scope: ScopeId,
+    root: ViewPlacementId,
+    placements: &HashMap<GlobalElementId, ViewPlacementBinding>,
+    seeds: &HashMap<ViewPlacementId, ViewPlacementAuthoringSeed>,
+    interaction_targets: &InteractionTargetCatalog,
+) -> bool {
+    placements.len() == seeds.len()
+        && seeds.contains_key(&root)
+        && seeds.iter().all(|(placement, seed)| {
+            seed.binding.placement == *placement
+                && seed.matches_current_product(
+                    publication,
+                    window_scope,
+                    placements,
+                    interaction_targets,
+                )
+        })
+        && seeds.iter().all(|(placement, _)| {
+            let mut cursor = *placement;
+            for _ in 0..=seeds.len() {
+                if cursor == root {
+                    return true;
+                }
+                let Some(seed) = seeds.get(&cursor) else {
+                    return false;
+                };
+                match seed.context_placement {
+                    InteractionPlacement::View(parent) if parent != cursor => cursor = parent,
+                    InteractionPlacement::WindowRoot | InteractionPlacement::View(_) => {
+                        return false;
+                    }
+                }
+            }
+            false
+        })
+}
+
+/// Borrowed, code-free authority for one exact current UI publication.
+///
+/// Production code obtains this only from the current `WindowUiPublication`; the patch authoring
+/// path never accepts independently supplied seed, placement, lineage, key, or VirtualList maps.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) struct CurrentPlacementAuthoringSnapshot<'current> {
+    publication: WindowPublicationId,
+    window_scope: ScopeId,
+    placements: &'current HashMap<GlobalElementId, ViewPlacementBinding>,
+    seeds: &'current HashMap<ViewPlacementId, ViewPlacementAuthoringSeed>,
+    key_identities: &'current HashMap<GlobalElementId, CanonicalElementKeyIdentity>,
+    virtual_window_seeds: HashMap<GlobalElementId, VirtualWindowRenderSeed>,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+impl<'current> CurrentPlacementAuthoringSnapshot<'current> {
+    pub(crate) fn new(
+        publication: WindowPublicationId,
+        window_scope: ScopeId,
+        placements: &'current HashMap<GlobalElementId, ViewPlacementBinding>,
+        seeds: &'current HashMap<ViewPlacementId, ViewPlacementAuthoringSeed>,
+        interaction_targets: &'current InteractionTargetCatalog,
+        key_identities: &'current HashMap<GlobalElementId, CanonicalElementKeyIdentity>,
+        virtual_window_seeds: HashMap<GlobalElementId, VirtualWindowRenderSeed>,
+        _seal: crate::publication::PlacementAuthoringSnapshotSeal,
+    ) -> Result<Self, AuthoringError> {
+        Self::new_inner(
+            publication,
+            window_scope,
+            placements,
+            seeds,
+            interaction_targets,
+            key_identities,
+            virtual_window_seeds,
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_for_test(
+        publication: WindowPublicationId,
+        window_scope: ScopeId,
+        placements: &'current HashMap<GlobalElementId, ViewPlacementBinding>,
+        seeds: &'current HashMap<ViewPlacementId, ViewPlacementAuthoringSeed>,
+        interaction_targets: &'current InteractionTargetCatalog,
+        key_identities: &'current HashMap<GlobalElementId, CanonicalElementKeyIdentity>,
+        virtual_window_seeds: HashMap<GlobalElementId, VirtualWindowRenderSeed>,
+    ) -> Result<Self, AuthoringError> {
+        Self::new_inner(
+            publication,
+            window_scope,
+            placements,
+            seeds,
+            interaction_targets,
+            key_identities,
+            virtual_window_seeds,
+        )
+    }
+
+    fn new_inner(
+        publication: WindowPublicationId,
+        window_scope: ScopeId,
+        placements: &'current HashMap<GlobalElementId, ViewPlacementBinding>,
+        seeds: &'current HashMap<ViewPlacementId, ViewPlacementAuthoringSeed>,
+        interaction_targets: &'current InteractionTargetCatalog,
+        key_identities: &'current HashMap<GlobalElementId, CanonicalElementKeyIdentity>,
+        virtual_window_seeds: HashMap<GlobalElementId, VirtualWindowRenderSeed>,
+    ) -> Result<Self, AuthoringError> {
+        if !placement_authoring_catalog_is_exact(
+            publication,
+            window_scope,
+            placements,
+            seeds,
+            interaction_targets,
+        ) {
+            return Err(WindowPublicationError::PlacementPlanMismatch { publication }.into());
+        }
+        Ok(Self {
+            publication,
+            window_scope,
+            placements,
+            seeds,
+            key_identities,
+            virtual_window_seeds,
+        })
+    }
+
+    fn seed(
+        &self,
+        placement: ViewPlacementId,
+    ) -> Result<&ViewPlacementAuthoringSeed, AuthoringError> {
+        self.seeds.get(&placement).ok_or_else(|| {
+            WindowPublicationError::PlacementPlanMismatch {
+                publication: self.publication,
+            }
+            .into()
+        })
+    }
+
+    fn placement_descends_from(
+        &self,
+        mut placement: ViewPlacementId,
+        root: ViewPlacementId,
+    ) -> bool {
+        for _ in 0..=self.seeds.len() {
+            if placement == root {
+                return true;
+            }
+            let Some(seed) = self.seeds.get(&placement) else {
+                return false;
+            };
+            match seed.context_placement {
+                InteractionPlacement::WindowRoot => return false,
+                InteractionPlacement::View(parent) => placement = parent,
+            }
+        }
+        false
+    }
+
+    fn source_closure(
+        &self,
+        root: ViewPlacementId,
+    ) -> Result<PlacementAuthoringSourceClosure, AuthoringError> {
+        self.seed(root)?;
+        let mut placements = HashMap::new();
+        placements
+            .try_reserve(self.placements.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        let mut ordered = Vec::new();
+        ordered
+            .try_reserve_exact(self.placements.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        for (&element, &binding) in self.placements {
+            if self.placement_descends_from(binding.placement, root) {
+                placements.insert(element, binding);
+                ordered.push((element.0, binding.placement));
+            }
+        }
+        ordered.sort_unstable_by_key(|(element, _)| *element);
+        Ok(PlacementAuthoringSourceClosure {
+            placements,
+            ordered: ordered
+                .into_iter()
+                .map(|(_, placement)| placement)
+                .collect(),
+        })
+    }
+}
+
+struct PlacementAuthoringSourceClosure {
+    placements: HashMap<GlobalElementId, ViewPlacementBinding>,
+    ordered: Vec<ViewPlacementId>,
+}
+
 pub(crate) struct WindowLoweringProduct {
     pub(crate) elements: Vec<AnyElement>,
     pub(crate) overlays: Vec<WindowOverlayLowering>,
@@ -227,8 +500,78 @@ pub(crate) struct WindowLoweringProduct {
     pub(crate) pending_handlers: Vec<PendingWindowHandler>,
     pub(crate) pending_subscriptions: Vec<PendingWindowSubscription>,
     pub(crate) handler_advertisements: Vec<UiHandlerAdvertisement>,
+    pub(crate) placement_authoring_seeds: HashMap<ViewPlacementId, ViewPlacementAuthoringSeed>,
     pub(crate) placement_authoring_routes:
         HashMap<ViewPlacementId, CountedViewPlacementAuthoringRoute>,
+}
+
+/// One detached placement-local authoring result that has not entered publication commit.
+///
+/// This product holds the current route by exclusive borrow and owns only fresh nested routes plus
+/// frame-local candidate state, so dropping it cannot replace the current Window head.
+#[must_use = "a prepared placement patch must be composed or explicitly discarded"]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) struct PreparedPlacementAuthoringPatch<'route, 'draft> {
+    root_route: &'route mut CountedViewPlacementAuthoringRoute,
+    _draft: &'draft WindowPublicationDraft,
+    source_publication: WindowPublicationId,
+    target_publication: WindowPublicationId,
+    window_scope: ScopeId,
+    root_element: GlobalElementId,
+    root_binding: ViewPlacementBinding,
+    rebuilt: Vec<ViewPlacementId>,
+    new: Vec<ViewPlacementId>,
+    retired: Vec<ViewPlacementId>,
+    _element_state: WindowElementState,
+    lowering: WindowLoweringProduct,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+impl PreparedPlacementAuthoringPatch<'_, '_> {
+    pub(crate) const fn source_publication(&self) -> WindowPublicationId {
+        self.source_publication
+    }
+
+    pub(crate) const fn target_publication(&self) -> WindowPublicationId {
+        self.target_publication
+    }
+
+    pub(crate) const fn window_scope(&self) -> ScopeId {
+        self.window_scope
+    }
+
+    pub(crate) const fn root_element(&self) -> GlobalElementId {
+        self.root_element
+    }
+
+    pub(crate) const fn root_binding(&self) -> ViewPlacementBinding {
+        self.root_binding
+    }
+
+    pub(crate) fn root_route(&self) -> &CountedViewPlacementAuthoringRoute {
+        self.root_route
+    }
+
+    pub(crate) fn rebuilt(&self) -> &[ViewPlacementId] {
+        &self.rebuilt
+    }
+
+    pub(crate) fn new_placements(&self) -> &[ViewPlacementId] {
+        &self.new
+    }
+
+    pub(crate) fn retired(&self) -> &[ViewPlacementId] {
+        &self.retired
+    }
+
+    pub(crate) fn lowering(&self) -> &WindowLoweringProduct {
+        &self.lowering
+    }
+
+    #[cfg(test)]
+    pub(crate) fn element_state_for_test(&self) -> &WindowElementState {
+        &self._element_state
+    }
 }
 
 pub(crate) type CountedViewPlacementAuthoringRoute =
@@ -301,6 +644,7 @@ pub(crate) struct ViewBuildState<'draft> {
     pending_handlers: Vec<PendingWindowHandler>,
     pending_subscriptions: Vec<PendingWindowSubscription>,
     handler_advertisements: Vec<UiHandlerAdvertisement>,
+    placement_authoring_seeds: HashMap<ViewPlacementId, ViewPlacementAuthoringSeed>,
     placement_authoring_routes: HashMap<ViewPlacementId, CountedViewPlacementAuthoringRoute>,
     handler_keys: HashSet<(GlobalElementId, UiHandlerKind)>,
     overlays: Vec<WindowOverlayLowering>,
@@ -385,6 +729,7 @@ impl<'draft> ViewBuildState<'draft> {
             pending_handlers: Vec::new(),
             pending_subscriptions: Vec::new(),
             handler_advertisements: Vec::new(),
+            placement_authoring_seeds: HashMap::new(),
             placement_authoring_routes: HashMap::new(),
             handler_keys: HashSet::new(),
             overlays: Vec::new(),
@@ -1100,6 +1445,7 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
         V: View,
     {
         let element = self.current_id();
+        let (context_placement, context_lineage) = self.elements.placement_authoring_context_seed();
         let initial = match self.build.initial_root.as_mut() {
             Some(initial_root) => initial_root.take_attempt(element, entity_id)?,
             None => None,
@@ -1129,6 +1475,27 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
             ViewPlacementBinding {
                 entity: entity_id,
                 placement,
+            },
+        );
+        if self
+            .build
+            .placement_authoring_seeds
+            .contains_key(&placement)
+        {
+            return Err(WindowPublicationError::DuplicatePlacement { placement }.into());
+        }
+        self.build.placement_authoring_seeds.insert(
+            placement,
+            ViewPlacementAuthoringSeed {
+                publication: self.build.draft.id(),
+                window_scope: self.build.draft.window_scope(),
+                element,
+                binding: ViewPlacementBinding {
+                    entity: entity_id,
+                    placement,
+                },
+                context_placement,
+                context_lineage,
             },
         );
         let mut route: CountedViewPlacementAuthoringRoute = attempt
@@ -1580,7 +1947,198 @@ where
         pending_handlers: build.pending_handlers,
         pending_subscriptions: build.pending_subscriptions,
         handler_advertisements: build.handler_advertisements,
+        placement_authoring_seeds: build.placement_authoring_seeds,
         placement_authoring_routes: build.placement_authoring_routes,
+    })
+}
+
+/// Prepares one exact placement-local authoring patch without replacing a Window head.
+///
+/// The returned patch holds the current counted route by exclusive borrow and owns only the fresh
+/// render attempt, nested placement routes, and frame-local candidate state produced below it.
+#[allow(clippy::too_many_arguments)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn prepare_window_placement_authoring_patch<'route, 'draft>(
+    route: &'route mut CountedViewPlacementAuthoringRoute,
+    attempt: ViewRenderAttempt,
+    app: &mut fret_runtime::Application,
+    platform_window: AppWindowId,
+    bounds: Rect,
+    draft: &'draft WindowPublicationDraft,
+    current: &CurrentPlacementAuthoringSnapshot<'_>,
+) -> Result<PreparedPlacementAuthoringPatch<'route, 'draft>, AuthoringError> {
+    let source_publication = route.anchor_publication();
+    let target_publication = draft.id();
+    let window_scope = route.window_scope();
+    let placement = route.placement_id();
+    let seed = current.seed(placement)?.clone();
+    let source_closure = current.source_closure(placement)?;
+    let matches_route = route.entity_id() == seed.binding.entity
+        && placement == seed.binding.placement
+        && current.publication == source_publication
+        && current.window_scope == window_scope;
+    if !matches_route {
+        return Err(WindowPublicationError::PlacementAuthoringRouteMismatch { placement }.into());
+    }
+    if app.window_scope_for_platform_window(platform_window)? != window_scope {
+        return Err(WindowPublicationError::PlacementAuthoringRouteMismatch { placement }.into());
+    }
+    app.validate_view_placement_authoring_patch(
+        draft,
+        source_publication,
+        &attempt,
+        placement,
+        seed.binding.entity,
+    )?;
+
+    let mut window_state = WindowElementState::default();
+    window_state.prepare_detached_for_frame(app.frame_id());
+    let mut elements = ElementContext::new_for_window_placement_patch(
+        app,
+        platform_window,
+        bounds,
+        seed.element,
+        seed.context_placement,
+        seed.context_lineage.clone(),
+        &mut window_state,
+    );
+    elements.set_virtual_window_render_seeds(&current.virtual_window_seeds);
+    let mut build = ViewBuildState::new(draft, &source_closure.placements, current.key_identities);
+    build
+        .candidate_placements
+        .insert(seed.element, seed.binding);
+    let mut target_seed = seed.clone();
+    target_seed.publication = target_publication;
+    build
+        .placement_authoring_seeds
+        .insert(placement, target_seed);
+
+    let mut lowered = Vec::new();
+    let mut output = ElementOutput::new(&mut lowered);
+    let rendered = route.with_render_attempt(attempt, |authoring, attempt| {
+        authoring.render(attempt, &mut elements, &mut build, &mut output)
+    })?;
+    rendered?;
+    let failure = output.finish().err();
+    if build.error.is_none() {
+        match failure {
+            Some(ElementOutputFailure::Missing) => {
+                build.fail(AuthoringError::MissingElementOutput {
+                    element: seed.element,
+                });
+            }
+            Some(ElementOutputFailure::Multiple) => {
+                build.fail(AuthoringError::MultipleElementOutput {
+                    element: seed.element,
+                });
+            }
+            None => {}
+        }
+    }
+    debug_assert!(
+        build.active_cores.is_empty(),
+        "all placement patch render cores must be consumed before lowering returns"
+    );
+    if let Some(error) = build.error.take() {
+        return Err(error);
+    }
+    let interaction_targets = elements.take_interaction_target_catalog();
+    let view_placement_elements = elements.take_view_placement_element_index();
+    drop(elements);
+    if build.candidate_placements.iter().any(|(element, binding)| {
+        current.placements.contains_key(element)
+            && !source_closure.placements.contains_key(element)
+            && current.placements.get(element) != Some(binding)
+    }) {
+        return Err(WindowPublicationError::PlacementPlanMismatch {
+            publication: target_publication,
+        }
+        .into());
+    }
+    if !placement_authoring_patch_catalog_is_exact(
+        target_publication,
+        window_scope,
+        placement,
+        &build.candidate_placements,
+        &build.placement_authoring_seeds,
+        &interaction_targets,
+    ) {
+        return Err(WindowPublicationError::PlacementPlanMismatch {
+            publication: target_publication,
+        }
+        .into());
+    }
+
+    let mut candidate_placements = HashSet::new();
+    candidate_placements
+        .try_reserve(build.candidate_placements.len())
+        .map_err(|_| AuthoringError::PublicationCapacity)?;
+    candidate_placements.extend(
+        build
+            .candidate_placements
+            .values()
+            .map(|binding| binding.placement),
+    );
+    let mut source_placements = HashSet::new();
+    source_placements
+        .try_reserve(source_closure.ordered.len())
+        .map_err(|_| AuthoringError::PublicationCapacity)?;
+    source_placements.extend(source_closure.ordered.iter().copied());
+    let mut rebuilt = Vec::new();
+    rebuilt
+        .try_reserve_exact(source_closure.ordered.len())
+        .map_err(|_| AuthoringError::PublicationCapacity)?;
+    let mut retired = Vec::new();
+    retired
+        .try_reserve_exact(source_closure.ordered.len())
+        .map_err(|_| AuthoringError::PublicationCapacity)?;
+    for placement in source_closure.ordered.iter().copied() {
+        if candidate_placements.contains(&placement) {
+            rebuilt.push(placement);
+        } else {
+            retired.push(placement);
+        }
+    }
+    let mut new = Vec::new();
+    new.try_reserve_exact(build.candidate_placements.len())
+        .map_err(|_| AuthoringError::PublicationCapacity)?;
+    new.extend(
+        build
+            .candidate_placements
+            .iter()
+            .filter_map(|(element, binding)| {
+                (!source_placements.contains(&binding.placement))
+                    .then_some((element.0, binding.placement))
+            }),
+    );
+    new.sort_unstable_by_key(|(element, _)| *element);
+    let new = new.into_iter().map(|(_, placement)| placement).collect();
+    Ok(PreparedPlacementAuthoringPatch {
+        root_route: route,
+        _draft: draft,
+        source_publication,
+        target_publication,
+        window_scope,
+        root_element: seed.element,
+        root_binding: seed.binding,
+        rebuilt,
+        new,
+        retired,
+        _element_state: window_state,
+        lowering: WindowLoweringProduct {
+            elements: lowered,
+            overlays: build.overlays,
+            placements: build.candidate_placements,
+            virtual_windows: build.virtual_windows,
+            view_placement_elements,
+            interaction_targets,
+            attempts: build.attempts,
+            pending_handlers: build.pending_handlers,
+            pending_subscriptions: build.pending_subscriptions,
+            handler_advertisements: build.handler_advertisements,
+            placement_authoring_seeds: build.placement_authoring_seeds,
+            placement_authoring_routes: build.placement_authoring_routes,
+        },
     })
 }
 
@@ -1661,6 +2219,7 @@ where
         pending_handlers: build.pending_handlers,
         pending_subscriptions: build.pending_subscriptions,
         handler_advertisements: build.handler_advertisements,
+        placement_authoring_seeds: build.placement_authoring_seeds,
         placement_authoring_routes: build.placement_authoring_routes,
     })
 }
@@ -1896,9 +2455,14 @@ pub mod children {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::rc::Rc;
+
     use super::*;
     use fret_core::{Point, Px, Rect, Size};
     use fret_runtime::Application;
+    use fret_runtime::census::CodeCarrierKind;
     use fret_runtime::resource::ScopeKey;
 
     use crate::element::TextProps;
@@ -1919,6 +2483,61 @@ mod tests {
     impl View for ParentView {
         fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
             self.child.clone()
+        }
+    }
+
+    struct CountingLabelView {
+        renders: Rc<Cell<usize>>,
+        fail: Rc<Cell<bool>>,
+    }
+
+    impl View for CountingLabelView {
+        fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            self.renders.set(self.renders.get().saturating_add(1));
+            if self.fail.get() {
+                Err(AuthoringError::InvalidVirtualListSpec {
+                    reason: "placement patch test failure",
+                })
+            } else {
+                Ok(TextProps::new("counted"))
+            }
+        }
+    }
+
+    struct CountingParentView {
+        renders: Rc<Cell<usize>>,
+        child: Entity<CountingLabelView>,
+    }
+
+    impl View for CountingParentView {
+        fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            self.renders.set(self.renders.get().saturating_add(1));
+            self.child.clone()
+        }
+    }
+
+    struct SwitchingParentView {
+        renders: Rc<Cell<usize>>,
+        child: Rc<RefCell<Option<Entity<CountingLabelView>>>>,
+    }
+
+    impl View for SwitchingParentView {
+        fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            self.renders.set(self.renders.get().saturating_add(1));
+            Fragment::new().optional_child(self.child.borrow().clone())
+        }
+    }
+
+    struct PanickingView {
+        renders: Rc<Cell<usize>>,
+        panic: Rc<Cell<bool>>,
+    }
+
+    impl View for PanickingView {
+        fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            self.renders.set(self.renders.get().saturating_add(1));
+            assert!(!self.panic.get(), "placement patch author panic");
+            TextProps::new("panic-probe")
         }
     }
 
@@ -1974,6 +2593,92 @@ mod tests {
         let platform = AppWindowId::default();
         app.bind_platform_window(platform, window).unwrap();
         (app, authority, platform, window)
+    }
+
+    struct PublishedAuthoringState {
+        publication: WindowPublicationId,
+        placements: HashMap<GlobalElementId, ViewPlacementBinding>,
+        seeds: HashMap<ViewPlacementId, ViewPlacementAuthoringSeed>,
+        interaction_targets: InteractionTargetCatalog,
+        key_identities: HashMap<GlobalElementId, CanonicalElementKeyIdentity>,
+        routes: HashMap<ViewPlacementId, CountedViewPlacementAuthoringRoute>,
+    }
+
+    fn publish_authoring_root<V: View>(
+        app: &mut Application,
+        authority: &fret_runtime::window_publication::WindowUiAuthority,
+        platform: AppWindowId,
+        window: ScopeId,
+        root_name: &str,
+        root: Entity<V>,
+    ) -> PublishedAuthoringState {
+        let draft = app.begin_window_publication(authority, window).unwrap();
+        let publication = draft.id();
+        let mut state = WindowElementState::default();
+        let lowered = {
+            let mut elements = ElementContext::new_for_window_publication(
+                app,
+                platform,
+                bounds(),
+                global_root(platform, root_name),
+                root_name,
+                &mut state,
+            );
+            lower_window_root_at(
+                root,
+                &mut elements,
+                &draft,
+                &HashMap::new(),
+                &HashMap::new(),
+            )
+            .unwrap()
+        };
+        let WindowLoweringProduct {
+            attempts,
+            placements,
+            placement_authoring_seeds: seeds,
+            interaction_targets,
+            placement_authoring_routes: routes,
+            ..
+        } = lowered;
+        let key_identities = state.canonical_key_identities().clone();
+        let prepared = app
+            .prepare_window_publication(authority, draft, attempts)
+            .unwrap();
+        // SAFETY: this focused test retains no code-bearing UI sibling in the runtime product.
+        let activation = unsafe { prepared.publish_code_free() };
+        assert_eq!(
+            activation.complete(),
+            fret_runtime::window_publication::WindowSubscriptionActivationOutcome::Activated
+        );
+        PublishedAuthoringState {
+            publication,
+            placements,
+            seeds,
+            interaction_targets,
+            key_identities,
+            routes,
+        }
+    }
+
+    fn current_authoring_snapshot<'a>(
+        publication: WindowPublicationId,
+        window: ScopeId,
+        placements: &'a HashMap<GlobalElementId, ViewPlacementBinding>,
+        seeds: &'a HashMap<ViewPlacementId, ViewPlacementAuthoringSeed>,
+        interaction_targets: &'a InteractionTargetCatalog,
+        key_identities: &'a HashMap<GlobalElementId, CanonicalElementKeyIdentity>,
+    ) -> CurrentPlacementAuthoringSnapshot<'a> {
+        CurrentPlacementAuthoringSnapshot::new_for_test(
+            publication,
+            window,
+            placements,
+            seeds,
+            interaction_targets,
+            key_identities,
+            HashMap::new(),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -2214,5 +2919,579 @@ mod tests {
         assert_eq!(lowered.placements.len(), 1);
         drop(elements);
         assert!(app.begin_initial_window_root_render(&draft, &root).is_ok());
+    }
+
+    #[test]
+    fn placement_patch_renders_only_the_exact_invalidated_view() {
+        let (mut app, authority, platform, window) = initial_root_harness(0x3444_8010);
+        let parent_renders = Rc::new(Cell::new(0));
+        let child_renders = Rc::new(Cell::new(0));
+        let child = app
+            .new_entity(CountingLabelView {
+                renders: Rc::clone(&child_renders),
+                fail: Rc::new(Cell::new(false)),
+            })
+            .unwrap();
+        let root = app
+            .new_entity(CountingParentView {
+                renders: Rc::clone(&parent_renders),
+                child: child.clone(),
+            })
+            .unwrap();
+        let mut current = publish_authoring_root(
+            &mut app,
+            &authority,
+            platform,
+            window,
+            "placement-patch-child",
+            root.clone(),
+        );
+        assert_eq!((parent_renders.get(), child_renders.get()), (1, 1));
+
+        let child_binding = current
+            .placements
+            .values()
+            .find(|binding| binding.entity == child.id())
+            .copied()
+            .unwrap();
+        let source_publication = current.publication;
+        let seed = current.seeds.get(&child_binding.placement).unwrap().clone();
+        let snapshot = current_authoring_snapshot(
+            source_publication,
+            window,
+            &current.placements,
+            &current.seeds,
+            &current.interaction_targets,
+            &current.key_identities,
+        );
+        let route = current.routes.get_mut(&child_binding.placement).unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let target = draft.id();
+        let attempt = app
+            .begin_view_render(&draft, child_binding.placement)
+            .unwrap();
+        let patch = prepare_window_placement_authoring_patch(
+            route,
+            attempt,
+            &mut app,
+            platform,
+            bounds(),
+            &draft,
+            &snapshot,
+        )
+        .unwrap();
+
+        assert_eq!((parent_renders.get(), child_renders.get()), (1, 2));
+        assert_eq!(patch.source_publication(), source_publication);
+        assert_eq!(patch.target_publication(), target);
+        assert_eq!(patch.window_scope(), window);
+        assert_eq!(patch.root_element(), seed.element);
+        assert_eq!(patch.root_binding(), child_binding);
+        assert_eq!(patch.root_route().placement_id(), child_binding.placement);
+        assert_eq!(patch.rebuilt(), &[child_binding.placement]);
+        assert!(patch.new_placements().is_empty());
+        assert!(patch.retired().is_empty());
+        assert_eq!(patch.lowering().attempts.len(), 1);
+        assert_eq!(patch.lowering().placements.len(), 1);
+        assert!(patch.lowering().placement_authoring_routes.is_empty());
+        assert_eq!(
+            app.window_publication_head(window).unwrap(),
+            Some(source_publication)
+        );
+        drop(patch);
+
+        let attempt = app
+            .begin_view_render(&draft, child_binding.placement)
+            .unwrap();
+        let patch = prepare_window_placement_authoring_patch(
+            route,
+            attempt,
+            &mut app,
+            platform,
+            bounds(),
+            &draft,
+            &snapshot,
+        )
+        .unwrap();
+        assert_eq!((parent_renders.get(), child_renders.get()), (1, 3));
+        drop(patch);
+        drop(draft);
+    }
+
+    #[test]
+    fn placement_patch_captures_the_nested_view_closure_without_rebinding_its_root() {
+        let (mut app, authority, platform, window) = initial_root_harness(0x3444_8011);
+        let parent_renders = Rc::new(Cell::new(0));
+        let child_renders = Rc::new(Cell::new(0));
+        let child = app
+            .new_entity(CountingLabelView {
+                renders: Rc::clone(&child_renders),
+                fail: Rc::new(Cell::new(false)),
+            })
+            .unwrap();
+        let root = app
+            .new_entity(CountingParentView {
+                renders: Rc::clone(&parent_renders),
+                child: child.clone(),
+            })
+            .unwrap();
+        let mut current = publish_authoring_root(
+            &mut app,
+            &authority,
+            platform,
+            window,
+            "placement-patch-parent",
+            root.clone(),
+        );
+        let root_binding = current
+            .placements
+            .values()
+            .find(|binding| binding.entity == root.id())
+            .copied()
+            .unwrap();
+        let child_binding = current
+            .placements
+            .values()
+            .find(|binding| binding.entity == child.id())
+            .copied()
+            .unwrap();
+        let source_publication = current.publication;
+        let snapshot = current_authoring_snapshot(
+            source_publication,
+            window,
+            &current.placements,
+            &current.seeds,
+            &current.interaction_targets,
+            &current.key_identities,
+        );
+        let route = current.routes.get_mut(&root_binding.placement).unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let attempt = app
+            .begin_view_render(&draft, root_binding.placement)
+            .unwrap();
+        let patch = prepare_window_placement_authoring_patch(
+            route,
+            attempt,
+            &mut app,
+            platform,
+            bounds(),
+            &draft,
+            &snapshot,
+        )
+        .unwrap();
+
+        assert_eq!((parent_renders.get(), child_renders.get()), (2, 2));
+        assert_eq!(patch.root_route().placement_id(), root_binding.placement);
+        assert_eq!(patch.rebuilt().len(), 2);
+        assert!(patch.rebuilt().contains(&root_binding.placement));
+        assert!(patch.rebuilt().contains(&child_binding.placement));
+        assert!(patch.new_placements().is_empty());
+        assert!(patch.retired().is_empty());
+        assert_eq!(patch.lowering().attempts.len(), 2);
+        assert_eq!(patch.lowering().placements.len(), 2);
+        assert_eq!(patch.lowering().placement_authoring_seeds.len(), 2);
+        assert!(
+            !patch
+                .lowering()
+                .placement_authoring_routes
+                .contains_key(&root_binding.placement)
+        );
+        assert!(
+            patch
+                .lowering()
+                .placement_authoring_routes
+                .contains_key(&child_binding.placement)
+        );
+        let nested_seed = patch
+            .lowering()
+            .placement_authoring_seeds
+            .get(&child_binding.placement)
+            .unwrap();
+        assert_eq!(
+            nested_seed.context_placement,
+            InteractionPlacement::View(root_binding.placement)
+        );
+        assert!(nested_seed.retained_product_is_code_free());
+        assert_eq!(
+            app.window_publication_head(window).unwrap(),
+            Some(source_publication)
+        );
+        drop(patch);
+        drop(draft);
+    }
+
+    #[test]
+    fn placement_patch_rejects_tampered_seed_before_code_and_preserves_route_after_error() {
+        let (mut app, authority, platform, window) = initial_root_harness(0x3444_8012);
+        let renders = Rc::new(Cell::new(0));
+        let fail = Rc::new(Cell::new(false));
+        let root = app
+            .new_entity(CountingLabelView {
+                renders: Rc::clone(&renders),
+                fail: Rc::clone(&fail),
+            })
+            .unwrap();
+        let mut current = publish_authoring_root(
+            &mut app,
+            &authority,
+            platform,
+            window,
+            "placement-patch-retry",
+            root.clone(),
+        );
+        let binding = current
+            .placements
+            .values()
+            .find(|binding| binding.entity == root.id())
+            .copied()
+            .unwrap();
+        let source_publication = current.publication;
+        let mut tampered_seeds = current.seeds.clone();
+        tampered_seeds
+            .get_mut(&binding.placement)
+            .unwrap()
+            .context_lineage = InteractionIdentityLineage::Poisoned;
+        let error = CurrentPlacementAuthoringSnapshot::new_for_test(
+            source_publication,
+            window,
+            &current.placements,
+            &tampered_seeds,
+            &current.interaction_targets,
+            &current.key_identities,
+            HashMap::new(),
+        )
+        .err()
+        .expect("a tampered seed must be rejected");
+        assert!(matches!(
+            error,
+            AuthoringError::WindowPublication(
+                WindowPublicationError::PlacementPlanMismatch { publication }
+            ) if publication == source_publication
+        ));
+        assert_eq!(renders.get(), 1);
+
+        let snapshot = current_authoring_snapshot(
+            source_publication,
+            window,
+            &current.placements,
+            &current.seeds,
+            &current.interaction_targets,
+            &current.key_identities,
+        );
+        let route = current.routes.get_mut(&binding.placement).unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        fail.set(true);
+        let attempt = app.begin_view_render(&draft, binding.placement).unwrap();
+        let error = prepare_window_placement_authoring_patch(
+            route,
+            attempt,
+            &mut app,
+            platform,
+            bounds(),
+            &draft,
+            &snapshot,
+        )
+        .err()
+        .expect("the authoring error must remain a clean detached rejection");
+        assert!(matches!(
+            error,
+            AuthoringError::InvalidVirtualListSpec {
+                reason: "placement patch test failure"
+            }
+        ));
+        assert_eq!(renders.get(), 2);
+        assert_eq!(
+            app.window_publication_head(window).unwrap(),
+            Some(source_publication)
+        );
+
+        fail.set(false);
+        let attempt = app.begin_view_render(&draft, binding.placement).unwrap();
+        let patch = prepare_window_placement_authoring_patch(
+            route,
+            attempt,
+            &mut app,
+            platform,
+            bounds(),
+            &draft,
+            &snapshot,
+        )
+        .unwrap();
+        assert_eq!(renders.get(), 3);
+        assert_eq!(patch.root_binding(), binding);
+        assert_eq!(
+            app.window_publication_head(window).unwrap(),
+            Some(source_publication)
+        );
+        drop(patch);
+        drop(draft);
+    }
+
+    #[test]
+    fn placement_patch_rejects_a_stale_target_draft_before_author_code() {
+        let (mut app, authority, platform, window) = initial_root_harness(0x3444_8013);
+        let renders = Rc::new(Cell::new(0));
+        let root = app
+            .new_entity(CountingLabelView {
+                renders: Rc::clone(&renders),
+                fail: Rc::new(Cell::new(false)),
+            })
+            .unwrap();
+        let current = publish_authoring_root(
+            &mut app,
+            &authority,
+            platform,
+            window,
+            "placement-patch-stale-source",
+            root.clone(),
+        );
+        let binding = current
+            .placements
+            .values()
+            .find(|binding| binding.entity == root.id())
+            .copied()
+            .unwrap();
+        let stale = app.begin_window_publication(&authority, window).unwrap();
+        let stale_id = stale.id();
+
+        let fresh = app.begin_window_publication(&authority, window).unwrap();
+        let fresh_id = fresh.id();
+        let fresh_attempt = app.begin_view_render(&fresh, binding.placement).unwrap();
+        let authoring: Box<dyn ViewPlacementAuthoring> =
+            Box::new(TypedViewPlacementAuthoring::<CountingLabelView> { _view: PhantomData });
+        let mut fresh_route = fresh_attempt.bind_authoring_route(authoring).unwrap();
+        let prepared = app
+            .prepare_window_publication(&authority, fresh, vec![fresh_attempt.seal()])
+            .unwrap();
+        // SAFETY: this runtime-only test retains no sibling UI product for the replacement.
+        let activation = unsafe { prepared.publish_code_free() };
+        assert_eq!(
+            activation.complete(),
+            fret_runtime::window_publication::WindowSubscriptionActivationOutcome::Activated
+        );
+
+        let mut fresh_seeds = current.seeds.clone();
+        for seed in fresh_seeds.values_mut() {
+            seed.publication = fresh_id;
+        }
+        let snapshot = current_authoring_snapshot(
+            fresh_id,
+            window,
+            &current.placements,
+            &fresh_seeds,
+            &current.interaction_targets,
+            &current.key_identities,
+        );
+        let stale_attempt = app.begin_view_render(&stale, binding.placement).unwrap();
+        let error = prepare_window_placement_authoring_patch(
+            &mut fresh_route,
+            stale_attempt,
+            &mut app,
+            platform,
+            bounds(),
+            &stale,
+            &snapshot,
+        )
+        .err()
+        .expect("a stale target draft must reject before author code");
+        assert!(matches!(
+            error,
+            AuthoringError::WindowPublication(WindowPublicationError::PlacementPlanMismatch {
+                publication
+            }) if publication == stale_id
+        ));
+        assert_eq!(renders.get(), 1);
+        assert_eq!(app.window_publication_head(window).unwrap(), Some(fresh_id));
+        drop(stale);
+    }
+
+    #[test]
+    fn placement_patch_reports_rebuilt_new_and_retired_source_closure_members() {
+        let (mut app, authority, platform, window) = initial_root_harness(0x3444_8014);
+        let parent_renders = Rc::new(Cell::new(0));
+        let old_child = app
+            .new_entity(CountingLabelView {
+                renders: Rc::new(Cell::new(0)),
+                fail: Rc::new(Cell::new(false)),
+            })
+            .unwrap();
+        let new_child = app
+            .new_entity(CountingLabelView {
+                renders: Rc::new(Cell::new(0)),
+                fail: Rc::new(Cell::new(false)),
+            })
+            .unwrap();
+        let child = Rc::new(RefCell::new(Some(old_child.clone())));
+        let root = app
+            .new_entity(SwitchingParentView {
+                renders: Rc::clone(&parent_renders),
+                child: Rc::clone(&child),
+            })
+            .unwrap();
+        let mut current = publish_authoring_root(
+            &mut app,
+            &authority,
+            platform,
+            window,
+            "placement-patch-closure",
+            root.clone(),
+        );
+        let source_publication = current.publication;
+        let root_binding = current
+            .placements
+            .values()
+            .find(|binding| binding.entity == root.id())
+            .copied()
+            .unwrap();
+        let old_binding = current
+            .placements
+            .values()
+            .find(|binding| binding.entity == old_child.id())
+            .copied()
+            .unwrap();
+        let snapshot = current_authoring_snapshot(
+            source_publication,
+            window,
+            &current.placements,
+            &current.seeds,
+            &current.interaction_targets,
+            &current.key_identities,
+        );
+        let route = current.routes.get_mut(&root_binding.placement).unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+
+        *child.borrow_mut() = Some(new_child.clone());
+        let attempt = app
+            .begin_view_render(&draft, root_binding.placement)
+            .unwrap();
+        let patch = prepare_window_placement_authoring_patch(
+            route,
+            attempt,
+            &mut app,
+            platform,
+            bounds(),
+            &draft,
+            &snapshot,
+        )
+        .unwrap();
+        let new_binding = patch
+            .lowering()
+            .placements
+            .values()
+            .find(|binding| binding.entity == new_child.id())
+            .copied()
+            .unwrap();
+        assert_eq!(patch.rebuilt(), &[root_binding.placement]);
+        assert_eq!(patch.retired(), &[old_binding.placement]);
+        assert_eq!(patch.new_placements(), &[new_binding.placement]);
+        drop(patch);
+
+        *child.borrow_mut() = None;
+        let attempt = app
+            .begin_view_render(&draft, root_binding.placement)
+            .unwrap();
+        let patch = prepare_window_placement_authoring_patch(
+            route,
+            attempt,
+            &mut app,
+            platform,
+            bounds(),
+            &draft,
+            &snapshot,
+        )
+        .unwrap();
+        assert_eq!(patch.rebuilt(), &[root_binding.placement]);
+        assert_eq!(patch.retired(), &[old_binding.placement]);
+        assert!(patch.new_placements().is_empty());
+        assert_eq!(parent_renders.get(), 3);
+        drop(patch);
+        drop(draft);
+    }
+
+    #[test]
+    fn placement_patch_author_panic_releases_active_execution_and_preserves_route() {
+        let (mut app, authority, platform, window) = initial_root_harness(0x3444_8015);
+        let renders = Rc::new(Cell::new(0));
+        let should_panic = Rc::new(Cell::new(false));
+        let root = app
+            .new_entity(PanickingView {
+                renders: Rc::clone(&renders),
+                panic: Rc::clone(&should_panic),
+            })
+            .unwrap();
+        let mut current = publish_authoring_root(
+            &mut app,
+            &authority,
+            platform,
+            window,
+            "placement-patch-panic",
+            root.clone(),
+        );
+        let source_publication = current.publication;
+        let binding = current
+            .placements
+            .values()
+            .find(|binding| binding.entity == root.id())
+            .copied()
+            .unwrap();
+        let snapshot = current_authoring_snapshot(
+            source_publication,
+            window,
+            &current.placements,
+            &current.seeds,
+            &current.interaction_targets,
+            &current.key_identities,
+        );
+        let route = current.routes.get_mut(&binding.placement).unwrap();
+        let origin = app.origin();
+        let registry_before = app.census().count(origin, CodeCarrierKind::CodeRegistry);
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+
+        should_panic.set(true);
+        let attempt = app.begin_view_render(&draft, binding.placement).unwrap();
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = prepare_window_placement_authoring_patch(
+                route,
+                attempt,
+                &mut app,
+                platform,
+                bounds(),
+                &draft,
+                &snapshot,
+            );
+        }));
+        assert!(panic.is_err());
+        assert_eq!(
+            app.census().count(origin, CodeCarrierKind::ActiveExecution),
+            0
+        );
+        assert_eq!(
+            app.census().count(origin, CodeCarrierKind::CodeRegistry),
+            registry_before
+        );
+        assert_eq!(
+            app.window_publication_head(window).unwrap(),
+            Some(source_publication)
+        );
+
+        should_panic.set(false);
+        let attempt = app.begin_view_render(&draft, binding.placement).unwrap();
+        let patch = prepare_window_placement_authoring_patch(
+            route,
+            attempt,
+            &mut app,
+            platform,
+            bounds(),
+            &draft,
+            &snapshot,
+        )
+        .unwrap();
+        assert_eq!(renders.get(), 3);
+        drop(patch);
+        assert_eq!(
+            app.census().count(origin, CodeCarrierKind::ActiveExecution),
+            0
+        );
+        drop(draft);
     }
 }

@@ -31,9 +31,10 @@ use fret_runtime::window_publication::{
 use fret_runtime::{Application, Entity};
 
 use crate::authoring::{
-    AuthoringError, CountedViewPlacementAuthoringRoute, Element, ElementLoweringCx, ElementOutput,
-    IntoElement, UiHandlerAdvertisement, ViewPlacementBinding, WindowLoweringProduct,
-    WindowOverlayLowering, lower_initial_window_root_at, lower_window_root_at,
+    AuthoringError, CountedViewPlacementAuthoringRoute, CurrentPlacementAuthoringSnapshot, Element,
+    ElementLoweringCx, ElementOutput, IntoElement, UiHandlerAdvertisement,
+    ViewPlacementAuthoringSeed, ViewPlacementBinding, WindowLoweringProduct, WindowOverlayLowering,
+    lower_initial_window_root_at, lower_window_root_at, placement_authoring_catalog_is_exact,
 };
 #[cfg(feature = "diagnostics")]
 use crate::declarative::frame::{ElementInstance, layout_style_for_instance};
@@ -63,11 +64,27 @@ struct WindowUiPublication {
     candidate: DetachedWindowUiCandidate,
     root: NodeId,
     placements: HashMap<crate::GlobalElementId, ViewPlacementBinding>,
+    placement_authoring_seeds: HashMap<ViewPlacementId, ViewPlacementAuthoringSeed>,
     interaction_targets: InteractionTargetCatalog,
     overlay_focus_restores: Vec<OverlayFocusRestore>,
     _element_state: WindowElementState,
     scroll_bindings: Vec<ScrollHandleBinding>,
     retention: WindowUiRetention,
+}
+
+/// Unforgeable owner-crate authorization for constructing a current-product authoring snapshot.
+///
+/// The type is nameable only so the authoring module can accept it; only this publication owner can
+/// construct a value, preventing unrelated mechanism code from assembling independent maps into a
+/// production patch authority.
+pub(crate) struct PlacementAuthoringSnapshotSeal {
+    _private: (),
+}
+
+impl PlacementAuthoringSnapshotSeal {
+    const fn new() -> Self {
+        Self { _private: () }
+    }
 }
 
 struct DetachedWindowUiPublication {
@@ -79,6 +96,7 @@ struct DetachedWindowUiPublication {
     candidate: DetachedWindowUiCandidate,
     root: NodeId,
     placements: HashMap<crate::GlobalElementId, ViewPlacementBinding>,
+    placement_authoring_seeds: HashMap<ViewPlacementId, ViewPlacementAuthoringSeed>,
     interaction_targets: InteractionTargetCatalog,
     overlay_focus_restores: Vec<OverlayFocusRestore>,
     element_state: WindowElementState,
@@ -213,8 +231,11 @@ impl OverlayFocusRestore {
 }
 
 fn retained_product_inventory(
+    publication: WindowPublicationId,
+    window_scope: fret_runtime::resource::ScopeId,
     candidate: &DetachedWindowUiCandidate,
     placements: &HashMap<crate::GlobalElementId, ViewPlacementBinding>,
+    placement_authoring_seeds: &HashMap<ViewPlacementId, ViewPlacementAuthoringSeed>,
     interaction_targets: &InteractionTargetCatalog,
     overlay_focus_restores: &[OverlayFocusRestore],
     element_state: &WindowElementState,
@@ -246,6 +267,16 @@ fn retained_product_inventory(
     if !placements
         .values()
         .all(ViewPlacementBinding::retained_product_is_code_free)
+        || !placement_authoring_catalog_is_exact(
+            publication,
+            window_scope,
+            placements,
+            placement_authoring_seeds,
+            interaction_targets,
+        )
+        || !placement_authoring_seeds
+            .values()
+            .all(ViewPlacementAuthoringSeed::retained_product_is_code_free)
         || !interaction_targets.retained_product_is_code_free()
         || !overlay_focus_restores
             .iter()
@@ -274,6 +305,7 @@ impl DetachedWindowUiPublication {
             candidate,
             root,
             placements,
+            placement_authoring_seeds,
             interaction_targets,
             overlay_focus_restores,
             element_state,
@@ -282,8 +314,11 @@ impl DetachedWindowUiPublication {
         let _ = (id, platform_window, window_scope, bounds, root);
         let _: &Arc<str> = root_name;
         retained_product_inventory(
+            *id,
+            *window_scope,
             candidate,
             placements,
+            placement_authoring_seeds,
             interaction_targets,
             overlay_focus_restores,
             element_state,
@@ -301,6 +336,7 @@ impl DetachedWindowUiPublication {
             candidate,
             root,
             placements,
+            placement_authoring_seeds,
             interaction_targets,
             overlay_focus_restores,
             element_state,
@@ -315,6 +351,7 @@ impl DetachedWindowUiPublication {
             candidate,
             root,
             placements,
+            placement_authoring_seeds,
             interaction_targets,
             overlay_focus_restores,
             _element_state: element_state,
@@ -419,6 +456,7 @@ impl DetachedWindowUiBuild {
         root_name: Arc<str>,
         root: NodeId,
         placements: HashMap<crate::GlobalElementId, ViewPlacementBinding>,
+        placement_authoring_seeds: HashMap<ViewPlacementId, ViewPlacementAuthoringSeed>,
         interaction_targets: InteractionTargetCatalog,
         overlay_focus_restores: Vec<OverlayFocusRestore>,
         scroll_bindings: Vec<ScrollHandleBinding>,
@@ -436,6 +474,7 @@ impl DetachedWindowUiBuild {
                 .expect("a mounted Window UI build retains its detached candidate"),
             root,
             placements,
+            placement_authoring_seeds,
             interaction_targets,
             overlay_focus_restores,
             element_state: self
@@ -915,6 +954,22 @@ impl PreparedVirtualRowHandoff {
 }
 
 impl WindowUiPublication {
+    #[allow(dead_code)]
+    fn capture_placement_authoring_snapshot(
+        &self,
+    ) -> Result<CurrentPlacementAuthoringSnapshot<'_>, AuthoringError> {
+        CurrentPlacementAuthoringSnapshot::new(
+            self.id,
+            self.window_scope,
+            &self.placements,
+            &self.placement_authoring_seeds,
+            &self.interaction_targets,
+            self._element_state.canonical_key_identities(),
+            self.capture_virtual_window_render_seeds()?,
+            PlacementAuthoringSnapshotSeal::new(),
+        )
+    }
+
     fn capture_virtual_window_render_seeds(
         &self,
     ) -> Result<HashMap<crate::GlobalElementId, VirtualWindowRenderSeed>, AuthoringError> {
@@ -1031,6 +1086,7 @@ impl WindowUiPublication {
             candidate,
             root,
             placements,
+            placement_authoring_seeds,
             interaction_targets,
             overlay_focus_restores,
             _element_state: element_state,
@@ -1041,8 +1097,11 @@ impl WindowUiPublication {
         let _: &Arc<str> = root_name;
         let _: &WindowUiRetention = retention;
         retained_product_inventory(
+            *id,
+            *window_scope,
             candidate,
             placements,
+            placement_authoring_seeds,
             interaction_targets,
             overlay_focus_restores,
             element_state,
@@ -1060,6 +1119,7 @@ impl WindowUiPublication {
             candidate,
             root,
             placements,
+            placement_authoring_seeds,
             interaction_targets,
             overlay_focus_restores,
             _element_state: element_state,
@@ -1076,6 +1136,7 @@ impl WindowUiPublication {
                 candidate,
                 root,
                 placements,
+                placement_authoring_seeds,
                 interaction_targets,
                 overlay_focus_restores,
                 element_state,
@@ -3304,6 +3365,7 @@ where
         pending_handlers,
         pending_subscriptions,
         handler_advertisements,
+        placement_authoring_seeds,
         placement_authoring_routes,
     } = lowered;
     build.install_runtime_parts(
@@ -3335,6 +3397,7 @@ where
         Arc::from(root_name),
         mounted_root,
         placements,
+        placement_authoring_seeds,
         interaction_targets,
         overlay_focus_restores,
         scroll_bindings,
@@ -3384,6 +3447,7 @@ where
         pending_handlers,
         pending_subscriptions,
         handler_advertisements,
+        placement_authoring_seeds,
         placement_authoring_routes,
     } = lowered;
     build.install_runtime_parts(
@@ -3415,6 +3479,7 @@ where
         Arc::from(root_name),
         mounted_root,
         placements,
+        placement_authoring_seeds,
         interaction_targets,
         overlay_focus_restores,
         scroll_bindings,
@@ -5906,6 +5971,7 @@ fn destroy_detached_ui_publication(publication: DetachedWindowUiPublication) -> 
         candidate,
         root: _,
         placements,
+        placement_authoring_seeds,
         interaction_targets,
         overlay_focus_restores,
         mut element_state,
@@ -5920,6 +5986,7 @@ fn destroy_detached_ui_publication(publication: DetachedWindowUiPublication) -> 
     let mut panicked = false;
     drop_ui_publication_field(tree, &mut panicked);
     drop_ui_publication_field(placements, &mut panicked);
+    drop_ui_publication_field(placement_authoring_seeds, &mut panicked);
     drop_ui_publication_field(interaction_targets, &mut panicked);
     drop_ui_publication_field(overlay_focus_restores, &mut panicked);
     drop_ui_publication_field(virtual_windows, &mut panicked);
@@ -6081,6 +6148,7 @@ mod tests {
             },
             root: NodeId::default(),
             placements: HashMap::new(),
+            placement_authoring_seeds: HashMap::new(),
             interaction_targets: InteractionTargetCatalog::default(),
             overlay_focus_restores: Vec::new(),
             element_state,
@@ -11364,6 +11432,7 @@ mod tests {
             Arc::from("prepared-sibling-cleanup-root"),
             NodeId::default(),
             HashMap::new(),
+            HashMap::new(),
             InteractionTargetCatalog::default(),
             Vec::new(),
             Vec::new(),
@@ -11736,6 +11805,7 @@ mod tests {
             candidate: Default::default(),
             root: NodeId::default(),
             placements: HashMap::new(),
+            placement_authoring_seeds: HashMap::new(),
             interaction_targets: Default::default(),
             overlay_focus_restores: Vec::new(),
             _element_state: element_state,

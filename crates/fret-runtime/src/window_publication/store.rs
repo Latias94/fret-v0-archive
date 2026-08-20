@@ -938,6 +938,47 @@ impl WindowPublicationStore {
         Ok(())
     }
 
+    pub(super) fn validate_placement_authoring_patch(
+        &self,
+        publication: WindowPublicationId,
+        source_publication: WindowPublicationId,
+        window: ScopeId,
+        attempt: RenderAttemptId,
+        entity: EntityId,
+    ) -> Result<(), WindowPublicationError> {
+        let target = self.publication(publication)?;
+        let source = self.publication(source_publication)?;
+        let source_product = source.placements.get(&attempt.placement);
+        let placement = self.placement(attempt.placement)?;
+        let another_prepared_candidate = self.publications.iter().any(|(slot, candidate)| {
+            let candidate_id = WindowPublicationId::new(self.runtime, slot);
+            candidate_id != publication
+                && candidate.window == window
+                && candidate.state == PublicationState::Prepared
+                && candidate.expected_head == Some(source_publication)
+        });
+        if target.state != PublicationState::Draft
+            || target.window != window
+            || target.expected_head != Some(source_publication)
+            || source.state != PublicationState::Prepared
+            || source.window != window
+            || self.head(window) != Some(source_publication)
+            || another_prepared_candidate
+            || !source_product.is_some_and(|product| {
+                product.owner == entity
+                    && product.placement == attempt.placement
+                    && product.attempt.placement == attempt.placement
+                    && attempt.sequence > product.attempt.sequence
+            })
+            || placement.detached
+            || placement.window != window
+            || placement.entity != entity
+        {
+            return Err(WindowPublicationError::PlacementPlanMismatch { publication });
+        }
+        self.validate_open_attempt(publication, window, attempt)
+    }
+
     pub(super) fn mark_prepared(
         &mut self,
         publication: WindowPublicationId,

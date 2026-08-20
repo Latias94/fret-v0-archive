@@ -853,6 +853,60 @@ impl Application {
         })
     }
 
+    /// Validate one ordinary placement-local authoring attempt against its exact current source.
+    ///
+    /// This admission is stronger than ordinary render-attempt validation: the target draft must
+    /// have been opened from `source_publication`, that source must still be the current head, and
+    /// the exact placement/Entity product must remain reachable before any author code executes.
+    #[doc(hidden)]
+    pub fn validate_view_placement_authoring_patch(
+        &self,
+        draft: &WindowPublicationDraft,
+        source_publication: WindowPublicationId,
+        attempt: &ViewRenderAttempt,
+        placement: ViewPlacementId,
+        entity: EntityId,
+    ) -> Result<(), WindowPublicationError> {
+        let draft_runtime =
+            draft
+                .runtime
+                .upgrade()
+                .ok_or(WindowPublicationError::StalePublication {
+                    publication: draft.id,
+                })?;
+        let attempt_runtime = attempt.runtime_for_authoring()?;
+        if !Rc::ptr_eq(&draft_runtime, self.runtime())
+            || !Rc::ptr_eq(&attempt_runtime, self.runtime())
+        {
+            return Err(WindowPublicationError::ForeignPublication {
+                publication: draft.id,
+            });
+        }
+        if draft.admission.reconstruction().is_some()
+            || !draft.admission.matches(&attempt.admission)
+            || !draft.cleanup_barrier().matches(&attempt.cleanup_barrier)
+            || attempt.publication != draft.id
+            || attempt.window != draft.window
+            || attempt.id.placement != placement
+            || attempt.owner != entity
+        {
+            return Err(WindowPublicationError::PlacementAuthoringRouteMismatch { placement });
+        }
+        draft.cleanup_barrier().require_open(draft.id)?;
+        self.runtime()
+            .validate_window_publication_admission(&draft.admission, draft.window)?;
+        self.runtime()
+            .window_publications
+            .borrow()
+            .validate_placement_authoring_patch(
+                draft.id,
+                source_publication,
+                draft.window,
+                attempt.id,
+                entity,
+            )
+    }
+
     /// Freeze the exact current-head placement partition for one ordinary replacement draft.
     #[doc(hidden)]
     pub fn plan_window_publication_placements(

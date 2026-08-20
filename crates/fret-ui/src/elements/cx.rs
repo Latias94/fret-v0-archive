@@ -376,6 +376,29 @@ impl<'a> ElementContext<'a> {
         cx
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn new_for_window_placement_patch(
+        app: &'a mut Application,
+        window: AppWindowId,
+        bounds: Rect,
+        root: GlobalElementId,
+        placement: InteractionPlacement,
+        lineage: InteractionIdentityLineage,
+        window_state: &'a mut WindowElementState,
+    ) -> Self {
+        let mut cx = Self::new_for_existing_window_state(app, window, bounds, root, window_state);
+        let observed_placement = match placement {
+            InteractionPlacement::WindowRoot => None,
+            InteractionPlacement::View(placement) => Some(placement),
+        };
+        cx.view_placement_element_observations
+            .insert(root, observed_placement);
+        cx.interaction_targets.record(root, placement, &lineage);
+        cx.interaction_placements[0] = placement;
+        cx.interaction_lineages[0] = lineage;
+        cx
+    }
+
     pub(crate) fn set_virtual_window_render_seeds(
         &mut self,
         seeds: &'a HashMap<GlobalElementId, crate::virtual_list::VirtualWindowRenderSeed>,
@@ -422,6 +445,16 @@ impl<'a> ElementContext<'a> {
             .last()
             .cloned()
             .expect("interaction lineage exists for the current element scope")
+    }
+
+    pub(crate) fn placement_authoring_context_seed(
+        &self,
+    ) -> (InteractionPlacement, InteractionIdentityLineage) {
+        let placement = *self
+            .interaction_placements
+            .last()
+            .expect("interaction placement exists for the current lowering scope");
+        (placement, self.current_interaction_lineage())
     }
 
     fn push_interaction_identity(

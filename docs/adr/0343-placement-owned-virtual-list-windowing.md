@@ -234,6 +234,20 @@ claiming rollback after visibility. This is the authoring-custody substrate, not
 placement rerender: the current UI adapter still rebuilds the Window shell, and final selective
 carry/rebinding remains open.
 
+Each current placement product now also retains one exact code-free authoring seed: its authored
+element coordinate, Entity/placement binding, and outer interaction placement/lineage. Only the
+current publication can mint the sealed snapshot that joins the complete seed catalog, canonical-key
+identity, and exact VirtualList render seeds. A private move-only placement patch holds the current
+counted route and target draft, validates the source head plus exact draft/attempt/Window coordinates
+before author code, freezes the source descendant closure, and returns deterministic rebuilt, new,
+and retired placement membership with fresh attempts, declarations, seeds, and nested routes. A
+VirtualList patch preserves the exact offset, viewport, extent revision, key cache, and command
+watermark while carrying the requested render window; it does not fabricate a post-layout visible
+window before layout runs. Author error, coordinate rejection, panic, or dropping the detached patch
+leaves the current head and current route unchanged. This still does not compose a complete Window
+candidate, reanchor carried routes, or call runtime prepare/publish; those remain the final
+selective-publication boundary.
+
 ### Failure and teardown are transactional
 
 Spec validation, row failure, or row panic publishes no partial tree, active/keep-alive membership,

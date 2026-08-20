@@ -84,7 +84,7 @@ impl ViewPlacementElementIndex {
 }
 
 impl InteractionPlacement {
-    const fn retained_product_is_code_free(&self) -> bool {
+    pub(crate) const fn retained_product_is_code_free(&self) -> bool {
         match self {
             Self::WindowRoot => true,
             Self::View(_) => true,
@@ -282,6 +282,15 @@ impl InteractionIdentityLineage {
         Self::Poisoned
     }
 
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Unstable | Self::Poisoned => true,
+            Self::Transferable { stability, path } => {
+                stability.retained_product_is_code_free() && path.retained_product_is_code_free()
+            }
+        }
+    }
+
     fn provenance(&self, placement: InteractionPlacement) -> Option<InteractionTargetProvenance> {
         let Self::Transferable { stability, path } = self else {
             return None;
@@ -372,6 +381,21 @@ impl InteractionTargetCatalog {
         element: GlobalElementId,
     ) -> Option<InteractionTargetProvenance> {
         self.transferable.get(&element).cloned()
+    }
+
+    pub(crate) fn contains_exact_authoring_context(
+        &self,
+        element: GlobalElementId,
+        placement: InteractionPlacement,
+        lineage: &InteractionIdentityLineage,
+    ) -> bool {
+        match lineage.provenance(placement) {
+            Some(provenance) => {
+                !self.rejected.contains(&element)
+                    && self.transferable.get(&element) == Some(&provenance)
+            }
+            None => self.rejected.contains(&element) && !self.transferable.contains_key(&element),
+        }
     }
 
     #[cfg(test)]
