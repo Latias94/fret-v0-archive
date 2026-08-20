@@ -582,6 +582,17 @@ The Verification Contract in the authoritative plan decides which native, web, p
 packaging, and external-consumer gates apply to a closing unit. A skipped required environment is
 an open item, not a pass.
 
+### Source product transfer custody — 2026-08-20
+
+Focused `fret-ui` nextest regressions
+(`source_ui_product_transfer_restores_exact_product_before_head_swap` and
+`lifecycle_complete_root_placement_republishes_without_outer_root_authoring`) plus strict
+`fret-ui` library clippy and `git diff --check` pass. The complete-root publication keeps the
+current source UI product in a private move-only transfer guard through remaining precommit work.
+Guard Drop restores the exact publication slot before the head swap; only the post-swap path
+consumes the source for identity-bound retirement. Partial/nested preserved-sibling composition
+remains explicitly open.
+
 ## Evidence ownership
 
 - Stable decisions: `docs/adr/0334-*.md` through `docs/adr/0344-*.md`.

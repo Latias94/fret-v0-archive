@@ -358,6 +358,13 @@ postcommit route-transfer, retirement, or activation failure reports a committed
 without claiming rollback. Partial/nested invalidation still falls back to full-root authoring until
 preserved sibling UI composition closes the remaining selective-publication boundary.
 
+During that complete-root transaction, the source UI product is held by a private move-only transfer
+guard while the remaining candidate and runtime preparation work runs. Dropping the guard before
+the head swap restores the exact source publication slot; only after the swap may the guard be
+consumed for source retirement. This closes the source-product custody boundary for the complete
+root path, but it does not claim preserved-sibling topology composition for partial or nested
+invalidation.
+
 ### Commit is exactly one infallible head swap
 
 Commit:

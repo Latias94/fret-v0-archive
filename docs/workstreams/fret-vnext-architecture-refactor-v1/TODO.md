@@ -971,10 +971,12 @@ their named downstream units.
    one head, reanchors the reused root route, installs fresh nested routes, retires the exact source
    product with the VirtualRow handoff, and activates sources only after retirement. The lifecycle
    regression removes the outer typed-root route for two consecutive press-driven frames, proving
-   repeated placement-local re-entry rather than a hidden Window-level rebuild. Partial/nested
-   invalidation still uses the full-root fallback; preserved-sibling UI composition,
-   broader/resource-bearing row reuse, and physical retained-callback/mini-reconcile deletion remain
-   open.
+   repeated placement-local re-entry rather than a hidden Window-level rebuild. The complete-root
+   transaction now holds the source UI product behind a private move-only transfer guard during
+   remaining precommit work; rejection or Drop restores the exact old publication slot, while only
+   the post-swap path consumes it for retirement. Partial/nested invalidation still uses the
+   full-root fallback; preserved-sibling UI composition, broader/resource-bearing row reuse, and
+   physical retained-callback/mini-reconcile deletion remain open.
 5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land
    U10a, U12, U13, U11a, U15a, and U15b. U15a
    first retargets unmigrated consumers to existing legacy owner crates and removes the old
