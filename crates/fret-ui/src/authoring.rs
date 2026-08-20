@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::marker::PhantomData;
 use std::panic::Location;
 use std::sync::Arc;
 
@@ -9,8 +10,8 @@ use fret_runtime::subscription::SubscriptionError;
 use fret_runtime::task::TaskError;
 use fret_runtime::window_publication::{
     InitialWindowRootPlacement, PendingWindowHandler, PendingWindowSubscription,
-    SealedViewRenderAttempt, ViewPlacementId, ViewRenderAttempt, WindowPublicationDraft,
-    WindowPublicationError, WindowPublicationId,
+    SealedViewRenderAttempt, ViewPlacementId, ViewRenderAttempt, WindowPlacementAuthoringRoute,
+    WindowPublicationDraft, WindowPublicationError, WindowPublicationId,
 };
 
 use crate::element::{
@@ -226,6 +227,56 @@ pub(crate) struct WindowLoweringProduct {
     pub(crate) pending_handlers: Vec<PendingWindowHandler>,
     pub(crate) pending_subscriptions: Vec<PendingWindowSubscription>,
     pub(crate) handler_advertisements: Vec<UiHandlerAdvertisement>,
+    pub(crate) placement_authoring_routes:
+        HashMap<ViewPlacementId, CountedViewPlacementAuthoringRoute>,
+}
+
+pub(crate) type CountedViewPlacementAuthoringRoute =
+    WindowPlacementAuthoringRoute<Box<dyn ViewPlacementAuthoring>>;
+
+pub(crate) trait ViewPlacementAuthoring {
+    fn render(
+        &mut self,
+        attempt: ViewRenderAttempt,
+        elements: &mut ElementContext<'_>,
+        build: &mut ViewBuildState<'_>,
+        output: &mut ElementOutput<'_>,
+    ) -> Result<(), AuthoringError>;
+}
+
+struct TypedViewPlacementAuthoring<V: View> {
+    _view: PhantomData<fn() -> V>,
+}
+
+impl<V: View> ViewPlacementAuthoring for TypedViewPlacementAuthoring<V> {
+    fn render(
+        &mut self,
+        attempt: ViewRenderAttempt,
+        elements: &mut ElementContext<'_>,
+        build: &mut ViewBuildState<'_>,
+        output: &mut ElementOutput<'_>,
+    ) -> Result<(), AuthoringError> {
+        let placement = attempt.id().placement_id();
+        let mut view_cx = ViewCx::new(attempt);
+        let owner_reader = view_cx.owner_reader();
+        let view_output = owner_reader.read::<V, _>(|view| view.render(&mut view_cx))?;
+        build.active_cores.push(view_cx.into_core());
+        elements.with_interaction_view_placement(placement, |elements| {
+            elements.framework_scope("fret-ui.view-output.v1", |elements| {
+                ElementLoweringCx::new(elements, build).lower_forward(view_output, output);
+            });
+        });
+        let core = build
+            .active_cores
+            .pop()
+            .expect("a View output must retain its render core until lowering completes");
+        if build.error.is_none() {
+            let (attempt, pending_subscriptions) = core.seal();
+            build.attempts.push(attempt);
+            build.pending_subscriptions.extend(pending_subscriptions);
+        }
+        Ok(())
+    }
 }
 
 pub(crate) struct WindowOverlayLowering {
@@ -238,7 +289,7 @@ pub(crate) struct WindowOverlayLowering {
     pub(crate) dismiss_on_outside_press: bool,
 }
 
-struct ViewBuildState<'draft> {
+pub(crate) struct ViewBuildState<'draft> {
     draft: &'draft WindowPublicationDraft,
     current_placements: &'draft HashMap<GlobalElementId, ViewPlacementBinding>,
     current_key_identities: &'draft HashMap<GlobalElementId, CanonicalElementKeyIdentity>,
@@ -250,6 +301,7 @@ struct ViewBuildState<'draft> {
     pending_handlers: Vec<PendingWindowHandler>,
     pending_subscriptions: Vec<PendingWindowSubscription>,
     handler_advertisements: Vec<UiHandlerAdvertisement>,
+    placement_authoring_routes: HashMap<ViewPlacementId, CountedViewPlacementAuthoringRoute>,
     handler_keys: HashSet<(GlobalElementId, UiHandlerKind)>,
     overlays: Vec<WindowOverlayLowering>,
     initial_root: Option<InitialWindowRootLowering>,
@@ -333,6 +385,7 @@ impl<'draft> ViewBuildState<'draft> {
             pending_handlers: Vec::new(),
             pending_subscriptions: Vec::new(),
             handler_advertisements: Vec::new(),
+            placement_authoring_routes: HashMap::new(),
             handler_keys: HashSet::new(),
             overlays: Vec::new(),
             initial_root: None,
@@ -1078,29 +1131,32 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
                 placement,
             },
         );
-        let mut view_cx = ViewCx::new(attempt);
-        let owner_reader = view_cx.owner_reader();
-        let view_output = owner_reader.read::<V, _>(|view| view.render(&mut view_cx))?;
-        self.build.active_cores.push(view_cx.into_core());
-
-        let build = &mut *self.build;
-        self.elements
-            .with_interaction_view_placement(placement, |elements| {
-                elements.framework_scope("fret-ui.view-output.v1", |elements| {
-                    ElementLoweringCx::new(elements, build).lower_forward(view_output, output);
-                });
-            });
-        let core = self
-            .build
-            .active_cores
-            .pop()
-            .expect("a View output must retain its render core until lowering completes");
+        let mut route: CountedViewPlacementAuthoringRoute = attempt
+            .bind_authoring_route(
+                Box::new(TypedViewPlacementAuthoring::<V> { _view: PhantomData })
+                    as Box<dyn ViewPlacementAuthoring>,
+            )
+            .map_err(|rejected| {
+                let (error, _route) = rejected.into_parts();
+                AuthoringError::from(error)
+            })?;
+        {
+            let elements = &mut self.elements;
+            let build = &mut self.build;
+            let render_result = route.with_render_attempt(attempt, |authoring, attempt| {
+                authoring.render(attempt, elements, build, output)
+            })?;
+            render_result?;
+        }
         if self.build.error.is_none() {
-            let (attempt, pending_subscriptions) = core.seal();
-            self.build.attempts.push(attempt);
-            self.build
-                .pending_subscriptions
-                .extend(pending_subscriptions);
+            let replaced = self
+                .build
+                .placement_authoring_routes
+                .insert(placement, route);
+            debug_assert!(
+                replaced.is_none(),
+                "one placement retains exactly one counted authoring route"
+            );
         }
         Ok(())
     }
@@ -1524,6 +1580,7 @@ where
         pending_handlers: build.pending_handlers,
         pending_subscriptions: build.pending_subscriptions,
         handler_advertisements: build.handler_advertisements,
+        placement_authoring_routes: build.placement_authoring_routes,
     })
 }
 
@@ -1604,6 +1661,7 @@ where
         pending_handlers: build.pending_handlers,
         pending_subscriptions: build.pending_subscriptions,
         handler_advertisements: build.handler_advertisements,
+        placement_authoring_routes: build.placement_authoring_routes,
     })
 }
 

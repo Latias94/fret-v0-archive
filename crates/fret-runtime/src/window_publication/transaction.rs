@@ -17,7 +17,7 @@ use crate::resource::ScopeId;
 use crate::restart::RuntimeRestartReason;
 use crate::task::dispose_panic_payload;
 
-use super::attempt::{PreparedPinBatch, SealedViewRenderAttempt};
+use super::attempt::{PreparedPinBatch, SealedViewRenderAttempt, ViewRenderAttempt};
 use super::authority::{
     ExtensionWindowUiReconstructionAdmission, ExtensionWindowUiReconstructionBatch,
     ExtensionWindowUiReconstructionFinalizationExpectation,
@@ -1254,6 +1254,122 @@ impl<T> WindowRootAuthoringRoute<T> {
                 }
             })?;
         let result = run(carrier.value_mut(), app);
+        drop(active);
+        Ok(result)
+    }
+}
+
+/// Counted authoring capability for one exact View placement occurrence.
+///
+/// The route owns a runtime-registered value under the View Entity's Application/Extension lifetime
+/// domain without keeping the Entity itself alive. It is deliberately separate from
+/// `WindowUiPublication`: publication swaps may replace code-free membership while the exact
+/// placement remains the invocation fence for the typed View authoring value.
+#[doc(hidden)]
+#[must_use = "a View placement authoring route must remain owned until placement retirement"]
+pub struct WindowPlacementAuthoringRoute<T> {
+    window: ScopeId,
+    anchor_publication: WindowPublicationId,
+    placement: ViewPlacementId,
+    entity: EntityId,
+    carrier: Option<TransferableCodeCarrier<T>>,
+}
+
+impl<T> WindowPlacementAuthoringRoute<T> {
+    pub(super) fn new(
+        window: ScopeId,
+        anchor_publication: WindowPublicationId,
+        placement: ViewPlacementId,
+        entity: EntityId,
+        carrier: TransferableCodeCarrier<T>,
+    ) -> Self {
+        Self {
+            window,
+            anchor_publication,
+            placement,
+            entity,
+            carrier: Some(carrier),
+        }
+    }
+
+    pub const fn window_scope(&self) -> ScopeId {
+        self.window
+    }
+
+    pub const fn anchor_publication(&self) -> WindowPublicationId {
+        self.anchor_publication
+    }
+
+    pub const fn placement_id(&self) -> ViewPlacementId {
+        self.placement
+    }
+
+    pub const fn entity_id(&self) -> EntityId {
+        self.entity
+    }
+
+    /// Execute one typed placement authoring operation under a fresh active-execution lease.
+    ///
+    /// The render attempt supplies the exact publication admission. This path intentionally does
+    /// not reopen ordinary dispatch; reconstruction may use it only while the runtime validates the
+    /// attempt and placement owner together.
+    #[doc(hidden)]
+    pub fn with_render_attempt<R>(
+        &mut self,
+        attempt: ViewRenderAttempt,
+        run: impl FnOnce(&mut T, ViewRenderAttempt) -> R,
+    ) -> Result<R, WindowPublicationError> {
+        let runtime = attempt.runtime_for_authoring()?;
+        attempt.validate_cleanup_for_authoring()?;
+        attempt.validate_admission_for_authoring(&runtime)?;
+        if attempt.window_for_authoring() != self.window
+            || attempt.placement_for_authoring() != self.placement
+            || attempt.owner_for_authoring() != self.entity
+        {
+            return Err(WindowPublicationError::PlacementAuthoringRouteMismatch {
+                placement: self.placement,
+            });
+        }
+        let carrier = self
+            .carrier
+            .as_mut()
+            .expect("a live placement authoring route retains one counted value");
+        if !carrier.belongs_to(&runtime) {
+            return Err(WindowPublicationError::ForeignPublication {
+                publication: self.anchor_publication,
+            });
+        }
+        let (placement_owner, placement_entity) = {
+            let publications = runtime.window_publications.borrow();
+            (
+                publications.placement_owner(self.placement)?,
+                publications.placement_entity(self.placement)?,
+            )
+        };
+        if placement_entity != self.entity {
+            return Err(WindowPublicationError::PlacementAuthoringRouteMismatch {
+                placement: self.placement,
+            });
+        }
+        if runtime.owner_kind(placement_owner)? != OwnerKind::ViewPlacement {
+            return Err(WindowPublicationError::PlacementAuthoringRouteMismatch {
+                placement: self.placement,
+            });
+        }
+        let entity_origin = runtime.entity_origin(self.entity)?;
+        let lifetime_domain = runtime.lifetime_domain(entity_origin.owner())?;
+        if carrier.origin() != runtime.owner_origin(lifetime_domain)? {
+            return Err(WindowPublicationError::PlacementAuthoringRouteMismatch {
+                placement: self.placement,
+            });
+        }
+        runtime.validate_origin(carrier.origin())?;
+        let active = runtime.register_static_code(
+            carrier.origin(),
+            CodeCarrierKind::ActiveExecution,
+            "View placement authoring route invocation",
+        );
+        let result = run(carrier.value_mut(), attempt);
         drop(active);
         Ok(result)
     }
@@ -5073,6 +5189,152 @@ mod retirement_proof_tests {
 
         let other_app = Application::new();
         assert!(!proof.matches(other_app.runtime(), window, retired, publication));
+    }
+
+    #[test]
+    fn placement_authoring_route_is_counted_and_requires_exact_attempt() {
+        let mut app = Application::new();
+        let origin = app.origin();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_7010),
+                "placement authoring route",
+                None,
+            )
+            .unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let mut frame = app.begin_window_publication_frame_scope();
+        app.bind_window_publication_frame_scope(&authority, &draft, &mut frame)
+            .unwrap();
+        let entity = app.new_entity(7_u32).unwrap();
+        let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+        let attempt = app.begin_view_render(&draft, placement).unwrap();
+        let placement_origin = {
+            let owner = app
+                .runtime()
+                .window_publications
+                .borrow()
+                .placement_owner(placement)
+                .unwrap();
+            app.owner_origin(owner).unwrap()
+        };
+
+        let mut route = attempt.bind_authoring_route(11_u32).unwrap();
+        drop(attempt);
+        assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 1);
+        assert_eq!(
+            app.census()
+                .count(placement_origin, CodeCarrierKind::CodeRegistry),
+            0
+        );
+        assert_eq!(route.window_scope(), window);
+        assert_eq!(route.anchor_publication(), draft.id());
+        assert_eq!(route.placement_id(), placement);
+        assert_eq!(route.entity_id(), entity.id());
+
+        let other_entity = app.new_entity(9_u32).unwrap();
+        let other_placement = app
+            .create_view_placement(&draft, other_entity.id())
+            .unwrap();
+        let wrong_attempt_called = Cell::new(false);
+        let error = route
+            .with_render_attempt(
+                app.begin_view_render(&draft, other_placement).unwrap(),
+                |_value, _attempt| wrong_attempt_called.set(true),
+            )
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            WindowPublicationError::PlacementAuthoringRouteMismatch { placement: rejected }
+                if rejected == placement
+        ));
+        assert!(!wrong_attempt_called.get());
+
+        let result = route
+            .with_render_attempt(
+                app.begin_view_render(&draft, placement).unwrap(),
+                |value, _attempt| {
+                    *value += 1;
+                    *value
+                },
+            )
+            .unwrap();
+        assert_eq!(result, 12);
+        assert_eq!(
+            app.census().count(origin, CodeCarrierKind::ActiveExecution),
+            0
+        );
+        assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 1);
+
+        let closed_attempt = app.begin_view_render(&draft, placement).unwrap();
+        drop(route);
+        assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 0);
+        drop(draft);
+        let rejected = match closed_attempt.bind_authoring_route(17_u32) {
+            Ok(_) => panic!("a closed publication must return the unbound authoring value"),
+            Err(rejected) => rejected,
+        };
+        let (_error, value) = rejected.into_parts();
+        assert_eq!(value, 17);
+        drop(closed_attempt);
+        frame.finish().unwrap();
+        drop(entity);
+        drop(other_entity);
+        assert_eq!(
+            app.census().count(origin, CodeCarrierKind::ActiveExecution),
+            0
+        );
+        app.close_window_scope(window).unwrap();
+        drop(authority);
+    }
+
+    #[test]
+    fn placement_authoring_route_registration_panic_forgets_unowned_author_value() {
+        struct DropProbe(Rc<Cell<usize>>);
+
+        impl Drop for DropProbe {
+            fn drop(&mut self) {
+                self.0.set(self.0.get().saturating_add(1));
+            }
+        }
+
+        let mut app = Application::new();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_7011),
+                "placement authoring registration panic",
+                None,
+            )
+            .unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let mut frame = app.begin_window_publication_frame_scope();
+        app.bind_window_publication_frame_scope(&authority, &draft, &mut frame)
+            .unwrap();
+        let entity = app.new_entity(7_u32).unwrap();
+        let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+        let attempt = app.begin_view_render(&draft, placement).unwrap();
+        let drops = Rc::new(Cell::new(0));
+        let runtime = Rc::clone(app.runtime());
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            runtime.with_census_borrowed_for_test(|| {
+                let _ = attempt.bind_authoring_route(DropProbe(Rc::clone(&drops)));
+            });
+        }));
+
+        assert!(panic.is_err());
+        assert_eq!(drops.get(), 0);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
+        drop(attempt);
+        drop(draft);
+        drop(frame);
+        drop(entity);
+        drop(authority);
     }
 
     #[test]

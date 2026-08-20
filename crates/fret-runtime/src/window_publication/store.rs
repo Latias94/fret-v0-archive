@@ -260,6 +260,13 @@ impl WindowPublicationStore {
         Ok(self.placement(placement)?.lifetime_owner)
     }
 
+    pub(super) fn placement_entity(
+        &self,
+        placement: ViewPlacementId,
+    ) -> Result<EntityId, WindowPublicationError> {
+        Ok(self.placement(placement)?.entity)
+    }
+
     fn detach_placement(
         &mut self,
         placement: ViewPlacementId,

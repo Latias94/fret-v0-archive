@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
@@ -18,12 +19,14 @@ use fret_runtime::window_publication::{
     WindowPublicationError, WindowPublicationId,
 };
 
-use crate::authoring::{AuthoringError, IntoElement};
+use crate::authoring::{AuthoringError, CountedViewPlacementAuthoringRoute, IntoElement};
 use crate::interaction_snapshot::InteractionSnapshot;
 
 use super::{
-    PreparedInteractionPatch, WindowUiPublication, WindowUiRuntime, build_detached_window_ui,
-    destroy_ui_publication, retire_ui_publication_for_extension,
+    PreparedInteractionPatch, PreparedPlacementAuthoringRouteRelease, WindowUiPublication,
+    WindowUiRuntime, build_detached_window_ui, destroy_ui_publication,
+    retire_ui_publication_for_extension, validate_complete_placement_authoring_routes,
+    validate_exclusive_placement_authoring_routes,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -296,6 +299,12 @@ impl Drop for RetiredWindowUiEpochBatch {
 struct InactiveWindowUiEpochCandidate {
     runtime: Option<PreparedExtensionWindowPublicationWithUiRetention>,
     product: Option<WindowUiPublication>,
+    placement_authoring_routes: Option<
+        HashMap<
+            fret_runtime::window_publication::ViewPlacementId,
+            CountedViewPlacementAuthoringRoute,
+        >,
+    >,
 }
 
 impl InactiveWindowUiEpochCandidate {
@@ -309,6 +318,11 @@ impl InactiveWindowUiEpochCandidate {
 
     fn cleanup_in_place(&mut self) -> Result<(), WindowUiEpochError> {
         let publication = self.publication();
+        drop(
+            self.placement_authoring_routes
+                .take()
+                .expect("an inactive Window UI epoch candidate retains its placement routes"),
+        );
         let mut runtime = self
             .runtime
             .take()
@@ -356,7 +370,10 @@ impl InactiveWindowUiEpochCandidate {
 
 impl Drop for InactiveWindowUiEpochCandidate {
     fn drop(&mut self) {
-        if self.runtime.is_none() && self.product.is_none() {
+        if self.runtime.is_none()
+            && self.product.is_none()
+            && self.placement_authoring_routes.is_none()
+        {
             return;
         }
         if let Err(payload) = catch_unwind(AssertUnwindSafe(|| {
@@ -367,6 +384,7 @@ impl Drop for InactiveWindowUiEpochCandidate {
         if let Some(product) = self.product.take() {
             let _ = destroy_ui_publication(product);
         }
+        drop(self.placement_authoring_routes.take());
         if let Some(runtime) = self.runtime.take()
             && let Err(payload) = catch_unwind(AssertUnwindSafe(|| drop(runtime)))
         {
@@ -719,6 +737,7 @@ impl<'ui> AdmittedWindowUiEpochCandidateBatch<'ui> {
         runtime_candidates
             .try_reserve_exact(candidate_count)
             .map_err(|_| AuthoringError::PublicationCapacity)?;
+        let mut placement_route_count = 0usize;
 
         for (index, candidate) in prepared.reconstruction.candidates.iter().enumerate() {
             let runtime = candidate
@@ -741,6 +760,40 @@ impl<'ui> AdmittedWindowUiEpochCandidateBatch<'ui> {
             {
                 return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch.into());
             }
+            let routes = candidate
+                .placement_authoring_routes
+                .as_ref()
+                .expect("an admitted candidate retains its placement authoring routes");
+            validate_exclusive_placement_authoring_routes(
+                routes,
+                product.id,
+                product.window_scope,
+                &product.placements,
+            )?;
+            for placement in routes.keys() {
+                if prepared
+                    .reconstruction
+                    .ui
+                    .placement_authoring_routes
+                    .contains_key(placement)
+                    || prepared.reconstruction.candidates[..index]
+                        .iter()
+                        .any(|prior| {
+                            prior
+                                .placement_authoring_routes
+                                .as_ref()
+                                .is_some_and(|routes| routes.contains_key(placement))
+                        })
+                {
+                    return Err(WindowPublicationError::PlacementAuthoringRouteMismatch {
+                        placement: *placement,
+                    }
+                    .into());
+                }
+            }
+            placement_route_count = placement_route_count
+                .checked_add(routes.len())
+                .ok_or(AuthoringError::PublicationCapacity)?;
             runtime_candidate_refs.push(runtime);
         }
         prepared
@@ -748,6 +801,12 @@ impl<'ui> AdmittedWindowUiEpochCandidateBatch<'ui> {
             .ui
             .publications
             .try_reserve(candidate_count)
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        prepared
+            .reconstruction
+            .ui
+            .placement_authoring_routes
+            .try_reserve(placement_route_count)
             .map_err(|_| AuthoringError::PublicationCapacity)?;
 
         // SAFETY: the complete paired candidate batch remains owned by `prepared`, and no
@@ -775,6 +834,21 @@ impl<'ui> AdmittedWindowUiEpochCandidateBatch<'ui> {
                 .ui
                 .publications
                 .insert(publication, product);
+            let routes = candidate
+                .placement_authoring_routes
+                .take()
+                .expect("an admitted candidate retains its placement authoring routes");
+            for (placement, route) in routes {
+                let replaced = prepared
+                    .reconstruction
+                    .ui
+                    .placement_authoring_routes
+                    .insert(placement, route);
+                debug_assert!(
+                    replaced.is_none(),
+                    "an admitted reconstruction placement installs one authoring route"
+                );
+            }
         }
         // SAFETY: `runtime_candidate_refs` borrowed this exact ordered set for the immediately
         // preceding runtime reservation. No candidate operation runs between validation and this
@@ -920,6 +994,10 @@ impl WindowUiRuntime {
                         .publications
                         .values()
                         .any(|product| product.window_scope == window.window_scope())
+                    || self
+                        .placement_authoring_routes
+                        .values()
+                        .any(|route| route.window_scope() == window.window_scope())
                 {
                     return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch.into());
                 }
@@ -942,6 +1020,12 @@ impl WindowUiRuntime {
                             WindowPublicationError::ExtensionWindowUiParticipantMismatch.into()
                         );
                     }
+                    validate_complete_placement_authoring_routes(
+                        &self.placement_authoring_routes,
+                        publication,
+                        product.window_scope,
+                        &product.placements,
+                    )?;
                 }
                 None => {
                     if head.is_some()
@@ -949,6 +1033,10 @@ impl WindowUiRuntime {
                             .publications
                             .values()
                             .any(|product| product.window_scope == window.window_scope())
+                        || self
+                            .placement_authoring_routes
+                            .values()
+                            .any(|route| route.window_scope() == window.window_scope())
                     {
                         return Err(
                             WindowPublicationError::ExtensionWindowUiParticipantMismatch.into()
@@ -1124,6 +1212,16 @@ impl WindowUiRuntime {
             super::PreparedDetachedWindowUiBuild::from_parts(build, runtime, cleanup_guard);
         prepared.flush_owner_reaping()?;
         self.validate_window_attachment_coordinates(app, windows)?;
+        let placement_authoring_routes = prepared.build_mut().take_placement_authoring_routes();
+        {
+            let product = prepared.build_mut().product_mut();
+            validate_exclusive_placement_authoring_routes(
+                &placement_authoring_routes,
+                replacement,
+                product.window_scope,
+                &product.placements,
+            )?;
+        }
         let product = prepared
             .build_mut()
             .take_product()
@@ -1133,6 +1231,7 @@ impl WindowUiRuntime {
         Ok(InactiveWindowUiEpochCandidate {
             runtime: Some(runtime),
             product: Some(product),
+            placement_authoring_routes: Some(placement_authoring_routes),
         })
     }
 
@@ -1218,6 +1317,12 @@ impl WindowUiRuntime {
                             WindowPublicationError::ExtensionWindowUiParticipantMismatch.into()
                         );
                     }
+                    validate_complete_placement_authoring_routes(
+                        &self.placement_authoring_routes,
+                        publication,
+                        product.window_scope,
+                        &product.placements,
+                    )?;
                     target_index += 1;
                 }
                 (false, Some(source_publication)) => {
@@ -1236,6 +1341,12 @@ impl WindowUiRuntime {
                             WindowPublicationError::ExtensionWindowUiParticipantMismatch.into()
                         );
                     }
+                    validate_complete_placement_authoring_routes(
+                        &self.placement_authoring_routes,
+                        source_publication,
+                        product.window_scope,
+                        &product.placements,
+                    )?;
                 }
                 (true, None) => {
                     return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch.into());
@@ -1245,6 +1356,10 @@ impl WindowUiRuntime {
                         .publications
                         .values()
                         .any(|product| product.window_scope == window.window_scope())
+                        || self
+                            .placement_authoring_routes
+                            .values()
+                            .any(|route| route.window_scope() == window.window_scope())
                     {
                         return Err(
                             WindowPublicationError::ExtensionWindowUiParticipantMismatch.into()
@@ -1384,10 +1499,15 @@ impl WindowUiRuntime {
         transaction: &mut ExtensionTransaction,
         prepared: PreparedWindowUiEpochBatch,
     ) -> Result<RetiredWindowUiEpochBatch, WindowUiEpochError> {
-        let targets = self.preflight_extension_window_ui_retirement(app, &prepared)?;
+        let (targets, route_releases) =
+            self.preflight_extension_window_ui_retirement(app, &prepared)?;
         let (request, runtime, windows) = prepared.into_parts();
         let mut request = ExtensionWindowUiRetirementRequestGuard::new(request);
         let mut first_error = None;
+
+        for route_release in route_releases {
+            route_release.release(&mut self.placement_authoring_routes);
+        }
 
         for coordinate in targets {
             let target = match request.request_mut().take_target(coordinate) {
@@ -1457,7 +1577,13 @@ impl WindowUiRuntime {
         &self,
         app: &Application,
         prepared: &PreparedWindowUiEpochBatch,
-    ) -> Result<Vec<ExtensionWindowUiRetirementCoordinate>, WindowUiEpochError> {
+    ) -> Result<
+        (
+            Vec<ExtensionWindowUiRetirementCoordinate>,
+            Vec<PreparedPlacementAuthoringRouteRelease>,
+        ),
+        WindowUiEpochError,
+    > {
         let authority = self
             .authority
             .as_ref()
@@ -1509,6 +1635,12 @@ impl WindowUiRuntime {
                         )
                         .into());
                     }
+                    validate_complete_placement_authoring_routes(
+                        &self.placement_authoring_routes,
+                        publication,
+                        product.window_scope,
+                        &product.placements,
+                    )?;
                 }
                 None => {
                     if window.bounds().is_some()
@@ -1589,7 +1721,20 @@ impl WindowUiRuntime {
             }
         }
 
-        Ok(targets)
+        let mut route_releases = Vec::new();
+        route_releases
+            .try_reserve_exact(targets.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        for coordinate in &targets {
+            route_releases.push(PreparedPlacementAuthoringRouteRelease::prepare(
+                &self.placement_authoring_routes,
+                &self.publications,
+                coordinate.window(),
+                &[coordinate.publication()],
+            )?);
+        }
+
+        Ok((targets, route_releases))
     }
 }
 
@@ -2710,9 +2855,21 @@ mod tests {
             reconstruction.candidates[0].product.as_ref().unwrap().id,
             replacement
         );
+        let candidate_routes = reconstruction.candidates[0]
+            .placement_authoring_routes
+            .as_ref()
+            .expect("an inactive sibling retains every counted placement route");
+        assert!(!candidate_routes.is_empty());
+        assert!(
+            candidate_routes
+                .values()
+                .all(|route| route.anchor_publication() == replacement)
+        );
+        assert!(reconstruction.ui.placement_authoring_routes.is_empty());
 
         reconstruction.abort().unwrap();
 
+        assert!(windows.placement_authoring_routes.is_empty());
         assert_eq!(
             app.extension_restart_reason(),
             Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
@@ -3014,6 +3171,19 @@ mod tests {
                     .publications
                     .contains_key(replacement)
             );
+            let product = published
+                .reconstruction
+                .ui
+                .publications
+                .get(replacement)
+                .expect("the replacement UI product is installed before head visibility");
+            validate_complete_placement_authoring_routes(
+                &published.reconstruction.ui.placement_authoring_routes,
+                *replacement,
+                product.window_scope,
+                &product.placements,
+            )
+            .unwrap();
         }
         assert_eq!(
             app.window_publication_head(disjoint_scope).unwrap(),
@@ -3026,6 +3196,19 @@ mod tests {
                 .publications
                 .contains_key(&disjoint_publication)
         );
+        let disjoint_product = published
+            .reconstruction
+            .ui
+            .publications
+            .get(&disjoint_publication)
+            .expect("the preserved disjoint UI product remains installed");
+        validate_complete_placement_authoring_routes(
+            &published.reconstruction.ui.placement_authoring_routes,
+            disjoint_publication,
+            disjoint_product.window_scope,
+            &disjoint_product.placements,
+        )
+        .unwrap();
         assert!(!app.user_dispatch_open());
         assert_eq!(app.restart_reason(), None);
         assert!(matches!(
@@ -6038,10 +6221,11 @@ mod tests {
             ))
         ));
         assert!(!ime_preedit_active(&windows, publication));
-        let targets = windows
+        let (targets, route_releases) = windows
             .preflight_extension_window_ui_retirement(&app, &prepared)
             .unwrap();
         assert_eq!(targets.len(), 1);
+        assert_eq!(route_releases.len(), 1);
         assert_eq!(targets[0].window(), scope);
         assert_eq!(targets[0].publication(), publication);
         drop(prepared);

@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-19
+Last updated: 2026-08-20
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -943,6 +943,15 @@ their named downstream units.
    old head authoritative; one committed head swap makes the new membership reachable. The UI
    adapter still rebuilds the Window shell, so final placement-local authoring and resource-bearing
    detached reuse remain open.
+   The subsequent authoring-custody slice now gives every ordinary View placement one counted typed
+   route outside the code-free publication product. It binds the exact Window, candidate publication,
+   placement, Entity, and Entity lifetime-domain origin, requires a fresh admitted render attempt for
+   invocation, and does not keep the Entity alive. Initial batches, ordinary replacement, Extension
+   reconstruction, close, shutdown, and reconstruction retirement validate and transfer or release
+   complete route sets; initial startup reserves destination capacity before the head commit. This
+   closes route ownership and teardown, not final selective placement authoring: the current adapter
+   still rebuilds the Window shell, while route carry/rebinding and resource-bearing detached reuse
+   remain open.
 5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land
    U10a, U12, U13, U11a, U15a, and U15b. U15a
    first retargets unmigrated consumers to existing legacy owner crates and removes the old

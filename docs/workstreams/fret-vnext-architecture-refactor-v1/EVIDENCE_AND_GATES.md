@@ -2,11 +2,25 @@
 
 Status: Active evidence
 
-Last updated: 2026-08-19
+Last updated: 2026-08-20
 
 This file records only the current reproducible checkpoint. It is not an append-only build log.
 The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
 memory lives under `docs/knowledge/engineering/`.
+
+### Counted placement authoring-route custody — 2026-08-20
+
+Every ordinary View placement now retains one counted typed authoring route outside its code-free
+Window product. Runtime registration binds the exact Window, candidate publication, placement,
+Entity, and Entity lifetime-domain origin; invocation requires a fresh admitted render attempt,
+revalidates the live placement owner and Entity, and enters an active-execution lease. The route does
+not retain the Entity itself. UI lowering and initial, ordinary, and reconstruction publication paths
+own complete route sets. Healthy close and shutdown require exact route/product coverage, while
+fail-closed recovery teardown validates every route still present and permits only exact routes that
+were already released by an earlier cleanup step. Initial startup reserves destination route-map
+capacity before the head commit, so postcommit installation performs no new allocation. This closes
+route custody and teardown, not final selective placement authoring; the current lifecycle adapter
+still rebuilds the Window shell.
 
 ### ExtensionPoint decode hardening — 2026-08-19
 
@@ -152,9 +166,9 @@ prove topmost-only Escape/outside dismissal, pointer/keyboard/focus/accessibilit
 restore and deterministic fallback, semantics, stable selectors, exact census retirement, and stale
 handler rejection. U8a now satisfies the declared dependency, so U14a is complete.
 
-The current full-package gates are 1,052 `fret-runtime` tests and 1,630 `fret-ui` tests (2,682
-total), with the default-feature `fret` facade at 124/124 and the defaults-disabled facade at
-86/86. The default `desktop + app` profile no longer inherits `fret-ui/diagnostics` through
+The current full-package gates are 1,058 `fret-runtime` tests and 1,636 `fret-ui` tests (2,694
+total), with the diagnostics-on UI profile at 1,645/1,645, the default-feature `fret` facade at
+124/124, and the defaults-disabled facade at 86/86. The default `desktop + app` profile no longer inherits `fret-ui/diagnostics` through
 `fret-bootstrap/ui-app-driver`; the explicit `diagnostics` feature still forwards that dependency
 feature. Merely compiling diagnostics no longer changes retained-product classification or
 reconstruction behavior. A tree that actually records pointer-bearing debug telemetry remains
@@ -250,7 +264,8 @@ blocker rather than a hidden default-profile failure.
 | U9c exact View-placement element membership | `cargo nextest run -j 1 -p fret-ui -E 'test(virtual_window_seed_requires_exact_view_placement_element_membership)' --no-fail-fast`; `cargo nextest run -j 1 -p fret-ui --no-fail-fast`; `cargo nextest run -j 1 -p fret-runtime -p fret-ui --no-fail-fast`; `cargo nextest run -j 1 -p fret-ui --no-default-features --no-fail-fast`; `cargo nextest run -j 1 -p fret-ui --no-default-features --features diagnostics --no-fail-fast`; `cargo clippy -j 1 -p fret-ui --all-targets --no-default-features -- -D warnings`; `cargo clippy -j 1 -p fret-ui --all-targets --no-default-features --features diagnostics -- -D warnings` | Pass: 1 focused regression, all 1,624 default and diagnostics-off UI tests, all 1,633 diagnostics-on UI tests, all 2,672 combined runtime/UI tests, and both strict feature-profile lints. Lowering builds one code-free exact element-membership index per ordinary View placement. Current published VirtualList lookup and cross-publication seed capture require exact `(placement, element)` membership; a malformed sibling-placement binding becomes one indexed miss while the valid sibling remains usable, with no retained topology scan. This is prerequisite evidence for final placement-local rerender, not detached subtree transfer or keep-alive. |
 | U9c exact invalidation batch handoff | `cargo nextest run -j 1 -p fret-runtime --no-fail-fast -E 'test(ui_republication_batch_requires_exact_unique_current_membership) or test(lifecycle_frame_rejection_restores_exact_invalidation_for_retry)'`; `cargo nextest run -j 1 -p fret -E 'test(real_press_creates_reorders_and_releases_dynamic_child_entities) or test(rejected_frame_keeps_the_same_invalidation_retryable) or test(real_press_mutates_only_the_exact_window_scoped_resource)' --no-fail-fast` | Pass: 5 focused tests. The lifecycle groups one current publication's invalidations without losing exact placement IDs, filters detached coordinates before the port call, preserves the same batch across reversible retry, and the runtime rejects duplicate, stale-publication, or stale-placement coordinates before UI authoring. The public TestApp path confirms dynamic child creation/removal and scoped Resource republication remain valid; the current adapter intentionally still consumes the exact batch through a Window-level rebuild. |
 | U9c runtime placement carry-forward substrate | `cargo nextest run -j 1 -p fret-runtime -E 'test(placement_carry_forward)' --no-fail-fast`; `cargo clippy -j 1 -p fret-runtime --all-targets -- -D warnings`; `python3 tools/check_layering.py` | Pass: 2 focused placement carry-forward regressions, all 1,056 `fret-runtime` tests, strict runtime clippy, and the package-layering gate. The sealed plan validates invalidated/preserved/retired membership and freshness before prepare; a preserved sibling keeps its attempt, dependency, physical HandlerId, and source identity while the candidate receives publication-local handler membership. Candidate abort leaves the old head and source reachable; one committed swap makes the rebound membership reachable, retires old-only bindings, and preserves source/attempt identity. This is runtime substrate only: the UI adapter still performs a Window-level rebuild, and resource-bearing/final placement-local authoring remains open. |
-| Runtime and UI all tests | `cargo nextest run -j 1 -p fret-runtime -p fret-ui --no-fail-fast` | Pass: 2,691 tests (1,056 runtime, 1,635 UI) |
+| U9c counted placement authoring-route custody | `cargo nextest run -j 1 -p fret-runtime -p fret-ui -E 'test(placement_authoring_route_is_counted_and_requires_exact_attempt) or test(placement_authoring_route_registration_panic_forgets_unowned_author_value) or test(placement_authoring_routes_swap_only_after_head_commit) or test(initial_window_ui_batch_reports_precommit_cleanup_failure_without_unwinding) or test(initial_window_ui_batch_postcommit_recovery_keeps_every_sibling_product) or test(reconstruction_owns_a_complete_inactive_sibling_until_clean_abort) or test(admitted_reconstruction_batch_publishes_all_heads_and_ui_products_together) or test(a_current_placement_does_not_keep_an_entity_alive) or test(parent_two_child_tearout_preserves_identity_scope_and_last_owner_release)'`; `cargo nextest run -j 1 -p fret-runtime -p fret-ui --no-fail-fast`; `cargo nextest run -j 1 -p fret-ui --no-default-features --no-fail-fast`; `cargo nextest run -j 1 -p fret-ui --no-default-features --features diagnostics --no-fail-fast`; `cargo clippy -j 1 -p fret-runtime -p fret-ui --all-targets -- -D warnings`; `cargo clippy -j 1 -p fret-ui --all-targets --no-default-features --features diagnostics -- -D warnings`; `python3 tools/test_vnext_authoring.py`; `python3 tools/test_vnext_facade_authoring.py`; `python3 tools/check_layering.py` | Pass: 2 focused runtime route tests, 7 focused UI custody/reconstruction/retirement tests, all 2,694 runtime/UI tests, all 1,636 diagnostics-off UI tests, all 1,645 diagnostics-on UI tests, both strict lint profiles, the 4/4 authoring harness, the facade-only downstream contract, and the package-layering gate. Runtime registration binds one counted typed route to the exact Window, candidate publication, placement, Entity, and Entity lifetime-domain origin. Invocation requires a fresh admitted render attempt, revalidates the live placement owner and Entity, and enters a separate active-execution lease; retaining the route does not retain the Entity. UI lowering keeps routes outside code-free products. Initial batches reserve destination capacity before the head commit, ordinary replacement swaps complete current/candidate route sets before returning, and reconstruction candidates own inactive routes until atomic publication or clean abort. Healthy retirement requires exact route/product coverage; recovery teardown validates every remaining route while tolerating only a route already released by an earlier fail-closed step. This closes route custody, not final selective placement authoring or resource-bearing detached reuse. |
+| Runtime and UI all tests | `cargo nextest run -j 1 -p fret-runtime -p fret-ui --no-fail-fast` | Pass: 2,694 tests (1,058 runtime, 1,636 UI) |
 | Frozen legacy launch blocker | `cargo nextest run -p fret-launch --test-threads=1 --no-fail-fast`; `cargo check -p fret-launch --target wasm32-unknown-unknown` | Pass: 115 native tests plus the wasm32 build at the current checkpoint. The desktop behavior test proves escaped Application/driver state and every later runtime remain process-blocked once the old runner is constructed. The wasm build proves the web constructor compiles with the same pre-reachability registration call; it is compiler-wiring evidence, not a browser lifetime test. |
 | Runtime, UI, and facade lint | `cargo clippy -p fret-runtime -p fret-ui -p fret --all-targets -- -D warnings` | Pass |
 | Facade without defaults | `cargo check -p fret --no-default-features` | Pass |

@@ -326,6 +326,18 @@ are stale and the rebound current membership is the only dispatch path. The curr
 still supplies a Window-level rebuild, so this mechanism does not claim final placement-local
 authoring or placement-local retained UI ownership.
 
+The typed authoring value for each ordinary placement is separate counted custody, not a field of the
+code-free publication product. A candidate route is bound to the exact Window, publication,
+placement, Entity, and Entity lifetime domain. Healthy publication and retirement preflight require
+complete one-to-one coverage between placement products and routes; an inactive candidate owns an
+exclusive route set until abort or commit. Initial batch publication reserves the destination route
+map before the head commit and installs the complete candidate set synchronously after the swap
+before returning control. Reconstruction retains the same exclusive candidate custody, and close,
+shutdown, or reconstruction retirement releases exact routes before placement or Extension owner
+closure. Recovery teardown may observe a route already released by an earlier fail-closed step, but
+every remaining route must still validate against its exact product. The route enters author code
+only through a fresh admitted render attempt and does not keep its Entity alive.
+
 ### Commit is exactly one infallible head swap
 
 Commit:

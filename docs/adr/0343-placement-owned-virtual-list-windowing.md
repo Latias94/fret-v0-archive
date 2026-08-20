@@ -220,8 +220,19 @@ prepare and carries eligible untouched siblings into the same detached candidate
 retain their exact attempt and dependency authority; physical Handler and source identities remain
 stable while publication-local handler membership is rebound to the candidate. Candidate abort
 leaves the old head and its physical custody authoritative, while one head swap makes only the new
-membership reachable. This is runtime carry-forward substrate, not the final placement-local UI
-authoring route: the current UI adapter still rebuilds the Window shell.
+membership reachable.
+
+Every ordinary View placement now also owns one counted typed authoring route outside the code-free
+publication product. Lowering binds the route to the exact runtime, Window, candidate publication,
+placement, Entity, and Entity lifetime-domain origin. Invocation requires a fresh admitted render
+attempt, revalidates the live placement owner and Entity, and enters a separate active-execution
+lease; retaining the route does not keep the Entity alive. Initial batches, ordinary replacement,
+Extension reconstruction candidates, close, shutdown, and reconstruction retirement carry or
+release complete route sets under the same publication boundary. Target-map capacity is reserved
+before a head commit, while candidate abort and recovery teardown release exact routes without
+claiming rollback after visibility. This is the authoring-custody substrate, not final isolated
+placement rerender: the current UI adapter still rebuilds the Window shell, and final selective
+carry/rebinding remains open.
 
 ### Failure and teardown are transactional
 

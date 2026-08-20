@@ -1,23 +1,50 @@
 use std::cell::Cell;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::{Rc, Weak};
 
 use serde::de::DeserializeOwned;
 
 use crate::application::RuntimeInner;
-use crate::census::CodeLease;
+use crate::census::{CodeCarrierKind, CodeLease, TransferableCodeCarrier};
 use crate::entity::{Entity, EntityId, EntityRenderPin, ViewRenderEntityReadAdmission};
 use crate::extension::{
     ExtensionId, ExtensionPoint, ExtensionPointDependency, ExtensionPointViewDecodeError,
     LocalContributionKey, drop_extension_point_value_and_lease,
 };
-use crate::owner::CodeOrigin;
+use crate::owner::{CodeOrigin, OwnerKind};
 use crate::resource::{Resource, ResourceDependency, ResourceError, ScopeId};
 use crate::restart::RuntimeRestartReason;
 use crate::task::dispose_panic_payload;
 
-use super::transaction::{WindowPublicationAdmission, WindowPublicationCleanupBarrier};
+use super::RejectedWindowDeclaration;
+use super::transaction::{
+    WindowPlacementAuthoringRoute, WindowPublicationAdmission, WindowPublicationCleanupBarrier,
+};
 use super::{RenderAttemptId, WindowPublicationError, WindowPublicationId};
+
+struct FailClosedPlacementAuthoringTransfer<T> {
+    value: Option<T>,
+}
+
+impl<T> FailClosedPlacementAuthoringTransfer<T> {
+    const fn new(value: T) -> Self {
+        Self { value: Some(value) }
+    }
+
+    fn take(&mut self) -> T {
+        self.value
+            .take()
+            .expect("placement authoring value must remain armed until transferred")
+    }
+}
+
+impl<T> Drop for FailClosedPlacementAuthoringTransfer<T> {
+    fn drop(&mut self) {
+        if let Some(value) = self.value.take() {
+            std::mem::forget(value);
+        }
+    }
+}
 
 /// One in-progress placement render. Observations remain private until sealing.
 #[doc(hidden)]
@@ -232,6 +259,109 @@ impl ViewRenderAttempt {
             admission: self.admission.clone(),
             cleanup_barrier: self.cleanup_barrier.clone(),
         }
+    }
+
+    /// Bind one typed placement-authoring value to this exact placement lifetime.
+    ///
+    /// The value is returned unchanged when admission fails. A successful route remains outside
+    /// the code-free publication, is counted under the Entity's Application/Extension lifetime
+    /// domain, and still requires the exact placement membership at every invocation.
+    #[doc(hidden)]
+    pub fn bind_authoring_route<T>(
+        &self,
+        value: T,
+    ) -> Result<WindowPlacementAuthoringRoute<T>, Box<RejectedWindowDeclaration<T>>> {
+        let mut value = FailClosedPlacementAuthoringTransfer::new(value);
+        let admission = (|| {
+            let runtime = self.runtime()?;
+            self.cleanup_barrier.require_open(self.publication)?;
+            runtime.validate_view_render_attempt_admission(
+                &self.admission,
+                self.window,
+                self.publication,
+                self.id,
+            )?;
+            let placement = self.id.placement_id();
+            let (placement_owner, placement_entity) = {
+                let publications = runtime.window_publications.borrow();
+                (
+                    publications.placement_owner(placement)?,
+                    publications.placement_entity(placement)?,
+                )
+            };
+            if placement_entity != self.owner
+                || runtime.owner_kind(placement_owner)? != OwnerKind::ViewPlacement
+            {
+                return Err(WindowPublicationError::PlacementAuthoringRouteMismatch { placement });
+            }
+            let entity_origin = runtime.entity_origin(self.owner)?;
+            let lifetime_domain = runtime.lifetime_domain(entity_origin.owner())?;
+            let origin = runtime.owner_origin(lifetime_domain)?;
+            runtime.validate_origin(origin)?;
+            Ok((runtime, origin, placement))
+        })();
+        let (runtime, origin, placement) = match admission {
+            Ok(admission) => admission,
+            Err(error) => {
+                return Err(Box::new(RejectedWindowDeclaration::new(
+                    error,
+                    value.take(),
+                )));
+            }
+        };
+        let lease = match catch_unwind(AssertUnwindSafe(|| {
+            runtime.register_static_code(
+                origin,
+                CodeCarrierKind::CodeRegistry,
+                "View placement authoring route",
+            )
+        })) {
+            Ok(lease) => lease,
+            Err(panic) => {
+                runtime.request_restart_no_unwind(RuntimeRestartReason::UiPlacementWorkFailed);
+                resume_unwind(panic);
+            }
+        };
+        let carrier = TransferableCodeCarrier::new(lease, value.take());
+        Ok(WindowPlacementAuthoringRoute::new(
+            self.window,
+            self.publication,
+            placement,
+            self.owner,
+            carrier,
+        ))
+    }
+
+    pub(super) fn runtime_for_authoring(&self) -> Result<Rc<RuntimeInner>, WindowPublicationError> {
+        self.runtime()
+    }
+
+    pub(super) const fn window_for_authoring(&self) -> ScopeId {
+        self.window
+    }
+
+    pub(super) const fn placement_for_authoring(&self) -> super::ViewPlacementId {
+        self.id.placement_id()
+    }
+
+    pub(super) const fn owner_for_authoring(&self) -> EntityId {
+        self.owner
+    }
+
+    pub(super) fn validate_cleanup_for_authoring(&self) -> Result<(), WindowPublicationError> {
+        self.cleanup_barrier.require_open(self.publication)
+    }
+
+    pub(super) fn validate_admission_for_authoring(
+        &self,
+        runtime: &RuntimeInner,
+    ) -> Result<(), WindowPublicationError> {
+        runtime.validate_view_render_attempt_admission(
+            &self.admission,
+            self.window,
+            self.publication,
+            self.id,
+        )
     }
 
     pub fn seal(self) -> SealedViewRenderAttempt {

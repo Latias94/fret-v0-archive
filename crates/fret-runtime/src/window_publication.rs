@@ -55,10 +55,11 @@ pub use transaction::{
     PreparedExtensionWindowPublicationWithUiRetention, PreparedInitialWindowPublication,
     PreparedInitialWindowPublicationBatch, PreparedWindowPublication,
     PreparedWindowPublicationWithUiRetention, RejectedInitialWindowPublicationBatch,
-    RejectedPreparedInitialWindowPublicationWithUiRetention, WindowPublicationActivation,
-    WindowPublicationDraft, WindowPublicationPostCommit, WindowPublicationRetirementProof,
-    WindowPublicationRetirementRequest, WindowPublicationSiblingCleanupGuard,
-    WindowPublicationSiblingCleanupReporter, WindowPublicationSwap, WindowRootAuthoringRoute,
+    RejectedPreparedInitialWindowPublicationWithUiRetention, WindowPlacementAuthoringRoute,
+    WindowPublicationActivation, WindowPublicationDraft, WindowPublicationPostCommit,
+    WindowPublicationRetirementProof, WindowPublicationRetirementRequest,
+    WindowPublicationSiblingCleanupGuard, WindowPublicationSiblingCleanupReporter,
+    WindowPublicationSwap, WindowRootAuthoringRoute,
 };
 
 #[cfg(test)]

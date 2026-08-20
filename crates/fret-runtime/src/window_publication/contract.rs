@@ -329,6 +329,9 @@ pub enum WindowPublicationError {
     },
     #[error("placement {placement:?} appears more than once in one publication")]
     DuplicatePlacement { placement: ViewPlacementId },
+    #[error("placement {placement:?} cannot mint an authoring route for this render attempt")]
+    #[doc(hidden)]
+    PlacementAuthoringRouteMismatch { placement: ViewPlacementId },
     #[error("placement carry-forward does not partition current publication {publication:?}")]
     PlacementPlanMismatch { publication: WindowPublicationId },
     #[error("attempt {attempt:?} was superseded by a newer attempt")]

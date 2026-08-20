@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-19
+Last updated: 2026-08-20
 
 The authoritative unit contract is the vNext plan. This file is only a compact phase view; current
 work belongs in `TODO.md` and observed results belong in `EVIDENCE_AND_GATES.md`.
@@ -141,6 +141,12 @@ handoff. It carries validated sibling attempts, dependencies, and physical Handl
 into the detached candidate, rebinds publication-local membership, and proves candidate abort versus
 one-head-swap reachability. The UI consumer remains Window-level; resource-bearing detached reuse and
 final placement-local authoring remain future work.
+The following authoring-custody slice binds each ordinary View placement to one counted typed route
+outside the code-free product. Initial, ordinary, and reconstruction candidates own complete exact
+route sets; commit capacity is reserved before visibility, and retirement releases routes before
+placement or Extension owner closure. Invocation requires a fresh admitted render attempt and the
+route does not keep its Entity alive. Final selective placement authoring, route carry/rebinding, and
+resource-bearing detached reuse remain future work.
 Broader/resource-bearing row families, final placement-local rerender, and legacy path deletion
 still gate U9c and M2.
 Current publication layout and paint, recursive measurement, pointer/keyboard/timer and
