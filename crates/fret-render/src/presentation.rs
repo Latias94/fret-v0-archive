@@ -50,6 +50,8 @@ pub unsafe trait RenderBackend {
 
     fn capabilities(&self) -> RenderCapabilities;
 
+    fn services(&mut self) -> &mut dyn crate::RenderServicePort;
+
     fn create_surface(
         &mut self,
         target: &BorrowedSurfaceTarget<'_>,
@@ -252,16 +254,12 @@ impl<B: RenderBackend> RenderCoordinator<B> {
         }
     }
 
-    pub fn backend(&self) -> &B {
-        &self.backend
-    }
-
-    pub fn backend_mut(&mut self) -> &mut B {
-        &mut self.backend
-    }
-
     pub fn capabilities(&self) -> RenderCapabilities {
         self.backend.capabilities()
+    }
+
+    pub fn services(&mut self) -> &mut dyn crate::RenderServicePort {
+        self.backend.services()
     }
 
     pub fn coordinates(&self) -> Option<crate::SurfaceCoordinates> {

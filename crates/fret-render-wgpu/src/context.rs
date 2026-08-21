@@ -1,4 +1,8 @@
 use crate::RenderError;
+use fret_render::BorrowedSurfaceTarget;
+use raw_window_handle::{HandleError, HasDisplayHandle, HasWindowHandle};
+use std::future::Future;
+use std::pin::Pin;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 /// Summary of a single backend/adapter initialization attempt.
@@ -247,7 +251,206 @@ pub struct WgpuContext {
     pub init_diagnostics: WgpuInitDiagnosticsSnapshot,
 }
 
+pub(crate) type SurfaceCompatibleBootstrapFuture =
+    Pin<Box<dyn Future<Output = Result<(WgpuContext, wgpu::Surface<'static>), RenderError>>>>;
+
 impl WgpuContext {
+    /// Start surface-compatible adapter/device initialization while the target lease is held.
+    ///
+    /// Raw handles are consumed synchronously inside the caller's target-thread callback.  The
+    /// returned future owns the created surfaces and instances, so adapter selection can await
+    /// without retaining the callback-scoped target view.
+    pub(crate) fn begin_with_surface_target(
+        target: &BorrowedSurfaceTarget<'_>,
+    ) -> Result<SurfaceCompatibleBootstrapFuture, RenderError> {
+        let raw_window_handle = target
+            .window_handle()
+            .map(|handle| handle.as_raw())
+            .map_err(|error| match error {
+                HandleError::NotSupported => {
+                    RenderError::SurfaceTarget(fret_render::SurfaceTargetError::HandleNotSupported)
+                }
+                HandleError::Unavailable => {
+                    RenderError::SurfaceTarget(fret_render::SurfaceTargetError::HandleUnavailable)
+                }
+                _ => RenderError::SurfaceTarget(fret_render::SurfaceTargetError::HandleUnavailable),
+            })?;
+        let raw_display_handle = match target.display_handle() {
+            Ok(handle) => Some(handle.as_raw()),
+            Err(HandleError::NotSupported) => None,
+            Err(HandleError::Unavailable) => {
+                return Err(RenderError::SurfaceTarget(
+                    fret_render::SurfaceTargetError::HandleUnavailable,
+                ));
+            }
+            Err(_) => {
+                return Err(RenderError::SurfaceTarget(
+                    fret_render::SurfaceTargetError::HandleUnavailable,
+                ));
+            }
+        };
+
+        let allow_fallback = allow_fallback_from_env();
+        let override_env = backend_override_from_env()?;
+        let requested_backend = override_env.as_ref().map(|(raw, _)| raw.clone());
+        let requested_backend_is_override = override_env.is_some();
+        let primary_backends = override_env
+            .as_ref()
+            .map(|(_, backends)| *backends)
+            .unwrap_or_else(default_wgpu_backends_for_target);
+
+        #[allow(unused_mut)]
+        let mut backend_candidates = vec![primary_backends];
+        if allow_fallback {
+            #[cfg(target_os = "android")]
+            {
+                if primary_backends != wgpu::Backends::GL {
+                    backend_candidates.push(wgpu::Backends::GL);
+                }
+            }
+        }
+
+        let mut candidates = Vec::new();
+        let mut initial_attempts = Vec::new();
+        let mut last_surface_error = None;
+        for backends in backend_candidates {
+            let instance = create_wgpu_instance_with_backends(backends);
+            let surface = unsafe {
+                instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
+                    raw_display_handle,
+                    raw_window_handle,
+                })
+            };
+            match surface {
+                Ok(surface) => candidates.push((backends, instance, surface)),
+                Err(source) => {
+                    let error = RenderError::CreateSurfaceFailed { source };
+                    initial_attempts.push(WgpuInitAttemptSnapshot {
+                        backends: format_backends(backends),
+                        ok: false,
+                        error: Some(format!("{error:?}")),
+                        selected_backend: None,
+                        adapter_name: None,
+                        is_webgpu_compliant: None,
+                        downlevel_flags: None,
+                    });
+                    last_surface_error = Some(error);
+                }
+            }
+        }
+
+        if candidates.is_empty() {
+            return Err(last_surface_error.unwrap_or(RenderError::WgpuBootstrapInvariant));
+        }
+
+        Ok(Box::pin(async move {
+            let mut attempts = initial_attempts;
+            let mut last_error = None;
+
+            for (backends, instance, surface) in candidates {
+                match instance
+                    .request_adapter(&wgpu::RequestAdapterOptions {
+                        compatible_surface: Some(&surface),
+                        ..Default::default()
+                    })
+                    .await
+                {
+                    Ok(adapter) => {
+                        let info = adapter.get_info();
+                        let downlevel = adapter.get_downlevel_capabilities();
+                        if let Err(error) = validate_adapter(&adapter) {
+                            attempts.push(WgpuInitAttemptSnapshot {
+                                backends: format_backends(backends),
+                                ok: false,
+                                error: Some(format!("{error:?}")),
+                                selected_backend: Some(format!("{:?}", info.backend)),
+                                adapter_name: Some(info.name),
+                                is_webgpu_compliant: Some(downlevel.is_webgpu_compliant()),
+                                downlevel_flags: Some(format!("{:?}", downlevel.flags)),
+                            });
+                            last_error = Some(error);
+                            continue;
+                        }
+
+                        match adapter
+                            .request_device(&wgpu::DeviceDescriptor {
+                                label: Some("fret wgpu device"),
+                                required_features: wgpu::Features::empty(),
+                                required_limits: wgpu::Limits::default(),
+                                experimental_features: wgpu::ExperimentalFeatures::default(),
+                                memory_hints: memory_hints_from_env(),
+                                trace: wgpu::Trace::default(),
+                            })
+                            .await
+                        {
+                            Ok((device, queue)) => {
+                                attempts.push(WgpuInitAttemptSnapshot {
+                                    backends: format_backends(backends),
+                                    ok: true,
+                                    error: None,
+                                    selected_backend: Some(format!("{:?}", info.backend)),
+                                    adapter_name: Some(info.name),
+                                    is_webgpu_compliant: Some(downlevel.is_webgpu_compliant()),
+                                    downlevel_flags: Some(format!("{:?}", downlevel.flags)),
+                                });
+                                return Ok((
+                                    Self {
+                                        instance,
+                                        adapter,
+                                        device,
+                                        queue,
+                                        init_diagnostics: WgpuInitDiagnosticsSnapshot {
+                                            allow_fallback,
+                                            requested_backend,
+                                            requested_backend_is_override,
+                                            attempts,
+                                        },
+                                    },
+                                    surface,
+                                ));
+                            }
+                            Err(source) => {
+                                let error = RenderError::RequestDeviceFailed { source };
+                                attempts.push(WgpuInitAttemptSnapshot {
+                                    backends: format_backends(backends),
+                                    ok: false,
+                                    error: Some(format!("{error:?}")),
+                                    selected_backend: Some(format!("{:?}", info.backend)),
+                                    adapter_name: Some(info.name),
+                                    is_webgpu_compliant: Some(downlevel.is_webgpu_compliant()),
+                                    downlevel_flags: Some(format!("{:?}", downlevel.flags)),
+                                });
+                                last_error = Some(error);
+                            }
+                        }
+                    }
+                    Err(source) => {
+                        let error = RenderError::RequestAdapterFailed { source };
+                        attempts.push(WgpuInitAttemptSnapshot {
+                            backends: format_backends(backends),
+                            ok: false,
+                            error: Some(format!("{error:?}")),
+                            selected_backend: None,
+                            adapter_name: None,
+                            is_webgpu_compliant: None,
+                            downlevel_flags: None,
+                        });
+                        last_error = Some(error);
+                    }
+                }
+            }
+
+            let Some(last_error) = last_error else {
+                return Err(RenderError::WgpuBootstrapInvariant);
+            };
+            Err(RenderError::WgpuInitFailed {
+                attempt_count: attempts.len(),
+                last_error: Box::new(last_error),
+                attempts,
+            })
+        }))
+    }
+
     pub async fn new() -> Result<Self, RenderError> {
         let allow_fallback = allow_fallback_from_env();
         let override_env = backend_override_from_env()?;

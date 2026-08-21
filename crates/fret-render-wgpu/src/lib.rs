@@ -25,6 +25,8 @@
 mod capabilities;
 mod context;
 mod contract_backend;
+mod contract_bootstrap;
+mod contract_services;
 mod error;
 mod images;
 mod perf_store;
@@ -42,6 +44,7 @@ pub use context::{
     WgpuAdapterSelectionSnapshot, WgpuContext, WgpuInitAttemptSnapshot, WgpuInitDiagnosticsSnapshot,
 };
 pub use contract_backend::{WgpuBackend, WgpuBackendError, WgpuPreparedFrame, WgpuSurface};
+pub use contract_bootstrap::WgpuBackendBootstrap;
 pub use error::{RenderError, SurfaceAcquireError};
 pub use fret_core::ImageColorSpace;
 pub use fret_render::{

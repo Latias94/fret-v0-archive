@@ -1,8 +1,8 @@
 use fret_render::{
     BackendFailure, BorrowedSurfaceTarget, ClearColor, RenderBackend, RenderCapabilities,
-    RenderCoordinator, RenderFrame, RenderFrameId, RenderFrameSource, SurfaceClockTick,
-    SurfaceMetrics, SurfaceMetricsUpdate, SurfaceRecoveryAction, SurfaceReleaseDeadline,
-    SurfaceReleaseDisposition, SurfaceTargetOwner,
+    RenderCoordinator, RenderFrame, RenderFrameId, RenderFrameSource, RenderServicePort,
+    SurfaceClockTick, SurfaceMetrics, SurfaceMetricsUpdate, SurfaceRecoveryAction,
+    SurfaceReleaseDeadline, SurfaceReleaseDisposition, SurfaceTargetOwner,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -10,7 +10,8 @@ use std::task::Poll;
 
 struct MockBackend {
     release_polls: u8,
-    render_failure: Option<BackendFailure>,
+    render_failure: Rc<Cell<Option<BackendFailure>>>,
+    services: fret_render::NullRenderServices,
 }
 
 unsafe impl RenderBackend for MockBackend {
@@ -20,6 +21,10 @@ unsafe impl RenderBackend for MockBackend {
 
     fn capabilities(&self) -> RenderCapabilities {
         RenderCapabilities::default()
+    }
+
+    fn services(&mut self) -> &mut dyn RenderServicePort {
+        &mut self.services
     }
 
     fn create_surface(
@@ -43,7 +48,7 @@ unsafe impl RenderBackend for MockBackend {
         _surface: &mut Self::Surface,
         frame: RenderFrame<'_>,
     ) -> Result<Self::PreparedFrame, Self::Error> {
-        if self.render_failure.is_some() {
+        if self.render_failure.get().is_some() {
             return Err("render failed");
         }
         Ok(frame.frame_id())
@@ -60,7 +65,9 @@ unsafe impl RenderBackend for MockBackend {
     fn discard(&mut self, _prepared: Self::PreparedFrame) {}
 
     fn classify_error(&self, _error: &Self::Error) -> BackendFailure {
-        self.render_failure.unwrap_or(BackendFailure::Transient)
+        self.render_failure
+            .get()
+            .unwrap_or(BackendFailure::Transient)
     }
 
     fn begin_release(&mut self, _surface: &mut Self::Surface) -> Result<(), Self::Error> {
@@ -87,7 +94,8 @@ fn stale_frame_and_release_coordinates_fail_closed() {
     let lease = owner.lease().expect("lease");
     let mut coordinator = RenderCoordinator::new(MockBackend {
         release_polls: 1,
-        render_failure: None,
+        render_failure: Rc::new(Cell::new(None)),
+        services: fret_render::NullRenderServices,
     });
     owner
         .with_target_thread(|token| coordinator.bind(&token, lease))
@@ -179,7 +187,8 @@ fn already_bound_rejection_returns_the_unaccepted_lease() {
     let first_lease = first.lease().expect("first lease");
     let mut coordinator = RenderCoordinator::new(MockBackend {
         release_polls: 0,
-        render_failure: None,
+        render_failure: Rc::new(Cell::new(None)),
+        services: fret_render::NullRenderServices,
     });
     first
         .with_target_thread(|token| coordinator.bind(&token, first_lease))
@@ -213,9 +222,11 @@ fn surface_loss_requires_release_and_a_fresh_target_generation() {
     );
     let lease = owner.lease().expect("lease");
     let first = lease.coordinates();
+    let render_failure = Rc::new(Cell::new(Some(BackendFailure::RebindRequired)));
     let mut coordinator = RenderCoordinator::new(MockBackend {
         release_polls: 0,
-        render_failure: Some(BackendFailure::RebindRequired),
+        render_failure: Rc::clone(&render_failure),
+        services: fret_render::NullRenderServices,
     });
     owner
         .with_target_thread(|token| coordinator.bind(&token, lease))
@@ -237,7 +248,7 @@ fn surface_loss_requires_release_and_a_fresh_target_generation() {
             error: "render failed",
         })
     ));
-    coordinator.backend_mut().render_failure = None;
+    render_failure.set(None);
     assert!(matches!(
         coordinator.render(frame),
         Err(fret_render::RenderError::RebindRequired)
@@ -277,7 +288,8 @@ fn release_timeout_quarantines_without_dropping_target() {
     let lease = owner.lease().expect("lease");
     let mut coordinator = RenderCoordinator::new(MockBackend {
         release_polls: 10,
-        render_failure: None,
+        render_failure: Rc::new(Cell::new(None)),
+        services: fret_render::NullRenderServices,
     });
     owner
         .with_target_thread(|token| coordinator.bind(&token, lease))
@@ -312,7 +324,8 @@ fn release_start_rejection_returns_the_exact_ticket_to_the_bound_coordinator() {
     let lease = owner.lease().expect("lease");
     let mut bound = RenderCoordinator::new(MockBackend {
         release_polls: 0,
-        render_failure: None,
+        render_failure: Rc::new(Cell::new(None)),
+        services: fret_render::NullRenderServices,
     });
     owner
         .with_target_thread(|token| bound.bind(&token, lease))
@@ -321,7 +334,8 @@ fn release_start_rejection_returns_the_exact_ticket_to_the_bound_coordinator() {
 
     let mut foreign = RenderCoordinator::new(MockBackend {
         release_polls: 0,
-        render_failure: None,
+        render_failure: Rc::new(Cell::new(None)),
+        services: fret_render::NullRenderServices,
     });
     let ticket = owner
         .begin_release(

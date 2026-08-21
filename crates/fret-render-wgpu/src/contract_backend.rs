@@ -2,9 +2,11 @@
 
 use fret_render::{
     BackendFailure, BorrowedSurfaceTarget, RenderBackend, RenderCapabilities, RenderFrame,
-    RenderFrameSource, SurfaceMetrics, SurfaceMetricsUpdate, SurfaceTargetError,
+    RenderFrameSource, SurfaceCoordinates, SurfaceMetrics, SurfaceMetricsUpdate,
+    SurfaceTargetError,
 };
 use raw_window_handle::{HandleError, HasDisplayHandle, HasWindowHandle};
+use std::collections::HashMap;
 use std::task::Poll;
 
 use crate::renderer::{
@@ -26,14 +28,38 @@ pub enum WgpuBackendError {
 
 /// Wgpu implementation of [`fret_render::RenderBackend`].
 pub struct WgpuBackend {
-    context: WgpuContext,
-    renderer: crate::Renderer,
+    pub(crate) context: WgpuContext,
+    pub(crate) renderer: crate::Renderer,
+    pub(crate) images: HashMap<fret_core::ImageId, crate::contract_services::ManagedImage>,
+    pub(crate) prebound_surface: Option<wgpu::Surface<'static>>,
+    pub(crate) prebound_coordinates: Option<SurfaceCoordinates>,
 }
 
 impl WgpuBackend {
     pub fn from_context(context: WgpuContext) -> Self {
         let renderer = crate::Renderer::new(&context.adapter, &context.device);
-        Self { context, renderer }
+        Self {
+            context,
+            renderer,
+            images: HashMap::new(),
+            prebound_surface: None,
+            prebound_coordinates: None,
+        }
+    }
+
+    pub(crate) fn from_context_with_surface(
+        context: WgpuContext,
+        surface: wgpu::Surface<'static>,
+        coordinates: SurfaceCoordinates,
+    ) -> Self {
+        let renderer = crate::Renderer::new(&context.adapter, &context.device);
+        Self {
+            context,
+            renderer,
+            images: HashMap::new(),
+            prebound_surface: Some(surface),
+            prebound_coordinates: Some(coordinates),
+        }
     }
 
     pub fn context(&self) -> &WgpuContext {
@@ -100,33 +126,50 @@ unsafe impl RenderBackend for WgpuBackend {
         }
     }
 
+    fn services(&mut self) -> &mut dyn fret_render::RenderServicePort {
+        self
+    }
+
     fn create_surface(
         &mut self,
         target: &BorrowedSurfaceTarget<'_>,
         metrics: SurfaceMetrics,
     ) -> Result<Self::Surface, Self::Error> {
-        let window_handle = target
-            .window_handle()
-            .map_err(target_handle_error)
-            .map_err(WgpuBackendError::Target)?
-            .as_raw();
-        let display_handle = match target.display_handle() {
-            Ok(handle) => Some(handle.as_raw()),
-            Err(HandleError::NotSupported) => None,
-            Err(error) => return Err(WgpuBackendError::Target(target_handle_error(error))),
-        };
-        // SAFETY: the SurfaceTargetLease retains the host target for the entire lifetime of the
-        // returned WgpuSurface.  The only raw-handle borrow is made inside the target-thread
-        // callback supplied by fret-render.
-        let surface = unsafe {
-            self.context
-                .instance
-                .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
-                    raw_display_handle: display_handle,
-                    raw_window_handle: window_handle,
-                })
+        if let Some(expected) = self.prebound_coordinates
+            && target.coordinates() != expected
+        {
+            return Err(WgpuBackendError::Target(
+                SurfaceTargetError::CoordinatesMismatch,
+            ));
         }
-        .map_err(|source| WgpuBackendError::Render(RenderError::CreateSurfaceFailed { source }))?;
+        let surface = if let Some(surface) = self.prebound_surface.take() {
+            surface
+        } else {
+            let window_handle = target
+                .window_handle()
+                .map_err(target_handle_error)
+                .map_err(WgpuBackendError::Target)?
+                .as_raw();
+            let display_handle = match target.display_handle() {
+                Ok(handle) => Some(handle.as_raw()),
+                Err(HandleError::NotSupported) => None,
+                Err(error) => return Err(WgpuBackendError::Target(target_handle_error(error))),
+            };
+            // SAFETY: the SurfaceTargetLease retains the host target for the entire lifetime of the
+            // returned WgpuSurface.  The only raw-handle borrow is made inside the target-thread
+            // callback supplied by fret-render.
+            unsafe {
+                self.context
+                    .instance
+                    .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
+                        raw_display_handle: display_handle,
+                        raw_window_handle: window_handle,
+                    })
+            }
+            .map_err(|source| {
+                WgpuBackendError::Render(RenderError::CreateSurfaceFailed { source })
+            })?
+        };
         let (width, height) = metrics.physical_size();
         let state = SurfaceState::new(
             &self.context.adapter,

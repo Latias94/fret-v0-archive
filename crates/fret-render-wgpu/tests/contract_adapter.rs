@@ -1,4 +1,4 @@
-use fret_render::{RenderBackend, RenderCoordinator, RenderFrame};
+use fret_render::{RenderBackend, RenderBackendBootstrap, RenderCoordinator, RenderFrame};
 
 struct MockHost<B: RenderBackend> {
     driver: RenderCoordinator<B>,
@@ -23,6 +23,13 @@ fn wgpu_backend_implements_the_backend_neutral_contract() {
     assert_backend::<fret_render_wgpu::WgpuBackend>();
     let _ = std::mem::size_of::<fret_render_wgpu::WgpuPreparedFrame>();
     let _ = std::mem::size_of::<fret_render_wgpu::WgpuSurface>();
+}
+
+#[test]
+fn wgpu_bootstrap_implements_the_lease_dominated_contract() {
+    fn assert_bootstrap<T: RenderBackendBootstrap>() {}
+
+    assert_bootstrap::<fret_render_wgpu::WgpuBackendBootstrap>();
 }
 
 #[test]

@@ -1,5 +1,7 @@
 use thiserror::Error;
 
+use fret_render::SurfaceTargetError;
+
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum SurfaceAcquireError {
     #[error("wgpu surface acquire timed out")]
@@ -56,6 +58,12 @@ pub enum RenderError {
         #[source]
         source: wgpu::CreateSurfaceError,
     },
+
+    #[error("surface target rejected during backend bootstrap: {0}")]
+    SurfaceTarget(#[from] SurfaceTargetError),
+
+    #[error("wgpu bootstrap had no candidate attempt")]
+    WgpuBootstrapInvariant,
 
     #[error("surface reported no supported formats")]
     SurfaceNoFormats,
