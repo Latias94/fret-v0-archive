@@ -59,10 +59,11 @@ The immutable completion mapping is recorded in
 and the supervised process loop remain U13/U19/U11a work.
 
 U12 is complete at the backend-neutral render boundary. `fret-render` owns the portable frame,
-surface-target lease, presentation ticket, target-generation, metrics-revision, and release-ack
-contracts; `fret-render-wgpu` implements them without host imports. Exact release rejection,
-stale-coordinate failure, timeout quarantine, target-thread raw-handle access, wasm compilation,
-and zero-direct-`fret-render-core` consumer gates are recorded in
+surface-target lease, presentation ticket, target-generation, metrics-revision, release-ack,
+resource/service-port, and lease-dominated asynchronous bootstrap contracts;
+`fret-render-wgpu` implements them without host imports. Surface-compatible adapter selection,
+exact release rejection, stale-coordinate failure, timeout quarantine, target-thread raw-handle
+access, wasm compilation, and zero-direct-`fret-render-core` consumer gates are recorded in
 `U12_COMPLETION_AUDIT_2026-08-21.md`. The full workspace nextest remains blocked by one
 independently reproducible, untouched `fret-chart` slider test; the U12 package/conformance gates
 are green. U13 is next for the real native host and first-frame acknowledgement.

@@ -5,15 +5,18 @@ Status: Complete
 Authoritative unit:
 `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md` (`U12`)
 
-Implementation baseline: `f69a140b72`
+Implementation baseline: `eb194767c4`
 
 ## Decision
 
 U12 is complete for the backend-neutral render boundary. `fret-render` is now the owning
 contract crate for frame consumption, surface-target leases, presentation tickets, renderer
-capabilities, and release acknowledgement. `fret-render-wgpu` implements that contract without
-making hosts name wgpu or winit types. The old `fret-render-core` remains isolated as planned and
-is not deleted until U23.
+capabilities, resource/service ports, asynchronous backend bootstrap, and release acknowledgement.
+`fret-render-wgpu` implements that contract without making hosts name wgpu or winit types. Its
+surface-compatible bootstrap creates the candidate surface under the target-thread callback,
+retains the exact lease while adapter/device selection awaits, and transfers the selected surface
+into the bound backend. The old `fret-render-core` remains isolated as planned and is not deleted
+until U23.
 
 The completion boundary is intentionally narrower than U13, U18, and U19. This unit proves the
 portable target/presentation protocol and a concrete adapter; it does not claim a native event
@@ -23,24 +26,25 @@ loop, a browser Canvas journey, first-frame delivery, or render-class FlatCompat
 
 | Scenario | Current implementation and proof | Result |
 | --- | --- | --- |
-| 1. Backend-neutral contract and alternate renderer | `fret-render` owns `RenderFrame`, `SurfaceTargetOwner`/`SurfaceTargetLease`, `PresentationTicket`, capability/error types, and release dispositions. The mock contract tests consume the complete API without wgpu or platform dependencies. | Complete |
+| 1. Backend-neutral contract and alternate renderer | `fret-render` owns `RenderFrame`, `SurfaceTargetOwner`/`SurfaceTargetLease`, `PresentationTicket`, capability/error types, release dispositions, `RenderServicePort` (UI/effects/images/fonts), and the lease-dominated `RenderBackendBootstrap` protocol. The mock contract tests consume the complete API without wgpu or platform dependencies, including pending bootstrap custody. | Complete |
 | 2. Host-facing target/presentation boundary | Raw window-handle access is callback-scoped behind a non-`Send`/`Sync` target-thread token. Target, target-generation, binding-generation, and metrics-revision coordinates are checked independently; stale or mismatched operations fail closed. | Complete |
-| 3. Concrete wgpu adapter without host coupling | `fret-render-wgpu` implements the unsafe `RenderBackend` contract and consumes the neutral frame/target APIs. The adapter tests select `WgpuBackend` through a generic host-shaped composition without importing winit or web host policy. | Complete |
+| 3. Concrete wgpu adapter without host coupling | `fret-render-wgpu` implements the unsafe `RenderBackend` contract and `WgpuBackendBootstrap`. Adapter selection uses `compatible_surface: Some(&surface)` while the target lease is retained; the resulting surface is consumed by `WgpuBackend` on bind. Adapter tests select the backend through a generic host-shaped composition without importing winit or web host policy. | Complete |
 | 4. Release acknowledgement and lifetime custody | A bound target cannot be recreated or dropped before an exact release acknowledgement. Preflight rejection returns the original move-only ticket; timeout/backend panic quarantines the binding and requests the declared recovery action; acknowledgement carries exact coordinates and disposition. | Complete |
-| 5. Dependency/topology boundary | Workspace manifests and topology ledgers move concrete consumers to `fret-render-wgpu`. The render-contract workspace gate rejects direct `fret-render-core` consumers; `cargo tree -i fret-render-core --workspace --depth 1` reports only `fret-render` as the isolated consumer. | Complete |
+| 5. Dependency/topology boundary | Workspace manifests and topology ledgers move concrete consumers to `fret-render-wgpu`. The render-contract workspace gate rejects direct `fret-render-core` consumers; `cargo tree -i fret-render-core --workspace --depth 1` reports no reverse consumer, leaving the old crate isolated until U23. | Complete |
 | 6. Existing renderer/conformance preservation | Existing `fret-render-wgpu` conformance, text, atlas, upload, GPU-resource, and wasm checks remain green after the contract move. | Complete |
 
 ## Observed gates
 
-- `cargo nextest run -j 1 -p fret-render`: 22/22 passed.
+- `cargo nextest run -j 1 -p fret-render`: 24/24 passed.
 - `cargo nextest run -j 1 -p fret-render-wgpu`: 368/368 passed.
+- Combined package run: 392/392 passed.
 - `cargo check -j 1 -p fret-render -p fret-render-wgpu`: passed.
 - `cargo check -j 1 --workspace`: passed.
 - `cargo check -j 1 -p fret-render --target wasm32-unknown-unknown`: passed.
 - `cargo check -j 1 -p fret-render-wgpu --target wasm32-unknown-unknown`: passed.
 - `cargo clippy -j 1 -p fret-render -p fret-render-wgpu --all-targets -- -D warnings`: passed.
 - `cargo fmt --package fret-render --package fret-render-wgpu -- --check`: passed.
-- `git diff --check`: passed before the implementation commit.
+- `git diff --check`: passed after the implementation commit.
 - `python3 tools/test_vnext_topology_workspace.py`: 12/12 passed.
 - `python3 tools/test_vnext_topology_ledger.py`: 20/20 passed.
 - `python3 tools/check_consumption_profiles.py`: passed.
@@ -66,5 +70,7 @@ failure; U12 package and adapter gates remain green.
   the typed release/recovery dispositions that those hosts consume.
 - U23 owns deletion of the isolated `fret-render-core` crate after all reverse dependencies reach
   zero.
+- The backend bootstrap intentionally stops at a ready, bound renderer. U13/U19 still own host
+  scheduling, first-frame delivery, resize/event-loop integration, and native/browser journeys.
 - The existing raw owner-crate `ExtensionTransaction` misuse panics and the broader public facade
   ergonomics remain separate U15a/U15b work; they are not hidden by this renderer boundary.
