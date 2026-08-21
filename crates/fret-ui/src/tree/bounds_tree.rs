@@ -4,8 +4,14 @@ use std::cmp::Ordering;
 
 const MAX_CHILDREN: usize = 12;
 
+#[cfg(not(target_arch = "wasm32"))]
 fn hit_test_bounds_tree_disabled() -> bool {
     crate::runtime_config::ui_runtime_config().hit_test_bounds_tree_disabled
+}
+
+#[cfg(target_arch = "wasm32")]
+const fn hit_test_bounds_tree_disabled() -> bool {
+    false
 }
 
 fn hit_test_bounds_tree_min_records() -> usize {

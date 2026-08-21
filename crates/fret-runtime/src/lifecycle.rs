@@ -9,8 +9,8 @@ use std::ops::{Deref, DerefMut};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 use std::task::Poll;
-use std::time::Instant;
 
+use fret_core::time::Instant;
 use fret_core::{AppWindowId, Event};
 use slotmap::Key;
 
@@ -36,8 +36,17 @@ use crate::extension::{
     UninstallOutcome as ExtensionControllerUninstallOutcome,
 };
 use crate::owner::{OwnerError, OwnerId};
+use crate::recovery::{
+    LiveCodeSafePoint, RecoveryActivityKind, RecoveryCheckpoint, RecoveryCheckpointStatus,
+    RecoveryExtensionOperationKind, RecoveryMode, RecoveryOutcome, RecoveryPhase, RecoveryPoll,
+    RecoveryRequestSnapshot, RecoveryRuntimeBlocker, RecoverySafePointBlocker,
+    RecoverySafePointPoll, RecoverySessionId, RecoveryShutdownDisposition, RecoveryShutdownReport,
+    RecoveryTarget, RecoveryTargetTeardownPhase, RecoveryTeardownFailure,
+    RecoveryWindowTeardownPhase,
+};
 use crate::resource::{
-    Resource, ResourceError, ResourceId, ResourceSlot, ScopeError, ScopeId, ScopeKey,
+    Resource, ResourceError, ResourceId, ResourceSlot, ResourceSnapshot, ScopeError, ScopeId,
+    ScopeKey,
 };
 use crate::restart::{RuntimeEntryError, RuntimeRestartReason, UiWindowExecutionPhase};
 #[cfg(test)]
@@ -2607,12 +2616,33 @@ pub struct ApplicationLifecycleFinalExit<P: ApplicationLifecyclePort> {
     next_quarantine: usize,
     gate_ready: bool,
     first_failure: Option<Rc<LifecycleFinalExitError>>,
+    first_teardown_failure: Option<Rc<LifecycleFinalExitError>>,
     blocked_windows: usize,
     extension_shutdown: FinalExitExtensionShutdown,
     runtime_blocker: Option<Rc<LifecycleFinalExitRuntimeBlocker>>,
     leaked_unknown_targets: usize,
     runtime_needs_repoll: bool,
     terminal: Option<LifecycleFinalExitOutcome>,
+}
+
+/// Result of asking the lifecycle to consume an already-recorded recovery request.
+#[doc(hidden)]
+#[must_use = "continue using the lifecycle or poll the recovery coordinator"]
+pub enum LifecycleRecoveryBegin<P: ApplicationLifecyclePort> {
+    Continue(Box<ApplicationLifecycle<P>>),
+    Coordinating(Box<ApplicationRecovery<P>>),
+}
+
+/// Runtime-owned request -> safe-point -> checkpoint -> final-exit coordinator.
+#[doc(hidden)]
+#[must_use = "recovery must be polled to a host handoff or retained boundary"]
+pub struct ApplicationRecovery<P: ApplicationLifecyclePort> {
+    lifecycle: Option<ApplicationLifecycle<P>>,
+    final_exit: Option<ApplicationLifecycleFinalExit<P>>,
+    request: RecoveryRequestSnapshot,
+    safe_point: Option<LiveCodeSafePoint>,
+    checkpoint: Option<RecoveryCheckpoint>,
+    terminal: Option<RecoveryOutcome>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -3280,6 +3310,56 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             .map_err(|failure| failure.into_parts().1)
     }
 
+    /// Record one code-free recovery request without transferring Window/UI authority to the
+    /// host. Repeated calls return the first session and preserve its reason, target, and mode.
+    #[doc(hidden)]
+    pub fn request_recovery(
+        &mut self,
+        mode: RecoveryMode,
+        target: RecoveryTarget,
+        reason: RuntimeRestartReason,
+    ) -> RecoverySessionId {
+        self.app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .request_recovery(mode, target, reason)
+    }
+
+    /// Stage one already-encoded, code-free Resource snapshot for the next recovery checkpoint.
+    /// Once a recovery request exists, the exact snapshot is returned and the checkpoint is
+    /// immutable.
+    #[doc(hidden)]
+    pub fn stage_recovery_resource_snapshot(
+        &mut self,
+        snapshot: ResourceSnapshot,
+    ) -> Result<(), Box<ResourceSnapshot>> {
+        self.app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .stage_recovery_resource_snapshot(snapshot)
+    }
+
+    /// Consume a pending runtime recovery request, or return the still-running lifecycle.
+    #[doc(hidden)]
+    pub fn begin_recovery(self, mode: RecoveryMode) -> LifecycleRecoveryBegin<P> {
+        let request = self
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .ensure_recovery_request(mode, RecoveryTarget::Runtime);
+        match request {
+            None => LifecycleRecoveryBegin::Continue(Box::new(self)),
+            Some(request) => LifecycleRecoveryBegin::Coordinating(Box::new(ApplicationRecovery {
+                lifecycle: Some(self),
+                final_exit: None,
+                request,
+                safe_point: None,
+                checkpoint: None,
+                terminal: None,
+            })),
+        }
+    }
+
     /// Permanently enter the explicit, non-relaunching final-exit state.
     pub fn begin_final_exit(self) -> ApplicationLifecycleFinalExit<P> {
         let mut window_order: Vec<_> = self.windows.values().map(|window| window.id).collect();
@@ -3311,6 +3391,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             next_quarantine: 0,
             gate_ready: false,
             first_failure: None,
+            first_teardown_failure: None,
             blocked_windows: 0,
             extension_shutdown: FinalExitExtensionShutdown::NotStarted,
             runtime_blocker: None,
@@ -7352,6 +7433,20 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
     /// this same batch through a detached placement patch.
     #[doc(hidden)]
     pub fn republish_invalidated_windows(&mut self) -> LifecycleWindowFrameOutcome {
+        let _recovery_activity = match self
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .begin_recovery_activity(RecoveryActivityKind::Render)
+        {
+            Ok(activity) => activity,
+            Err(_) => {
+                return LifecycleWindowFrameOutcome::RecoveryRequired {
+                    window: None,
+                    published: 0,
+                };
+            }
+        };
         if self
             .app
             .as_ref()
@@ -7725,6 +7820,15 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
         id: LifecycleWindowId,
         event: &Event,
     ) -> LifecycleWindowEventOutcome {
+        let _recovery_activity = match self
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .begin_recovery_activity(RecoveryActivityKind::Dispatch)
+        {
+            Ok(activity) => activity,
+            Err(_) => return LifecycleWindowEventOutcome::RecoveryRequired,
+        };
         if self
             .app
             .as_ref()
@@ -7815,7 +7919,437 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
     }
 }
 
+impl<P: ApplicationLifecyclePort> ApplicationRecovery<P> {
+    /// Advance recovery through the exact live-code safe point, code-free checkpoint capture, and
+    /// the lifecycle's existing final-exit state machine.
+    #[doc(hidden)]
+    pub fn poll(&mut self) -> RecoveryPoll {
+        if let Some(outcome) = &self.terminal {
+            return RecoveryPoll::Outcome(Box::new(outcome.clone()));
+        }
+
+        if self.final_exit.is_none() {
+            if self.safe_point.is_none() && self.checkpoint.is_none() {
+                let safe_point = self
+                    .lifecycle
+                    .as_ref()
+                    .expect("pre-exit recovery retains its lifecycle")
+                    .app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .poll_recovery_safe_point();
+                match safe_point {
+                    RecoverySafePointPoll::NotRequested => {
+                        let failure = crate::recovery::RecoveryCheckpointFailure::SessionMismatch;
+                        let blockers = vec![RecoverySafePointBlocker::OrdinaryAdmissionOpen];
+                        self.checkpoint = Some(RecoveryCheckpoint::unavailable(
+                            self.request.session(),
+                            failure,
+                        ));
+                        return self.finish(RecoveryShutdownReport::retained_before_safe_point(
+                            failure, blockers,
+                        ));
+                    }
+                    RecoverySafePointPoll::Pending { session, blockers } => {
+                        return RecoveryPoll::Pending {
+                            session,
+                            phase: RecoveryPhase::SafePoint,
+                            blockers,
+                            shutdown_window: None,
+                            next_deadline: Some(self.request.safe_point_deadline()),
+                            needs_repoll: true,
+                        };
+                    }
+                    RecoverySafePointPoll::Ready(safe_point) => {
+                        if safe_point.session() != self.request.session() {
+                            let failure =
+                                crate::recovery::RecoveryCheckpointFailure::SessionMismatch;
+                            let blockers = vec![RecoverySafePointBlocker::RuntimeStateContended];
+                            self.checkpoint = Some(RecoveryCheckpoint::unavailable(
+                                self.request.session(),
+                                failure,
+                            ));
+                            return self.finish(
+                                RecoveryShutdownReport::retained_before_safe_point(
+                                    failure, blockers,
+                                ),
+                            );
+                        }
+                        self.safe_point = Some(safe_point);
+                        return RecoveryPoll::Pending {
+                            session: self.request.session(),
+                            phase: RecoveryPhase::Checkpoint,
+                            blockers: Vec::new(),
+                            shutdown_window: None,
+                            next_deadline: None,
+                            needs_repoll: true,
+                        };
+                    }
+                    RecoverySafePointPoll::TimedOut { session, blockers } => {
+                        let failure = if session == self.request.session() {
+                            crate::recovery::RecoveryCheckpointFailure::SafePointTimedOut
+                        } else {
+                            crate::recovery::RecoveryCheckpointFailure::SessionMismatch
+                        };
+                        self.checkpoint = Some(RecoveryCheckpoint::unavailable(
+                            self.request.session(),
+                            failure,
+                        ));
+                        return self.finish(RecoveryShutdownReport::retained_before_safe_point(
+                            failure, blockers,
+                        ));
+                    }
+                    RecoverySafePointPoll::AlreadyClaimed { session } => {
+                        let failure = if session == self.request.session() {
+                            crate::recovery::RecoveryCheckpointFailure::SafePointAlreadyClaimed
+                        } else {
+                            crate::recovery::RecoveryCheckpointFailure::SessionMismatch
+                        };
+                        self.checkpoint = Some(RecoveryCheckpoint::unavailable(
+                            self.request.session(),
+                            failure,
+                        ));
+                        return self.finish(RecoveryShutdownReport::retained_before_safe_point(
+                            failure,
+                            vec![RecoverySafePointBlocker::RuntimeStateContended],
+                        ));
+                    }
+                }
+            }
+
+            if self.checkpoint.is_none() {
+                let session = self.request.session();
+                let safe_point = self
+                    .safe_point
+                    .take()
+                    .expect("checkpoint capture consumes one exact live-code safe point");
+                let safe_point_ordinal = safe_point.ordinal();
+                let lifecycle = self
+                    .lifecycle
+                    .as_ref()
+                    .expect("pre-exit recovery retains its lifecycle");
+                let app = lifecycle
+                    .app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application");
+                let mut checkpoint =
+                    app.capture_recovery_checkpoint(safe_point)
+                        .unwrap_or_else(|failure| {
+                            RecoveryCheckpoint::unavailable_at_safe_point(
+                                session,
+                                safe_point_ordinal,
+                                failure,
+                            )
+                        });
+                if checkpoint.status() == RecoveryCheckpointStatus::Captured {
+                    let window_scopes: Vec<_> = lifecycle
+                        .windows
+                        .values()
+                        .map(|window| window.id.scope())
+                        .collect();
+                    match app.capture_recovery_window_attachments(&window_scopes) {
+                        Ok(attachments) => {
+                            if let Err(failure) = checkpoint.set_window_attachments(attachments) {
+                                checkpoint.mark_unavailable(failure);
+                            }
+                        }
+                        Err(failure) => checkpoint.mark_unavailable(failure),
+                    }
+                }
+                self.checkpoint = Some(checkpoint);
+                return RecoveryPoll::Pending {
+                    session: self.request.session(),
+                    phase: RecoveryPhase::Checkpoint,
+                    blockers: Vec::new(),
+                    shutdown_window: None,
+                    next_deadline: None,
+                    needs_repoll: true,
+                };
+            }
+
+            let lifecycle = self
+                .lifecycle
+                .take()
+                .expect("recovery starts final exit only once");
+            self.final_exit = Some(lifecycle.begin_final_exit());
+        }
+
+        let final_exit = self
+            .final_exit
+            .as_mut()
+            .expect("post-safe-point recovery retains final-exit authority");
+        let outcome = final_exit.poll();
+        let first_teardown_failure = final_exit
+            .first_teardown_failure
+            .as_deref()
+            .map(Self::map_final_exit_failure);
+        match outcome {
+            LifecycleFinalExitOutcome::Pending {
+                window,
+                next_deadline,
+                needs_repoll,
+                ..
+            } => RecoveryPoll::Pending {
+                session: self.request.session(),
+                phase: RecoveryPhase::FinalExit,
+                blockers: Vec::new(),
+                shutdown_window: window.map(LifecycleWindowId::scope),
+                next_deadline,
+                needs_repoll,
+            },
+            LifecycleFinalExitOutcome::Exited => self.finish(RecoveryShutdownReport::new(
+                RecoveryShutdownDisposition::Clean,
+                0,
+                0,
+                None,
+            )),
+            LifecycleFinalExitOutcome::ExitedWithFailure {
+                leaked_unknown_targets,
+                ..
+            } => self.finish(
+                RecoveryShutdownReport::new(
+                    RecoveryShutdownDisposition::CompletedWithFailure,
+                    0,
+                    leaked_unknown_targets,
+                    None,
+                )
+                .with_first_teardown_failure(first_teardown_failure),
+            ),
+            LifecycleFinalExitOutcome::RetainedAtProcessBoundary {
+                blocked_windows,
+                runtime_blocker,
+                leaked_unknown_targets,
+                ..
+            } => {
+                let blocked_window_scopes = final_exit.retained_window_scopes();
+                self.finish(
+                    RecoveryShutdownReport::new(
+                        RecoveryShutdownDisposition::RetainedAtProcessBoundary,
+                        blocked_windows,
+                        leaked_unknown_targets,
+                        runtime_blocker
+                            .as_deref()
+                            .map(Self::map_final_exit_runtime_blocker),
+                    )
+                    .with_first_teardown_failure(first_teardown_failure)
+                    .with_blocked_window_scopes(blocked_window_scopes),
+                )
+            }
+        }
+    }
+
+    fn map_final_exit_failure(failure: &LifecycleFinalExitError) -> RecoveryTeardownFailure {
+        match failure {
+            LifecycleFinalExitError::RuntimeRecovery(reason) => {
+                RecoveryTeardownFailure::RuntimeRecovery {
+                    reason: reason.clone(),
+                }
+            }
+            LifecycleFinalExitError::RuntimeGatePanicked => {
+                RecoveryTeardownFailure::RuntimeGatePanicked
+            }
+            LifecycleFinalExitError::RuntimeDrivePanicked => {
+                RecoveryTeardownFailure::RuntimeDrivePanicked
+            }
+            LifecycleFinalExitError::FutureScopeOpenRecovery { scope } => {
+                RecoveryTeardownFailure::FutureScopeOpenRecovery { scope: *scope }
+            }
+            LifecycleFinalExitError::ExtensionScopeCloseRecovery { scope } => {
+                RecoveryTeardownFailure::ExtensionScopeCloseRecovery { scope: *scope }
+            }
+            LifecycleFinalExitError::ExtensionShutdown(_) => {
+                RecoveryTeardownFailure::ExtensionShutdown
+            }
+            LifecycleFinalExitError::ExtensionShutdownPanicked => {
+                RecoveryTeardownFailure::ExtensionShutdownPanicked
+            }
+            LifecycleFinalExitError::ExtensionShutdownInvariant => {
+                RecoveryTeardownFailure::ExtensionShutdownInvariant
+            }
+            LifecycleFinalExitError::ExtensionOperation {
+                kind, extension, ..
+            } => RecoveryTeardownFailure::ExtensionOperation {
+                kind: match kind {
+                    LifecycleExtensionOperationKind::Install => {
+                        RecoveryExtensionOperationKind::Install
+                    }
+                    LifecycleExtensionOperationKind::Replace => {
+                        RecoveryExtensionOperationKind::Replace
+                    }
+                    LifecycleExtensionOperationKind::Uninstall => {
+                        RecoveryExtensionOperationKind::Uninstall
+                    }
+                },
+                extension: *extension,
+            },
+            LifecycleFinalExitError::WindowUiShutdownInvariant(_) => {
+                RecoveryTeardownFailure::WindowUiShutdownInvariant
+            }
+            LifecycleFinalExitError::WindowDrivePanicked { window } => {
+                RecoveryTeardownFailure::WindowDrivePanicked {
+                    scope: window.scope(),
+                }
+            }
+            LifecycleFinalExitError::Window { window, error } => RecoveryTeardownFailure::Window {
+                scope: window.scope(),
+                phase: Self::map_window_teardown_phase(error),
+            },
+            LifecycleFinalExitError::QuarantinedTarget {
+                platform_window,
+                error,
+            } => RecoveryTeardownFailure::QuarantinedTarget {
+                platform_window: *platform_window,
+                phase: match error.as_ref() {
+                    LifecycleTargetReleaseError::PreparationPanicked { .. } => {
+                        RecoveryTargetTeardownPhase::Preparation
+                    }
+                    LifecycleTargetReleaseError::OpeningPanicked { .. } => {
+                        RecoveryTargetTeardownPhase::Opening
+                    }
+                    LifecycleTargetReleaseError::Release(_)
+                    | LifecycleTargetReleaseError::ReleasePanicked { .. } => {
+                        RecoveryTargetTeardownPhase::Release
+                    }
+                },
+            },
+            LifecycleFinalExitError::QuarantinedTargetReleasedWithRecovery { platform_window } => {
+                RecoveryTeardownFailure::QuarantinedTarget {
+                    platform_window: *platform_window,
+                    phase: RecoveryTargetTeardownPhase::ReleasedValueDrop,
+                }
+            }
+            LifecycleFinalExitError::PortDropPanicked => RecoveryTeardownFailure::PortDropPanicked,
+            LifecycleFinalExitError::AuthorityDropPanicked => {
+                RecoveryTeardownFailure::AuthorityDropPanicked
+            }
+            LifecycleFinalExitError::ApplicationDropPanicked => {
+                RecoveryTeardownFailure::ApplicationDropPanicked
+            }
+            LifecycleFinalExitError::Protocol(_) => RecoveryTeardownFailure::Protocol,
+        }
+    }
+
+    fn map_window_teardown_phase(
+        error: &LifecycleWindowCloseError<LifecyclePortError>,
+    ) -> RecoveryWindowTeardownPhase {
+        match error {
+            LifecycleWindowCloseError::Window(_) => RecoveryWindowTeardownPhase::Publication,
+            LifecycleWindowCloseError::Retirement(_)
+            | LifecycleWindowCloseError::RetirementPanicked { .. } => {
+                RecoveryWindowTeardownPhase::Retirement
+            }
+            LifecycleWindowCloseError::RootRetirement(_) => {
+                RecoveryWindowTeardownPhase::RootRetirement
+            }
+            LifecycleWindowCloseError::RootReleasePanicked { .. } => {
+                RecoveryWindowTeardownPhase::RootRelease
+            }
+            LifecycleWindowCloseError::TargetRelease(_)
+            | LifecycleWindowCloseError::TargetReleasePanicked { .. } => {
+                RecoveryWindowTeardownPhase::TargetRelease
+            }
+            LifecycleWindowCloseError::Protocol(_) => RecoveryWindowTeardownPhase::Protocol,
+            LifecycleWindowCloseError::RuntimeRecovery(_) => {
+                RecoveryWindowTeardownPhase::RuntimeRecovery
+            }
+        }
+    }
+
+    fn map_final_exit_runtime_blocker(
+        blocker: &LifecycleFinalExitRuntimeBlocker,
+    ) -> RecoveryRuntimeBlocker {
+        match blocker {
+            LifecycleFinalExitRuntimeBlocker::WindowUiProductsLive(_) => {
+                RecoveryRuntimeBlocker::WindowUiProductsLive
+            }
+            LifecycleFinalExitRuntimeBlocker::AuthorityDropPanicked => {
+                RecoveryRuntimeBlocker::AuthorityDropPanicked
+            }
+            LifecycleFinalExitRuntimeBlocker::FutureScopeOpenRecovery { scope } => {
+                RecoveryRuntimeBlocker::FutureScopeOpenRecovery { scope: *scope }
+            }
+            LifecycleFinalExitRuntimeBlocker::ExtensionScopeCloseRecovery { scope } => {
+                RecoveryRuntimeBlocker::ExtensionScopeCloseRecovery { scope: *scope }
+            }
+            LifecycleFinalExitRuntimeBlocker::ExtensionShutdown(_) => {
+                RecoveryRuntimeBlocker::ExtensionShutdown
+            }
+            LifecycleFinalExitRuntimeBlocker::ExtensionShutdownPanicked => {
+                RecoveryRuntimeBlocker::ExtensionShutdownPanicked
+            }
+            LifecycleFinalExitRuntimeBlocker::ExtensionShutdownInvariant(_) => {
+                RecoveryRuntimeBlocker::ExtensionShutdownInvariant
+            }
+        }
+    }
+
+    fn finish(&mut self, mut shutdown: RecoveryShutdownReport) -> RecoveryPoll {
+        let checkpoint = self
+            .checkpoint
+            .as_ref()
+            .expect("final exit starts after checkpoint capture")
+            .clone();
+        if matches!(
+            checkpoint.status(),
+            RecoveryCheckpointStatus::Unavailable(_)
+        ) && shutdown.disposition() == RecoveryShutdownDisposition::Clean
+        {
+            shutdown = RecoveryShutdownReport::new(
+                RecoveryShutdownDisposition::CompletedWithFailure,
+                shutdown.blocked_windows(),
+                shutdown.leaked_unknown_targets(),
+                shutdown.runtime_blocker(),
+            );
+        }
+        let session = self.request.session();
+        let first_failure = self.request.reason().clone();
+        let outcome = match shutdown.disposition() {
+            RecoveryShutdownDisposition::RetainedAtProcessBoundary => {
+                RecoveryOutcome::RetainedAtProcessBoundary {
+                    session,
+                    mode: self.request.mode(),
+                    target: self.request.target(),
+                    checkpoint,
+                    shutdown,
+                    first_failure,
+                }
+            }
+            RecoveryShutdownDisposition::Clean
+            | RecoveryShutdownDisposition::CompletedWithFailure => match self.request.mode() {
+                RecoveryMode::NativeRestart => RecoveryOutcome::SupervisedRestart {
+                    session,
+                    target: self.request.target(),
+                    checkpoint,
+                    shutdown,
+                    first_failure,
+                },
+                RecoveryMode::WebReload => RecoveryOutcome::FullReload {
+                    session,
+                    target: self.request.target(),
+                    checkpoint,
+                    shutdown,
+                    first_failure,
+                },
+            },
+        };
+        self.terminal = Some(outcome.clone());
+        RecoveryPoll::Outcome(Box::new(outcome))
+    }
+}
+
 impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
+    fn retained_window_scopes(&self) -> Vec<ScopeId> {
+        self.window_order
+            .iter()
+            .filter_map(|window| {
+                self.lifecycle()
+                    .windows
+                    .contains_key(&window.platform_window())
+                    .then_some(window.scope())
+            })
+            .collect()
+    }
+
     /// Advance bounded final-exit work until one exact operation remains pending or teardown ends.
     pub fn poll(&mut self) -> LifecycleFinalExitOutcome {
         if let Some(outcome) = &self.terminal {
@@ -8426,8 +8960,15 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
     }
 
     fn record_failure(&mut self, error: LifecycleFinalExitError) {
+        let is_teardown_failure = !matches!(&error, LifecycleFinalExitError::RuntimeRecovery(_));
         if self.first_failure.is_none() {
-            self.first_failure = Some(Rc::new(error));
+            let error = Rc::new(error);
+            self.first_failure = Some(Rc::clone(&error));
+            if is_teardown_failure && self.first_teardown_failure.is_none() {
+                self.first_teardown_failure = Some(error);
+            }
+        } else if is_teardown_failure && self.first_teardown_failure.is_none() {
+            self.first_teardown_failure = Some(Rc::new(error));
         }
     }
 
@@ -8803,7 +9344,8 @@ mod tests {
     };
     use crate::owner::{OwnerKind, OwnerState};
     use crate::resource::{
-        Resource, ResourceId, ResourceRetention, ResourceSchema, ResourceScopes,
+        Resource, ResourceId, ResourceProviderAuthority, ResourceRetention, ResourceSchema,
+        ResourceSchemaSnapshot, ResourceScopes, ResourceSnapshotScope, ScopeKind,
     };
     use crate::subscription::source::{
         Source, SourceActivation, SourceActivationError, SourceActivationReceipt, SourceCodec,
@@ -9499,11 +10041,17 @@ mod tests {
         lifecycle: &mut ApplicationLifecycle<FakePort>,
         raw: u64,
     ) -> LifecycleWindowId {
-        match lifecycle.open_initial_window(
-            request(raw),
-            raw,
-            |_, app, authority, _, id, entity| commit_initial_root(app, authority, id, entity),
-        ) {
+        open_committed_window_request(lifecycle, request(raw), raw)
+    }
+
+    fn open_committed_window_request(
+        lifecycle: &mut ApplicationLifecycle<FakePort>,
+        request: LifecycleWindowRequest,
+        root: u64,
+    ) -> LifecycleWindowId {
+        match lifecycle.open_initial_window(request, root, |_, app, authority, _, id, entity| {
+            commit_initial_root(app, authority, id, entity)
+        }) {
             LifecycleWindowOpenOutcome::Committed { window } => window,
             _ => panic!("the fake Window must commit"),
         }
@@ -13926,6 +14474,514 @@ mod tests {
         let mut exit = lifecycle.begin_final_exit();
         assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
         assert_eq!(exited_port_drops.get(), 1);
+    }
+
+    fn drive_recovery<P: ApplicationLifecyclePort>(
+        recovery: &mut ApplicationRecovery<P>,
+    ) -> RecoveryOutcome {
+        for _ in 0..16 {
+            if let RecoveryPoll::Outcome(outcome) = recovery.poll() {
+                return *outcome;
+            }
+        }
+        panic!("bounded recovery did not reach a host disposition");
+    }
+
+    #[test]
+    fn lifecycle_recovery_waits_for_live_activity_and_preserves_the_first_request() {
+        let mut lifecycle =
+            ApplicationLifecycle::new(Application::new(), FakePort::default()).unwrap();
+        let dispatch = lifecycle
+            .app()
+            .begin_recovery_activity(RecoveryActivityKind::Dispatch)
+            .unwrap();
+        let first = lifecycle.request_recovery(
+            RecoveryMode::NativeRestart,
+            RecoveryTarget::Runtime,
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        let second = lifecycle.request_recovery(
+            RecoveryMode::WebReload,
+            RecoveryTarget::Runtime,
+            RuntimeRestartReason::UiRuntimeAbandoned,
+        );
+        assert_eq!(first, second);
+
+        let mut recovery = match lifecycle.begin_recovery(RecoveryMode::WebReload) {
+            LifecycleRecoveryBegin::Continue(_) => panic!("a recorded request must coordinate"),
+            LifecycleRecoveryBegin::Coordinating(recovery) => recovery,
+        };
+        match recovery.poll() {
+            RecoveryPoll::Pending {
+                blockers,
+                needs_repoll: true,
+                ..
+            } => assert!(blockers.iter().any(|blocker| matches!(
+                blocker,
+                RecoverySafePointBlocker::Activity {
+                    kind: RecoveryActivityKind::Dispatch,
+                    count: 1
+                }
+            ))),
+            _ => panic!("the active dispatch must block the live-code safe point"),
+        }
+        drop(dispatch);
+
+        match drive_recovery(&mut recovery) {
+            RecoveryOutcome::SupervisedRestart {
+                session,
+                target: RecoveryTarget::Runtime,
+                checkpoint,
+                shutdown,
+                first_failure: RuntimeRestartReason::UiPlacementWorkFailed,
+            } => {
+                assert_eq!(session, first);
+                assert_eq!(checkpoint.session(), first);
+                assert_eq!(checkpoint.safe_point_ordinal(), Some(1));
+                assert_eq!(checkpoint.status(), RecoveryCheckpointStatus::Captured);
+                assert_eq!(
+                    shutdown.disposition(),
+                    RecoveryShutdownDisposition::CompletedWithFailure
+                );
+            }
+            _ => panic!("the first native request must determine the host handoff"),
+        }
+    }
+
+    #[test]
+    fn lifecycle_recovery_waits_for_an_uncommitted_window_publication() {
+        let mut lifecycle =
+            ApplicationLifecycle::new(Application::new(), FakePort::default()).unwrap();
+        let window = open_committed_window(&mut lifecycle, 0x1a35);
+        let draft = {
+            let authority = lifecycle
+                .authority
+                .as_ref()
+                .expect("the active lifecycle retains Window UI authority");
+            lifecycle
+                .app
+                .as_mut()
+                .expect("the active lifecycle retains its Application")
+                .begin_window_publication(authority, window.scope())
+                .unwrap()
+        };
+        lifecycle.request_recovery(
+            RecoveryMode::NativeRestart,
+            RecoveryTarget::Runtime,
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        let mut recovery = match lifecycle.begin_recovery(RecoveryMode::NativeRestart) {
+            LifecycleRecoveryBegin::Continue(_) => panic!("a recorded request must coordinate"),
+            LifecycleRecoveryBegin::Coordinating(recovery) => recovery,
+        };
+
+        match recovery.poll() {
+            RecoveryPoll::Pending {
+                blockers,
+                needs_repoll: true,
+                ..
+            } => assert!(blockers.iter().any(|blocker| matches!(
+                blocker,
+                RecoverySafePointBlocker::WindowPublicationCandidate { count: 1 }
+            ))),
+            _ => panic!("the uncommitted publication must block the live-code safe point"),
+        }
+        drop(draft);
+
+        assert!(matches!(
+            drive_recovery(&mut recovery),
+            RecoveryOutcome::SupervisedRestart { .. }
+        ));
+    }
+
+    #[test]
+    fn lifecycle_recovery_maps_the_same_checkpoint_contract_to_full_reload() {
+        let mut lifecycle =
+            ApplicationLifecycle::new(Application::new(), FakePort::default()).unwrap();
+        let snapshot = ResourceSnapshot::new(
+            ResourceId::from_u128(0x1a40),
+            "recovery-checkpoint",
+            ResourceProviderAuthority::Runtime,
+            ResourceSchemaSnapshot::new("recovery-checkpoint", 1),
+            1,
+            ResourceSnapshotScope::new(ScopeKind::App, ScopeKey::APP, None),
+            vec![1, 2, 3, 4],
+        );
+        lifecycle
+            .stage_recovery_resource_snapshot(snapshot)
+            .unwrap();
+        let session = lifecycle.request_recovery(
+            RecoveryMode::WebReload,
+            RecoveryTarget::Runtime,
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        let rejected = lifecycle
+            .stage_recovery_resource_snapshot(ResourceSnapshot::new(
+                ResourceId::from_u128(0x1a41),
+                "late-recovery-checkpoint",
+                ResourceProviderAuthority::Runtime,
+                ResourceSchemaSnapshot::new("late-recovery-checkpoint", 1),
+                1,
+                ResourceSnapshotScope::new(ScopeKind::App, ScopeKey::APP, None),
+                vec![9],
+            ))
+            .expect_err("a recorded recovery request freezes the checkpoint");
+        assert_eq!(rejected.payload(), &[9]);
+        let mut recovery = match lifecycle.begin_recovery(RecoveryMode::NativeRestart) {
+            LifecycleRecoveryBegin::Continue(_) => panic!("a recorded request must coordinate"),
+            LifecycleRecoveryBegin::Coordinating(recovery) => recovery,
+        };
+
+        match drive_recovery(&mut recovery) {
+            RecoveryOutcome::FullReload {
+                session: actual,
+                checkpoint,
+                first_failure: RuntimeRestartReason::UiPlacementWorkFailed,
+                ..
+            } => {
+                assert_eq!(actual, session);
+                assert_eq!(checkpoint.session(), session);
+                assert_eq!(checkpoint.safe_point_ordinal(), Some(1));
+                assert_eq!(checkpoint.resource_snapshots().len(), 1);
+                assert_eq!(checkpoint.resource_snapshots()[0].payload(), &[1, 2, 3, 4]);
+                assert!(checkpoint.window_attachments().is_empty());
+            }
+            _ => panic!("the web request must produce a full-reload handoff"),
+        }
+    }
+
+    #[test]
+    fn recovery_checkpoint_captures_stable_window_workspace_attachments() {
+        let mut lifecycle =
+            ApplicationLifecycle::new(Application::new(), FakePort::default()).unwrap();
+        let workspace_key = ScopeKey::from_u128(0x1a50);
+        let workspace = lifecycle
+            .app_mut()
+            .create_workspace_scope(workspace_key, "recovery-workspace")
+            .unwrap();
+        let attached_window_key = ScopeKey::from_u128(0x1a52);
+        open_committed_window_request(
+            &mut lifecycle,
+            LifecycleWindowRequest::new(
+                platform_window(0x1a52),
+                attached_window_key,
+                "attached-recovery-window",
+                Some(workspace),
+            ),
+            0x1a52,
+        );
+        let detached_window_key = ScopeKey::from_u128(0x1a51);
+        open_committed_window_request(
+            &mut lifecycle,
+            LifecycleWindowRequest::new(
+                platform_window(0x1a51),
+                detached_window_key,
+                "detached-recovery-window",
+                None,
+            ),
+            0x1a51,
+        );
+        lifecycle.request_recovery(
+            RecoveryMode::NativeRestart,
+            RecoveryTarget::Runtime,
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        let mut recovery = match lifecycle.begin_recovery(RecoveryMode::NativeRestart) {
+            LifecycleRecoveryBegin::Continue(_) => panic!("a recorded request must coordinate"),
+            LifecycleRecoveryBegin::Coordinating(recovery) => recovery,
+        };
+
+        match drive_recovery(&mut recovery) {
+            RecoveryOutcome::SupervisedRestart { checkpoint, .. } => {
+                let attachments = checkpoint.window_attachments();
+                assert_eq!(attachments.len(), 2);
+                assert_eq!(attachments[0].window_key(), detached_window_key);
+                assert_eq!(attachments[0].workspace_key(), None);
+                assert_eq!(attachments[1].window_key(), attached_window_key);
+                assert_eq!(attachments[1].workspace_key(), Some(workspace_key));
+            }
+            _ => panic!("native recovery must carry the stable attachment checkpoint"),
+        }
+    }
+
+    #[test]
+    fn recovery_checkpoint_rejects_a_window_snapshot_without_a_live_attachment() {
+        let mut lifecycle =
+            ApplicationLifecycle::new(Application::new(), FakePort::default()).unwrap();
+        lifecycle
+            .stage_recovery_resource_snapshot(ResourceSnapshot::new(
+                ResourceId::from_u128(0x1a60),
+                "orphan-window-checkpoint",
+                ResourceProviderAuthority::Runtime,
+                ResourceSchemaSnapshot::new("orphan-window-checkpoint", 1),
+                1,
+                ResourceSnapshotScope::new(ScopeKind::Window, ScopeKey::from_u128(0x1a61), None),
+                vec![5, 6],
+            ))
+            .unwrap();
+        lifecycle.request_recovery(
+            RecoveryMode::WebReload,
+            RecoveryTarget::Runtime,
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        let mut recovery = match lifecycle.begin_recovery(RecoveryMode::WebReload) {
+            LifecycleRecoveryBegin::Continue(_) => panic!("a recorded request must coordinate"),
+            LifecycleRecoveryBegin::Coordinating(recovery) => recovery,
+        };
+
+        match drive_recovery(&mut recovery) {
+            RecoveryOutcome::FullReload { checkpoint, .. } => {
+                assert_eq!(
+                    checkpoint.status(),
+                    RecoveryCheckpointStatus::Unavailable(
+                        crate::recovery::RecoveryCheckpointFailure::WindowAttachmentUnavailable
+                    )
+                );
+                assert!(checkpoint.resource_snapshots().is_empty());
+                assert!(checkpoint.window_attachments().is_empty());
+            }
+            _ => panic!("web recovery must retain the unavailable attachment disposition"),
+        }
+    }
+
+    #[test]
+    fn checkpoint_contention_is_visible_but_does_not_block_final_exit() {
+        let mut lifecycle =
+            ApplicationLifecycle::new(Application::new(), FakePort::default()).unwrap();
+        let runtime = Rc::clone(lifecycle.app().runtime());
+        lifecycle.request_recovery(
+            RecoveryMode::NativeRestart,
+            RecoveryTarget::Runtime,
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        let mut recovery = match lifecycle.begin_recovery(RecoveryMode::NativeRestart) {
+            LifecycleRecoveryBegin::Continue(_) => panic!("a recorded request must coordinate"),
+            LifecycleRecoveryBegin::Coordinating(recovery) => recovery,
+        };
+        assert!(matches!(recovery.poll(), RecoveryPoll::Pending { .. }));
+        runtime.with_recovery_checkpoint_borrowed_for_test(|| {
+            assert!(matches!(recovery.poll(), RecoveryPoll::Pending { .. }));
+        });
+
+        match drive_recovery(&mut recovery) {
+            RecoveryOutcome::SupervisedRestart { checkpoint, .. } => assert_eq!(
+                checkpoint.status(),
+                RecoveryCheckpointStatus::Unavailable(
+                    crate::recovery::RecoveryCheckpointFailure::RuntimeStateContended
+                )
+            ),
+            _ => panic!("checkpoint failure must retain native restart authority"),
+        }
+    }
+
+    #[test]
+    fn recovery_request_gate_contention_never_reopens_ordinary_admission() {
+        let mut lifecycle =
+            ApplicationLifecycle::new(Application::new(), FakePort::default()).unwrap();
+        let runtime = Rc::clone(lifecycle.app().runtime());
+        runtime.with_runtime_gate_borrowed_for_test(|| {
+            lifecycle.request_recovery(
+                RecoveryMode::NativeRestart,
+                RecoveryTarget::Runtime,
+                RuntimeRestartReason::UiPlacementWorkFailed,
+            );
+        });
+
+        let mut recovery = match lifecycle.begin_recovery(RecoveryMode::NativeRestart) {
+            LifecycleRecoveryBegin::Continue(_) => panic!("a recorded request must coordinate"),
+            LifecycleRecoveryBegin::Coordinating(recovery) => recovery,
+        };
+        assert!(matches!(recovery.poll(), RecoveryPoll::Pending { .. }));
+        assert!(matches!(
+            runtime.require_user_dispatch_open(),
+            Err(RuntimeEntryError::RestartPending {
+                reason: RuntimeRestartReason::UiPlacementWorkFailed
+            })
+        ));
+        assert!(matches!(
+            drive_recovery(&mut recovery),
+            RecoveryOutcome::SupervisedRestart { .. }
+        ));
+    }
+
+    #[test]
+    fn recovery_safe_point_timeout_stays_closed_and_reaches_the_host() {
+        let mut lifecycle =
+            ApplicationLifecycle::new(Application::new(), FakePort::default()).unwrap();
+        let runtime = Rc::clone(lifecycle.app().runtime());
+        runtime.set_recovery_safe_point_timeout_for_test(std::time::Duration::ZERO);
+        let present = lifecycle
+            .app()
+            .begin_recovery_activity(RecoveryActivityKind::Present)
+            .unwrap();
+        lifecycle.request_recovery(
+            RecoveryMode::NativeRestart,
+            RecoveryTarget::Runtime,
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        let mut recovery = match lifecycle.begin_recovery(RecoveryMode::NativeRestart) {
+            LifecycleRecoveryBegin::Continue(_) => panic!("a recorded request must coordinate"),
+            LifecycleRecoveryBegin::Coordinating(recovery) => recovery,
+        };
+
+        let outcome = match recovery.poll() {
+            RecoveryPoll::Outcome(outcome) => *outcome,
+            _ => panic!("the expired safe point must reach the host boundary immediately"),
+        };
+        assert!(matches!(
+            runtime.require_user_dispatch_open(),
+            Err(RuntimeEntryError::RestartPending {
+                reason: RuntimeRestartReason::UiPlacementWorkFailed
+            })
+        ));
+
+        match outcome {
+            RecoveryOutcome::RetainedAtProcessBoundary {
+                mode: RecoveryMode::NativeRestart,
+                checkpoint,
+                shutdown,
+                ..
+            } => {
+                assert_eq!(
+                    checkpoint.status(),
+                    RecoveryCheckpointStatus::Unavailable(
+                        crate::recovery::RecoveryCheckpointFailure::SafePointTimedOut
+                    )
+                );
+                assert_eq!(checkpoint.safe_point_ordinal(), None);
+                assert!(checkpoint.resource_snapshots().is_empty());
+                assert_eq!(
+                    shutdown.disposition(),
+                    RecoveryShutdownDisposition::RetainedAtProcessBoundary
+                );
+                assert_eq!(
+                    shutdown.runtime_blocker(),
+                    Some(RecoveryRuntimeBlocker::SafePointUnavailable {
+                        failure: crate::recovery::RecoveryCheckpointFailure::SafePointTimedOut,
+                    })
+                );
+                assert!(
+                    shutdown
+                        .safe_point_blockers()
+                        .iter()
+                        .any(|blocker| matches!(
+                            blocker,
+                            RecoverySafePointBlocker::Activity {
+                                kind: RecoveryActivityKind::Present,
+                                count: 1,
+                            }
+                        ))
+                );
+            }
+            _ => panic!("a safe-point timeout must retain the process boundary for supervision"),
+        }
+        drop(present);
+    }
+
+    #[test]
+    fn recovery_names_each_retained_window_without_replacing_the_first_reason() {
+        let mut lifecycle =
+            ApplicationLifecycle::new(Application::new(), FakePort::default()).unwrap();
+        let window = open_committed_window(&mut lifecycle, 0x1a70);
+        lifecycle
+            .windows
+            .get_mut(&window.platform_window())
+            .expect("the committed Window remains lifecycle-owned")
+            .root_owner = None;
+        let session = lifecycle.request_recovery(
+            RecoveryMode::NativeRestart,
+            RecoveryTarget::Window {
+                scope: window.scope(),
+                publication: None,
+            },
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        let mut recovery = match lifecycle.begin_recovery(RecoveryMode::NativeRestart) {
+            LifecycleRecoveryBegin::Continue(_) => panic!("a recorded request must coordinate"),
+            LifecycleRecoveryBegin::Coordinating(recovery) => recovery,
+        };
+
+        match drive_recovery(&mut recovery) {
+            RecoveryOutcome::RetainedAtProcessBoundary {
+                session: actual,
+                target:
+                    RecoveryTarget::Window {
+                        scope,
+                        publication: None,
+                    },
+                shutdown,
+                first_failure: RuntimeRestartReason::UiPlacementWorkFailed,
+                ..
+            } => {
+                assert_eq!(actual, session);
+                assert_eq!(scope, window.scope());
+                assert_eq!(shutdown.blocked_windows(), 1);
+                assert_eq!(shutdown.blocked_window_scopes(), &[window.scope()]);
+                assert!(matches!(
+                    shutdown.first_teardown_failure(),
+                    Some(RecoveryTeardownFailure::Window {
+                        scope: actual,
+                        phase: RecoveryWindowTeardownPhase::Protocol,
+                    }) if *actual == window.scope()
+                ));
+            }
+            _ => panic!("the exact blocked Window must remain visible to the native supervisor"),
+        }
+    }
+
+    #[test]
+    fn recovery_reports_final_exit_cleanup_failure_without_replacing_request_reason() {
+        let drops = Rc::new(Cell::new(0));
+        let mut app = Application::new();
+        let entity = app
+            .new_entity(PanicRoot {
+                drops: Rc::clone(&drops),
+            })
+            .expect("the panic-probe root can be admitted before recovery");
+        std::mem::forget(entity);
+
+        let mut lifecycle = ApplicationLifecycle::new(app, FakePort::default()).unwrap();
+        lifecycle.request_recovery(
+            RecoveryMode::NativeRestart,
+            RecoveryTarget::Runtime,
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        let mut recovery = match lifecycle.begin_recovery(RecoveryMode::NativeRestart) {
+            LifecycleRecoveryBegin::Continue(_) => panic!("a recorded request must coordinate"),
+            LifecycleRecoveryBegin::Coordinating(recovery) => recovery,
+        };
+
+        match drive_recovery(&mut recovery) {
+            RecoveryOutcome::SupervisedRestart {
+                first_failure: RuntimeRestartReason::UiPlacementWorkFailed,
+                shutdown,
+                ..
+            } => {
+                assert_eq!(
+                    shutdown.disposition(),
+                    RecoveryShutdownDisposition::CompletedWithFailure
+                );
+                assert!(matches!(
+                    shutdown.first_teardown_failure(),
+                    Some(RecoveryTeardownFailure::ApplicationDropPanicked)
+                ));
+            }
+            _ => panic!("native recovery must preserve the request and report cleanup failure"),
+        }
+        assert_eq!(drops.get(), 1);
+    }
+
+    #[test]
+    fn lifecycle_recovery_probe_returns_continue_without_a_request() {
+        let lifecycle = ApplicationLifecycle::new(Application::new(), FakePort::default()).unwrap();
+        let lifecycle = match lifecycle.begin_recovery(RecoveryMode::NativeRestart) {
+            LifecycleRecoveryBegin::Continue(lifecycle) => lifecycle,
+            LifecycleRecoveryBegin::Coordinating(_) => {
+                panic!("a healthy lifecycle has no recovery request")
+            }
+        };
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
     }
 
     #[test]

@@ -5,8 +5,12 @@
 
 #[cfg(target_arch = "wasm32")]
 mod document_visibility;
+#[cfg(target_arch = "wasm32")]
+mod recovery;
 
 #[cfg(target_arch = "wasm32")]
 pub use document_visibility::{
     DocumentGeneration, DocumentVisibility, DocumentVisibilityHub, DocumentVisibilitySource,
 };
+#[cfg(target_arch = "wasm32")]
+pub use recovery::{WebRecoveryHandoff, into_web_recovery_handoff};

@@ -39,10 +39,16 @@ use crate::owner::{CodeOrigin, OwnerArena, OwnerError, OwnerId, OwnerKind, Owner
 use crate::platform_completion::{
     PlatformCompletion, PlatformCompletionPayload, RejectedPlatformCompletion,
 };
+use crate::recovery::{
+    RecoveryActivityError, RecoveryActivityGuard, RecoveryActivityKind, RecoveryCheckpoint,
+    RecoveryCheckpointFailure, RecoveryCoordinator, RecoveryMode, RecoveryRequestSnapshot,
+    RecoverySafePointObservation, RecoverySafePointPoll, RecoverySessionId, RecoveryTarget,
+    RecoveryWindowAttachment,
+};
 use crate::resource::{
     RemovedResource, ResourceDependency, ResourceDependencyConsumer, ResourceDependencyGraph,
     ResourceError, ResourceMigrationCodecEntry, ResourceMigrationCodecRegistry,
-    ResourceObservationState, ResourceStore, ScopeArena, ScopeClosePlan, ScopeId,
+    ResourceObservationState, ResourceSnapshot, ResourceStore, ScopeArena, ScopeClosePlan, ScopeId,
 };
 use crate::restart::{RuntimeEntryError, RuntimeGate, RuntimeRestartReason, UserDispatchError};
 use crate::subscription::source::{
@@ -603,6 +609,7 @@ pub(crate) struct RuntimeInner {
     pending_window_enrollment_recovery: Cell<Option<WindowEnrollmentRecovery>>,
     first_restart_reason: OnceCell<RuntimeRestartReason>,
     pending_restart_reason: RefCell<Option<RuntimeRestartReason>>,
+    recovery: RecoveryCoordinator,
     lifecycle_final_exit_requested: Cell<bool>,
     runtime_gate: RefCell<RuntimeGate>,
     next_unwind_first_fault_token: Cell<u64>,
@@ -860,6 +867,7 @@ impl Application {
                 pending_window_enrollment_recovery: Cell::new(None),
                 first_restart_reason: OnceCell::new(),
                 pending_restart_reason: RefCell::new(None),
+                recovery: RecoveryCoordinator::new(runtime),
                 lifecycle_final_exit_requested: Cell::new(false),
                 runtime_gate: RefCell::new(RuntimeGate::Open),
                 next_unwind_first_fault_token: Cell::new(1),
@@ -930,6 +938,91 @@ impl Application {
             RuntimeGate::FinalExit => self.inner.current_first_restart_reason(),
             RuntimeGate::Open | RuntimeGate::ExtensionClosing => None,
         }
+    }
+
+    /// Record the first code-free recovery request and close ordinary admission exactly once.
+    pub(crate) fn request_recovery(
+        &self,
+        mode: RecoveryMode,
+        target: RecoveryTarget,
+        reason: RuntimeRestartReason,
+    ) -> RecoverySessionId {
+        let reason = self.inner.current_first_restart_reason().unwrap_or(reason);
+        let reason = self.inner.request_restart_no_unwind(reason);
+        self.inner.recovery.request(mode, target, reason)
+    }
+
+    /// Return the immutable first recovery request, if one has been recorded.
+    pub(crate) fn recovery_request(&self) -> Option<RecoveryRequestSnapshot> {
+        self.inner.recovery.request_snapshot()
+    }
+
+    /// Mark one dispatch/render/presentation interval for exact safe-point accounting.
+    #[doc(hidden)]
+    pub fn begin_recovery_activity(
+        &self,
+        kind: RecoveryActivityKind,
+    ) -> Result<RecoveryActivityGuard, RecoveryActivityError> {
+        self.inner.recovery.begin_activity(kind)
+    }
+
+    pub(crate) fn ensure_recovery_request(
+        &self,
+        mode: RecoveryMode,
+        target: RecoveryTarget,
+    ) -> Option<RecoveryRequestSnapshot> {
+        if let Some(request) = self.recovery_request() {
+            return Some(request);
+        }
+        let reason = self.inner.current_first_restart_reason()?;
+        self.request_recovery(mode, target, reason);
+        self.recovery_request()
+    }
+
+    pub(crate) fn poll_recovery_safe_point(&self) -> RecoverySafePointPoll {
+        self.inner.poll_recovery_safe_point()
+    }
+
+    pub(crate) fn stage_recovery_resource_snapshot(
+        &self,
+        snapshot: ResourceSnapshot,
+    ) -> Result<(), Box<ResourceSnapshot>> {
+        self.inner.recovery.stage_resource_snapshot(snapshot)
+    }
+
+    pub(crate) fn capture_recovery_checkpoint(
+        &self,
+        safe_point: crate::recovery::LiveCodeSafePoint,
+    ) -> Result<RecoveryCheckpoint, RecoveryCheckpointFailure> {
+        self.inner.recovery.capture_checkpoint(safe_point)
+    }
+
+    pub(crate) fn capture_recovery_window_attachments(
+        &self,
+        windows: &[ScopeId],
+    ) -> Result<Vec<RecoveryWindowAttachment>, RecoveryCheckpointFailure> {
+        let scopes = self
+            .inner
+            .resource_scopes
+            .try_borrow()
+            .map_err(|_| RecoveryCheckpointFailure::WindowAttachmentStateContended)?;
+        let mut attachments = Vec::with_capacity(windows.len());
+        for window in windows {
+            let scope = scopes
+                .snapshot_descriptor(*window)
+                .map_err(|_| RecoveryCheckpointFailure::WindowAttachmentUnavailable)?;
+            let attachment = RecoveryWindowAttachment::from_scope(scope)
+                .ok_or(RecoveryCheckpointFailure::WindowAttachmentUnavailable)?;
+            attachments.push(attachment);
+        }
+        attachments.sort_by_key(|attachment| attachment.window_key());
+        if attachments
+            .windows(2)
+            .any(|pair| pair[0].window_key() == pair[1].window_key())
+        {
+            return Err(RecoveryCheckpointFailure::WindowAttachmentUnavailable);
+        }
+        Ok(attachments)
     }
 
     pub(crate) fn request_ui_placement_work_restart(&self) {
@@ -2844,6 +2937,18 @@ impl Application {
         const PER_LANE_ITERATION_QUOTA: usize =
             ASYNC_WORK_CALLBACK_BUDGET / ASYNC_WORK_ITERATION_LIMIT;
 
+        let _recovery_activity =
+            match self.begin_recovery_activity(RecoveryActivityKind::InboxDrain) {
+                Ok(activity) => Some(activity),
+                // Final exit must continue reaping and acknowledging already-fenced work after the
+                // checkpoint. User callbacks remain rejected by the permanent recovery/final-exit
+                // gate, so this path is cleanup-only and does not reopen safe-point admission.
+                Err(RecoveryActivityError::SafePointClaimed) => None,
+                Err(RecoveryActivityError::AdmissionClosed) => {
+                    unreachable!("the cleanup inbox is not ordinary recovery admission")
+                }
+            };
+
         let mut counts = AsyncWorkCounts::default();
         let mut remaining = ASYNC_WORK_CALLBACK_BUDGET;
         let mut iterations = 0;
@@ -3047,6 +3152,20 @@ impl RuntimeInner {
     ) -> R {
         let _scopes = self.resource_scopes.borrow_mut();
         operation()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_recovery_checkpoint_borrowed_for_test<R>(
+        &self,
+        operation: impl FnOnce() -> R,
+    ) -> R {
+        self.recovery
+            .with_checkpoint_snapshots_borrowed_for_test(operation)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_recovery_safe_point_timeout_for_test(&self, timeout: Duration) {
+        self.recovery.set_safe_point_timeout_for_test(timeout);
     }
 
     #[cfg(test)]
@@ -3611,6 +3730,81 @@ impl RuntimeInner {
 
     pub(crate) fn first_executing_owner(&self, owners: &[OwnerId]) -> Option<OwnerId> {
         self.census.borrow().first_executing_owner(owners)
+    }
+
+    fn poll_recovery_safe_point(&self) -> RecoverySafePointPoll {
+        if let Some(reason) = self.first_restart_reason.get().cloned()
+            && let Ok(mut gate) = self.runtime_gate.try_borrow_mut()
+            && !matches!(
+                *gate,
+                RuntimeGate::FinalExit | RuntimeGate::RestartPending(_)
+            )
+        {
+            *gate = RuntimeGate::RestartPending(reason);
+        }
+        let mut runtime_state_contended = false;
+
+        let ordinary_admission_closed = match self.runtime_gate.try_borrow() {
+            Ok(gate) => matches!(
+                *gate,
+                RuntimeGate::FinalExit | RuntimeGate::RestartPending(_)
+            ),
+            Err(_) => {
+                runtime_state_contended = true;
+                false
+            }
+        };
+        let (active_execution, frame_local) = match self.census.try_borrow() {
+            Ok(census) => (
+                census.count_kind(CodeCarrierKind::ActiveExecution),
+                census.count_kind(CodeCarrierKind::FrameLocal),
+            ),
+            Err(_) => {
+                runtime_state_contended = true;
+                (0, 0)
+            }
+        };
+        let entity_transactions = match self.entities.try_borrow() {
+            Ok(entities) => entities.active_transaction_count(),
+            Err(_) => {
+                runtime_state_contended = true;
+                0
+            }
+        };
+        let resource_transactions = match self.resources.try_borrow() {
+            Ok(resources) => resources.active_transaction_count(),
+            Err(_) => {
+                runtime_state_contended = true;
+                0
+            }
+        };
+        let window_publication_candidates = match self.window_publications.try_borrow() {
+            Ok(publications) => publications.uncommitted_candidate_count(),
+            Err(_) => {
+                runtime_state_contended = true;
+                0
+            }
+        };
+        let pending_owner_reaps = match self.pending_owner_reaps.try_borrow() {
+            Ok(pending) => pending.len(),
+            Err(_) => {
+                runtime_state_contended = true;
+                0
+            }
+        };
+
+        self.recovery.poll_safe_point(RecoverySafePointObservation {
+            ordinary_admission_closed,
+            active_execution,
+            frame_local,
+            entity_transactions,
+            resource_transactions,
+            window_publication_candidates,
+            owner_reap_deferrals: self.owner_reap_deferrals.get(),
+            pending_owner_reaps,
+            owner_reap_active: self.owner_reap_state.get() != OwnerReapState::Idle,
+            runtime_state_contended,
+        })
     }
 
     fn begin_owner_close(&self, owner: OwnerId) -> Result<(), OwnerError> {

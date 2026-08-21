@@ -162,7 +162,6 @@ impl CarrierLedger {
             .count()
     }
 
-    #[cfg(test)]
     pub(crate) fn count_kind(&self, kind: CodeCarrierKind) -> usize {
         self.carriers
             .values()

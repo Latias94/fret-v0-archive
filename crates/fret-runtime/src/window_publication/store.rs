@@ -360,6 +360,15 @@ impl WindowPublicationStore {
         self.publications.len()
     }
 
+    pub(crate) fn uncommitted_candidate_count(&self) -> usize {
+        self.publications
+            .iter()
+            .filter(|(slot, publication)| {
+                self.head(publication.window) != Some(WindowPublicationId::new(self.runtime, *slot))
+            })
+            .count()
+    }
+
     pub(crate) fn placement_count(&self) -> usize {
         self.placements.len()
     }

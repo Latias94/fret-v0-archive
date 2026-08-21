@@ -255,6 +255,13 @@ impl ResourceStore {
         }
     }
 
+    pub(crate) fn active_transaction_count(&self) -> usize {
+        self.entries
+            .values()
+            .filter(|entry| entry.value.is_none())
+            .count()
+    }
+
     pub(crate) fn declaration_contract(
         &self,
         resource: ResourceId,

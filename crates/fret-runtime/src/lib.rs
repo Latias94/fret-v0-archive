@@ -61,6 +61,8 @@ pub mod origin_queue;
 pub mod owner;
 pub mod platform_completion;
 pub mod platform_text_input;
+#[doc(hidden)]
+pub mod recovery;
 pub mod redraw_request_diagnostics;
 pub mod resource;
 pub mod restart;

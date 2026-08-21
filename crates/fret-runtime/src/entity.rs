@@ -273,6 +273,13 @@ impl EntityStore {
             .is_some_and(|entry| entry.lease_alive)
     }
 
+    pub(crate) fn active_transaction_count(&self) -> usize {
+        self.entries
+            .values()
+            .filter(|entry| entry.value.is_none())
+            .count()
+    }
+
     pub(crate) fn update_admission(
         &self,
         entity: EntityId,

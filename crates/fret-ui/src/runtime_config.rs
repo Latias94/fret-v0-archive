@@ -341,6 +341,7 @@ fn env_present(name: &str) -> bool {
     std::env::var_os(name).is_some()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn env_non_empty(name: &str) -> bool {
     std::env::var_os(name).is_some_and(|v| !v.is_empty())
 }
