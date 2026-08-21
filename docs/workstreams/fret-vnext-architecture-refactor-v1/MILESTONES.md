@@ -200,14 +200,15 @@ presentation belong to M3 for ordinary frames and U10b only for conditional stru
 reconstruction. Production in-process patching remains disabled until U9b, U10b, U11b, and U24b
 earn the final disposition.
 
-## M3 - Mandatory recovery, renderers, and hosts (pending)
+## M3 - Mandatory recovery, renderers, and hosts (in progress)
 
 Units: U10a, U12, U13, U11a, U18, U19.
 
-U10a completed on 2026-08-21. The runtime now owns the mode-neutral safe-point, checkpoint,
-sticky-recovery, consuming-final-exit, and native/web handoff contract; the remaining M3 units own
-the real renderer acknowledgement, host scheduling, supervised process loop, web browser journey,
-and render-class closure.
+U10a completed on 2026-08-21. U12 completed on 2026-08-21 with the backend-neutral frame,
+surface-target, presentation, target-thread, generation, timeout, quarantine, and release-ack
+contract plus the concrete wgpu adapter and dependency gates. The remaining M3 units own the real
+native/browser host scheduling, first-frame/full-reload journeys, supervised process loop, and
+render-class closure.
 
 Exit when the mode-neutral recovery coordinator, backend-neutral render contracts, native and web
 hosts, mandatory supervised rebuild/restart, deterministic web full reload, and render-class closure

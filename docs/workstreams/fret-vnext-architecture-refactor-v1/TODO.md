@@ -24,7 +24,7 @@ scenario and Verification Contract gate in the plan has an observed result in
 - [x] **U8a - Close public authoring contracts before facade freeze**
 - [x] **U9c - Land placement-owned virtual windowing and close retained scan debt**
 - [x] **U10a - Establish mode-neutral runtime recovery coordination**
-- [ ] **U12 - Establish the backend-neutral render contract**
+- [x] **U12 - Establish the backend-neutral render contract**
 - [ ] **U13 - Establish the native host**
 - [ ] **U11a - Establish supervised native restart**
 - [ ] **U18 - Close normal FlatCompat by render class**
@@ -55,8 +55,17 @@ checkpoint capture, consuming final exit, and bounded native/web handoff. Recove
 original request reason while naming secondary teardown failures and retained Window/runtime
 blockers. The coordinator has no patch, artifact, reconstruction, engine, or Subsecond authority.
 The immutable completion mapping is recorded in
-`U10A_COMPLETION_AUDIT_2026-08-21.md`; real renderer/presentation acknowledgement, native/web
-scheduling, and the supervised process loop remain U12/U13/U19/U11a work.
+`U10A_COMPLETION_AUDIT_2026-08-21.md`; native/web scheduling, first-frame/full-reload journeys,
+and the supervised process loop remain U13/U19/U11a work.
+
+U12 is complete at the backend-neutral render boundary. `fret-render` owns the portable frame,
+surface-target lease, presentation ticket, target-generation, metrics-revision, and release-ack
+contracts; `fret-render-wgpu` implements them without host imports. Exact release rejection,
+stale-coordinate failure, timeout quarantine, target-thread raw-handle access, wasm compilation,
+and zero-direct-`fret-render-core` consumer gates are recorded in
+`U12_COMPLETION_AUDIT_2026-08-21.md`. The full workspace nextest remains blocked by one
+independently reproducible, untouched `fret-chart` slider test; the U12 package/conformance gates
+are green. U13 is next for the real native host and first-frame acknowledgement.
 
 U8's base lowering unit is complete. The production Entity/View/RenderOnce/IntoElement path now lowers primitive,
 downstream direct advanced, and RenderOnce children through one publication contract. Direct and

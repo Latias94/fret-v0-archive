@@ -8,6 +8,16 @@ This file records only the current reproducible checkpoint. It is not an append-
 The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
 memory lives under `docs/knowledge/engineering/`.
 
+### U12 completion audit — 2026-08-21
+
+[`U12_COMPLETION_AUDIT_2026-08-21.md`](U12_COMPLETION_AUDIT_2026-08-21.md) records the six U12
+scenarios against implementation baseline `f69a140b72`: 22/22 `fret-render` tests, 368/368
+`fret-render-wgpu` tests, workspace and wasm checks, strict package clippy, topology/layering
+gates, and the zero-direct-`fret-render-core` dependency proof all pass. The concrete adapter
+uses only the backend-neutral contract and does not import winit. The audit explicitly records
+the independently reproducible untouched `fret-chart` slider failure encountered by the full
+workspace nextest run; it is not attributed to U12.
+
 ### U9c completion audit — 2026-08-21
 
 The goal-backward audit in
