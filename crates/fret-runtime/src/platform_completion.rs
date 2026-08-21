@@ -149,3 +149,63 @@ impl fmt::Display for RejectedPlatformCompletion {
 }
 
 impl std::error::Error for RejectedPlatformCompletion {}
+
+/// Summary returned by one bounded host completion drain.
+#[must_use = "inspect or explicitly dispose of rejected platform completions"]
+#[derive(Debug)]
+pub struct PlatformCompletionDrainReport {
+    accepted: usize,
+    rejected: Vec<RejectedPlatformCompletion>,
+    remaining: usize,
+    budget_exhausted: bool,
+}
+
+impl PlatformCompletionDrainReport {
+    pub(crate) fn empty() -> Self {
+        Self {
+            accepted: 0,
+            rejected: Vec::new(),
+            remaining: 0,
+            budget_exhausted: false,
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn from_parts(
+        accepted: usize,
+        rejected: Vec<RejectedPlatformCompletion>,
+        remaining: usize,
+        budget_exhausted: bool,
+    ) -> Self {
+        Self {
+            accepted,
+            rejected,
+            remaining,
+            budget_exhausted,
+        }
+    }
+
+    pub const fn accepted(&self) -> usize {
+        self.accepted
+    }
+
+    pub fn rejected(&self) -> &[RejectedPlatformCompletion] {
+        &self.rejected
+    }
+
+    pub fn into_rejected(self) -> Vec<RejectedPlatformCompletion> {
+        self.rejected
+    }
+
+    pub const fn remaining(&self) -> usize {
+        self.remaining
+    }
+
+    pub const fn budget_exhausted(&self) -> bool {
+        self.budget_exhausted
+    }
+
+    pub const fn made_progress(&self) -> bool {
+        self.accepted != 0 || !self.rejected.is_empty()
+    }
+}

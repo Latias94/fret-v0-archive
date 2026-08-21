@@ -35,7 +35,11 @@ use crate::extension::{
     ReplaceOutcome as ExtensionControllerReplaceOutcome,
     UninstallOutcome as ExtensionControllerUninstallOutcome,
 };
+use crate::owner::CodeOrigin;
 use crate::owner::{OwnerError, OwnerId};
+use crate::platform_completion::{
+    PlatformCompletion, PlatformCompletionDrainReport, PlatformCompletionPayload,
+};
 use crate::recovery::{
     LiveCodeSafePoint, RecoveryActivityKind, RecoveryCheckpoint, RecoveryCheckpointStatus,
     RecoveryExtensionOperationKind, RecoveryMode, RecoveryOutcome, RecoveryPhase, RecoveryPoll,
@@ -158,6 +162,15 @@ pub trait ApplicationLifecyclePort {
 /// values or the borrowed event beyond the call.
 #[doc(hidden)]
 pub trait ApplicationLifecycleInputPort: ApplicationLifecyclePort {
+    /// Enqueue one sealed platform completion for a future host turn.
+    #[doc(hidden)]
+    fn enqueue_platform_completion(
+        &mut self,
+        completion: PlatformCompletion,
+    ) -> Result<(), PlatformCompletion> {
+        Err(completion)
+    }
+
     /// Rebuild one exact current placement batch and return the newly committed Window identity.
     ///
     /// The lifecycle re-reads the runtime head after every return or panic, so an implementation
@@ -181,6 +194,23 @@ pub trait ApplicationLifecycleInputPort: ApplicationLifecyclePort {
         publication: LifecycleWindowPublication,
         event: &Event,
     ) -> Result<(), LifecyclePortError>;
+
+    /// Drain host-owned platform completions through the runtime's origin validation boundary.
+    ///
+    /// Ports that do not provide platform completion ingress return an empty report. The host
+    /// owns the queue and any retry policy; the runtime owns validation and user-code dispatch.
+    #[doc(hidden)]
+    fn drain_platform_completions<F>(
+        &mut self,
+        _app: &mut Application,
+        _budget: usize,
+        _dispatch: F,
+    ) -> PlatformCompletionDrainReport
+    where
+        F: FnMut(&mut Application, CodeOrigin, AppWindowId, PlatformCompletionPayload),
+    {
+        PlatformCompletionDrainReport::empty()
+    }
 }
 
 /// One runtime-issued exact placement batch for a single current Window publication.
@@ -3418,6 +3448,15 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             .as_mut()
             .expect("an active lifecycle retains its Application")
             .poll_async_work()
+    }
+
+    /// Return the current runtime origin used to seal host-produced completions.
+    #[doc(hidden)]
+    pub fn origin(&self) -> CodeOrigin {
+        self.app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .origin()
     }
 
     /// Install one builder-complete Extension through the running lifecycle owner.
@@ -7422,6 +7461,43 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
 }
 
 impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
+    /// Enqueue one origin-bearing platform completion in the host-owned port.
+    #[doc(hidden)]
+    pub fn enqueue_platform_completion(
+        &mut self,
+        completion: PlatformCompletion,
+    ) -> Result<(), PlatformCompletion> {
+        self.port
+            .as_mut()
+            .expect("an active lifecycle retains its platform port")
+            .enqueue_platform_completion(completion)
+    }
+
+    /// Drain host-owned platform completions through the runtime's exact origin boundary.
+    ///
+    /// The port retains the queue and decides whether returned rejections should be retried. This
+    /// method only coordinates the one-turn borrow of the lifecycle's Application and port; it
+    /// never exposes either value to the public authoring facade.
+    #[doc(hidden)]
+    pub fn drain_platform_completions<F>(
+        &mut self,
+        budget: usize,
+        dispatch: F,
+    ) -> PlatformCompletionDrainReport
+    where
+        F: FnMut(&mut Application, CodeOrigin, AppWindowId, PlatformCompletionPayload),
+    {
+        let Self { port, app, .. } = self;
+        port.as_mut()
+            .expect("an active lifecycle retains its platform port")
+            .drain_platform_completions(
+                app.as_mut()
+                    .expect("an active lifecycle retains its Application"),
+                budget,
+                dispatch,
+            )
+    }
+
     /// Rebuild every Window whose current View placements were invalidated since the last frame.
     ///
     /// Multiple placements in one publication share one deterministic port call, but their exact

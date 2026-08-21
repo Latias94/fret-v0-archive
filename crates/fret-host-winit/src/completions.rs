@@ -9,7 +9,11 @@ use std::collections::VecDeque;
 
 use fret_runtime::Application;
 use fret_runtime::owner::CodeOrigin;
-use fret_runtime::platform_completion::{PlatformCompletion, RejectedPlatformCompletion};
+use fret_runtime::platform_completion::{
+    PlatformCompletion, PlatformCompletionDrainReport, RejectedPlatformCompletion,
+};
+
+pub use fret_runtime::platform_completion::PlatformCompletionDrainReport as NativePlatformCompletionDrainReport;
 
 /// A bounded queue owned by the native event-loop thread.
 #[derive(Debug, Default)]
@@ -70,48 +74,12 @@ impl NativePlatformCompletionQueue {
             }
         }
 
-        NativePlatformCompletionDrainReport {
+        PlatformCompletionDrainReport::from_parts(
             accepted,
             rejected,
-            remaining: self.pending.len(),
-            budget_exhausted: processed == budget && !self.pending.is_empty(),
-        }
-    }
-}
-
-/// Result of one bounded completion drain.
-#[must_use = "inspect or explicitly dispose of rejected platform completions"]
-#[derive(Debug)]
-pub struct NativePlatformCompletionDrainReport {
-    accepted: usize,
-    rejected: Vec<RejectedPlatformCompletion>,
-    remaining: usize,
-    budget_exhausted: bool,
-}
-
-impl NativePlatformCompletionDrainReport {
-    pub const fn accepted(&self) -> usize {
-        self.accepted
-    }
-
-    pub fn rejected(&self) -> &[RejectedPlatformCompletion] {
-        &self.rejected
-    }
-
-    pub fn into_rejected(self) -> Vec<RejectedPlatformCompletion> {
-        self.rejected
-    }
-
-    pub const fn remaining(&self) -> usize {
-        self.remaining
-    }
-
-    pub const fn budget_exhausted(&self) -> bool {
-        self.budget_exhausted
-    }
-
-    pub const fn made_progress(&self) -> bool {
-        self.accepted != 0 || !self.rejected.is_empty()
+            self.pending.len(),
+            processed == budget && !self.pending.is_empty(),
+        )
     }
 }
 

@@ -19,9 +19,14 @@ use fret_runtime::lifecycle::{
     LifecycleWindowInvalidationBatch, LifecycleWindowPublication, LifecycleWindowRetirement,
     LifecycleWindowRetirementToken,
 };
+use fret_runtime::owner::CodeOrigin;
+use fret_runtime::platform_completion::{
+    PlatformCompletion, PlatformCompletionDrainReport, PlatformCompletionPayload,
+};
 use fret_runtime::window_publication::{WindowPublicationId, WindowUiAuthority};
 use winit::window::Window;
 
+use crate::completions::NativePlatformCompletionQueue;
 use crate::render_driver::{NativeRenderDriver, NativeRenderError};
 use fret_ui::publication::{LifecycleWindowUiStore, PreparedLifecycleWindowUiRetirement};
 
@@ -180,6 +185,7 @@ impl<B: RenderBackend> NativeWindowTarget<B> {
 pub struct NativeLifecyclePort<B: RenderBackend> {
     pending_targets: HashMap<AppWindowId, NativeWindowTarget<B>>,
     ui: LifecycleWindowUiStore,
+    completions: NativePlatformCompletionQueue,
     clock: SurfaceClockTick,
     release_grace_ticks: u64,
 }
@@ -195,6 +201,7 @@ impl<B: RenderBackend> NativeLifecyclePort<B> {
         Self {
             pending_targets: HashMap::new(),
             ui: LifecycleWindowUiStore::new(),
+            completions: NativePlatformCompletionQueue::default(),
             clock: SurfaceClockTick::new(0),
             release_grace_ticks: 8,
         }
@@ -315,6 +322,21 @@ impl<B: RenderBackend> NativeLifecyclePort<B> {
     #[doc(hidden)]
     pub fn ui_is_empty(&self) -> bool {
         self.ui.is_empty()
+    }
+
+    /// Queue one runtime-sealed platform completion for the next native frame turn.
+    #[doc(hidden)]
+    pub fn enqueue_platform_completion(
+        &mut self,
+        completion: fret_runtime::platform_completion::PlatformCompletion,
+    ) {
+        self.completions.enqueue(completion);
+    }
+
+    /// Number of platform completions waiting on the native event-loop port.
+    #[doc(hidden)]
+    pub fn pending_platform_completion_count(&self) -> usize {
+        self.completions.pending_len()
     }
 
     pub fn advance_clock(&mut self) {
@@ -466,6 +488,26 @@ impl<B: RenderBackend> ApplicationLifecyclePort for NativeLifecyclePort<B> {
 }
 
 impl<B: RenderBackend> ApplicationLifecycleInputPort for NativeLifecyclePort<B> {
+    fn enqueue_platform_completion(
+        &mut self,
+        completion: PlatformCompletion,
+    ) -> Result<(), PlatformCompletion> {
+        self.completions.enqueue(completion);
+        Ok(())
+    }
+
+    fn drain_platform_completions<F>(
+        &mut self,
+        app: &mut Application,
+        budget: usize,
+        dispatch: F,
+    ) -> PlatformCompletionDrainReport
+    where
+        F: FnMut(&mut Application, CodeOrigin, AppWindowId, PlatformCompletionPayload),
+    {
+        self.completions.drain(app, budget, dispatch)
+    }
+
     fn republish_window(
         &mut self,
         app: &mut Application,
