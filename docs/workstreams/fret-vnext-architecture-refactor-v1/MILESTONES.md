@@ -206,9 +206,11 @@ Units: U10a, U12, U13, U11a, U18, U19.
 
 U10a completed on 2026-08-21. U12 completed on 2026-08-21 with the backend-neutral frame,
 surface-target, presentation, target-thread, generation, timeout, quarantine, and release-ack
-contract plus the concrete wgpu adapter and dependency gates. The remaining M3 units own the real
-native/browser host scheduling, first-frame/full-reload journeys, supervised process loop, and
-render-class closure.
+contract plus the concrete wgpu adapter and dependency gates. The first U13 slice now adds the
+bounded native frame driver, exact target/lifecycle port, asynchronous bootstrap custody, and
+UI-plus-renderer retirement acknowledgement, but does not yet own a real event loop or first-frame
+journey. The remaining M3 units own the real native/browser host scheduling, first-frame/full-reload
+journeys, supervised process loop, and render-class closure.
 
 Exit when the mode-neutral recovery coordinator, backend-neutral render contracts, native and web
 hosts, mandatory supervised rebuild/restart, deterministic web full reload, and render-class closure

@@ -68,6 +68,15 @@ access, wasm compilation, and zero-direct-`fret-render-core` consumer gates are 
 independently reproducible, untouched `fret-chart` slider test; the U12 package/conformance gates
 are green. U13 is next for the real native host and first-frame acknowledgement.
 
+The first U13 implementation slice is now landed at `432635081e`. `fret-host-winit` owns a bounded
+native frame-phase driver, an exact target/lifecycle port, and a backend-neutral render driver
+that retains one target through asynchronous bootstrap and release acknowledgement. Reversible
+bind/bootstrap rejection returns the exact target; panic or unknown acknowledgement is quarantined
+for recovery. Focused host tests, render conformance, strict clippy, layering, topology, and the
+native-only wasm boundary pass. This is not U13 completion: real winit event-loop scheduling,
+ApplicationLifecycle frame composition, first-frame delivery, native services, and supervised
+restart remain open.
+
 U8's base lowering unit is complete. The production Entity/View/RenderOnce/IntoElement path now lowers primitive,
 downstream direct advanced, and RenderOnce children through one publication contract. Direct and
 nested components observe App, Workspace, and Window Resources through the same render attempt,

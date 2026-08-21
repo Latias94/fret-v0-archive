@@ -8,6 +8,15 @@ This file records only the current reproducible checkpoint. It is not an append-
 The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
 memory lives under `docs/knowledge/engineering/`.
 
+### U13 native host progress — 2026-08-21
+
+[`U13_PROGRESS_2026-08-21.md`](U13_PROGRESS_2026-08-21.md) records the first native target and
+frame/lifecycle boundary at implementation baseline `432635081e`. The bounded frame driver,
+backend-neutral render driver, exact target retention, asynchronous bootstrap custody, and
+UI-plus-renderer retirement acknowledgement are proven by focused host and render tests. U13 is
+still open: real winit event-loop scheduling, ApplicationLifecycle composition, first-frame proof,
+native services, and supervised restart remain future slices.
+
 ### U12 completion audit — 2026-08-21
 
 [`U12_COMPLETION_AUDIT_2026-08-21.md`](U12_COMPLETION_AUDIT_2026-08-21.md) records the six U12
