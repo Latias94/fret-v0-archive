@@ -2436,8 +2436,11 @@ name = "fret-host-winit"
 version = "0.1.0"
 dependencies = [
  "fret-core",
+ "fret-render",
  "fret-runtime",
  "fret-ui",
+ "raw-window-handle",
+ "slotmap",
  "winit",
 ]
 

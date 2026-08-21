@@ -1,7 +1,25 @@
 //! Backend-neutral native host integration built on winit.
 //!
-//! This initial tracer owns native Window source adapters. It intentionally does not depend on a
-//! concrete renderer or expose winit types to the portable runtime and UI crates.
+//! The host owns native event translation, target retention, and frame ordering. It intentionally
+//! does not depend on a concrete renderer; composition supplies a [`fret_render::RenderBackend`].
 
+#[cfg(target_arch = "wasm32")]
+compile_error!("fret-host-winit is native-only; use fret-host-web for wasm targets");
+
+pub mod frame;
+pub mod lifecycle_port;
 pub mod recovery;
+pub mod render_driver;
 pub mod window_sources;
+
+pub use frame::{
+    NativeFrameDriver, NativeFrameError, NativeFramePhase, NativeFramePort, NativeFrameReport,
+};
+pub use lifecycle_port::NativePortTargetBindError;
+pub use lifecycle_port::{NativeLifecyclePort, NativePortRegistrationError, NativeWindowTarget};
+pub use render_driver::{
+    NativeRenderBootstrapFailure, NativeRenderBootstrapFailureKind,
+    NativeRenderBootstrapStartFailure, NativeRenderDriver, NativeRenderError,
+    PendingNativeRenderBootstrap, begin_native_render_bootstrap,
+    begin_native_render_bootstrap_opaque,
+};

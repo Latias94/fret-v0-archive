@@ -131,6 +131,23 @@ where
     }
 }
 
+impl<B, F, E> PendingRenderBootstrap<B, F, E>
+where
+    B: RenderBackend,
+    F: Future<Output = Result<B, E>> + 'static,
+    E: Debug,
+{
+    /// Exact target/binding coordinates retained by this pending bootstrap.
+    pub const fn coordinates(&self) -> crate::SurfaceCoordinates {
+        self.coordinates
+    }
+
+    /// Recovery action selected by the host target that issued the retained lease.
+    pub const fn recovery_action(&self) -> SurfaceRecoveryAction {
+        self.action
+    }
+}
+
 fn drop_future_isolated<F>(future: Option<Pin<Box<F>>>) -> bool {
     future.is_some_and(|future| catch_unwind(AssertUnwindSafe(|| drop(future))).is_err())
 }

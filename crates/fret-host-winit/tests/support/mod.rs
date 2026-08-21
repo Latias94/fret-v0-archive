@@ -1,0 +1,179 @@
+#![allow(dead_code)]
+
+use std::cell::Cell;
+use std::future::{Ready, ready};
+use std::pin::Pin;
+use std::rc::Rc;
+use std::task::Poll;
+use std::task::{Context, RawWaker, RawWakerVTable, Waker};
+
+use fret_render::{
+    BackendFailure, BorrowedSurfaceTarget, RenderBackend, RenderCapabilities, RenderFrame,
+    RenderFrameId, RenderServicePort, SurfaceMetrics, SurfaceMetricsUpdate,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BindMode {
+    Accept,
+    Reject,
+    Panic,
+}
+
+#[derive(Debug)]
+pub struct MockBackend {
+    pub release_polls: Rc<Cell<u8>>,
+    pub bind_mode: BindMode,
+    services: fret_render::NullRenderServices,
+}
+
+pub struct DropProbe(pub Rc<Cell<usize>>);
+
+impl Drop for DropProbe {
+    fn drop(&mut self) {
+        self.0.set(self.0.get().saturating_add(1));
+    }
+}
+
+impl MockBackend {
+    pub fn new(release_polls: u8) -> Self {
+        Self {
+            release_polls: Rc::new(Cell::new(release_polls)),
+            bind_mode: BindMode::Accept,
+            services: fret_render::NullRenderServices,
+        }
+    }
+
+    pub fn with_bind_mode(mut self, bind_mode: BindMode) -> Self {
+        self.bind_mode = bind_mode;
+        self
+    }
+}
+
+// SAFETY: the mock owns no raw target handle and only returns code-free test values.
+unsafe impl RenderBackend for MockBackend {
+    type Surface = ();
+    type PreparedFrame = RenderFrameId;
+    type Error = &'static str;
+
+    fn capabilities(&self) -> RenderCapabilities {
+        RenderCapabilities::default()
+    }
+
+    fn services(&mut self) -> &mut dyn RenderServicePort {
+        &mut self.services
+    }
+
+    fn create_surface(
+        &mut self,
+        _target: &BorrowedSurfaceTarget<'_>,
+        _metrics: SurfaceMetrics,
+    ) -> Result<Self::Surface, Self::Error> {
+        match self.bind_mode {
+            BindMode::Accept => Ok(()),
+            BindMode::Reject => Err("mock bind rejected"),
+            BindMode::Panic => panic!("mock bind panicked"),
+        }
+    }
+
+    fn update_metrics(
+        &mut self,
+        _surface: &mut Self::Surface,
+        _update: SurfaceMetricsUpdate,
+    ) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    fn render(
+        &mut self,
+        _surface: &mut Self::Surface,
+        frame: RenderFrame<'_>,
+    ) -> Result<Self::PreparedFrame, Self::Error> {
+        Ok(frame.frame_id())
+    }
+
+    fn present(
+        &mut self,
+        _surface: &mut Self::Surface,
+        _prepared: Self::PreparedFrame,
+    ) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    fn discard(&mut self, _prepared: Self::PreparedFrame) {}
+
+    fn classify_error(&self, _error: &Self::Error) -> BackendFailure {
+        BackendFailure::Transient
+    }
+
+    fn begin_release(&mut self, _surface: &mut Self::Surface) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    fn poll_release(&mut self, _surface: &mut Self::Surface) -> Poll<Result<(), Self::Error>> {
+        let remaining = self.release_polls.get();
+        if remaining == 0 {
+            Poll::Ready(Ok(()))
+        } else {
+            self.release_polls.set(remaining.saturating_sub(1));
+            Poll::Pending
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ReadyBootstrap {
+    pub release_polls: u8,
+}
+
+impl ReadyBootstrap {
+    pub const fn new(release_polls: u8) -> Self {
+        Self { release_polls }
+    }
+}
+
+impl fret_render::RenderBackendBootstrap for ReadyBootstrap {
+    type Backend = MockBackend;
+    type Error = &'static str;
+    type Future = Ready<Result<Self::Backend, Self::Error>>;
+
+    fn begin(
+        &mut self,
+        _target: &BorrowedSurfaceTarget<'_>,
+        _metrics: SurfaceMetrics,
+    ) -> Result<Self::Future, Self::Error> {
+        Ok(ready(Ok(MockBackend::new(self.release_polls))))
+    }
+}
+
+pub fn noop_waker() -> Waker {
+    unsafe fn clone(_: *const ()) -> RawWaker {
+        RawWaker::new(std::ptr::null(), &VTABLE)
+    }
+    unsafe fn wake(_: *const ()) {}
+    unsafe fn wake_by_ref(_: *const ()) {}
+    unsafe fn drop(_: *const ()) {}
+    static VTABLE: RawWakerVTable = RawWakerVTable::new(clone, wake, wake_by_ref, drop);
+    // SAFETY: the vtable never dereferences the null data pointer and performs no state changes.
+    unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), &VTABLE)) }
+}
+
+pub fn poll_once<F: std::future::Future>(future: Pin<&mut F>) -> Poll<F::Output> {
+    let waker = noop_waker();
+    let mut context = Context::from_waker(&waker);
+    future.poll(&mut context)
+}
+
+pub fn frame_for(
+    coordinates: fret_render::SurfaceCoordinates,
+    metrics: SurfaceMetrics,
+    frame_id: u64,
+) -> RenderFrame<'static> {
+    let scene = Box::leak(Box::new(fret_core::Scene::default()));
+    RenderFrame::new(
+        coordinates,
+        RenderFrameId::new(frame_id).expect("test frame ids are non-zero"),
+        fret_render::RenderFrameSource::FlatCompat { scene },
+        fret_render::ClearColor::default(),
+        metrics,
+    )
+}
