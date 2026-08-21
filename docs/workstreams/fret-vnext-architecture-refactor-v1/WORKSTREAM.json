@@ -80,6 +80,7 @@
     "docs/workstreams/fret-vnext-architecture-refactor-v1/EVIDENCE_AND_GATES.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U8A_COMPLETION_AUDIT_2026-08-17.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U9C_COMPLETION_AUDIT_2026-08-21.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/U10A_COMPLETION_AUDIT_2026-08-21.md",
     "docs/adr/IMPLEMENTATION_ALIGNMENT.md"
   ],
   "adr_refs": [

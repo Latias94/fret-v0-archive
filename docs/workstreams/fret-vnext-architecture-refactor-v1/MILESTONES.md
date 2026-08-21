@@ -204,6 +204,11 @@ earn the final disposition.
 
 Units: U10a, U12, U13, U11a, U18, U19.
 
+U10a completed on 2026-08-21. The runtime now owns the mode-neutral safe-point, checkpoint,
+sticky-recovery, consuming-final-exit, and native/web handoff contract; the remaining M3 units own
+the real renderer acknowledgement, host scheduling, supervised process loop, web browser journey,
+and render-class closure.
+
 Exit when the mode-neutral recovery coordinator, backend-neutral render contracts, native and web
 hosts, mandatory supervised rebuild/restart, deterministic web full reload, and render-class closure
 are proven without the old host stack or hidden fallbacks. These target paths must be complete

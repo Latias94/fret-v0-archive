@@ -23,7 +23,7 @@ scenario and Verification Contract gate in the plan has an observed result in
 - [x] **U9a - Close the mandatory retained-code and Window-publication safety floor**
 - [x] **U8a - Close public authoring contracts before facade freeze**
 - [x] **U9c - Land placement-owned virtual windowing and close retained scan debt**
-- [ ] **U10a - Establish mode-neutral runtime recovery coordination**
+- [x] **U10a - Establish mode-neutral runtime recovery coordination**
 - [ ] **U12 - Establish the backend-neutral render contract**
 - [ ] **U13 - Establish the native host**
 - [ ] **U11a - Establish supervised native restart**
@@ -48,6 +48,15 @@ scenario and Verification Contract gate in the plan has an observed result in
 - [ ] **U17 - Publish coherent editor-workbench vNext V1 and hand off external validation**
 
 ## Current execution
+
+U10a is complete at the mandatory runtime boundary. `fret-runtime` now owns one mode-neutral
+recovery coordinator for sticky first-fault admission, live-code safe-point accounting, R34
+checkpoint capture, consuming final exit, and bounded native/web handoff. Recovery preserves the
+original request reason while naming secondary teardown failures and retained Window/runtime
+blockers. The coordinator has no patch, artifact, reconstruction, engine, or Subsecond authority.
+The immutable completion mapping is recorded in
+`U10A_COMPLETION_AUDIT_2026-08-21.md`; real renderer/presentation acknowledgement, native/web
+scheduling, and the supervised process loop remain U12/U13/U19/U11a work.
 
 U8's base lowering unit is complete. The production Entity/View/RenderOnce/IntoElement path now lowers primitive,
 downstream direct advanced, and RenderOnce children through one publication contract. Direct and
