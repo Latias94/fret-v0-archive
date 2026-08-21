@@ -11,11 +11,11 @@ memory lives under `docs/knowledge/engineering/`.
 ### U13 native host progress — 2026-08-21
 
 [`U13_PROGRESS_2026-08-21.md`](U13_PROGRESS_2026-08-21.md) records the native target and
-frame/lifecycle boundary through implementation baseline `6b16043847`. The bounded frame driver,
+frame/lifecycle boundary through implementation baseline `cb70c5ebdb`. The bounded frame driver,
 backend-neutral render driver, exact target retention, asynchronous bootstrap custody,
 UI-plus-renderer retirement acknowledgement, and bounded origin-bearing platform-completion
-ingress are proven by focused host and render tests. U13 is still open: real winit event-loop
-scheduling, ApplicationLifecycle composition, first-frame proof, concrete native service
+ingress are proven by focused host/runtime tests. U13 is still open: real winit event-loop
+scheduling, ordered frame-driver composition, first-frame proof, concrete native service
 producers, and supervised restart remain future slices.
 
 ### U12 completion audit — 2026-08-21
