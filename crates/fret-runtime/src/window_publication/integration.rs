@@ -10,7 +10,6 @@ use crate::census::FrameCodeScope;
 use crate::code_registry::TakeCodeError;
 use crate::entity::EntityId;
 use crate::handler::{HandlerError, HandlerId, HandlerRoute, HandlerTarget};
-use crate::lifecycle::LifecycleWindowInvalidationBatch;
 use crate::owner::{CodeOrigin, OwnerId, OwnerKind};
 use crate::resource::{
     ResourceDependency, ResourceId, ResourceObservationState, ScopeError, ScopeId, ScopeKind,
@@ -913,7 +912,8 @@ impl Application {
         &self,
         authority: &WindowUiAuthority,
         draft: &WindowPublicationDraft,
-        invalidations: &LifecycleWindowInvalidationBatch,
+        source_publication: WindowPublicationId,
+        invalidated_placements: &[ViewPlacementId],
         preserved: Vec<ViewPlacementId>,
         retired: Vec<ViewPlacementId>,
     ) -> Result<WindowPublicationPlacementPlan, WindowPublicationError> {
@@ -931,10 +931,9 @@ impl Application {
         }
         runtime.validate_window_publication_admission(&draft.admission, draft.window)?;
         self.validate_current_view_placement_batch_for_ui(
-            invalidations.publication_id(),
-            invalidations.placements(),
+            source_publication,
+            invalidated_placements,
         )?;
-        let source_publication = invalidations.publication_id();
         if runtime.window_publications.borrow().head(draft.window) != Some(source_publication) {
             return Err(WindowPublicationError::PlacementPlanMismatch {
                 publication: draft.id,
@@ -942,11 +941,11 @@ impl Application {
         }
         let mut invalidated = Vec::new();
         invalidated
-            .try_reserve_exact(invalidations.placements().len())
+            .try_reserve_exact(invalidated_placements.len())
             .map_err(|_| WindowPublicationError::PublicationCapacity {
                 publication: draft.id,
             })?;
-        invalidated.extend_from_slice(invalidations.placements());
+        invalidated.extend_from_slice(invalidated_placements);
         Ok(WindowPublicationPlacementPlan {
             publication: draft.id,
             source_publication,

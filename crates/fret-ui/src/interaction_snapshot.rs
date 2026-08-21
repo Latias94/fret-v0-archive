@@ -60,9 +60,121 @@ impl ViewPlacementElementIndex {
         self.by_element.get(&element) == Some(&placement)
     }
 
-    #[cfg(test)]
     pub(crate) fn members(&self, placement: ViewPlacementId) -> Option<&[GlobalElementId]> {
         self.by_placement.get(&placement).map(AsRef::as_ref)
+    }
+
+    pub(crate) fn preserving_placements(
+        &self,
+        excluded: &HashSet<ViewPlacementId>,
+    ) -> Result<Self, ()> {
+        let mut by_element = HashMap::new();
+        by_element
+            .try_reserve(self.by_element.len())
+            .map_err(|_| ())?;
+        let mut by_placement = HashMap::new();
+        by_placement
+            .try_reserve(self.by_placement.len())
+            .map_err(|_| ())?;
+        for (&placement, elements) in &self.by_placement {
+            if excluded.contains(&placement) {
+                continue;
+            }
+            by_placement.insert(placement, Arc::clone(elements));
+            for &element in elements.iter() {
+                if by_element.insert(element, placement).is_some() {
+                    return Err(());
+                }
+            }
+        }
+        Ok(Self {
+            by_element,
+            by_placement,
+        })
+    }
+
+    pub(crate) fn extend_exact(&mut self, other: Self) -> Result<(), ()> {
+        self.by_element
+            .try_reserve(other.by_element.len())
+            .map_err(|_| ())?;
+        self.by_placement
+            .try_reserve(other.by_placement.len())
+            .map_err(|_| ())?;
+        if other
+            .by_element
+            .keys()
+            .any(|element| self.by_element.contains_key(element))
+            || other
+                .by_placement
+                .keys()
+                .any(|placement| self.by_placement.contains_key(placement))
+        {
+            return Err(());
+        }
+        self.by_element.extend(other.by_element);
+        self.by_placement.extend(other.by_placement);
+        Ok(())
+    }
+
+    pub(crate) fn overlaps(&self, other: &Self) -> bool {
+        other
+            .by_element
+            .keys()
+            .any(|element| self.by_element.contains_key(element))
+            || other
+                .by_placement
+                .keys()
+                .any(|placement| self.by_placement.contains_key(placement))
+    }
+
+    /// Removes one repeated placement-boundary observation from `other` after exact comparison.
+    ///
+    /// A placement-local render starts at the enclosing authoring context, so its logical root
+    /// identity is observed once by the preserved parent and once by the fresh child render. The
+    /// complete publication owns only the preserved copy; every other overlap remains invalid.
+    pub(crate) fn discard_exact_duplicate_from(
+        &self,
+        other: &mut Self,
+        element: GlobalElementId,
+    ) -> Result<bool, ()> {
+        let current = self.by_element.get(&element).copied();
+        let fresh = other.by_element.get(&element).copied();
+        if current != fresh {
+            return Ok(false);
+        }
+        let Some(placement) = fresh else {
+            return Ok(true);
+        };
+        let exact_membership = self
+            .by_placement
+            .get(&placement)
+            .is_some_and(|elements| elements.contains(&element))
+            && other
+                .by_placement
+                .get(&placement)
+                .is_some_and(|elements| elements.contains(&element));
+        if !exact_membership {
+            return Ok(false);
+        }
+
+        let elements = other.by_placement.get(&placement).ok_or(())?;
+        let mut remaining = Vec::new();
+        remaining
+            .try_reserve_exact(elements.len().saturating_sub(1))
+            .map_err(|_| ())?;
+        remaining.extend(
+            elements
+                .iter()
+                .copied()
+                .filter(|candidate| *candidate != element),
+        );
+
+        other.by_element.remove(&element);
+        other.by_placement.remove(&placement);
+        if !remaining.is_empty() {
+            other.by_placement.insert(placement, Arc::from(remaining));
+        }
+        Ok(true)
     }
 
     pub(crate) fn retained_product_is_code_free(&self) -> bool {
@@ -396,6 +508,83 @@ impl InteractionTargetCatalog {
             }
             None => self.rejected.contains(&element) && !self.transferable.contains_key(&element),
         }
+    }
+
+    pub(crate) fn excluding_elements(
+        &self,
+        excluded: &HashSet<GlobalElementId>,
+    ) -> Result<Self, ()> {
+        let mut transferable = HashMap::new();
+        transferable
+            .try_reserve(self.transferable.len())
+            .map_err(|_| ())?;
+        let mut rejected = HashSet::new();
+        rejected.try_reserve(self.rejected.len()).map_err(|_| ())?;
+        for (&element, provenance) in &self.transferable {
+            if !excluded.contains(&element) {
+                transferable.insert(element, provenance.clone());
+            }
+        }
+        for &element in &self.rejected {
+            if !excluded.contains(&element) && !self.transferable.contains_key(&element) {
+                rejected.insert(element);
+            }
+        }
+        Ok(Self {
+            transferable,
+            rejected,
+        })
+    }
+
+    pub(crate) fn extend_exact(&mut self, other: Self) -> Result<(), ()> {
+        self.transferable
+            .try_reserve(other.transferable.len())
+            .map_err(|_| ())?;
+        self.rejected
+            .try_reserve(other.rejected.len())
+            .map_err(|_| ())?;
+        if other.transferable.keys().any(|element| {
+            self.transferable.contains_key(element) || self.rejected.contains(element)
+        }) || other.rejected.iter().any(|element| {
+            self.transferable.contains_key(element) || self.rejected.contains(element)
+        }) {
+            return Err(());
+        }
+        self.transferable.extend(other.transferable);
+        self.rejected.extend(other.rejected);
+        Ok(())
+    }
+
+    pub(crate) fn overlaps(&self, other: &Self) -> bool {
+        other.transferable.keys().any(|element| {
+            self.transferable.contains_key(element) || self.rejected.contains(element)
+        }) || other.rejected.iter().any(|element| {
+            self.transferable.contains_key(element) || self.rejected.contains(element)
+        })
+    }
+
+    /// Removes one repeated placement-boundary provenance from `other` after exact comparison.
+    pub(crate) fn discard_exact_duplicate_from(
+        &self,
+        other: &mut Self,
+        element: GlobalElementId,
+    ) -> bool {
+        let exact = match (
+            self.transferable.get(&element),
+            other.transferable.get(&element),
+            self.rejected.contains(&element),
+            other.rejected.contains(&element),
+        ) {
+            (Some(current), Some(fresh), false, false) => current == fresh,
+            (None, None, true, true) | (None, None, false, false) => true,
+            _ => false,
+        };
+        if !exact {
+            return false;
+        }
+        other.transferable.remove(&element);
+        other.rejected.remove(&element);
+        true
     }
 
     #[cfg(test)]

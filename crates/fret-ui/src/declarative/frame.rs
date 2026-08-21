@@ -169,6 +169,71 @@ impl WindowFrame {
     }
 }
 
+impl ElementInstance {
+    /// Reconstructs the move-only authoring shell for one sealed frame record.
+    ///
+    /// The internal layer-interaction root is mounted through the overlay publication path and is
+    /// deliberately not representable as an ordinary authoring element.
+    pub(crate) fn clone_publication_shell_kind(&self) -> Option<crate::element::ElementKind> {
+        use crate::element::ElementKind;
+        Some(match self {
+            Self::Container(props) => ElementKind::Container(*props),
+            Self::Semantics(props) => ElementKind::Semantics(props.clone()),
+            Self::SemanticFlex(props) => ElementKind::SemanticFlex(*props),
+            Self::FocusScope(props) => ElementKind::FocusScope(*props),
+            Self::LayoutQueryRegion(props) => ElementKind::LayoutQueryRegion(props.clone()),
+            Self::InteractivityGate(props) => ElementKind::InteractivityGate(*props),
+            Self::HitTestGate(props) => ElementKind::HitTestGate(*props),
+            Self::FocusTraversalGate(props) => ElementKind::FocusTraversalGate(*props),
+            Self::ForegroundScope(props) => ElementKind::ForegroundScope(*props),
+            Self::Opacity(props) => ElementKind::Opacity(*props),
+            Self::EffectLayer(props) => ElementKind::EffectLayer(*props),
+            Self::BackdropSourceGroup(props) => ElementKind::BackdropSourceGroup(*props),
+            Self::MaskLayer(props) => ElementKind::MaskLayer(*props),
+            Self::CompositeGroup(props) => ElementKind::CompositeGroup(*props),
+            Self::ViewCache(props) => ElementKind::ViewCache(*props),
+            Self::VisualTransform(props) => ElementKind::VisualTransform(*props),
+            Self::RenderTransform(props) => ElementKind::RenderTransform(*props),
+            Self::FractionalRenderTransform(props) => {
+                ElementKind::FractionalRenderTransform(*props)
+            }
+            Self::Anchored(props) => ElementKind::Anchored(props.clone()),
+            Self::Pressable(props) => ElementKind::Pressable(props.clone()),
+            Self::PointerRegion(props) => ElementKind::PointerRegion(*props),
+            Self::TextInputRegion(props) => ElementKind::TextInputRegion(props.clone()),
+            Self::InternalDragRegion(props) => ElementKind::InternalDragRegion(*props),
+            Self::ExternalDragRegion(props) => ElementKind::ExternalDragRegion(*props),
+            Self::LayerInteractionRoot(_) => return None,
+            Self::RovingFlex(props) => ElementKind::RovingFlex(props.clone()),
+            Self::Stack(props) => ElementKind::Stack(*props),
+            Self::Spacer(props) => ElementKind::Spacer(*props),
+            Self::Text(props) => ElementKind::Text(props.clone()),
+            Self::StyledText(props) => ElementKind::StyledText(props.clone()),
+            Self::SelectableText(props) => ElementKind::SelectableText(props.clone()),
+            Self::TextInput(props) => ElementKind::TextInput(props.clone()),
+            Self::TextArea(props) => ElementKind::TextArea(props.clone()),
+            Self::ResizablePanelGroup(props) => ElementKind::ResizablePanelGroup(props.clone()),
+            Self::VirtualList(props) => ElementKind::VirtualList(props.clone()),
+            Self::Flex(props) => ElementKind::Flex(*props),
+            Self::Grid(props) => ElementKind::Grid(props.clone()),
+            Self::Image(props) => ElementKind::Image(*props),
+            Self::Canvas(props) => ElementKind::Canvas(*props),
+            Self::ManagedSurface(props) => ElementKind::ManagedSurface(*props),
+            Self::ViewportSurface(props) => ElementKind::ViewportSurface(*props),
+            Self::SvgIcon(props) => ElementKind::SvgIcon(props.clone()),
+            Self::SvgImage(props) => ElementKind::SvgImage(props.clone()),
+            Self::Spinner(props) => ElementKind::Spinner(*props),
+            Self::HoverRegion(props) => ElementKind::HoverRegion(*props),
+            Self::WheelRegion(props) => ElementKind::WheelRegion(props.clone()),
+            Self::ScrollContentTransform(props) => {
+                ElementKind::ScrollContentTransform(props.clone())
+            }
+            Self::Scroll(props) => ElementKind::Scroll(props.clone()),
+            Self::Scrollbar(props) => ElementKind::Scrollbar(props.clone()),
+        })
+    }
+}
+
 pub(crate) struct PreparedFrameSubtreeDetachment {
     nodes: Vec<NodeId>,
     detached: Vec<DetachedFrameSubtreeNode>,

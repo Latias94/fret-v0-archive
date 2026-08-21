@@ -1,6 +1,97 @@
 use super::*;
 
 impl UiTree {
+    pub(crate) fn capture_handler_bindings_excluding_elements(
+        &self,
+        excluded: &HashSet<GlobalElementId>,
+    ) -> Result<
+        (
+            Vec<(GlobalElementId, crate::authoring::UiHandlerBinding)>,
+            Vec<(GlobalElementId, crate::authoring::UiHandlerBinding)>,
+        ),
+        crate::authoring::AuthoringError,
+    > {
+        let mut activation = Vec::new();
+        activation
+            .try_reserve_exact(self.activation_handlers.len())
+            .map_err(|_| crate::authoring::AuthoringError::PublicationCapacity)?;
+        activation.extend(
+            self.activation_handlers
+                .iter()
+                .filter_map(|(&element, &binding)| {
+                    (!excluded.contains(&element)).then_some((element, binding))
+                }),
+        );
+
+        let mut overlay_dismiss = Vec::new();
+        overlay_dismiss
+            .try_reserve_exact(self.overlay_dismiss_handlers.len())
+            .map_err(|_| crate::authoring::AuthoringError::PublicationCapacity)?;
+        overlay_dismiss.extend(self.overlay_dismiss_handlers.iter().filter_map(
+            |(&element, &binding)| (!excluded.contains(&element)).then_some((element, binding)),
+        ));
+        Ok((activation, overlay_dismiss))
+    }
+
+    pub(crate) fn install_rebound_handler_bindings(
+        &mut self,
+        publication: fret_runtime::window_publication::WindowPublicationId,
+        activation: Vec<(GlobalElementId, crate::authoring::UiHandlerBinding)>,
+        overlay_dismiss: Vec<(GlobalElementId, crate::authoring::UiHandlerBinding)>,
+        replacements: &[fret_runtime::window_publication::WindowHandlerBindingReplacement],
+    ) -> Result<(), crate::authoring::AuthoringError> {
+        use crate::authoring::AuthoringError;
+
+        let mut replacements_by_previous = HashMap::new();
+        replacements_by_previous
+            .try_reserve(replacements.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        for replacement in replacements.iter().copied() {
+            if replacement.replacement().publication_id() != publication
+                || replacements_by_previous
+                    .insert(replacement.previous(), replacement)
+                    .is_some()
+            {
+                return Err(AuthoringError::HandlerBindingMismatch);
+            }
+        }
+        self.activation_handlers
+            .try_reserve(activation.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        self.overlay_dismiss_handlers
+            .try_reserve(overlay_dismiss.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+
+        for (element, mut binding) in activation {
+            let previous = binding.runtime_binding();
+            let Some(replacement) = replacements_by_previous.remove(&previous) else {
+                return Err(AuthoringError::HandlerBindingMismatch);
+            };
+            if binding.target() != element
+                || !binding.rebind_runtime(replacement)
+                || !self.bind_activation_handler(element, binding)
+            {
+                return Err(AuthoringError::HandlerBindingMismatch);
+            }
+        }
+        for (element, mut binding) in overlay_dismiss {
+            let previous = binding.runtime_binding();
+            let Some(replacement) = replacements_by_previous.remove(&previous) else {
+                return Err(AuthoringError::HandlerBindingMismatch);
+            };
+            if binding.target() != element
+                || !binding.rebind_runtime(replacement)
+                || !self.bind_overlay_dismiss_handler(element, binding)
+            {
+                return Err(AuthoringError::HandlerBindingMismatch);
+            }
+        }
+        if !replacements_by_previous.is_empty() {
+            return Err(AuthoringError::HandlerBindingMismatch);
+        }
+        Ok(())
+    }
+
     pub(crate) fn seal_handler_bindings(
         &mut self,
         advertisements: Vec<crate::authoring::UiHandlerAdvertisement>,

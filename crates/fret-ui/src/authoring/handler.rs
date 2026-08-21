@@ -315,6 +315,25 @@ impl UiHandlerBinding {
         }
     }
 
+    pub(crate) const fn runtime_binding(self) -> WindowHandlerBinding {
+        self.runtime
+    }
+
+    pub(crate) const fn target(self) -> GlobalElementId {
+        self.target
+    }
+
+    pub(crate) fn rebind_runtime(
+        &mut self,
+        replacement: fret_runtime::window_publication::WindowHandlerBindingReplacement,
+    ) -> bool {
+        if self.runtime != replacement.previous() {
+            return false;
+        }
+        self.runtime = replacement.replacement();
+        true
+    }
+
     #[cfg(test)]
     pub(crate) fn invoke_activate(
         self,

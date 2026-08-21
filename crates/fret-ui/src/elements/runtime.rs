@@ -2488,6 +2488,45 @@ impl WindowElementState {
         &self.canonical_key_identities
     }
 
+    pub(crate) fn seed_preserved_authoring_identities(
+        &mut self,
+        source: &HashMap<GlobalElementId, CanonicalElementKeyIdentity>,
+        preserved: &HashSet<GlobalElementId>,
+    ) -> Result<(), ()> {
+        self.authoring_identities_current_frame
+            .try_reserve(preserved.len())
+            .map_err(|_| ())?;
+        self.canonical_key_identities
+            .try_reserve(preserved.len())
+            .map_err(|_| ())?;
+        for &element in preserved {
+            self.mark_authoring_identity_seen(element);
+            if let Some(identity) = source.get(&element) {
+                match self.canonical_key_identities.entry(element) {
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        entry.insert(identity.clone());
+                    }
+                    std::collections::hash_map::Entry::Occupied(entry)
+                        if entry.get() == identity => {}
+                    std::collections::hash_map::Entry::Occupied(_) => return Err(()),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn seed_preserved_virtual_list_state(
+        &mut self,
+        element: GlobalElementId,
+        state: crate::virtual_list::VirtualListState,
+    ) -> Result<(), ()> {
+        if self.virtual_list_state.contains(element) {
+            return Err(());
+        }
+        self.with_virtual_list_state(element, |candidate| *candidate = state);
+        Ok(())
+    }
+
     pub(crate) fn element_identity_is_live_in_current_frame(
         &self,
         element: GlobalElementId,

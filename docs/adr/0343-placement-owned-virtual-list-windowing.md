@@ -20,7 +20,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-08-19
+Last amended: 2026-08-21
 
 Decision owner: virtual-list data inputs, row-construction authority, prepaint window products,
 placement-local invalidation, transactional membership, bounded keep-alive, and virtualizer failure
@@ -230,9 +230,9 @@ lease; retaining the route does not keep the Entity alive. Initial batches, ordi
 Extension reconstruction candidates, close, shutdown, and reconstruction retirement carry or
 release complete route sets under the same publication boundary. Target-map capacity is reserved
 before a head commit, while candidate abort and recovery teardown release exact routes without
-claiming rollback after visibility. This is the authoring-custody substrate, not final isolated
-placement rerender: the current UI adapter still rebuilds the Window shell, and final selective
-carry/rebinding remains open.
+claiming rollback after visibility. Complete Window-root closures and the bounded nested closure
+described below now consume this custody through the real publication transaction; unsupported
+shell shapes still fall back to Window-root authoring before placement code runs.
 
 Each current placement product now also retains one exact code-free authoring seed: its authored
 element coordinate, Entity/placement binding, and outer interaction placement/lineage. Only the
@@ -255,9 +255,22 @@ remains source-anchored before visibility and moves only after the committed tar
 current placement and Entity; fresh nested routes become current before source retirement. A
 lifecycle regression removes the outer typed-root route during two consecutive press-driven frames,
 proving that the second placement-local invocation depends on the first reanchor rather than a
-Window-level rebuild. Nested or partial closures still use the full-root fallback until preserved
-sibling UI composition exists. Broader/resource-bearing row kinds and physical deletion of the
-migration-only retained callback/mini-reconcile path remain open.
+Window-level rebuild.
+
+For a nested closure, the current product may additionally derive one sealed base-layer shell from
+its code-free frame records. The tree and frame child topology, element identity, source closure,
+and preserved placement partition are validated before the current placement route is taken. The
+shell must contain exactly one physical source-subtree hole, no source-owned element may remain
+outside that hole, and every preserved element must be uniquely reconstructible from the sealed
+kernel vocabulary. The fresh placement patch fills that hole; preserved Handler and Subscription
+identities remain under the runtime placement plan, while preserved interaction bindings,
+canonical-key identities, and VirtualList products are copied into the detached candidate. The
+same prepare, one-head-swap, route-reanchor, exact source-retirement, VirtualRow handoff, and
+post-retirement activation sequence then publishes the result. Reversible author rejection keeps
+the old head and exact invalidation retryable. A current overlay layer, multiple physical holes,
+tree/frame disagreement, or an unsupported retained kind selects the full-root fallback before any
+placement author code runs. Broader shell shapes, resource-bearing row custody, and physical
+deletion of the migration-only retained callback/mini-reconcile path remain open.
 
 ### Failure and teardown are transactional
 

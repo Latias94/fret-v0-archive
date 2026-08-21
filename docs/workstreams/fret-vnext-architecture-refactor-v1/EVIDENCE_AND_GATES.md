@@ -2,11 +2,29 @@
 
 Status: Active evidence
 
-Last updated: 2026-08-20
+Last updated: 2026-08-21
 
 This file records only the current reproducible checkpoint. It is not an append-only build log.
 The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
 memory lives under `docs/knowledge/engineering/`.
+
+### Nested preserved-sibling selective publication — 2026-08-21
+
+The lifecycle now selects the smallest current placement closure covering one exact invalidation
+batch. A nested closure may publish without rerunning the Window-root authoring route when the
+current product has one code-free base layer, tree and frame topology agree, and the complete
+physical source subtree occupies exactly one hole. The UI owner captures a sealed sibling shell
+before taking the placement route, fills that hole with the fresh patch, and carries preserved
+Handler, Subscription, interaction, canonical-key, and VirtualList products into the same detached
+candidate. Runtime preparation, one head swap, route reanchoring, exact source retirement,
+VirtualRow handoff, and post-retirement source activation reuse the complete-root transaction.
+
+Focused regressions prove two consecutive nested frames render only the source placement, preserved
+handlers still dispatch through current membership, VirtualList range/key/extent/command state stays
+exact across publication identities, and an author rejection keeps the old head plus invalidation
+retryable. A current overlay shape falls back before placement author code and reruns the complete
+root, so unsupported topology cannot create a partially selective product. Broader shell shapes,
+resource-bearing row custody, and physical retained-callback/mini-reconcile deletion remain open.
 
 ### Counted placement authoring-route custody — 2026-08-20
 
@@ -18,9 +36,9 @@ not retain the Entity itself. UI lowering and initial, ordinary, and reconstruct
 own complete route sets. Healthy close and shutdown require exact route/product coverage, while
 fail-closed recovery teardown validates every route still present and permits only exact routes that
 were already released by an earlier cleanup step. Initial startup reserves destination route-map
-capacity before the head commit, so postcommit installation performs no new allocation. This closes
-route custody and teardown, not final selective placement authoring; the current lifecycle adapter
-still rebuilds the Window shell.
+capacity before the head commit, so postcommit installation performs no new allocation. At that
+checkpoint this closed route custody and teardown, not selective placement authoring; the lifecycle
+adapter still rebuilt the Window shell.
 
 ### ExtensionPoint decode hardening — 2026-08-19
 
@@ -134,16 +152,16 @@ membership rebuilds the exact root without a topology-scan fallback or partial-p
 Ordinary nested, layout-query, and VirtualList cache-hit tests retain zero legacy membership-scan
 counters. Explicit `view_cache_keep_alive` remains the migration-only path that revalidates and
 prunes stale recorded members, while retained walks now report their real scan cost. U9c remains
-open: partial/nested invalidation still needs preserved-sibling UI composition, broader and
-resource-bearing row kinds still need exact custody, and the migration-only retained
-callback/mini-reconcile path is not yet physically deleted. The complete Window-root closure is no
-longer part of that gap: its exact invalidation batch now drives placement-local authoring through
-runtime planning, detached prepare, one committed head, root-route reanchoring, source retirement,
-VirtualRow handoff, and post-retirement source activation. A lifecycle regression suspends the outer
-typed-root route for two consecutive press-driven frames, so the second successful publication
-proves the first route reanchor remained usable. The existing ready-source queue already
-proves zero idle visits and exactly-once empty-to-ready enqueue behavior independently of these
-slices.
+open: broader and resource-bearing row kinds still need exact custody, broader preserved-shell
+shapes remain explicit pre-authoring fallbacks, and the migration-only retained
+callback/mini-reconcile path is not yet physically deleted. Complete Window-root closure and one
+bounded nested base-layer closure are no longer part of that gap: their exact invalidation batches
+drive placement-local authoring through runtime planning, detached prepare, one committed head,
+route reanchoring, source retirement, VirtualRow handoff, and post-retirement source activation.
+Lifecycle regressions prove repeated complete-root route transfer and repeated nested source-only
+rendering while preserved handlers and VirtualList products remain current. The existing
+ready-source queue independently proves zero idle visits and exactly-once empty-to-ready enqueue
+behavior.
 
 The narrow provider-defined synchronous scoped Resource mutation contract is now closed. The
 runtime evidence covers exact provider/child-generation resolution, sibling and foreign-origin
@@ -274,7 +292,8 @@ blocker rather than a hidden default-profile failure.
 | U9c placement-local authoring patch prerequisite | `cargo nextest run -j 1 -p fret-ui -E 'test(placement_patch_) or test(one_list_entity_has_independent_code_free_products_in_two_placements)' --no-fail-fast`; `cargo nextest run -j 1 -p fret-runtime -p fret-ui --no-fail-fast`; `cargo nextest run -j 1 -p fret-ui --no-default-features --no-fail-fast`; `cargo nextest run -j 1 -p fret-ui --no-default-features --features diagnostics --no-fail-fast`; `cargo clippy -j 1 -p fret-runtime -p fret-ui --all-targets -- -D warnings`; `cargo clippy -j 1 -p fret-ui --all-targets --no-default-features --features diagnostics -- -D warnings`; `python3 tools/test_vnext_authoring.py`; `python3 tools/test_vnext_facade_authoring.py`; `python3 tools/check_layering.py`; `python3 tools/check_workstream_state.py` | Pass: 8 focused placement-patch/catalog/VirtualList regressions, all 2,701 runtime/UI tests (1,058 runtime, 1,643 UI), all 1,643 diagnostics-off UI tests, all 1,652 diagnostics-on UI tests, both strict lint profiles, the 4/4 authoring harness, the facade-only downstream contract, the 104-package layering gate, and all 5 registered workstream states. Each current placement product retains one exact code-free seed containing its authored element, Entity/placement binding, and outer interaction placement/lineage. Only the current publication can mint the sealed snapshot that joins the complete seed catalog, canonical-key identities, and exact VirtualList render seeds. Runtime admission rejects a stale target draft before author code by validating the current source head, target expected head, exact attempt, placement, Entity, and Window membership together. The private move-only patch holds the current route and target draft, owns fresh detached state, freezes the exact source descendant closure, and reports deterministic rebuilt, new, and retired placement membership. Seed/catalog tampering, coordinate rejection, author error, panic, Drop, and retry preserve the current route and head; panic also releases active execution without changing the route census. VirtualList patching preserves the exact offset, viewport, items and extent revisions, key cache, last-consumed command watermark, and requested render range without fabricating a post-layout visible range. This is detached authoring evidence only: no complete UI candidate is composed, no runtime placement plan is consumed, no route is reanchored, and no prepare/publish operation is exposed. |
 | U9c complete root-placement candidate composition | `cargo nextest run -j 1 -p fret-ui -E 'test(placement_patch_) or test(complete_placement_patch_) or test(complete_root_placement_patch_) or test(nested_placement_patch_) or test(one_list_entity_has_independent_code_free_products_in_two_placements)' --no-fail-fast`; `cargo nextest run -j 1 -p fret-runtime -p fret-ui --no-fail-fast --status-level fail --final-status-level fail`; `cargo nextest run -j 1 -p fret-ui --no-default-features --no-fail-fast --status-level fail --final-status-level fail`; `cargo nextest run -j 1 -p fret-ui --no-default-features --features diagnostics --no-fail-fast --status-level fail --final-status-level fail`; `cargo clippy -j 1 -p fret-runtime -p fret-ui --all-targets -- -D warnings`; `cargo clippy -j 1 -p fret-ui --all-targets --no-default-features --features diagnostics -- -D warnings`; `python3 .agents/skills/fret_skills.py validate --strict --check-anchors --check-symbols`; `python3 tools/test_vnext_authoring.py`; `python3 tools/test_vnext_facade_authoring.py`; `python3 tools/check_layering.py`; `python3 tools/check_workstream_state.py`; `python3 tools/check_adr_supersession.py`; `python3 tools/check_vnext_topology.py` | Pass: 11 focused placement-patch/composition/VirtualList regressions, all 2,704 runtime/UI tests (1,058 runtime, 1,646 UI), all 1,646 diagnostics-off UI tests, all 1,655 diagnostics-on UI tests, both strict lint profiles, 19 skill contracts, the 4/4 authoring harness, the facade-only downstream contract, the 104-package layering gate, all 5 registered workstream states, the ADR graph, and the 105-package topology gate. Only a Window-root patch whose source closure covers every current placement can mount one complete detached product. The product receives the patch's replacement bounds; its reused root route remains source-anchored outside the candidate, while nested routes belong to the target. Cleanup authority is derived inside the composer from the exact target publication frame, so a foreign frame or nested patch rejects before mounting and leaves both frames usable. Success and rejection keep the current head and source route unchanged. Runtime placement-plan consumption, preserved-sibling composition, route reanchoring, handler sealing, retention registration, prepare/publish, and source activation remain open. |
 | U9c complete root-placement selective publication | `cargo nextest run -j 1 -p fret-runtime -p fret-ui -E 'test(placement_patch_) or test(complete_placement_patch_) or test(complete_root_placement_patch_) or test(nested_placement_patch_) or test(committed_swap_reanchors_) or test(rejected_committed_route_reanchor_) or test(lifecycle_complete_root_placement_) or test(one_list_entity_has_independent_code_free_products_in_two_placements)' --no-fail-fast --status-level fail --final-status-level fail`; `cargo nextest run -j 1 -p fret-runtime -p fret-ui --no-fail-fast --status-level fail --final-status-level fail`; `cargo nextest run -j 1 -p fret-runtime -p fret-ui -p fret --no-fail-fast --status-level fail --final-status-level fail`; `cargo nextest run -j 1 -p fret-ui --no-default-features --no-fail-fast --status-level fail --final-status-level fail`; `cargo nextest run -j 1 -p fret-ui --no-default-features --features diagnostics --no-fail-fast --status-level fail --final-status-level fail`; `cargo clippy -j 1 -p fret-runtime -p fret-ui -p fret --all-targets -- -D warnings`; `cargo clippy -j 1 -p fret-ui --all-targets --no-default-features --features diagnostics -- -D warnings`; `python3 .agents/skills/fret_skills.py validate --strict --check-anchors --check-symbols`; `python3 tools/test_vnext_authoring.py`; `python3 tools/test_vnext_facade_authoring.py`; `python3 tools/check_layering.py`; `python3 tools/check_workstream_state.py`; `python3 tools/check_adr_supersession.py`; `python3 tools/check_vnext_topology.py`; `python3 tools/check_u9_retained_state_debt.py`; `python3 tools/gate_default_teaching_surfaces.py`; `python3 tools/test_legacy_surface_policy.py`; `python3 tools/check_surface_policy.py --compare-ref 7c9c5362d2e275badd59a57f64657204a60c0638` | Pass: 14 focused patch/composition/reanchor/lifecycle regressions, all 2,707 runtime/UI tests, all 2,831 runtime/UI/facade tests, all 1,647 diagnostics-off UI tests, all 1,656 diagnostics-on UI tests, both strict lint profiles, 19 skill contracts, the 4/4 authoring harness, the facade-only downstream contract, the 104-package layering gate, all 5 registered workstream states, the ADR graph, the 105-package topology gate, the 9/9 retained-state debt budget, the default teaching-surface gate, all 22 legacy-delta tests, and legacy-surface monotonicity. A complete Window-root invalidation no longer reruns the outer typed-root route: the current placement route authors the exact detached closure, the runtime validates and consumes the exact placement plan, Handler and Subscription membership is prepared and sealed, external retention is registered, and one head becomes current. Only that committed exact target can reanchor the reused root route; fresh nested routes replace source-only routes before exact source retirement, VirtualRow handoff, and post-retirement source activation. Reanchor rejection preserves the route value and requests recovery, while precommit rejection leaves the old head authoritative. The lifecycle proof suspends the outer root route for two consecutive press-driven frames, so the second publication demonstrates that the first route transfer remained usable. Partial/nested invalidation still uses the full-root fallback; preserved-sibling UI composition, broader/resource-bearing row custody, and physical retained-callback deletion remain open. |
-| Runtime and UI all tests | `cargo nextest run -j 1 -p fret-runtime -p fret-ui --no-fail-fast` | Pass: 2,707 tests (1,060 runtime, 1,647 UI) |
+| U9c nested preserved-sibling selective publication | `cargo nextest run -j 1 -p fret-runtime -p fret-ui -E 'test(placement_patch_) or test(complete_placement_patch_) or test(complete_root_placement_patch_) or test(nested_placement_patch_) or test(placement_carry_forward_) or test(committed_swap_reanchors_) or test(rejected_committed_route_reanchor_) or test(lifecycle_complete_root_placement_) or test(lifecycle_nested_placement_) or test(lifecycle_nested_overlay_) or test(one_list_entity_has_independent_code_free_products_in_two_placements)'`; `cargo nextest run -j 1 -p fret-runtime -p fret-ui -p fret --no-fail-fast`; `cargo nextest run -j 1 -p fret-ui --no-default-features --no-fail-fast`; `cargo nextest run -j 1 -p fret-ui --no-default-features --features diagnostics --no-fail-fast`; `cargo clippy -j 1 -p fret-runtime -p fret-ui --all-targets -- -D warnings`; `cargo clippy -j 1 -p fret-ui --all-targets --no-default-features --features diagnostics -- -D warnings`; `python3 .agents/skills/fret_skills.py validate --strict --check-anchors --check-symbols`; `python3 tools/test_vnext_authoring.py`; `python3 tools/test_vnext_facade_authoring.py`; `python3 tools/check_layering.py`; `python3 tools/check_workstream_state.py`; `python3 tools/check_adr_supersession.py`; `python3 tools/check_vnext_topology.py`; `python3 tools/check_u9_retained_state_debt.py`; `python3 tools/gate_default_teaching_surfaces.py`; `python3 tools/test_legacy_surface_policy.py`; `python3 tools/check_surface_policy.py --compare-ref 7c9c5362d2e275badd59a57f64657204a60c0638` | Pass: 19 focused selective-publication regressions, all 2,835 runtime/UI/facade tests, all 1,651 diagnostics-off UI tests, all 1,660 diagnostics-on UI tests, both strict lint profiles, 19 skill contracts, the 4/4 authoring harness, the facade-only downstream contract, the 104-package layering gate, all 5 registered workstream states, the ADR graph, the 105-package topology gate, the 9/9 retained-state debt budget, the default teaching-surface gate, all 22 legacy-delta tests, and legacy-surface monotonicity. The smallest eligible nested closure produces one sealed base-layer shell with one exact physical hole. Only the source placement renders; preserved Handler and Subscription identities, interaction/key state, and VirtualList product state enter the target publication without author rerender. Reversible rejection preserves the old head and exact retry. Overlay, multi-hole, unsupported-kind, or tree/frame-drift shapes fall back before placement code. Broader/resource-bearing row custody and physical retained-path deletion remain open. |
+| Runtime, UI, and facade all tests | `cargo nextest run -j 1 -p fret-runtime -p fret-ui -p fret --no-fail-fast` | Pass: 2,835 tests |
 | Frozen legacy launch blocker | `cargo nextest run -p fret-launch --test-threads=1 --no-fail-fast`; `cargo check -p fret-launch --target wasm32-unknown-unknown` | Pass: 115 native tests plus the wasm32 build at the current checkpoint. The desktop behavior test proves escaped Application/driver state and every later runtime remain process-blocked once the old runner is constructed. The wasm build proves the web constructor compiles with the same pre-reachability registration call; it is compiler-wiring evidence, not a browser lifetime test. |
 | Runtime, UI, and facade lint | `cargo clippy -p fret-runtime -p fret-ui -p fret --all-targets -- -D warnings` | Pass |
 | Facade without defaults | `cargo check -p fret --no-default-features` | Pass |
@@ -590,8 +609,9 @@ Focused `fret-ui` nextest regressions
 `fret-ui` library clippy and `git diff --check` pass. The complete-root publication keeps the
 current source UI product in a private move-only transfer guard through remaining precommit work.
 Guard Drop restores the exact publication slot before the head swap; only the post-swap path
-consumes the source for identity-bound retirement. Partial/nested preserved-sibling composition
-remains explicitly open.
+consumes the source for identity-bound retirement. The 2026-08-21 nested slice now reuses the same
+guard after exact sealed-shell validation; unsupported shell shapes still fall back before placement
+author code.
 
 ## Evidence ownership
 

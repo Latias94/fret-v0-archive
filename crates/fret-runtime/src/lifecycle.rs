@@ -196,17 +196,6 @@ impl LifecycleWindowInvalidationBatch {
     pub fn placements(&self) -> &[ViewPlacementId] {
         &self.placements
     }
-
-    #[cfg(test)]
-    pub(crate) fn for_test(
-        publication: WindowPublicationId,
-        placements: Vec<ViewPlacementId>,
-    ) -> Self {
-        Self {
-            publication,
-            placements,
-        }
-    }
 }
 
 struct LifecycleWindowRepublishCandidate {

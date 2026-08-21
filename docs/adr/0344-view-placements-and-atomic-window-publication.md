@@ -23,7 +23,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-08-08
+Last amended: 2026-08-21
 
 Decision owner: View placement identity, render-attempt isolation, Window publication coordinates,
 single-head UI visibility, publication-scoped handler and dependency reachability, ordinary
@@ -322,9 +322,10 @@ custody; the candidate receives fresh publication-local Handler bindings and sub
 membership. No carried source is activated a second time, and no old-only retirement path may
 unregister a source or handler that the new head still reaches. A candidate abort therefore leaves
 the old publication and its physical custody unchanged; after the single head swap, old bindings
-are stale and the rebound current membership is the only dispatch path. The current UI adapter
-still supplies a Window-level rebuild, so this mechanism does not claim final placement-local
-authoring or placement-local retained UI ownership.
+are stale and the rebound current membership is the only dispatch path. Complete Window-root
+closures and one bounded nested preserved-sibling shape now consume this mechanism through the real
+UI transaction. Unsupported shell shapes still select Window-root authoring before placement code
+runs; resource-bearing detached reuse remains open.
 
 The typed authoring value for each ordinary placement is separate counted custody, not a field of the
 code-free publication product. A candidate route is bound to the exact Window, publication,
@@ -355,15 +356,26 @@ retention, commits one head, reanchors the reused root route to the exact curren
 fresh nested routes, retires the source with an identity-bound proof, applies the VirtualRow handoff,
 and activates sources only after retirement. Precommit rejection preserves the old head and route;
 postcommit route-transfer, retirement, or activation failure reports a committed recovery outcome
-without claiming rollback. Partial/nested invalidation still falls back to full-root authoring until
-preserved sibling UI composition closes the remaining selective-publication boundary.
+without claiming rollback.
+
+One nested selective shape is now supported without rerunning the Window-root authoring route. The
+current base-layer tree and frame must describe the same code-free topology with exactly one
+physical hole for the complete source placement closure. No source element may remain outside that
+hole, no preserved identity may repeat, and the retained shell kind, canonical-key identity,
+interaction binding, Handler membership, Subscription membership, and VirtualList product must all
+admit exact transfer into the detached candidate. The placement patch fills the hole and the same
+runtime plan, prepare, single head swap, route reanchor, source retirement, row handoff, and source
+activation sequence publishes it. Reversible rejection preserves the old head and invalidation for
+exact retry. Overlay-bearing products, multiple holes, unsupported retained kinds, or any tree/frame
+or membership disagreement fall back before placement author code. These bounded fallbacks and
+resource-bearing detached reuse remain open rather than weakening atomicity.
 
 During that complete-root transaction, the source UI product is held by a private move-only transfer
 guard while the remaining candidate and runtime preparation work runs. Dropping the guard before
 the head swap restores the exact source publication slot; only after the swap may the guard be
 consumed for source retirement. This closes the source-product custody boundary for the complete
-root path, but it does not claim preserved-sibling topology composition for partial or nested
-invalidation.
+root and supported nested paths. The nested path additionally owns the sealed preserved-sibling
+shell until it either aborts before visibility or becomes the one committed target product.
 
 ### Commit is exactly one infallible head swap
 

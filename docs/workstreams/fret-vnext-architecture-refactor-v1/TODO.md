@@ -933,25 +933,26 @@ their named downstream units.
    The next handoff slice now carries a runtime-issued exact invalidation batch from the lifecycle
    frame coordinator into the UI port. The batch retains one current publication and its unique live
    placement IDs; detached/stale coordinates are filtered before the port call, and runtime plus UI
-   membership is checked before the counted root authoring route is taken. The current adapter still
-   performs a Window-level rebuild after this validation, so this slice is an exact boundary for the
-   future detached placement patch, not evidence that final placement-local rerender is complete.
+   membership is checked before the counted root authoring route is taken. At that checkpoint the
+   adapter still performed a Window-level rebuild after this validation, so the slice was an exact
+   boundary for the future detached placement patch, not evidence that placement-local rerender was
+   complete.
    The following runtime slice adds a sealed placement plan for that handoff: invalidated,
    preserved, and retired members are validated before prepare, eligible siblings carry their exact
    attempt/dependency proofs and physical Handler/source identities into the detached candidate, and
    publication-local handler membership is rebound only after validation. Candidate abort leaves the
-   old head authoritative; one committed head swap makes the new membership reachable. The UI
-   adapter still rebuilds the Window shell, so final placement-local authoring and resource-bearing
-   detached reuse remain open.
+   old head authoritative; one committed head swap makes the new membership reachable. At that
+   checkpoint the UI adapter still rebuilt the Window shell, so placement-local authoring and
+   resource-bearing detached reuse remained open.
    The subsequent authoring-custody slice now gives every ordinary View placement one counted typed
    route outside the code-free publication product. It binds the exact Window, candidate publication,
    placement, Entity, and Entity lifetime-domain origin, requires a fresh admitted render attempt for
    invocation, and does not keep the Entity alive. Initial batches, ordinary replacement, Extension
    reconstruction, close, shutdown, and reconstruction retirement validate and transfer or release
    complete route sets; initial startup reserves destination capacity before the head commit. This
-   closes route ownership and teardown, not final selective placement authoring: the current adapter
-   still rebuilds the Window shell, while route carry/rebinding and resource-bearing detached reuse
-   remain open.
+   closed route ownership and teardown, not selective placement authoring: at that checkpoint the
+   adapter still rebuilt the Window shell, while route carry/rebinding and resource-bearing detached
+   reuse remained open.
    The next placement-authoring patch slice records one exact code-free seed per current View
    placement. The current publication alone mints a sealed snapshot of the complete seed/catalog/key
    and VirtualList membership. A detached move-only patch then holds the current counted route and
@@ -974,9 +975,16 @@ their named downstream units.
    repeated placement-local re-entry rather than a hidden Window-level rebuild. The complete-root
    transaction now holds the source UI product behind a private move-only transfer guard during
    remaining precommit work; rejection or Drop restores the exact old publication slot, while only
-   the post-swap path consumes it for retirement. Partial/nested invalidation still uses the
-   full-root fallback; preserved-sibling UI composition, broader/resource-bearing row reuse, and
-   physical retained-callback/mini-reconcile deletion remain open.
+   the post-swap path consumes it for retirement. The nested preserved-sibling slice now selects the
+   smallest current placement closure covering the invalidation batch and, when the current product
+   is one code-free base layer with exactly one physical source-subtree hole, builds a sealed shell
+   before taking the placement route. The fresh patch fills that hole while preserved Handler,
+   Subscription, interaction, canonical-key, and VirtualList products enter the same detached
+   candidate. Runtime prepare, one head swap, route reanchor, exact source retirement, VirtualRow
+   handoff, and source activation then use the complete-root transaction. Author rejection preserves
+   the old head and exact retry; overlay-bearing, multi-hole, unsupported-kind, or tree/frame-drift
+   shapes fall back before placement author code. Broader shell coverage, resource-bearing row
+   reuse, and physical retained-callback/mini-reconcile deletion remain open, so U9c stays active.
 5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land
    U10a, U12, U13, U11a, U15a, and U15b. U15a
    first retargets unmigrated consumers to existing legacy owner crates and removes the old

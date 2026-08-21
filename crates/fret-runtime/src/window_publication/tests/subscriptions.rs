@@ -1,5 +1,4 @@
 use super::*;
-use crate::lifecycle::LifecycleWindowInvalidationBatch;
 use crate::window_publication::WindowHandlerKindId;
 
 mod ready_index;
@@ -514,8 +513,6 @@ fn placement_carry_forward_abort_then_commit_preserves_handler_source_and_attemp
         rebuilt_attempt_id
     );
 
-    let invalidations =
-        LifecycleWindowInvalidationBatch::for_test(first_publication, vec![rebuilt_placement]);
     let discarded_draft = app.begin_window_publication(&authority, window).unwrap();
     let discarded_publication = discarded_draft.id();
     let discarded_rebuilt_attempt = app
@@ -526,7 +523,8 @@ fn placement_carry_forward_abort_then_commit_preserves_handler_source_and_attemp
         .plan_window_publication_placements(
             &authority,
             &discarded_draft,
-            &invalidations,
+            first_publication,
+            &[rebuilt_placement],
             vec![preserved_placement],
             Vec::new(),
         )
@@ -633,7 +631,8 @@ fn placement_carry_forward_abort_then_commit_preserves_handler_source_and_attemp
         .plan_window_publication_placements(
             &authority,
             &committed_draft,
-            &invalidations,
+            first_publication,
+            &[rebuilt_placement],
             vec![preserved_placement],
             Vec::new(),
         )
@@ -772,8 +771,6 @@ fn placement_carry_forward_rejects_overlapping_fresh_and_preserved_members() {
         WindowSubscriptionActivationOutcome::Activated
     );
 
-    let invalidations =
-        LifecycleWindowInvalidationBatch::for_test(first_publication, vec![rebuilt_placement]);
     let candidate = app.begin_window_publication(&authority, window).unwrap();
     let candidate_publication = candidate.id();
     let candidate_attempt = app
@@ -783,7 +780,8 @@ fn placement_carry_forward_rejects_overlapping_fresh_and_preserved_members() {
         .plan_window_publication_placements(
             &authority,
             &candidate,
-            &invalidations,
+            first_publication,
+            &[rebuilt_placement],
             vec![preserved_placement, rebuilt_placement],
             Vec::new(),
         )

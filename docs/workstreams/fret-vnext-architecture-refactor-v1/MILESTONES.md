@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-20
+Last updated: 2026-08-21
 
 The authoritative unit contract is the vNext plan. This file is only a compact phase view; current
 work belongs in `TODO.md` and observed results belong in `EVIDENCE_AND_GATES.md`.
@@ -134,8 +134,8 @@ retains exact owner authority for ordinary abort.
 The following handoff slice carries one runtime-issued exact invalidation batch through the
 lifecycle-to-UI port. It keeps the current publication and unique live placement IDs intact,
 filters detached coordinates before scheduling, and revalidates runtime/UI membership before root
-authoring. The current consumer still rebuilds the Window shell; this is the capability boundary
-for final placement-local rerender, not its completion.
+authoring. At that checkpoint the consumer still rebuilt the Window shell; this was the capability
+boundary for placement-local rerender, not its completion.
 The next runtime slice consumes a sealed invalidated/preserved/retired placement plan during that
 handoff. It carries validated sibling attempts, dependencies, and physical Handler/source custody
 into the detached candidate, rebinds publication-local membership, and proves candidate abort versus
@@ -156,9 +156,13 @@ and seals the detached candidate, registers external retention, commits one head
 reused root route, installs fresh nested routes, retires the exact source with its VirtualRow
 handoff, and activates sources only after retirement. Two consecutive press-driven lifecycle frames
 run while the outer typed-root route is unavailable, proving the route reanchor supports repeated
-placement-local publication. Partial/nested invalidation still falls back to full-root authoring.
-Preserved-sibling UI composition, broader/resource-bearing row families, and physical legacy-path
-deletion still gate U9c and M2.
+placement-local publication. The next slice selects the smallest eligible nested closure and
+composes its patch into a sealed current base-layer shell with exactly one physical hole. Preserved
+Handler, Subscription, interaction, key, and VirtualList products join the same detached candidate;
+one head swap publishes it, while reversible rejection keeps the old head and invalidation
+retryable. Overlay, multi-hole, unsupported-kind, and tree/frame-drift shapes fall back before
+placement author code. Broader/resource-bearing row families and physical legacy-path deletion still
+gate U9c and M2.
 Current publication layout and paint, recursive measurement, pointer/keyboard/timer and
 accessibility dispatch, stateless action-state mutation, semantics, command snapshots, platform
 text input, ManagedSurface state, and virtual-list diagnostics now use one borrowed exact-product

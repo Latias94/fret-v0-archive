@@ -471,23 +471,29 @@ impl<'current> CurrentPlacementAuthoringSnapshot<'current> {
         placements
             .try_reserve(self.placements.len())
             .map_err(|_| AuthoringError::PublicationCapacity)?;
-        let mut ordered = Vec::new();
-        ordered
+        let mut ordered_by_element = Vec::new();
+        ordered_by_element
             .try_reserve_exact(self.placements.len())
             .map_err(|_| AuthoringError::PublicationCapacity)?;
         for (&element, &binding) in self.placements {
             if self.placement_descends_from(binding.placement, root) {
                 placements.insert(element, binding);
-                ordered.push((element.0, binding.placement));
+                ordered_by_element.push((element.0, binding.placement));
             }
         }
-        ordered.sort_unstable_by_key(|(element, _)| *element);
+        ordered_by_element.sort_unstable_by_key(|(element, _)| *element);
+        let mut ordered = Vec::new();
+        ordered
+            .try_reserve_exact(ordered_by_element.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        ordered.extend(
+            ordered_by_element
+                .into_iter()
+                .map(|(_, placement)| placement),
+        );
         Ok(PlacementAuthoringSourceClosure {
             placements,
-            ordered: ordered
-                .into_iter()
-                .map(|(_, placement)| placement)
-                .collect(),
+            ordered,
         })
     }
 
@@ -496,6 +502,45 @@ impl<'current> CurrentPlacementAuthoringSnapshot<'current> {
         root: ViewPlacementId,
     ) -> Result<bool, AuthoringError> {
         Ok(self.source_closure(root)?.ordered.len() == self.placements.len())
+    }
+
+    /// Returns the deterministic current placement closure rooted at one exact placement.
+    ///
+    /// Publication composition uses this before invoking author code so it can prove that the
+    /// preserved UI shell contains one exact hole and no source-owned element outside that hole.
+    pub(crate) fn source_placement_ids(
+        &self,
+        root: ViewPlacementId,
+    ) -> Result<Vec<ViewPlacementId>, AuthoringError> {
+        Ok(self.source_closure(root)?.ordered)
+    }
+
+    /// Finds the smallest deterministic current placement closure covering one invalidation batch.
+    pub(crate) fn smallest_covering_source_closure(
+        &self,
+        invalidated: &[ViewPlacementId],
+    ) -> Result<Option<(ViewPlacementId, Vec<ViewPlacementId>)>, AuthoringError> {
+        if invalidated.is_empty() {
+            return Ok(None);
+        }
+        let mut candidates = Vec::new();
+        candidates
+            .try_reserve_exact(self.seeds.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        for (&placement, seed) in self.seeds {
+            let closure = self.source_closure(placement)?.ordered;
+            if invalidated
+                .iter()
+                .all(|invalidated| closure.contains(invalidated))
+            {
+                candidates.push((closure.len(), seed.element.0, placement, closure));
+            }
+        }
+        candidates.sort_unstable_by_key(|(count, element, _, _)| (*count, *element));
+        Ok(candidates
+            .into_iter()
+            .next()
+            .map(|(_, _, placement, closure)| (placement, closure)))
     }
 }
 
@@ -536,7 +581,7 @@ pub(crate) struct PreparedPlacementAuthoringPatch<'route, 'draft> {
     root_element: GlobalElementId,
     root_binding: ViewPlacementBinding,
     root_context_placement: InteractionPlacement,
-    source_placement_count: usize,
+    source_placements: Vec<ViewPlacementId>,
     rebuilt: Vec<ViewPlacementId>,
     new: Vec<ViewPlacementId>,
     retired: Vec<ViewPlacementId>,
@@ -559,6 +604,28 @@ pub(crate) struct CompleteWindowPlacementLowering<'route, 'draft> {
     pub(crate) bounds: Rect,
     pub(crate) root_element: GlobalElementId,
     pub(crate) root_binding: ViewPlacementBinding,
+    pub(crate) rebuilt: Vec<ViewPlacementId>,
+    pub(crate) new: Vec<ViewPlacementId>,
+    pub(crate) retired: Vec<ViewPlacementId>,
+    pub(crate) element_state: WindowElementState,
+    pub(crate) lowering: WindowLoweringProduct,
+}
+
+/// One exact placement-local lowering whose untouched siblings require shell composition.
+///
+/// The source closure remains explicit so the UI composer can prove that its preserved shell and
+/// the route-produced replacement describe the same current product partition.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) struct PartialWindowPlacementLowering<'route, 'draft> {
+    pub(crate) root_route: &'route mut CountedViewPlacementAuthoringRoute,
+    pub(crate) draft: &'draft WindowPublicationDraft,
+    pub(crate) source_publication: WindowPublicationId,
+    pub(crate) target_publication: WindowPublicationId,
+    pub(crate) window_scope: ScopeId,
+    pub(crate) bounds: Rect,
+    pub(crate) root_element: GlobalElementId,
+    pub(crate) root_binding: ViewPlacementBinding,
+    pub(crate) source_placements: Vec<ViewPlacementId>,
     pub(crate) rebuilt: Vec<ViewPlacementId>,
     pub(crate) new: Vec<ViewPlacementId>,
     pub(crate) retired: Vec<ViewPlacementId>,
@@ -618,8 +685,8 @@ impl<'route, 'draft> PreparedPlacementAuthoringPatch<'route, 'draft> {
         current_placement_count: usize,
     ) -> Result<CompleteWindowPlacementLowering<'route, 'draft>, AuthoringError> {
         if self.root_context_placement != InteractionPlacement::WindowRoot
-            || self.source_placement_count != current_placement_count
-            || self.rebuilt.len() + self.retired.len() != self.source_placement_count
+            || self.source_placements.len() != current_placement_count
+            || self.rebuilt.len() + self.retired.len() != self.source_placements.len()
             || !self.rebuilt.contains(&self.root_binding.placement)
         {
             return Err(WindowPublicationError::PlacementPlanMismatch {
@@ -636,6 +703,39 @@ impl<'route, 'draft> PreparedPlacementAuthoringPatch<'route, 'draft> {
             bounds: self.bounds,
             root_element: self.root_element,
             root_binding: self.root_binding,
+            rebuilt: self.rebuilt,
+            new: self.new,
+            retired: self.retired,
+            element_state: self.element_state,
+            lowering: self.lowering,
+        })
+    }
+
+    /// Converts a nested patch only when it consumes the shell's exact source closure.
+    pub(crate) fn into_partial_window_lowering(
+        self,
+        expected_source_placements: &[ViewPlacementId],
+    ) -> Result<PartialWindowPlacementLowering<'route, 'draft>, AuthoringError> {
+        if !matches!(self.root_context_placement, InteractionPlacement::View(_))
+            || self.source_placements != expected_source_placements
+            || self.rebuilt.len() + self.retired.len() != self.source_placements.len()
+            || !self.rebuilt.contains(&self.root_binding.placement)
+        {
+            return Err(WindowPublicationError::PlacementPlanMismatch {
+                publication: self.target_publication,
+            }
+            .into());
+        }
+        Ok(PartialWindowPlacementLowering {
+            root_route: self.root_route,
+            draft: self._draft,
+            source_publication: self.source_publication,
+            target_publication: self.target_publication,
+            window_scope: self.window_scope,
+            bounds: self.bounds,
+            root_element: self.root_element,
+            root_binding: self.root_binding,
+            source_placements: self.source_placements,
             rebuilt: self.rebuilt,
             new: self.new,
             retired: self.retired,
@@ -2190,7 +2290,11 @@ pub(crate) fn prepare_window_placement_authoring_patch<'route, 'draft>(
             }),
     );
     new.sort_unstable_by_key(|(element, _)| *element);
-    let new = new.into_iter().map(|(_, placement)| placement).collect();
+    let mut new_placements = Vec::new();
+    new_placements
+        .try_reserve_exact(new.len())
+        .map_err(|_| AuthoringError::PublicationCapacity)?;
+    new_placements.extend(new.into_iter().map(|(_, placement)| placement));
     Ok(PreparedPlacementAuthoringPatch {
         root_route: route,
         _draft: draft,
@@ -2201,9 +2305,9 @@ pub(crate) fn prepare_window_placement_authoring_patch<'route, 'draft>(
         root_element: seed.element,
         root_binding: seed.binding,
         root_context_placement: seed.context_placement,
-        source_placement_count: source_closure.ordered.len(),
+        source_placements: source_closure.ordered,
         rebuilt,
-        new,
+        new: new_placements,
         retired,
         element_state: window_state,
         lowering: WindowLoweringProduct {

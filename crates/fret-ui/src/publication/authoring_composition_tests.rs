@@ -1,5 +1,5 @@
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -860,6 +860,21 @@ impl View for TwoPlacementVirtualList {
     }
 }
 
+struct PlacementPatchWithPreservedSiblings {
+    source: Entity<ConditionalChild>,
+    handler: Entity<KeyedChild>,
+    list: Entity<PlacementVirtualList>,
+}
+
+impl View for PlacementPatchWithPreservedSiblings {
+    fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        Fragment::new()
+            .keyed_child("source", self.source.clone())
+            .keyed_child("handler", self.handler.clone())
+            .keyed_child("list", self.list.clone())
+    }
+}
+
 fn publish_and_request_deep_virtual_window(
     app: &mut Application,
     window: AppWindowId,
@@ -1314,8 +1329,15 @@ fn complete_root_placement_patch_composes_one_detached_window_candidate() {
 }
 
 #[test]
-fn nested_placement_patch_cannot_discard_preserved_window_siblings() {
+fn nested_placement_patch_composes_one_detached_window_with_preserved_siblings() {
     let (mut app, window, mut windows, bounds) = setup();
+    let source = app.new_entity(ConditionalChild("source")).unwrap();
+    let handler = app
+        .new_entity(KeyedChild {
+            label: "preserved handler",
+            activations: 0,
+        })
+        .unwrap();
     let row_renders = Rc::new(Cell::new(0));
     let list = app
         .new_entity(PlacementVirtualList::new(
@@ -1324,9 +1346,10 @@ fn nested_placement_patch_cannot_discard_preserved_window_siblings() {
         ))
         .unwrap();
     let root = app
-        .new_entity(TwoPlacementVirtualList {
+        .new_entity(PlacementPatchWithPreservedSiblings {
+            source: source.clone(),
+            handler,
             list,
-            show_second: true,
         })
         .unwrap();
     let source_publication = windows
@@ -1356,14 +1379,17 @@ fn nested_placement_patch_cannot_discard_preserved_window_siblings() {
     let nested_seed = current
         .placement_authoring_seeds
         .values()
-        .find(|seed| {
-            matches!(
-                seed.context_placement,
-                crate::interaction_snapshot::InteractionPlacement::View(_)
-            )
-        })
+        .find(|seed| seed.binding.entity == source.id())
         .expect("the current publication retains one nested placement seed")
         .clone();
+    let source_placements = snapshot
+        .source_placement_ids(nested_seed.binding.placement)
+        .unwrap();
+    assert!(
+        !snapshot
+            .covers_complete_window(nested_seed.binding.placement)
+            .unwrap()
+    );
     let mut frame_scope = app.begin_window_publication_frame_scope();
     let draft = app
         .begin_window_publication(authority, window_scope)
@@ -1371,6 +1397,14 @@ fn nested_placement_patch_cannot_discard_preserved_window_siblings() {
     let target_publication = draft.id();
     app.bind_window_publication_frame_scope(authority, &draft, &mut frame_scope)
         .unwrap();
+    let shell = current
+        .prepare_preserved_window_ui_shell(
+            target_publication,
+            nested_seed.binding,
+            source_placements,
+        )
+        .unwrap()
+        .expect("one nested placement leaves one exact preserved-sibling shell hole");
     let route = placement_authoring_routes
         .get_mut(&nested_seed.binding.placement)
         .expect("the nested placement retains one counted authoring route");
@@ -1381,23 +1415,58 @@ fn nested_placement_patch_cannot_discard_preserved_window_siblings() {
         route, attempt, &mut app, window, bounds, &draft, &snapshot,
     )
     .unwrap();
-    let error = match current.compose_complete_placement_patch(&app, &mut frame_scope, patch) {
-        Ok(_) => panic!("a nested patch cannot be composed as a complete Window"),
-        Err(error) => error,
-    };
+    let candidate = shell.compose(&app, &mut frame_scope, patch).unwrap();
 
-    assert!(matches!(
-        error,
-        AuthoringError::WindowPublication(WindowPublicationError::PlacementPlanMismatch {
-            publication
-        }) if publication == target_publication
-    ));
+    assert_eq!(candidate.source_publication, source_publication);
+    assert_eq!(candidate.target_publication, target_publication);
+    assert_eq!(candidate.window_scope, window_scope);
+    assert_eq!(candidate.root_element, nested_seed.element);
+    assert_eq!(candidate.root_binding, nested_seed.binding);
+    assert_eq!(
+        candidate.rebuilt.len() + candidate.retired.len() + candidate.preserved.len(),
+        candidate.source_route_ids.len()
+    );
+    assert!(!candidate.preserved.is_empty());
+    assert!(
+        candidate
+            .preserved
+            .iter()
+            .all(|placement| candidate.source_route_ids.contains(placement))
+    );
+    assert_eq!(
+        candidate
+            .source_route_ids
+            .iter()
+            .copied()
+            .collect::<HashSet<_>>()
+            .len(),
+        candidate.source_route_ids.len()
+    );
+    let product = candidate.build.product.as_ref().unwrap();
+    assert_eq!(product.id, target_publication);
+    assert_eq!(product.placements.len(), current.placements.len());
+    assert_eq!(candidate.activation_handlers.len(), 1);
+    assert!(candidate.overlay_dismiss_handlers.is_empty());
+    assert_eq!(
+        product.candidate.virtual_windows.len(),
+        current.candidate.virtual_windows.len()
+    );
+    assert!(product.candidate.virtual_windows.values().all(|product| {
+        product.binding.publication == target_publication
+            && (candidate.rebuilt.contains(&product.binding.placement)
+                || candidate.preserved.contains(&product.binding.placement))
+    }));
+    assert_eq!(
+        product.retained_field_inventory(),
+        WindowUiProductInventory::Complete
+    );
     assert_eq!(
         app.window_publication_head(window_scope).unwrap(),
         Some(source_publication)
     );
     assert_eq!(current.id, source_publication);
 
+    drop(candidate);
     drop(draft);
     frame_scope.finish().unwrap();
     assert_eq!(

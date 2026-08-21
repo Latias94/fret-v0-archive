@@ -5415,10 +5415,6 @@ mod retirement_proof_tests {
         assert_eq!(route.anchor_publication(), source_publication);
 
         {
-            let invalidations = crate::lifecycle::LifecycleWindowInvalidationBatch::for_test(
-                source_publication,
-                vec![placement],
-            );
             let target_draft = app.begin_window_publication(&authority, window).unwrap();
             let target_publication = target_draft.id();
             let target_attempt = app.begin_view_render(&target_draft, placement).unwrap();
@@ -5426,7 +5422,8 @@ mod retirement_proof_tests {
                 .plan_window_publication_placements(
                     &authority,
                     &target_draft,
-                    &invalidations,
+                    source_publication,
+                    &[placement],
                     Vec::new(),
                     Vec::new(),
                 )
@@ -5505,10 +5502,6 @@ mod retirement_proof_tests {
         );
 
         {
-            let invalidations = crate::lifecycle::LifecycleWindowInvalidationBatch::for_test(
-                source_publication,
-                vec![placement],
-            );
             let target_draft = app.begin_window_publication(&authority, window).unwrap();
             let target_publication = target_draft.id();
             let target_attempt = app.begin_view_render(&target_draft, placement).unwrap();
@@ -5516,7 +5509,8 @@ mod retirement_proof_tests {
                 .plan_window_publication_placements(
                     &authority,
                     &target_draft,
-                    &invalidations,
+                    source_publication,
+                    &[placement],
                     Vec::new(),
                     Vec::new(),
                 )

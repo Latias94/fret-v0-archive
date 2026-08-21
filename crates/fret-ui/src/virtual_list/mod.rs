@@ -471,6 +471,18 @@ impl VirtualWindowRenderSeed {
         true
     }
 
+    pub(crate) fn matches_preserved_state(&self, state: &VirtualListState) -> bool {
+        state.items_revision == self.items_revision
+            && state.key_cache == self.geometry.key_cache
+            && state.metrics.mode() == self.geometry.measure_mode
+            && state.metrics.count() == self.item_count
+            && state.metrics.estimate() == self.geometry.estimate_row_height
+            && state.metrics.gap() == self.geometry.gap
+            && state.metrics.scroll_margin() == self.geometry.scroll_margin
+            && state.metrics.extent_revision() == self.extent.extent_revision()
+            && state.placement_seed(self.geometry.axis, self.keys.as_ref()) == Some(self.placement)
+    }
+
     pub(crate) fn compatible_range(
         &self,
         element: crate::GlobalElementId,
@@ -713,6 +725,22 @@ fn render_seed(
 }
 
 impl VirtualWindowProduct {
+    pub(crate) fn fork_for_publication(&self, publication: WindowPublicationId) -> Self {
+        let mut binding = self.binding;
+        binding.publication = publication;
+        Self {
+            binding,
+            items_revision: self.items_revision,
+            item_count: self.item_count,
+            keys: Arc::clone(&self.keys),
+            keep_alive_budget: self.keep_alive_budget,
+            pinned_indices: Arc::clone(&self.pinned_indices),
+            geometry: self.geometry,
+            active: Arc::clone(&self.active),
+            detached: Default::default(),
+        }
+    }
+
     pub(crate) fn snapshot(&self) -> VirtualWindowSnapshot {
         VirtualWindowSnapshot {
             binding: self.binding,
