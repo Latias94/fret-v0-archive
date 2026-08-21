@@ -367,8 +367,10 @@ admit exact transfer into the detached candidate. The placement patch fills the 
 runtime plan, prepare, single head swap, route reanchor, source retirement, row handoff, and source
 activation sequence publishes it. Reversible rejection preserves the old head and invalidation for
 exact retry. Overlay-bearing products, multiple holes, unsupported retained kinds, or any tree/frame
-or membership disagreement fall back before placement author code. These bounded fallbacks and
-resource-bearing detached reuse remain open rather than weakening atomicity.
+or membership disagreement fall back before placement author code. These bounded fallbacks are the
+supported atomic path for shapes that cannot prove selective composition. Resource-bearing rows
+remain active-only until an exact service-release receipt exists; detached reuse is an optional
+later optimization rather than permission to weaken atomicity.
 
 During that complete-root transaction, the source UI product is held by a private move-only transfer
 guard while the remaining candidate and runtime preparation work runs. Dropping the guard before

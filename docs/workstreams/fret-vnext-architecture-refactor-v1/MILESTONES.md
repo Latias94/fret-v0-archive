@@ -23,11 +23,11 @@ The runtime owns generational Entity and owner identity, scoped Resources, trans
 Extensions, and quiescent Task/Subscription lifecycles. Migration baselines and package roles are
 enforced.
 
-## M2 - Authoring and retained execution (active)
+## M2 - Authoring and retained execution (complete 2026-08-21)
 
 Units: U7, U8, U9a, U8a, U9c.
 
-U7, U8, U9a, and U8a are complete. The first three U8a slices landed on 2026-08-09: owner-bound event-time
+U7, U8, U9a, U8a, and U9c are complete. The first three U8a slices landed on 2026-08-09: owner-bound event-time
 Entity allocation, the fixed typed activation outcome with narrow stateless authority, and
 canonical fixed/keyed/conditional child composition. The fourth slice landed on 2026-08-10 and
 binds each Resource declaration to the exact Runtime root or stable Extension identity across
@@ -161,8 +161,10 @@ composes its patch into a sealed current base-layer shell with exactly one physi
 Handler, Subscription, interaction, key, and VirtualList products join the same detached candidate;
 one head swap publishes it, while reversible rejection keeps the old head and invalidation
 retryable. Overlay, multi-hole, unsupported-kind, and tree/frame-drift shapes fall back before
-placement author code. Broader/resource-bearing row families and physical legacy-path deletion still
-gate U9c and M2.
+placement author code. The 2026-08-21 completion audit closes all seven U9c scenarios: unsupported
+shells retain the pre-authoring full-root fallback, resource-bearing rows remain active-only rather
+than entering service-free detached custody, and U9b owns physical deletion of the migration-only
+retained callback and mini-reconcile after consumer zero. M2 is complete.
 Current publication layout and paint, recursive measurement, pointer/keyboard/timer and
 accessibility dispatch, stateless action-state mutation, semantics, command snapshots, platform
 text input, ManagedSurface state, and virtual-list diagnostics now use one borrowed exact-product

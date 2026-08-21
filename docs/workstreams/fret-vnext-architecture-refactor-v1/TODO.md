@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-20
+Last updated: 2026-08-21
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -22,7 +22,7 @@ scenario and Verification Contract gate in the plan has an observed result in
 - [x] **U8 - Land the sole View/RenderOnce/IntoElement path**
 - [x] **U9a - Close the mandatory retained-code and Window-publication safety floor**
 - [x] **U8a - Close public authoring contracts before facade freeze**
-- [ ] **U9c - Land placement-owned virtual windowing and close retained scan debt**
+- [x] **U9c - Land placement-owned virtual windowing and close retained scan debt**
 - [ ] **U10a - Establish mode-neutral runtime recovery coordination**
 - [ ] **U12 - Establish the backend-neutral render contract**
 - [ ] **U13 - Establish the native host**
@@ -983,10 +983,13 @@ their named downstream units.
    candidate. Runtime prepare, one head swap, route reanchor, exact source retirement, VirtualRow
    handoff, and source activation then use the complete-root transaction. Author rejection preserves
    the old head and exact retry; overlay-bearing, multi-hole, unsupported-kind, or tree/frame-drift
-   shapes fall back before placement author code. Broader shell coverage, resource-bearing row
-   reuse, and physical retained-callback/mini-reconcile deletion remain open, so U9c stays active.
-5. U14a closed on 2026-08-17 after U8a satisfied its dependency. Continue with U9c, then land
-   U10a, U12, U13, U11a, U15a, and U15b. U15a
+   shapes fall back before placement author code. The 2026-08-21 completion audit maps all seven
+   scenarios to production paths and focused regressions, so U9c is complete. Resource-bearing rows
+   remain active-only until an exact service-release receipt exists; broader shell shapes keep the
+   pre-authoring full-root fallback. Physical retained-callback/mini-reconcile deletion remains the
+   consumer-zero U9b cut rather than a hidden U9c blocker.
+5. U14a closed on 2026-08-17 after U8a satisfied its dependency. U9c closed on 2026-08-21. Continue
+   with U10a, U12, U13, U11a, U15a, and U15b. U15a
    first retargets unmigrated consumers to existing legacy owner crates and removes the old
    generation from packaged `fret`; U24a then proves TestApp, a real native startup/restart
    executable, and a third-party Extension from package archives.

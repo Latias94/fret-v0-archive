@@ -2581,6 +2581,20 @@ fn warmed_ten_thousand_item_prepaint_uses_bounded_product_membership_without_sca
     assert_eq!(stats.retained_subtree_membership_scan_roots, 0);
     assert_eq!(stats.retained_subtree_membership_scan_nodes, 0);
     assert_eq!(stats.parent_pointer_repair_passes, 0);
+    assert_eq!(stats.retained_virtual_list_reconciles, 0);
+    assert!(
+        app.legacy_element_state_kind_id_if_registered::<
+            crate::windowed_surface_host::RetainedVirtualListHostCallbacks,
+        >()
+        .is_none(),
+        "the placement-owned path must not register the retained callback type"
+    );
+    assert!(
+        !product
+            ._element_state
+            .has_retained_virtual_list_host_state(virtual_window.binding.element),
+        "the placement-owned path must not create a mini-reconcile host"
+    );
 
     windows.shutdown(&mut app).unwrap();
 }

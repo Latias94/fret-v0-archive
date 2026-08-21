@@ -269,8 +269,11 @@ same prepare, one-head-swap, route-reanchor, exact source-retirement, VirtualRow
 post-retirement activation sequence then publishes the result. Reversible author rejection keeps
 the old head and exact invalidation retryable. A current overlay layer, multiple physical holes,
 tree/frame disagreement, or an unsupported retained kind selects the full-root fallback before any
-placement author code runs. Broader shell shapes, resource-bearing row custody, and physical
-deletion of the migration-only retained callback/mini-reconcile path remain open.
+placement author code runs. Broader shell shapes retain that full-root fallback. Resource-bearing
+rows remain active-only until an exact service-release receipt exists, so they cannot enter
+service-free detached custody. Those are supported fail-closed boundaries rather than incomplete
+U9c acceptance. Physical deletion of the migration-only retained callback/mini-reconcile path
+belongs to U9b after consumer zero.
 
 ### Failure and teardown are transactional
 
