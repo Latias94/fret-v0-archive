@@ -1,5 +1,5 @@
 use fret_core::RenderTargetId;
-use fret_render_core::{RenderTargetColorSpace, RenderTargetMetadata};
+use fret_render::{RenderTargetColorSpace, RenderTargetMetadata};
 use slotmap::SlotMap;
 
 pub struct RenderTargetDescriptor {

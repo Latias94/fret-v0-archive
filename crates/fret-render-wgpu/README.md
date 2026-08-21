@@ -1,18 +1,16 @@
 # `fret-render-wgpu`
 
-WGPU backend implementation for Fret rendering.
+Concrete wgpu backend implementation for Fret rendering.
 
-This crate provides the `wgpu`-based renderer implementation used by the Fret workspace. It is
-responsible for turning `fret-core::scene::Scene` recordings into GPU draw calls, including text
-and SVG integration used by higher layers.
+This crate owns wgpu instances, adapters, devices, queues, surfaces, pipelines, uploads, atlases,
+and present calls. It consumes the backend-neutral contracts from `fret-render` and does not own
+the native Window, browser Canvas, event loop, or host lifecycle.
+
+## When to use
+
+Composition and renderer integrations select this crate when wgpu is the chosen backend. Host
+crates should depend only on `fret-render`; they must not name wgpu types or backend policy.
 
 ## Status
 
 Experimental learning project (not production-ready).
-
-## When to use
-
-- If you are building a runner/backend integration and need direct access to the wgpu renderer.
-
-Most applications should depend on the higher-level facade crate `fret-render` (or `fret`)
-instead of depending on this crate directly.

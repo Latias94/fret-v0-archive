@@ -474,7 +474,7 @@ impl Renderer {
             desc.color_space,
             desc.metadata.color_encoding,
         ) {
-            desc.metadata.color_encoding = fret_render_core::RenderTargetColorEncoding::default();
+            desc.metadata.color_encoding = fret_render::RenderTargetColorEncoding::default();
             self.diagnostics_state
                 .note_render_target_metadata_degradation_color_encoding_dropped();
         }
@@ -507,7 +507,7 @@ impl Renderer {
             desc.color_space,
             desc.metadata.color_encoding,
         ) {
-            desc.metadata.color_encoding = fret_render_core::RenderTargetColorEncoding::default();
+            desc.metadata.color_encoding = fret_render::RenderTargetColorEncoding::default();
             self.diagnostics_state
                 .note_render_target_metadata_degradation_color_encoding_dropped();
         }
@@ -519,23 +519,21 @@ impl Renderer {
     }
 
     fn render_target_color_encoding_conflicts_with_portable_rgb_assumption(
-        color_space: fret_render_core::RenderTargetColorSpace,
-        encoding: fret_render_core::RenderTargetColorEncoding,
+        color_space: fret_render::RenderTargetColorSpace,
+        encoding: fret_render::RenderTargetColorEncoding,
     ) -> bool {
-        use fret_render_core::RenderTargetColorPrimaries;
-        use fret_render_core::RenderTargetColorRange;
-        use fret_render_core::RenderTargetMatrixCoefficients;
-        use fret_render_core::RenderTargetTransferFunction;
+        use fret_render::RenderTargetColorPrimaries;
+        use fret_render::RenderTargetColorRange;
+        use fret_render::RenderTargetMatrixCoefficients;
+        use fret_render::RenderTargetTransferFunction;
 
-        if encoding == fret_render_core::RenderTargetColorEncoding::default() {
+        if encoding == fret_render::RenderTargetColorEncoding::default() {
             return false;
         }
 
         let expected_transfer = match color_space {
-            fret_render_core::RenderTargetColorSpace::Srgb => RenderTargetTransferFunction::Srgb,
-            fret_render_core::RenderTargetColorSpace::Linear => {
-                RenderTargetTransferFunction::Linear
-            }
+            fret_render::RenderTargetColorSpace::Srgb => RenderTargetTransferFunction::Srgb,
+            fret_render::RenderTargetColorSpace::Linear => RenderTargetTransferFunction::Linear,
         };
 
         if encoding.primaries != RenderTargetColorPrimaries::Unknown

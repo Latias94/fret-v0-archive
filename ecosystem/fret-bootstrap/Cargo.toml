@@ -67,7 +67,7 @@ fret-window-style-profiles = { version = "0.1.0", path = "../fret-window-style-p
 fret-icons = { version = "0.1.0", path = "../fret-icons" }
 fret-launch = { version = "0.1.0", path = "../../crates/fret-launch", optional = true }
 fret-perf = { version = "0.1.0", path = "../../crates/fret-perf", optional = true }
-fret-render = { version = "0.1.0", path = "../../crates/fret-render", optional = true }
+fret-render = { package = "fret-render-wgpu", version = "0.1.0", path = "../../crates/fret-render-wgpu", optional = true }
 fret-diag-protocol = { version = "0.1.0", path = "../../crates/fret-diag-protocol" }
 fret-ui = { version = "0.1.0", path = "../../crates/fret-ui", optional = true }
 fret-canvas = { version = "0.1.0", path = "../fret-canvas", optional = true }

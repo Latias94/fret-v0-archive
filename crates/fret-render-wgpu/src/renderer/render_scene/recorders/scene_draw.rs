@@ -393,28 +393,28 @@ impl Renderer {
                                 .render_target_metadata(draw.target)
                                 .unwrap_or_default();
                             match metadata.ingest_strategy {
-                                fret_render_core::RenderTargetIngestStrategy::Unknown => {
+                                fret_render::RenderTargetIngestStrategy::Unknown => {
                                     frame_perf.viewport_draw_calls_ingest_unknown = frame_perf
                                         .viewport_draw_calls_ingest_unknown
                                         .saturating_add(1);
                                 }
-                                fret_render_core::RenderTargetIngestStrategy::Owned => {
+                                fret_render::RenderTargetIngestStrategy::Owned => {
                                     frame_perf.viewport_draw_calls_ingest_owned = frame_perf
                                         .viewport_draw_calls_ingest_owned
                                         .saturating_add(1);
                                 }
-                                fret_render_core::RenderTargetIngestStrategy::ExternalZeroCopy => {
+                                fret_render::RenderTargetIngestStrategy::ExternalZeroCopy => {
                                     frame_perf.viewport_draw_calls_ingest_external_zero_copy =
                                         frame_perf
                                             .viewport_draw_calls_ingest_external_zero_copy
                                             .saturating_add(1);
                                 }
-                                fret_render_core::RenderTargetIngestStrategy::GpuCopy => {
+                                fret_render::RenderTargetIngestStrategy::GpuCopy => {
                                     frame_perf.viewport_draw_calls_ingest_gpu_copy = frame_perf
                                         .viewport_draw_calls_ingest_gpu_copy
                                         .saturating_add(1);
                                 }
-                                fret_render_core::RenderTargetIngestStrategy::CpuUpload => {
+                                fret_render::RenderTargetIngestStrategy::CpuUpload => {
                                     frame_perf.viewport_draw_calls_ingest_cpu_upload = frame_perf
                                         .viewport_draw_calls_ingest_cpu_upload
                                         .saturating_add(1);

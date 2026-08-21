@@ -4,7 +4,7 @@ use super::gpu_registries::GpuRegistries;
 use crate::images::AlphaMode;
 use crate::images::ImageDescriptor;
 use crate::targets::RenderTargetDescriptor;
-use fret_render_core::RenderTargetMetadata;
+use fret_render::RenderTargetMetadata;
 
 #[derive(Default)]
 pub(super) struct GpuResources {

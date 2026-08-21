@@ -170,7 +170,7 @@ targets = [
   "fret-platform",
   "fret-platform-native",
   "fret-platform-web",
-  "fret-render",
+  "fret-render-wgpu",
   "fret-runner-web",
   "fret-runner-winit",
   "fret-runtime",
@@ -187,7 +187,7 @@ targets = [
   "fret-platform",
   "fret-platform-native",
   "fret-platform-web",
-  "fret-render",
+  "fret-render-wgpu",
   "fret-runner-web",
   "fret-runner-winit",
   "fret-runtime",
@@ -195,11 +195,6 @@ targets = [
   "fret-webview-wry",
 ]
 remove_by = "U20"
-
-[[temporary_workspace_dependency_groups]]
-sources = ["fret-render"]
-targets = ["fret-render-wgpu"]
-remove_by = "U12"
 
 [[temporary_workspace_dependency_groups]]
 sources = ["fret-bootstrap"]
@@ -217,7 +212,7 @@ targets = [
   "fret-icons-radix",
   "fret-launch",
   "fret-perf",
-  "fret-render",
+  "fret-render-wgpu",
   "fret-runtime",
   "fret-ui",
   "fret-ui-assets",
@@ -864,7 +859,7 @@ publishable = true
 path = "crates/fret-render"
 disposition = "retain"
 targets = ["fret-render"]
-boundary_role = "legacy-render-facade"
+boundary_role = "render-contract"
 migration_state = "present"
 publishable = true
 

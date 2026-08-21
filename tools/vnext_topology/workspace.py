@@ -182,6 +182,35 @@ def validate_ci_profiles(
             )
 
 
+def validate_render_contract_consumers(
+    config: dict[str, Any],
+    metadata: dict[str, Any],
+    violations: list[ledger.Violation],
+) -> None:
+    """Keep the retired render-core contract isolated after U12 changes ownership."""
+
+    entries = config.get("packages")
+    if not isinstance(entries, dict):
+        return
+    render_entry = entries.get("fret-render")
+    if not isinstance(render_entry, dict) or render_entry.get("boundary_role") != "render-contract":
+        return
+
+    for package_name, package in sorted(workspace_packages(metadata).items()):
+        dependencies = package.get("dependencies")
+        if not isinstance(dependencies, list):
+            continue
+        if any(
+            isinstance(dependency, dict) and dependency.get("name") == "fret-render-core"
+            for dependency in dependencies
+        ):
+            ledger.add_violation(
+                violations,
+                "render-core-consumer",
+                f"workspace package {package_name!r} directly depends on retired fret-render-core",
+            )
+
+
 def validate_package_entries(
     config: dict[str, Any],
     metadata: dict[str, Any],

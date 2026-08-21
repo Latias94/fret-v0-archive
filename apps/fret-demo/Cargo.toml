@@ -43,7 +43,7 @@ wgpu.workspace = true
 winit.workspace = true
 fret-alloc = { path = "../../crates/fret-alloc" }
 fret-examples = { path = "../fret-examples" }
-fret-render = { path = "../../crates/fret-render" }
+fret-render = { package = "fret-render-wgpu", path = "../../crates/fret-render-wgpu" }
 fret-ui-gallery = { path = "../fret-ui-gallery", optional = true }
 fret-core = { path = "../../crates/fret-core", optional = true }
 fret-runtime = { path = "../../crates/fret-runtime", optional = true }

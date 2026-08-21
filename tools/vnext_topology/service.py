@@ -22,6 +22,7 @@ def check_topology(
     workspace.validate_target_packages(config, projected_workspace, violations)
     ledger.validate_target_profiles(config, violations)
     workspace.validate_ci_profiles(config, metadata, violations)
+    workspace.validate_render_contract_consumers(config, metadata, violations)
     ledger.validate_temporary_dependency_groups(config, violations)
     references.check_removed_references(config, root, violations)
     return violations

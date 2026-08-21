@@ -174,7 +174,9 @@ FROZEN_PACKAGE_FINAL_CONTRACT_DIGEST = (
 )
 
 # Checker-owned upper bounds keep temporary dependency allowances monotonic. The manifest may
-# remove any pair as migration lands, but it cannot authorize a dependency edge added after U2.
+# remove any pair as migration lands, but it cannot authorize an arbitrary post-U2 edge. U12 is
+# the recorded ownership transition for the three U20 legacy consumers below, so both the old
+# facade edge and its concrete-backend replacement are frozen while that migration remains open.
 FROZEN_TEMPORARY_WORKSPACE_DEPENDENCIES: dict[
     str, tuple[str, frozenset[str]]
 ] = {
@@ -196,6 +198,9 @@ FROZEN_TEMPORARY_WORKSPACE_DEPENDENCIES: dict[
                 "fret-launch",
                 "fret-perf",
                 "fret-render",
+                # U12 replaces the compatibility facade with the neutral contract.  Legacy U20
+                # consumers may point at the concrete backend during that atomic ownership move.
+                "fret-render-wgpu",
                 "fret-runtime",
                 "fret-ui",
                 "fret-ui-app",
@@ -221,6 +226,7 @@ FROZEN_TEMPORARY_WORKSPACE_DEPENDENCIES: dict[
                 "fret-platform-native",
                 "fret-platform-web",
                 "fret-render",
+                "fret-render-wgpu",
                 "fret-runner-web",
                 "fret-runner-winit",
                 "fret-runtime",
@@ -246,6 +252,7 @@ FROZEN_TEMPORARY_WORKSPACE_DEPENDENCIES: dict[
                 "fret-platform-native",
                 "fret-platform-web",
                 "fret-render",
+                "fret-render-wgpu",
                 "fret-runner-web",
                 "fret-runner-winit",
                 "fret-runtime",

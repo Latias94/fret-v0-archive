@@ -1,35 +1,25 @@
 # `fret-render`
 
-`fret-render` is the GPU renderer for the Fret workspace.
+`fret-render` owns Fret's backend-neutral frame, target-lifetime, presentation, and release
+acknowledgement contracts. It deliberately contains no GPU API, window toolkit, browser API, or
+host lifecycle implementation.
 
-It is responsible for:
+The host owns the real Window or Canvas through `SurfaceTargetOwner`. A renderer receives a
+move-only `SurfaceTargetLease`; raw handles are borrowable only under the target-thread callback,
+and an exact release acknowledgement is required before the host can drop or recreate the target.
+Target, binding, and metrics generations are checked independently so stale work fails closed.
 
-- Driving a `wgpu` device/queue and rendering `fret-core::scene::Scene` recordings.
-- Text rendering (font fallback, shaping, atlas management) and related performance snapshots.
-- SVG rasterization/caching surfaces used by the UI runtime and higher layers.
-- Managing render targets and upload registries for images/SVG/text resources.
+## Concrete renderer
 
-This crate is intentionally **not** a platform/windowing layer. Surfaces and swapchains are owned by
-runner/platform crates (e.g. winit/web runners) which provide the appropriate `wgpu::SurfaceTarget`
-and presentation loop.
-
-## Module ownership map
-
-- `src/renderer/`: the primary renderer implementation and draw orchestration.
-- `src/targets.rs`: render target descriptors + registries.
-- `src/surface.rs`: surface state helpers (presentation glue, but still renderer-owned).
-- `src/images.rs`: image registry + upload helpers.
-- `src/svg/`: SVG rasterization and caching.
-- `src/text/`: text shaping/wrapping glue and font family configuration.
-- `src/perf_store.rs`: frame-level performance sample storage.
-- `src/capabilities.rs`: adapter capability detection and surfaced capability flags.
-- `src/viewport_overlay/`: immediate-mode overlays rendered in viewport space (debug helpers).
+The default concrete implementation lives in [`fret-render-wgpu`](../fret-render-wgpu/README.md).
+The wgpu crate owns devices, surfaces, pipelines, uploads, atlases, and present calls; this crate
+does not re-export those implementation details.
 
 ## Public surface
 
-Prefer importing from `fret_render`’s re-exports in `src/lib.rs` (e.g. `Renderer`, registries, perf
-snapshot structs). Internal modules are subject to re-grouping as part of the bottom-up fearless
-refactor.
+The stable contract is intentionally small: `RenderFrame`, `RenderBackend`, `RenderCoordinator`,
+`SurfaceTargetLease`, generational target coordinates, presentation tickets, and release
+acknowledgements. Host and facade crates select a concrete backend during composition.
 
 ## Refactor gates
 

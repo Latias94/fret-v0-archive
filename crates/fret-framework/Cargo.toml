@@ -16,7 +16,7 @@ fret-core = { version = "0.1.0", path = "../fret-core", optional = true }
 fret-app = { version = "0.1.0", path = "../fret-app", optional = true }
 fret-ui = { version = "0.1.0", path = "../fret-ui", optional = true }
 fret-runtime = { version = "0.1.0", path = "../fret-runtime", optional = true }
-fret-render = { version = "0.1.0", path = "../fret-render", optional = true }
+fret-render = { package = "fret-render-wgpu", version = "0.1.0", path = "../fret-render-wgpu", optional = true }
 fret-platform = { version = "0.1.0", path = "../fret-platform", optional = true }
 fret-platform-native = { version = "0.1.0", path = "../fret-platform-native", optional = true }
 fret-platform-web = { version = "0.1.0", path = "../fret-platform-web", optional = true }

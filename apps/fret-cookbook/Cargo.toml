@@ -33,7 +33,7 @@ fret-genui-core = { path = "../../ecosystem/fret-genui-core", optional = true }
 fret-genui-shadcn = { path = "../../ecosystem/fret-genui-shadcn", optional = true }
 fret-ui-kit = { path = "../../ecosystem/fret-ui-kit", default-features = false, optional = true }
 serde_json = { workspace = true, optional = true }
-fret-render = { path = "../../crates/fret-render", optional = true }
+fret-render = { package = "fret-render-wgpu", path = "../../crates/fret-render-wgpu", optional = true }
 fret-launch = { path = "../../crates/fret-launch", optional = true }
 wgpu = { workspace = true, optional = true }
 glam = { workspace = true, optional = true }

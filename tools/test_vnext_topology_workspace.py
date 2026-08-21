@@ -197,6 +197,21 @@ class VnextTopologyWorkspaceTests(unittest.TestCase):
 
             self.assertIn("duplicate-package-path", rules(violations))
 
+    def test_render_contract_rejects_direct_render_core_consumers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = valid_config()
+            config["packages"]["fret-render"]["boundary_role"] = "render-contract"
+            metadata = metadata_for(root, config)
+            demo = next(package for package in metadata["packages"] if package["name"] == "fret-demo")
+            demo["dependencies"].append({"name": "fret-render-core"})
+            violations: list[ledger.Violation] = []
+
+            workspace.validate_render_contract_consumers(config, metadata, violations)
+
+            self.assertIn("render-core-consumer", rules(violations))
+            self.assertTrue(any("fret-demo" in violation.message for violation in violations))
+
 
 if __name__ == "__main__":
     unittest.main()

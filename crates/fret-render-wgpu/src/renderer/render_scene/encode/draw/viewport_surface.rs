@@ -1,6 +1,6 @@
 use super::super::state::{EncodeState, bounds_of_quad_points, transform_quad_points_px};
 use super::super::*;
-use fret_render_core::{RenderTargetAlphaMode, RenderTargetOrientation, RenderTargetRotation};
+use fret_render::{RenderTargetAlphaMode, RenderTargetOrientation, RenderTargetRotation};
 
 fn orient_uv(uv: [f32; 2], orientation: RenderTargetOrientation) -> [f32; 2] {
     let mut u = uv[0];

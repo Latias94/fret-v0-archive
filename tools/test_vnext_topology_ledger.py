@@ -378,6 +378,30 @@ class VnextTopologyLedgerTests(unittest.TestCase):
 
         self.assertEqual([], self.validate_temporary(config))
 
+    def test_u12_legacy_consumers_may_move_to_the_concrete_renderer(self) -> None:
+        for source, path, role in (
+            ("fret-bootstrap", "ecosystem/fret-bootstrap", "legacy-composition"),
+            ("fret-framework", "crates/fret-framework", "legacy-aggregate"),
+            ("fret-launch", "crates/fret-launch", "legacy-host-composition"),
+        ):
+            with self.subTest(source=source):
+                config = valid_config()
+                config["packages"][source] = package_entry(
+                    source,
+                    path,
+                    "delete",
+                    role,
+                )
+                config["temporary_workspace_dependency_groups"] = [
+                    {
+                        "sources": [source],
+                        "targets": ["fret-render-wgpu"],
+                        "remove_by": "U20",
+                    }
+                ]
+
+                self.assertEqual([], self.validate_temporary(config))
+
     def test_temporary_dependency_allowances_may_shrink_to_empty(self) -> None:
         self.assertEqual([], self.validate_temporary(valid_config()))
 

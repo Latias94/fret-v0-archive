@@ -14,7 +14,7 @@ publish = false
 anyhow.workspace = true
 fret-core = { path = "../../crates/fret-core" }
 fret-runtime = { path = "../../crates/fret-runtime" }
-fret-render = { path = "../../crates/fret-render" }
+fret-render = { package = "fret-render-wgpu", path = "../../crates/fret-render-wgpu" }
 fret-launch = { path = "../../crates/fret-launch" }
 pollster.workspace = true
 tracing-subscriber.workspace = true

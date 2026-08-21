@@ -3,8 +3,9 @@
 //! This crate provides the default GPU renderer used by the native runner stack and exposes
 //! diagnostics snapshots useful for tooling and issue reports.
 //!
-//! Most apps should not depend on this crate directly; prefer the higher-level facades
-//! (`fret-framework` or the ecosystem `fret` crate) unless you are assembling a custom stack.
+//! Host crates should depend only on `fret-render`; composition and renderer integrations select
+//! this concrete backend when wgpu is the chosen implementation. The legacy renderer helpers
+//! remain available here for migration-only consumers.
 //!
 //! Supported integration topologies:
 //!
@@ -23,6 +24,7 @@
 
 mod capabilities;
 mod context;
+mod contract_backend;
 mod error;
 mod images;
 mod perf_store;
@@ -39,9 +41,10 @@ pub use capabilities::{AdapterCapabilities, RendererCapabilities, StreamingImage
 pub use context::{
     WgpuAdapterSelectionSnapshot, WgpuContext, WgpuInitAttemptSnapshot, WgpuInitDiagnosticsSnapshot,
 };
+pub use contract_backend::{WgpuBackend, WgpuBackendError, WgpuPreparedFrame, WgpuSurface};
 pub use error::{RenderError, SurfaceAcquireError};
 pub use fret_core::ImageColorSpace;
-pub use fret_render_core::{
+pub use fret_render::{
     RenderTargetAlphaMode, RenderTargetColorEncoding, RenderTargetColorPrimaries,
     RenderTargetColorRange, RenderTargetColorSpace, RenderTargetIngestStrategy,
     RenderTargetMatrixCoefficients, RenderTargetMetadata, RenderTargetOrientation,

@@ -1,5 +1,5 @@
 use super::*;
-use fret_render_core::RenderTargetIngestStrategy;
+use fret_render::RenderTargetIngestStrategy;
 
 pub(super) struct DiagnosticsState {
     perf_enabled: bool,

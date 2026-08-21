@@ -47,7 +47,7 @@ fret-fonts-emoji = { path = "../../crates/fret-fonts-emoji", optional = true }
 fret-runtime = { path = "../../crates/fret-runtime" }
 fret-launch = { path = "../../crates/fret-launch", features = ["diag-screenshots"] }
 fret-ui = { path = "../../crates/fret-ui", features = ["diagnostics"] }
-fret-render = { path = "../../crates/fret-render" }
+fret-render = { package = "fret-render-wgpu", path = "../../crates/fret-render-wgpu" }
 fret-ui-kit = { path = "../../ecosystem/fret-ui-kit" }
 fret-ui-assets = { path = "../../ecosystem/fret-ui-assets", features = ["ui", "image-decode", "image-metadata"] }
 fret-ui-ai = { path = "../../ecosystem/fret-ui-ai", optional = true }
