@@ -6,12 +6,14 @@
 #[cfg(target_arch = "wasm32")]
 compile_error!("fret-host-winit is native-only; use fret-host-web for wasm targets");
 
+pub mod completions;
 pub mod frame;
 pub mod lifecycle_port;
 pub mod recovery;
 pub mod render_driver;
 pub mod window_sources;
 
+pub use completions::{NativePlatformCompletionDrainReport, NativePlatformCompletionQueue};
 pub use frame::{
     NativeFrameDriver, NativeFrameError, NativeFramePhase, NativeFramePort, NativeFrameReport,
 };
