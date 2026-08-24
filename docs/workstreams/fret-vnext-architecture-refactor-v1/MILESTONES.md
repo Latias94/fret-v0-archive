@@ -212,7 +212,9 @@ UI-plus-renderer retirement acknowledgement, lifecycle-routed origin-bearing com
 and a generation-checked native/runtime Window bijection. A real `winit::ApplicationHandler` now
 retains each OS Window through exact lifecycle/renderer release and destruction, while native
 target authority crosses into composition only through a lexical non-thread-transferable lease.
-U13 still lacks the production lifecycle/frame/async-bootstrap composition, hidden-window
+One event-loop-issued install identity remains single-use through Pending asynchronous bootstrap,
+and Window Open requires an exact proof that the prepared target entered the same lifecycle port.
+U13 still lacks the production lifecycle/frame composition using that handoff, hidden-window
 first-frame and resize/rebind/device-loss proof, service producers, and dispatcher acknowledgement.
 The remaining M3 units own those native gaps plus browser scheduling, first-frame/full-reload
 journeys, supervised process loop, and render-class closure.

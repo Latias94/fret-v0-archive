@@ -68,7 +68,7 @@ access, wasm compilation, and zero-direct-`fret-render-core` consumer gates are 
 independently reproducible, untouched `fret-chart` slider test; the U12 package/conformance gates
 are green. U13 is next for the real native host and first-frame acknowledgement.
 
-The first U13 implementation slices are landed through `9e5a0abe1b`. `fret-host-winit` owns a
+The first U13 implementation slices are landed through `ff21433edb`. `fret-host-winit` owns a
 bounded native frame-phase driver, an exact target/lifecycle port, a backend-neutral render driver
 that retains one target through asynchronous bootstrap and release acknowledgement, and a
 bounded event-loop-owned ingress for origin-bearing platform completions. Reversible
@@ -83,9 +83,13 @@ The crate now also owns a real `winit::ApplicationHandler`: OS Windows are creat
 surface-capable turns, events are fenced by registry-issued generations, only redraw events enter
 the frame callback, and close retains each Window until lifecycle/renderer release before waiting
 for exact destruction. The target handoff is a lexical non-`Send`/non-`Sync` lease rather than a
-raw Window handle. This is not U13 completion: production lifecycle/renderer bootstrap and ordered
-frame-driver composition, real hidden-window first-frame/resize/rebind/device-loss evidence,
-concrete native service producers, dispatcher acknowledgement, and supervised restart remain open.
+raw Window handle. Each install attempt now has one event-loop-issued single-use identity;
+asynchronous bootstrap retains it while Pending, and the Window opens only after the prepared
+driver installs the exact target into the same lifecycle port and returns the matching proof.
+Foreign proofs, close-during-install, failed bootstrap, and repeat polling fail closed. This is not
+U13 completion: production lifecycle/frame composition using that authenticated handoff, real
+hidden-window first-frame/resize/rebind/device-loss evidence, concrete native service producers,
+dispatcher acknowledgement, and supervised restart remain open.
 
 U8's base lowering unit is complete. The production Entity/View/RenderOnce/IntoElement path now lowers primitive,
 downstream direct advanced, and RenderOnce children through one publication contract. Direct and
