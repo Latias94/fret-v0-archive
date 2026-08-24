@@ -12,11 +12,14 @@ memory lives under `docs/knowledge/engineering/`.
 
 [`U13_PROGRESS_2026-08-24.md`](U13_PROGRESS_2026-08-24.md) records the native target,
 frame/lifecycle, completion-ingress, and Window-identity boundary through implementation baseline
-`a88078ae6f`. The bounded frame driver, backend-neutral render driver, exact target retention,
+`9e5a0abe1b`. The bounded frame driver, backend-neutral render driver, exact target retention,
 asynchronous bootstrap custody, UI-plus-renderer retirement acknowledgement, lifecycle-routed
-platform completions, and generation-checked `winit::WindowId <-> AppWindowId` bijection are proven
-by focused host/runtime tests. U13 is still open: real winit event-loop scheduling, ordered
-frame-driver composition, first-frame proof, concrete native service producers, and supervised
+platform completions, generation-checked `winit::WindowId <-> AppWindowId` bijection, real
+`ApplicationHandler`, lexical non-thread-transferable target handoff, admitted redraw-only frame
+entry, and release-before-destruction close ordering are proven by 42/42 focused host tests plus
+runtime/host compile, strict clippy, layering, and topology gates. U13 is still open: production
+lifecycle/frame/asynchronous-bootstrap composition, hidden-window first-frame, resize, rebind, and
+device-loss proof, concrete native service producers, dispatcher acknowledgement, and supervised
 restart remain future slices. The preceding target/renderer checkpoint remains recorded in
 [`U13_PROGRESS_2026-08-21.md`](U13_PROGRESS_2026-08-21.md).
 

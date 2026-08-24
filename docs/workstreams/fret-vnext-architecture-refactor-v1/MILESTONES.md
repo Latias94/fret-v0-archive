@@ -209,9 +209,13 @@ surface-target, presentation, target-thread, generation, timeout, quarantine, an
 contract plus the concrete wgpu adapter and dependency gates. The current U13 slices add the
 bounded native frame driver, exact target/lifecycle port, asynchronous bootstrap custody,
 UI-plus-renderer retirement acknowledgement, lifecycle-routed origin-bearing completion ingress,
-and a generation-checked native/runtime Window bijection. They do not yet own a real event loop or
-first-frame journey. The remaining M3 units own the real native/browser host scheduling,
-first-frame/full-reload journeys, supervised process loop, and render-class closure.
+and a generation-checked native/runtime Window bijection. A real `winit::ApplicationHandler` now
+retains each OS Window through exact lifecycle/renderer release and destruction, while native
+target authority crosses into composition only through a lexical non-thread-transferable lease.
+U13 still lacks the production lifecycle/frame/async-bootstrap composition, hidden-window
+first-frame and resize/rebind/device-loss proof, service producers, and dispatcher acknowledgement.
+The remaining M3 units own those native gaps plus browser scheduling, first-frame/full-reload
+journeys, supervised process loop, and render-class closure.
 
 Exit when the mode-neutral recovery coordinator, backend-neutral render contracts, native and web
 hosts, mandatory supervised rebuild/restart, deterministic web full reload, and render-class closure
