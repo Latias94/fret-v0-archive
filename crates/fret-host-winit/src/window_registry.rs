@@ -85,15 +85,20 @@ pub enum NativeWindowRegistryError {
 pub struct NativeWindowRegistry {
     native_to_binding: HashMap<WindowId, NativeWindowBinding>,
     application_to_native: HashMap<AppWindowId, WindowId>,
+    last_generation_by_native: HashMap<WindowId, NativeWindowGeneration>,
 }
 
 impl NativeWindowRegistry {
-    /// Insert one fresh binding. Both directions are checked before mutation.
+    /// Insert one fresh binding. Both directions and the next native generation are checked before
+    /// mutation.
+    ///
+    /// Native IDs may be reused by a platform after a Window is destroyed. The registry retains
+    /// the last issued generation after unbind, so a later Window with the same raw ID cannot
+    /// authenticate an event captured for the prior Window.
     pub fn bind(
         &mut self,
         native: WindowId,
         application: AppWindowId,
-        generation: NativeWindowGeneration,
     ) -> Result<NativeWindowBinding, NativeWindowRegistryError> {
         if self.native_to_binding.contains_key(&native) {
             return Err(NativeWindowRegistryError::DuplicateNative { native });
@@ -102,6 +107,13 @@ impl NativeWindowRegistry {
             return Err(NativeWindowRegistryError::DuplicateApplication { application });
         }
 
+        let generation = match self.last_generation_by_native.get(&native).copied() {
+            Some(generation) => generation
+                .next()
+                .ok_or(NativeWindowRegistryError::GenerationExhausted { native })?,
+            None => NativeWindowGeneration::INITIAL,
+        };
+
         let binding = NativeWindowBinding {
             native,
             application,
@@ -109,6 +121,7 @@ impl NativeWindowRegistry {
         };
         self.native_to_binding.insert(native, binding);
         self.application_to_native.insert(application, native);
+        self.last_generation_by_native.insert(native, generation);
         Ok(binding)
     }
 
@@ -152,6 +165,7 @@ impl NativeWindowRegistry {
         self.native_to_binding.insert(native, next);
         self.application_to_native.remove(&current.application);
         self.application_to_native.insert(application, native);
+        self.last_generation_by_native.insert(native, generation);
         Ok(next)
     }
 
@@ -225,9 +239,10 @@ mod tests {
     fn bind_and_resolve_keep_both_directions_exact() {
         let mut registry = NativeWindowRegistry::default();
         let binding = registry
-            .bind(native(1), application(11), NativeWindowGeneration::INITIAL)
+            .bind(native(1), application(11))
             .expect("fresh binding");
 
+        assert_eq!(binding.generation(), NativeWindowGeneration::INITIAL);
         assert_eq!(registry.resolve_native(native(1)), Some(binding));
         assert_eq!(registry.resolve_application(application(11)), Some(binding));
         assert_eq!(registry.len(), 1);
@@ -236,16 +251,16 @@ mod tests {
     #[test]
     fn stale_unbind_preserves_the_live_binding() {
         let mut registry = NativeWindowRegistry::default();
-        let generation = NativeWindowGeneration::new(4);
-        registry
-            .bind(native(1), application(11), generation)
-            .expect("fresh binding");
+        let generation = registry
+            .bind(native(1), application(11))
+            .expect("fresh binding")
+            .generation();
 
         assert_eq!(
-            registry.unbind(native(1), NativeWindowGeneration::new(3)),
+            registry.unbind(native(1), NativeWindowGeneration::new(1)),
             Err(NativeWindowRegistryError::GenerationMismatch {
                 native: native(1),
-                expected: NativeWindowGeneration::new(3),
+                expected: NativeWindowGeneration::new(1),
                 actual: generation,
             })
         );
@@ -257,15 +272,15 @@ mod tests {
     fn duplicate_keys_are_rejected_before_either_map_changes() {
         let mut registry = NativeWindowRegistry::default();
         registry
-            .bind(native(1), application(11), NativeWindowGeneration::INITIAL)
+            .bind(native(1), application(11))
             .expect("fresh binding");
 
         assert_eq!(
-            registry.bind(native(1), application(12), NativeWindowGeneration::INITIAL),
+            registry.bind(native(1), application(12)),
             Err(NativeWindowRegistryError::DuplicateNative { native: native(1) })
         );
         assert_eq!(
-            registry.bind(native(2), application(11), NativeWindowGeneration::INITIAL),
+            registry.bind(native(2), application(11)),
             Err(NativeWindowRegistryError::DuplicateApplication {
                 application: application(11)
             })
@@ -279,7 +294,7 @@ mod tests {
     fn replace_changes_generation_and_invalidates_the_old_application_key() {
         let mut registry = NativeWindowRegistry::default();
         registry
-            .bind(native(1), application(11), NativeWindowGeneration::INITIAL)
+            .bind(native(1), application(11))
             .expect("fresh binding");
 
         let replaced = registry
@@ -310,13 +325,12 @@ mod tests {
     #[test]
     fn exhausted_generation_rejects_without_changing_either_index() {
         let mut registry = NativeWindowRegistry::default();
+        registry
+            .last_generation_by_native
+            .insert(native(1), NativeWindowGeneration::new(u64::MAX - 1));
         let original = registry
-            .bind(
-                native(1),
-                application(11),
-                NativeWindowGeneration::new(u64::MAX),
-            )
-            .expect("fresh binding");
+            .bind(native(1), application(11))
+            .expect("last available generation");
 
         assert_eq!(
             registry.replace(
@@ -332,5 +346,27 @@ mod tests {
             Some(original)
         );
         assert!(registry.resolve_application(application(12)).is_none());
+    }
+
+    #[test]
+    fn rebind_after_unbind_advances_the_retained_native_generation() {
+        let mut registry = NativeWindowRegistry::default();
+        let first = registry
+            .bind(native(1), application(11))
+            .expect("first binding");
+        registry
+            .unbind(native(1), first.generation())
+            .expect("exact unbind");
+
+        let second = registry
+            .bind(native(1), application(12))
+            .expect("reused native ID");
+
+        assert_eq!(
+            second.generation(),
+            first.generation().next().expect("next generation")
+        );
+        assert!(!registry.validate(first));
+        assert!(registry.validate(second));
     }
 }

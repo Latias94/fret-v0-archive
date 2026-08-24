@@ -7,6 +7,7 @@
 compile_error!("fret-host-winit is native-only; use fret-host-web for wasm targets");
 
 pub mod completions;
+pub mod event_loop;
 pub mod frame;
 pub mod lifecycle_port;
 pub mod recovery;
@@ -15,6 +16,14 @@ pub mod window_registry;
 pub mod window_sources;
 
 pub use completions::{NativePlatformCompletionDrainReport, NativePlatformCompletionQueue};
+pub use event_loop::{
+    NativeEventLoopApplication, NativeEventLoopCore, NativeEventLoopDirective,
+    NativeEventLoopDisposition, NativeEventLoopOwner, NativeEventLoopPollReport,
+    NativeEventLoopTransition, NativeWindowCloseOutcome, NativeWindowDestroyedDisposition,
+    NativeWindowEventState, NativeWindowInstallOutcome, NativeWindowOpenRejected,
+    NativeWindowOpenRejection, NativeWindowOpenRequest, NativeWindowRegistrationError,
+    NativeWindowTargetLease,
+};
 pub use frame::{
     NativeFrameDriver, NativeFrameError, NativeFramePhase, NativeFramePort, NativeFrameReport,
 };

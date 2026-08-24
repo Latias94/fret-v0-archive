@@ -2441,6 +2441,7 @@ dependencies = [
  "fret-ui",
  "raw-window-handle",
  "slotmap",
+ "static_assertions",
  "winit",
 ]
 

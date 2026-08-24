@@ -6,6 +6,7 @@
 //! dropped until both runtime retirement and renderer release acknowledgement have completed.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::task::Poll;
 
 use fret_core::{AppWindowId, Event};
@@ -218,6 +219,25 @@ impl<B: RenderBackend> NativeLifecyclePort<B> {
         &mut self,
         platform_window: AppWindowId,
         window: Box<dyn Window>,
+        metrics: SurfaceMetrics,
+        backend: B,
+    ) -> Result<(), NativePortRegistrationError<B>> {
+        self.register_target(
+            platform_window,
+            NativeWindowTarget::new(
+                platform_window,
+                NativeRenderDriver::new(window, metrics, backend),
+            ),
+        )
+    }
+
+    /// Register the shared winit Window retained by [`crate::NativeEventLoopOwner`]. The lifecycle
+    /// keeps its own strong target reference until renderer release is acknowledged; the event
+    /// loop keeps the sibling reference needed for redraw and physical Window destruction.
+    pub(crate) fn register_shared_window(
+        &mut self,
+        platform_window: AppWindowId,
+        window: Arc<dyn Window>,
         metrics: SurfaceMetrics,
         backend: B,
     ) -> Result<(), NativePortRegistrationError<B>> {

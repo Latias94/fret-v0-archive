@@ -20,3 +20,4 @@ winit.workspace = true
 
 [dev-dependencies]
 slotmap.workspace = true
+static_assertions.workspace = true
