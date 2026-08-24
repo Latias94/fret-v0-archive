@@ -1,15 +1,18 @@
 mod support;
 
 use std::collections::VecDeque;
+use std::future::{Ready, ready};
+use std::task::Poll;
 
 use fret_core::AppWindowId;
 use fret_host_winit::{
     NativeEventLoopApplication, NativeEventLoopCore, NativeEventLoopDirective,
-    NativeEventLoopDisposition, NativeWindowBinding, NativeWindowCloseOutcome,
-    NativeWindowDestroyedDisposition, NativeWindowEventState, NativeWindowInstallOutcome,
+    NativeEventLoopDisposition, NativeLifecyclePort, NativeOpaqueWindowTargetLease,
+    NativeWindowBinding, NativeWindowCloseOutcome, NativeWindowDestroyedDisposition,
+    NativeWindowEventState, NativeWindowInstallOutcome, NativeWindowInstalled,
     NativeWindowOpenRequest, NativeWindowRegistrationError, NativeWindowTargetLease,
 };
-use fret_render::SurfaceMetrics;
+use fret_render::{BorrowedSurfaceTarget, RenderBackendBootstrap, SurfaceMetrics};
 use fret_runtime::lifecycle::{
     ApplicationLifecycle, ApplicationLifecycleBootstrap, LifecycleInitialWindowBatchOpenOutcome,
     LifecycleInitialWindowRequest, LifecyclePortError, LifecycleWindowCloseOutcome,
@@ -23,9 +26,11 @@ use slotmap::KeyData;
 use winit::event::WindowEvent;
 use winit::window::WindowId;
 
-use support::MockBackend;
+use support::{MockBackend, ReadyBootstrap, poll_once};
 
 static_assertions::assert_not_impl_any!(NativeWindowTargetLease<'static>: Send, Sync, Clone, Copy);
+static_assertions::assert_not_impl_any!(NativeOpaqueWindowTargetLease: Send, Sync, Clone, Copy);
+static_assertions::assert_not_impl_any!(NativeWindowInstalled: Send, Sync, Clone, Copy);
 
 fn native(raw: usize) -> WindowId {
     WindowId::from_raw(raw)
@@ -35,23 +40,82 @@ fn application(raw: u64) -> AppWindowId {
     AppWindowId::from(KeyData::from_ffi(raw))
 }
 
-#[derive(Default)]
+fn opaque_target_lease<A>(
+    core: &NativeEventLoopCore<A>,
+    binding: NativeWindowBinding,
+) -> Result<NativeOpaqueWindowTargetLease, NativeWindowRegistrationError> {
+    // SAFETY: these tests own a complete headless core and never substitute the opaque target for
+    // a retained real winit Window.
+    unsafe { core.opaque_target_lease_unchecked(binding) }
+}
+
+#[derive(Debug, Default)]
+struct RejectingBootstrap;
+
+impl RenderBackendBootstrap for RejectingBootstrap {
+    type Backend = MockBackend;
+    type Error = &'static str;
+    type Future = Ready<Result<Self::Backend, Self::Error>>;
+
+    fn begin(
+        &mut self,
+        _target: &BorrowedSurfaceTarget<'_>,
+        _metrics: SurfaceMetrics,
+    ) -> Result<Self::Future, Self::Error> {
+        Ok(ready(Err("bootstrap rejected")))
+    }
+}
+
 struct RecordingApplication {
+    port: NativeLifecyclePort<MockBackend>,
     dispatched: usize,
     frames: usize,
+    poll_installs: usize,
     begin_closes: usize,
     poll_closes: usize,
     destroyed: Vec<NativeWindowDestroyedDisposition>,
+    install_outcomes: VecDeque<NativeWindowInstallOutcome>,
     close_outcomes: VecDeque<NativeWindowCloseOutcome>,
+}
+
+impl Default for RecordingApplication {
+    fn default() -> Self {
+        Self {
+            port: NativeLifecyclePort::new(),
+            dispatched: 0,
+            frames: 0,
+            poll_installs: 0,
+            begin_closes: 0,
+            poll_closes: 0,
+            destroyed: Vec::new(),
+            install_outcomes: VecDeque::new(),
+            close_outcomes: VecDeque::new(),
+        }
+    }
 }
 
 impl NativeEventLoopApplication for RecordingApplication {
     fn install_window(
         &mut self,
         _binding: NativeWindowBinding,
-        _target: NativeWindowTargetLease<'_>,
+        target: NativeWindowTargetLease<'_>,
     ) -> NativeWindowInstallOutcome {
-        NativeWindowInstallOutcome::accepted(NativeEventLoopDirective::WAIT)
+        match target.install(&mut self.port, MockBackend::new(0)) {
+            Ok(installed) => {
+                NativeWindowInstallOutcome::accepted(installed, NativeEventLoopDirective::WAIT)
+            }
+            Err(error) => {
+                std::mem::forget(error);
+                NativeWindowInstallOutcome::recovery_required(NativeEventLoopDirective::EXIT)
+            }
+        }
+    }
+
+    fn poll_window_install(&mut self, _binding: NativeWindowBinding) -> NativeWindowInstallOutcome {
+        self.poll_installs = self.poll_installs.saturating_add(1);
+        self.install_outcomes
+            .pop_front()
+            .unwrap_or_else(|| NativeWindowInstallOutcome::pending(NativeEventLoopDirective::POLL))
     }
 
     fn dispatch_window_event(
@@ -100,9 +164,18 @@ fn accept_recording_window(
     let binding = core
         .begin_window_install(native, application)
         .expect("fresh native binding");
+    let target = opaque_target_lease(core, binding).expect("exact headless install identity");
+    let installed = target
+        .install(
+            &mut core.application_mut().port,
+            (),
+            SurfaceMetrics::initial(320, 200),
+            MockBackend::new(0),
+        )
+        .expect("headless target registration");
     let transition = core.finish_window_install(
         binding,
-        NativeWindowInstallOutcome::accepted(NativeEventLoopDirective::WAIT),
+        NativeWindowInstallOutcome::accepted(installed, NativeEventLoopDirective::WAIT),
     );
     assert_eq!(
         transition.disposition(),
@@ -231,6 +304,224 @@ fn reused_native_id_rejects_an_event_captured_for_the_destroyed_generation() {
     assert_eq!(core.application().dispatched, 1);
 }
 
+#[test]
+fn pending_bootstrap_authenticates_the_exact_target_before_opening() {
+    let mut core = NativeEventLoopCore::new(RecordingApplication::default());
+    let binding = core
+        .begin_window_install(native(5), application(15))
+        .expect("fresh native binding");
+    let target = opaque_target_lease(&core, binding).expect("first exact install authority");
+    assert_eq!(
+        opaque_target_lease(&core, binding).expect_err("authority is linear"),
+        NativeWindowRegistrationError::InstallAuthorityAlreadyIssued { binding }
+    );
+
+    let mut bootstrap = ReadyBootstrap::new(0);
+    let mut pending = Box::pin(
+        target
+            .begin_bootstrap((), SurfaceMetrics::initial(320, 200), &mut bootstrap)
+            .expect("headless bootstrap starts"),
+    );
+    let transition = core.finish_window_install(
+        binding,
+        NativeWindowInstallOutcome::pending(NativeEventLoopDirective::POLL),
+    );
+    assert_eq!(
+        transition.disposition(),
+        NativeEventLoopDisposition::InstallPending
+    );
+    assert_eq!(
+        core.state(binding),
+        Some(NativeWindowEventState::Installing)
+    );
+
+    let prepared = match poll_once(pending.as_mut()) {
+        Poll::Ready(Ok(prepared)) => prepared,
+        other => panic!("bootstrap must produce one prepared target: {other:?}"),
+    };
+    let repeated = match poll_once(pending.as_mut()) {
+        Poll::Ready(Err(failure)) => failure,
+        other => panic!("completed bootstrap must reject repeated polling: {other:?}"),
+    };
+    assert_eq!(repeated.binding(), binding);
+    assert!(repeated.into_failure().is_none());
+    let installed = prepared
+        .install(&mut core.application_mut().port)
+        .expect("prepared driver enters the lifecycle port");
+    core.application_mut()
+        .install_outcomes
+        .push_back(NativeWindowInstallOutcome::accepted(
+            installed,
+            NativeEventLoopDirective::WAIT,
+        ));
+
+    let report = core.poll_host_turn();
+    assert_eq!(report.pending_installs(), 0);
+    assert_eq!(report.transitions().len(), 1);
+    assert_eq!(
+        report.transitions()[0].disposition(),
+        NativeEventLoopDisposition::InstallAccepted
+    );
+    assert!(report.transitions()[0].requests_redraw());
+    assert_eq!(core.state(binding), Some(NativeWindowEventState::Open));
+    assert_eq!(core.application().poll_installs, 1);
+    assert_eq!(core.application().port.pending_target_count(), 1);
+}
+
+#[test]
+fn failed_bootstrap_preserves_binding_and_clean_target_reclamation() {
+    let mut core = NativeEventLoopCore::new(RecordingApplication::default());
+    let binding = core
+        .begin_window_install(native(10), application(20))
+        .expect("fresh native binding");
+    let target = opaque_target_lease(&core, binding).expect("exact install authority");
+    let mut bootstrap = RejectingBootstrap;
+    let mut pending = Box::pin(
+        target
+            .begin_bootstrap((), SurfaceMetrics::initial(320, 200), &mut bootstrap)
+            .expect("bootstrap future is issued"),
+    );
+    core.finish_window_install(
+        binding,
+        NativeWindowInstallOutcome::pending(NativeEventLoopDirective::POLL),
+    );
+
+    let failure = match poll_once(pending.as_mut()) {
+        Poll::Ready(Err(failure)) => failure,
+        other => panic!("backend rejection must retain target custody: {other:?}"),
+    };
+    assert_eq!(failure.binding(), binding);
+    let render_failure = failure
+        .into_failure()
+        .expect("backend rejection carries the render failure");
+    let reclaimed = render_failure
+        .try_reclaim()
+        .expect("ordinary backend rejection returns the exact target");
+    drop(reclaimed);
+
+    let rejected = core.finish_window_install(
+        binding,
+        NativeWindowInstallOutcome::rejected(NativeEventLoopDirective::WAIT),
+    );
+    assert_eq!(
+        rejected.disposition(),
+        NativeEventLoopDisposition::InstallRejected
+    );
+    assert!(rejected.releases_window());
+    assert_eq!(
+        core.state(binding),
+        Some(NativeWindowEventState::ReleasedAwaitingDestroyed)
+    );
+}
+
+#[test]
+fn close_requested_while_installing_revokes_unissued_target_authority() {
+    let recording = RecordingApplication {
+        close_outcomes: VecDeque::from([NativeWindowCloseOutcome::released(
+            NativeEventLoopDirective::WAIT,
+        )]),
+        ..RecordingApplication::default()
+    };
+    let mut core = NativeEventLoopCore::new(recording);
+    let binding = core
+        .begin_window_install(native(6), application(16))
+        .expect("fresh native binding");
+    let pending = core.finish_window_install(
+        binding,
+        NativeWindowInstallOutcome::pending(NativeEventLoopDirective::POLL),
+    );
+    assert_eq!(
+        pending.disposition(),
+        NativeEventLoopDisposition::InstallPending
+    );
+
+    let close = core.handle_window_event(binding.native(), &WindowEvent::CloseRequested);
+    assert_eq!(
+        close.disposition(),
+        NativeEventLoopDisposition::ReleaseAwaitingDestroyed
+    );
+    assert!(close.releases_window());
+    assert_eq!(core.application().begin_closes, 1);
+    assert_eq!(
+        opaque_target_lease(&core, binding).expect_err("closing invalidates install authority"),
+        NativeWindowRegistrationError::InvalidInstallState { binding }
+    );
+
+    let report = core.poll_host_turn();
+    assert_eq!(report.pending_installs(), 0);
+    assert_eq!(core.application().poll_installs, 0);
+}
+
+#[test]
+fn structurally_equal_foreign_install_proof_cannot_open_another_core() {
+    let mut first = NativeEventLoopCore::new(RecordingApplication::default());
+    let mut second = NativeEventLoopCore::new(RecordingApplication::default());
+    let first_binding = first
+        .begin_window_install(native(8), application(18))
+        .expect("first binding");
+    let second_binding = second
+        .begin_window_install(native(8), application(18))
+        .expect("second structurally equal binding");
+    assert_eq!(first_binding, second_binding);
+
+    let installed = opaque_target_lease(&first, first_binding)
+        .expect("first install authority")
+        .install(
+            &mut first.application_mut().port,
+            (),
+            SurfaceMetrics::initial(320, 200),
+            MockBackend::new(0),
+        )
+        .expect("first target registration");
+    let rejected = second.finish_window_install(
+        second_binding,
+        NativeWindowInstallOutcome::accepted(installed, NativeEventLoopDirective::WAIT),
+    );
+    assert_eq!(
+        rejected.disposition(),
+        NativeEventLoopDisposition::InstallProofRejected
+    );
+    assert!(rejected.directive().exits());
+    assert_eq!(
+        second.state(second_binding),
+        Some(NativeWindowEventState::Closing)
+    );
+    assert_eq!(
+        first.state(first_binding),
+        Some(NativeWindowEventState::Installing)
+    );
+}
+
+#[test]
+fn installed_target_cannot_be_downgraded_to_clean_rejection() {
+    let mut core = NativeEventLoopCore::new(RecordingApplication::default());
+    let binding = core
+        .begin_window_install(native(9), application(19))
+        .expect("fresh native binding");
+    let installed = opaque_target_lease(&core, binding)
+        .expect("exact install authority")
+        .install(
+            &mut core.application_mut().port,
+            (),
+            SurfaceMetrics::initial(320, 200),
+            MockBackend::new(0),
+        )
+        .expect("target registration");
+    drop(installed);
+
+    let rejected = core.finish_window_install(
+        binding,
+        NativeWindowInstallOutcome::rejected(NativeEventLoopDirective::WAIT),
+    );
+    assert_eq!(
+        rejected.disposition(),
+        NativeEventLoopDisposition::InstallProofRejected
+    );
+    assert!(rejected.directive().exits());
+    assert!(!rejected.releases_window());
+    assert_eq!(core.state(binding), Some(NativeWindowEventState::Closing));
+}
+
 struct RootView;
 
 impl View for RootView {
@@ -239,13 +530,25 @@ impl View for RootView {
     }
 }
 
+#[derive(Default)]
 struct LifecycleApplication {
-    lifecycle: ApplicationLifecycle<fret_host_winit::NativeLifecyclePort<MockBackend>>,
-    window: LifecycleWindowId,
+    lifecycle: Option<ApplicationLifecycle<NativeLifecyclePort<MockBackend>>>,
+    window: Option<LifecycleWindowId>,
     destroyed: Vec<NativeWindowDestroyedDisposition>,
 }
 
 impl LifecycleApplication {
+    fn lifecycle_mut(&mut self) -> &mut ApplicationLifecycle<NativeLifecyclePort<MockBackend>> {
+        self.lifecycle
+            .as_mut()
+            .expect("the test installs its lifecycle before opening native admission")
+    }
+
+    fn window(&self) -> LifecycleWindowId {
+        self.window
+            .expect("the test installs its Window before opening native admission")
+    }
+
     fn map_close(
         outcome: LifecycleWindowCloseOutcome<LifecyclePortError>,
     ) -> NativeWindowCloseOutcome {
@@ -272,7 +575,11 @@ impl NativeEventLoopApplication for LifecycleApplication {
         _binding: NativeWindowBinding,
         _target: NativeWindowTargetLease<'_>,
     ) -> NativeWindowInstallOutcome {
-        NativeWindowInstallOutcome::accepted(NativeEventLoopDirective::WAIT)
+        NativeWindowInstallOutcome::recovery_required(NativeEventLoopDirective::EXIT)
+    }
+
+    fn poll_window_install(&mut self, _binding: NativeWindowBinding) -> NativeWindowInstallOutcome {
+        NativeWindowInstallOutcome::recovery_required(NativeEventLoopDirective::EXIT)
     }
 
     fn dispatch_window_event(
@@ -284,7 +591,7 @@ impl NativeEventLoopApplication for LifecycleApplication {
     }
 
     fn drive_window_frame(&mut self, _binding: NativeWindowBinding) -> NativeEventLoopDirective {
-        match self.lifecycle.republish_invalidated_windows() {
+        match self.lifecycle_mut().republish_invalidated_windows() {
             fret_runtime::lifecycle::LifecycleWindowFrameOutcome::RecoveryRequired { .. } => {
                 NativeEventLoopDirective::EXIT
             }
@@ -293,13 +600,15 @@ impl NativeEventLoopApplication for LifecycleApplication {
     }
 
     fn begin_window_close(&mut self, binding: NativeWindowBinding) -> NativeWindowCloseOutcome {
-        assert_eq!(binding.application(), self.window.platform_window());
-        Self::map_close(self.lifecycle.close_window(self.window))
+        let window = self.window();
+        assert_eq!(binding.application(), window.platform_window());
+        Self::map_close(self.lifecycle_mut().close_window(window))
     }
 
     fn poll_window_close(&mut self, binding: NativeWindowBinding) -> NativeWindowCloseOutcome {
-        assert_eq!(binding.application(), self.window.platform_window());
-        Self::map_close(self.lifecycle.poll_window_close(self.window))
+        let window = self.window();
+        assert_eq!(binding.application(), window.platform_window());
+        Self::map_close(self.lifecycle_mut().poll_window_close(window))
     }
 
     fn window_destroyed(
@@ -312,16 +621,13 @@ impl NativeEventLoopApplication for LifecycleApplication {
     }
 }
 
-fn lifecycle_application() -> LifecycleApplication {
-    let platform_window = application(31);
-    let mut port = fret_host_winit::NativeLifecyclePort::new();
-    port.register_opaque(
-        platform_window,
-        (),
-        SurfaceMetrics::initial(320, 200),
-        MockBackend::new(1),
-    )
-    .expect("target registration");
+fn open_lifecycle_application(
+    mut port: NativeLifecyclePort<MockBackend>,
+    platform_window: AppWindowId,
+) -> (
+    ApplicationLifecycle<NativeLifecyclePort<MockBackend>>,
+    LifecycleWindowId,
+) {
     port.bind_registered_target(platform_window)
         .expect("renderer bind");
 
@@ -363,24 +669,36 @@ fn lifecycle_application() -> LifecycleApplication {
         _ => panic!("startup must commit"),
     };
 
-    LifecycleApplication {
-        lifecycle,
-        window,
-        destroyed: Vec::new(),
-    }
+    (lifecycle, window)
 }
 
 #[test]
 fn event_loop_close_waits_for_fake_renderer_release_before_destroy_admission() {
-    let application = lifecycle_application();
-    let platform_window = application.window.platform_window();
-    let mut core = NativeEventLoopCore::new(application);
+    let platform_window = application(31);
+    let mut core = NativeEventLoopCore::new(LifecycleApplication::default());
     let binding = core
         .begin_window_install(native(7), platform_window)
         .expect("fresh native binding");
-    core.finish_window_install(
+    let mut port = NativeLifecyclePort::new();
+    let installed = opaque_target_lease(&core, binding)
+        .expect("exact headless install authority")
+        .install(
+            &mut port,
+            (),
+            SurfaceMetrics::initial(320, 200),
+            MockBackend::new(1),
+        )
+        .expect("target registration");
+    let (lifecycle, window) = open_lifecycle_application(port, platform_window);
+    core.application_mut().lifecycle = Some(lifecycle);
+    core.application_mut().window = Some(window);
+    let installed_transition = core.finish_window_install(
         binding,
-        NativeWindowInstallOutcome::accepted(NativeEventLoopDirective::WAIT),
+        NativeWindowInstallOutcome::accepted(installed, NativeEventLoopDirective::WAIT),
+    );
+    assert_eq!(
+        installed_transition.disposition(),
+        NativeEventLoopDisposition::InstallAccepted
     );
 
     let close = core.handle_window_event(binding.native(), &WindowEvent::CloseRequested);

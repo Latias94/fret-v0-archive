@@ -5,25 +5,23 @@
 //! through [`NativeEventLoopApplication`]; the owner stores no author callback or raw handle.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use fret_core::AppWindowId;
-use fret_render::{
-    RenderBackend, RenderTargetColorSpace, SurfaceMetrics, SurfaceMetricsRevision,
-    SurfaceTargetError,
-};
 use winit::application::ApplicationHandler;
 use winit::error::RequestError;
 use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::{Window, WindowAttributes, WindowId};
 
+use crate::window_install::{
+    NativeOpaqueWindowTargetLease, NativeWindowInstallIdentity, NativeWindowInstalled,
+    NativeWindowTargetLease,
+};
 use crate::window_registry::{
     NativeWindowBinding, NativeWindowRegistry, NativeWindowRegistryError,
 };
-use crate::{NativeLifecyclePort, NativePortRegistrationError};
 
 /// Event-loop scheduling requested by the framework-owned native composition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,76 +145,26 @@ impl NativeWindowOpenRejected {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum NativeWindowRegistrationError {
     Registry(NativeWindowRegistryError),
-    StateCollision { native: WindowId },
-    RecoveryBlockedApplication { application: AppWindowId },
-    InvalidMetrics(SurfaceTargetError),
-}
-
-/// Move-only native target authority issued by the event-loop owner.
-///
-/// The value exposes only code-free identity/metrics and one consuming installation operation. It
-/// deliberately does not expose the retained winit Window or raw window/display handles.
-#[must_use = "a native target lease must be installed or rejected with its Window request"]
-pub struct NativeWindowTargetLease<'a> {
-    binding: NativeWindowBinding,
-    metrics: SurfaceMetrics,
-    window: &'a Arc<dyn Window>,
-    _event_loop_thread: PhantomData<Rc<()>>,
-}
-
-impl std::fmt::Debug for NativeWindowTargetLease<'_> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("NativeWindowTargetLease")
-            .field("binding", &self.binding)
-            .field("metrics", &self.metrics)
-            .finish()
-    }
-}
-
-impl<'a> NativeWindowTargetLease<'a> {
-    fn new(
+    StateCollision {
+        native: WindowId,
+    },
+    RecoveryBlockedApplication {
+        application: AppWindowId,
+    },
+    InvalidMetrics(fret_render::SurfaceTargetError),
+    TargetWindowMismatch {
         binding: NativeWindowBinding,
-        window: &'a Arc<dyn Window>,
-    ) -> Result<Self, SurfaceTargetError> {
-        let size = window.surface_size();
-        let metrics = SurfaceMetrics::new(
-            SurfaceMetricsRevision::first(),
-            size.width,
-            size.height,
-            window.scale_factor(),
-            RenderTargetColorSpace::Srgb,
-            true,
-        )?;
-        Ok(Self {
-            binding,
-            metrics,
-            window,
-            _event_loop_thread: PhantomData,
-        })
-    }
-
-    pub const fn binding(&self) -> NativeWindowBinding {
-        self.binding
-    }
-
-    pub const fn metrics(&self) -> SurfaceMetrics {
-        self.metrics
-    }
-
-    /// Transfer the retained Window clone into the exact native lifecycle target registry.
-    pub fn install<B: RenderBackend>(
-        self,
-        port: &mut NativeLifecyclePort<B>,
-        backend: B,
-    ) -> Result<(), NativePortRegistrationError<B>> {
-        port.register_shared_window(
-            self.binding.application(),
-            Arc::clone(self.window),
-            self.metrics,
-            backend,
-        )
-    }
+        target: WindowId,
+    },
+    StaleInstallBinding {
+        binding: NativeWindowBinding,
+    },
+    InvalidInstallState {
+        binding: NativeWindowBinding,
+    },
+    InstallAuthorityAlreadyIssued {
+        binding: NativeWindowBinding,
+    },
 }
 
 /// Event admission state retained only by the native host.
@@ -229,16 +177,36 @@ pub enum NativeWindowEventState {
 }
 
 /// Result of installing a newly created OS Window into the shared lifecycle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
+#[must_use = "a native Window install must remain pending, authenticate success, or enter recovery"]
 pub enum NativeWindowInstallOutcome {
-    Accepted { directive: NativeEventLoopDirective },
+    /// The composition retains the exact bootstrap or lifecycle admission and needs another host
+    /// poll. The Window remains non-dispatchable.
+    Pending { directive: NativeEventLoopDirective },
+    /// The exact event-loop-issued target authority entered a native lifecycle port.
+    Accepted {
+        installed: NativeWindowInstalled,
+        directive: NativeEventLoopDirective,
+    },
+    /// Installation rejected before any target entered the lifecycle port.
     Rejected { directive: NativeEventLoopDirective },
+    /// Installation crossed a boundary that requires fail-closed target retirement.
     RecoveryRequired { directive: NativeEventLoopDirective },
 }
 
 impl NativeWindowInstallOutcome {
-    pub const fn accepted(directive: NativeEventLoopDirective) -> Self {
-        Self::Accepted { directive }
+    pub const fn pending(directive: NativeEventLoopDirective) -> Self {
+        Self::Pending { directive }
+    }
+
+    pub const fn accepted(
+        installed: NativeWindowInstalled,
+        directive: NativeEventLoopDirective,
+    ) -> Self {
+        Self::Accepted {
+            installed,
+            directive,
+        }
     }
 
     pub const fn rejected(directive: NativeEventLoopDirective) -> Self {
@@ -292,9 +260,11 @@ pub enum NativeWindowDestroyedDisposition {
 /// Observable result of one event-loop state transition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeEventLoopDisposition {
+    InstallPending,
     InstallAccepted,
     InstallRejected,
     InstallRecoveryRequired,
+    InstallProofRejected,
     EventDispatched,
     FrameDriven,
     ClosePending,
@@ -384,6 +354,9 @@ pub trait NativeEventLoopApplication {
         target: NativeWindowTargetLease<'_>,
     ) -> NativeWindowInstallOutcome;
 
+    /// Resume one asynchronous target/bootstrap install admitted by [`Self::install_window`].
+    fn poll_window_install(&mut self, binding: NativeWindowBinding) -> NativeWindowInstallOutcome;
+
     /// Translate one ordinary winit event after native generation admission.
     fn dispatch_window_event(
         &mut self,
@@ -465,6 +438,7 @@ pub struct NativeEventLoopCore<A> {
     application: A,
     registry: NativeWindowRegistry,
     states: HashMap<WindowId, NativeWindowEventState>,
+    install_identities: HashMap<WindowId, Rc<NativeWindowInstallIdentity>>,
     recovery_blocked_applications: HashSet<AppWindowId>,
 }
 
@@ -474,6 +448,7 @@ impl<A> NativeEventLoopCore<A> {
             application,
             registry: NativeWindowRegistry::default(),
             states: HashMap::new(),
+            install_identities: HashMap::new(),
             recovery_blocked_applications: HashSet::new(),
         }
     }
@@ -518,7 +493,65 @@ impl<A> NativeEventLoopCore<A> {
             .map_err(NativeWindowRegistrationError::Registry)?;
         self.states
             .insert(native, NativeWindowEventState::Installing);
+        self.install_identities
+            .insert(native, Rc::new(NativeWindowInstallIdentity::new(binding)));
         Ok(binding)
+    }
+
+    fn install_identity(
+        &self,
+        binding: NativeWindowBinding,
+    ) -> Result<Rc<NativeWindowInstallIdentity>, NativeWindowRegistrationError> {
+        if !self.registry.validate(binding) {
+            return Err(NativeWindowRegistrationError::StaleInstallBinding { binding });
+        }
+        if self.states.get(&binding.native()) != Some(&NativeWindowEventState::Installing) {
+            return Err(NativeWindowRegistrationError::InvalidInstallState { binding });
+        }
+        self.install_identities
+            .get(&binding.native())
+            .cloned()
+            .ok_or(NativeWindowRegistrationError::InvalidInstallState { binding })
+    }
+
+    /// Borrow the exact retained Window only for the current installation callback.
+    pub fn target_lease<'a>(
+        &self,
+        binding: NativeWindowBinding,
+        window: &'a Arc<dyn Window>,
+    ) -> Result<NativeWindowTargetLease<'a>, NativeWindowRegistrationError> {
+        let identity = self.install_identity(binding)?;
+        if window.id() != binding.native() {
+            return Err(NativeWindowRegistrationError::TargetWindowMismatch {
+                binding,
+                target: window.id(),
+            });
+        }
+        let lease = NativeWindowTargetLease::new(Rc::clone(&identity), window)
+            .map_err(NativeWindowRegistrationError::InvalidMetrics)?;
+        if !identity.try_issue() {
+            return Err(NativeWindowRegistrationError::InstallAuthorityAlreadyIssued { binding });
+        }
+        Ok(lease)
+    }
+
+    /// Issue a headless/mock target lease under the same install identity used by real Windows.
+    ///
+    /// # Safety
+    ///
+    /// The caller must own the complete headless host composition for `binding` and must not use
+    /// this authority to accept a real winit Window without installing that exact Window target.
+    /// Production [`NativeEventLoopOwner`] code must use [`Self::target_lease`] instead.
+    #[doc(hidden)]
+    pub unsafe fn opaque_target_lease_unchecked(
+        &self,
+        binding: NativeWindowBinding,
+    ) -> Result<NativeOpaqueWindowTargetLease, NativeWindowRegistrationError> {
+        let identity = self.install_identity(binding)?;
+        if !identity.try_issue() {
+            return Err(NativeWindowRegistrationError::InstallAuthorityAlreadyIssued { binding });
+        }
+        Ok(NativeOpaqueWindowTargetLease::new(identity))
     }
 
     pub fn install_window(
@@ -556,7 +589,35 @@ impl<A> NativeEventLoopCore<A> {
         }
 
         match outcome {
-            NativeWindowInstallOutcome::Accepted { directive } => {
+            NativeWindowInstallOutcome::Pending { directive } => {
+                NativeEventLoopTransition::for_binding(
+                    binding,
+                    NativeEventLoopDisposition::InstallPending,
+                    directive.merge(NativeEventLoopDirective::POLL),
+                    false,
+                    false,
+                )
+            }
+            NativeWindowInstallOutcome::Accepted {
+                installed,
+                directive,
+            } => {
+                let matches = self
+                    .install_identities
+                    .get(&binding.native())
+                    .is_some_and(|expected| installed.matches(expected, binding));
+                self.install_identities.remove(&binding.native());
+                if !matches {
+                    self.states
+                        .insert(binding.native(), NativeWindowEventState::Closing);
+                    return NativeEventLoopTransition::for_binding(
+                        binding,
+                        NativeEventLoopDisposition::InstallProofRejected,
+                        directive.merge(NativeEventLoopDirective::EXIT),
+                        false,
+                        false,
+                    );
+                }
                 self.states
                     .insert(binding.native(), NativeWindowEventState::Open);
                 NativeEventLoopTransition::for_binding(
@@ -568,6 +629,22 @@ impl<A> NativeEventLoopCore<A> {
                 )
             }
             NativeWindowInstallOutcome::Rejected { directive } => {
+                let target_installed = self
+                    .install_identities
+                    .get(&binding.native())
+                    .is_some_and(|identity| identity.target_installed());
+                self.install_identities.remove(&binding.native());
+                if target_installed {
+                    self.states
+                        .insert(binding.native(), NativeWindowEventState::Closing);
+                    return NativeEventLoopTransition::for_binding(
+                        binding,
+                        NativeEventLoopDisposition::InstallProofRejected,
+                        directive.merge(NativeEventLoopDirective::EXIT),
+                        false,
+                        false,
+                    );
+                }
                 self.states.insert(
                     binding.native(),
                     NativeWindowEventState::ReleasedAwaitingDestroyed,
@@ -581,6 +658,7 @@ impl<A> NativeEventLoopCore<A> {
                 )
             }
             NativeWindowInstallOutcome::RecoveryRequired { directive } => {
+                self.install_identities.remove(&binding.native());
                 self.states
                     .insert(binding.native(), NativeWindowEventState::Closing);
                 NativeEventLoopTransition::for_binding(
@@ -670,14 +748,14 @@ impl<A: NativeEventLoopApplication> NativeEventLoopCore<A> {
         state: NativeWindowEventState,
     ) -> NativeEventLoopTransition {
         let outcome = match state {
-            NativeWindowEventState::Open => {
+            NativeWindowEventState::Installing | NativeWindowEventState::Open => {
+                self.install_identities.remove(&binding.native());
                 self.states
                     .insert(binding.native(), NativeWindowEventState::Closing);
                 self.application.begin_window_close(binding)
             }
             NativeWindowEventState::Closing => self.application.poll_window_close(binding),
-            NativeWindowEventState::Installing
-            | NativeWindowEventState::ReleasedAwaitingDestroyed => {
+            NativeWindowEventState::ReleasedAwaitingDestroyed => {
                 return NativeEventLoopTransition::for_binding(
                     binding,
                     NativeEventLoopDisposition::RejectedWindowState,
@@ -768,6 +846,7 @@ impl<A: NativeEventLoopApplication> NativeEventLoopCore<A> {
             self.recovery_blocked_applications
                 .insert(binding.application());
         }
+        self.install_identities.remove(&binding.native());
         self.states.remove(&binding.native());
         if self
             .registry
@@ -795,15 +874,19 @@ impl<A: NativeEventLoopApplication> NativeEventLoopCore<A> {
         )
     }
 
-    /// Resume every exact close in deterministic native-ID order, then poll host/runtime work once.
+    /// Resume every exact install/close in deterministic native-ID order, then poll host/runtime
+    /// work once.
     pub fn poll_host_turn(&mut self) -> NativeEventLoopPollReport {
         let mut bindings: Vec<_> = self
             .states
             .iter()
             .filter_map(|(native, state)| {
-                (*state == NativeWindowEventState::Closing)
-                    .then(|| self.registry.resolve_native(*native))
-                    .flatten()
+                matches!(
+                    state,
+                    NativeWindowEventState::Installing | NativeWindowEventState::Closing
+                )
+                .then(|| self.registry.resolve_native(*native))
+                .flatten()
             })
             .collect();
         bindings.sort_by_key(|binding| binding.native().into_raw());
@@ -811,28 +894,41 @@ impl<A: NativeEventLoopApplication> NativeEventLoopCore<A> {
         let mut transitions = Vec::with_capacity(bindings.len());
         let mut directive = NativeEventLoopDirective::WAIT;
         for binding in bindings {
-            if !self.registry.validate(binding)
-                || self.states.get(&binding.native()) != Some(&NativeWindowEventState::Closing)
-            {
+            if !self.registry.validate(binding) {
                 continue;
             }
-            let outcome = self.application.poll_window_close(binding);
-            let transition = self.apply_close_outcome(binding, outcome);
+            let transition = match self.states.get(&binding.native()).copied() {
+                Some(NativeWindowEventState::Installing) => {
+                    let outcome = self.application.poll_window_install(binding);
+                    self.finish_window_install(binding, outcome)
+                }
+                Some(NativeWindowEventState::Closing) => {
+                    let outcome = self.application.poll_window_close(binding);
+                    self.apply_close_outcome(binding, outcome)
+                }
+                _ => continue,
+            };
             directive = directive.merge(transition.directive());
             transitions.push(transition);
         }
         directive = directive.merge(self.application.poll_host());
+        let pending_installs = self
+            .states
+            .values()
+            .filter(|state| **state == NativeWindowEventState::Installing)
+            .count();
         let pending_closes = self
             .states
             .values()
             .filter(|state| **state == NativeWindowEventState::Closing)
             .count();
-        if pending_closes != 0 {
+        if pending_installs != 0 || pending_closes != 0 {
             directive = directive.merge(NativeEventLoopDirective::POLL);
         }
 
         NativeEventLoopPollReport {
             transitions,
+            pending_installs,
             pending_closes,
             directive,
         }
@@ -843,6 +939,7 @@ impl<A: NativeEventLoopApplication> NativeEventLoopCore<A> {
 #[derive(Debug)]
 pub struct NativeEventLoopPollReport {
     transitions: Vec<NativeEventLoopTransition>,
+    pending_installs: usize,
     pending_closes: usize,
     directive: NativeEventLoopDirective,
 }
@@ -850,6 +947,10 @@ pub struct NativeEventLoopPollReport {
 impl NativeEventLoopPollReport {
     pub fn transitions(&self) -> &[NativeEventLoopTransition] {
         &self.transitions
+    }
+
+    pub const fn pending_installs(&self) -> usize {
+        self.pending_installs
     }
 
     pub const fn pending_closes(&self) -> usize {
@@ -989,14 +1090,13 @@ impl<A: NativeEventLoopApplication> NativeEventLoopOwner<A> {
                 directive = directive.merge(self.apply_transition(transition));
                 continue;
             };
-            let target = match NativeWindowTargetLease::new(binding, window) {
+            let target = match self.core.target_lease(binding, window) {
                 Ok(target) => target,
                 Err(error) => {
-                    let registration_error = NativeWindowRegistrationError::InvalidMetrics(error);
                     let rejected = self.core.application_mut().window_registration_failed(
                         application,
                         native,
-                        registration_error,
+                        error,
                     );
                     let transition = self.core.finish_window_install(
                         binding,

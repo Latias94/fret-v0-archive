@@ -12,6 +12,7 @@ pub mod frame;
 pub mod lifecycle_port;
 pub mod recovery;
 pub mod render_driver;
+mod window_install;
 pub mod window_registry;
 pub mod window_sources;
 
@@ -22,7 +23,6 @@ pub use event_loop::{
     NativeEventLoopTransition, NativeWindowCloseOutcome, NativeWindowDestroyedDisposition,
     NativeWindowEventState, NativeWindowInstallOutcome, NativeWindowOpenRejected,
     NativeWindowOpenRejection, NativeWindowOpenRequest, NativeWindowRegistrationError,
-    NativeWindowTargetLease,
 };
 pub use frame::{
     NativeFrameDriver, NativeFrameError, NativeFramePhase, NativeFramePort, NativeFrameReport,
@@ -34,6 +34,11 @@ pub use render_driver::{
     NativeRenderBootstrapStartFailure, NativeRenderDriver, NativeRenderError,
     PendingNativeRenderBootstrap, begin_native_render_bootstrap,
     begin_native_render_bootstrap_opaque,
+};
+pub use window_install::{
+    NativeOpaqueWindowTargetLease, NativeWindowInstalled, NativeWindowTargetBootstrapFailure,
+    NativeWindowTargetBootstrapStartFailure, NativeWindowTargetLease,
+    PendingNativeWindowTargetBootstrap, PreparedNativeWindowTarget,
 };
 pub use window_registry::{
     NativeWindowBinding, NativeWindowGeneration, NativeWindowRegistry, NativeWindowRegistryError,
