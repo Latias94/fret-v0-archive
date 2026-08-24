@@ -2,21 +2,23 @@
 
 Status: Active evidence
 
-Last updated: 2026-08-21
+Last updated: 2026-08-24
 
 This file records only the current reproducible checkpoint. It is not an append-only build log.
 The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
 memory lives under `docs/knowledge/engineering/`.
 
-### U13 native host progress — 2026-08-21
+### U13 native host progress — 2026-08-24
 
-[`U13_PROGRESS_2026-08-21.md`](U13_PROGRESS_2026-08-21.md) records the native target and
-frame/lifecycle boundary through implementation baseline `cb70c5ebdb`. The bounded frame driver,
-backend-neutral render driver, exact target retention, asynchronous bootstrap custody,
-UI-plus-renderer retirement acknowledgement, and bounded origin-bearing platform-completion
-ingress are proven by focused host/runtime tests. U13 is still open: real winit event-loop
-scheduling, ordered frame-driver composition, first-frame proof, concrete native service
-producers, and supervised restart remain future slices.
+[`U13_PROGRESS_2026-08-24.md`](U13_PROGRESS_2026-08-24.md) records the native target,
+frame/lifecycle, completion-ingress, and Window-identity boundary through implementation baseline
+`a88078ae6f`. The bounded frame driver, backend-neutral render driver, exact target retention,
+asynchronous bootstrap custody, UI-plus-renderer retirement acknowledgement, lifecycle-routed
+platform completions, and generation-checked `winit::WindowId <-> AppWindowId` bijection are proven
+by focused host/runtime tests. U13 is still open: real winit event-loop scheduling, ordered
+frame-driver composition, first-frame proof, concrete native service producers, and supervised
+restart remain future slices. The preceding target/renderer checkpoint remains recorded in
+[`U13_PROGRESS_2026-08-21.md`](U13_PROGRESS_2026-08-21.md).
 
 ### U12 completion audit — 2026-08-21
 

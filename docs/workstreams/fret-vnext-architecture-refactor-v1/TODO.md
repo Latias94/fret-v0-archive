@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-21
+Last updated: 2026-08-24
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -68,7 +68,7 @@ access, wasm compilation, and zero-direct-`fret-render-core` consumer gates are 
 independently reproducible, untouched `fret-chart` slider test; the U12 package/conformance gates
 are green. U13 is next for the real native host and first-frame acknowledgement.
 
-The first U13 implementation slices are landed through `cb70c5ebdb`. `fret-host-winit` owns a
+The first U13 implementation slices are landed through `a88078ae6f`. `fret-host-winit` owns a
 bounded native frame-phase driver, an exact target/lifecycle port, a backend-neutral render driver
 that retains one target through asynchronous bootstrap and release acknowledgement, and a
 bounded event-loop-owned ingress for origin-bearing platform completions. Reversible
@@ -76,8 +76,10 @@ bind/bootstrap rejection returns the exact target; panic or unknown acknowledgem
 for recovery; rejected completions remain sealed until the host explicitly retries or disposes of
 them. The lifecycle owns the runtime origin/admission step while the native port owns the queue;
 ports without completion support return the original value. Focused host/runtime tests, render
-conformance, strict clippy, layering, topology, and the native-only wasm boundary pass. This is
-not U13 completion: real winit event-loop scheduling, ordered frame-driver composition,
+conformance, strict clippy, layering, topology, and the native-only wasm boundary pass. A new
+bidirectional native/runtime Window registry rejects duplicate keys and stale captured generations
+before an event reaches lifecycle code; only the registry can advance a replacement generation.
+This is not U13 completion: real winit event-loop scheduling, ordered frame-driver composition,
 first-frame delivery, concrete native service producers, and supervised restart remain open.
 
 U8's base lowering unit is complete. The production Entity/View/RenderOnce/IntoElement path now lowers primitive,
