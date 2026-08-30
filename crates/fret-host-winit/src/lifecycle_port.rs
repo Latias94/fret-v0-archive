@@ -9,21 +9,22 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::task::Poll;
 
-use fret_core::{AppWindowId, Event};
+use fret_core::{AppWindowId, Event, Point, Px, Rect, Scene, Size};
 use fret_render::{
-    RenderBackend, SurfaceClockTick, SurfaceMetrics, SurfaceReleaseDeadline,
-    SurfaceReleaseDisposition,
+    ClearColor, PresentationTicket, RenderBackend, RenderFrame, RenderFrameId, RenderFrameSource,
+    SurfaceClockTick, SurfaceMetrics, SurfaceReleaseDeadline, SurfaceReleaseDisposition,
 };
 use fret_runtime::Application;
 use fret_runtime::lifecycle::{
-    ApplicationLifecycleInputPort, ApplicationLifecyclePort, LifecyclePortError, LifecycleWindowId,
-    LifecycleWindowInvalidationBatch, LifecycleWindowPublication, LifecycleWindowRetirement,
-    LifecycleWindowRetirementToken,
+    ApplicationLifecycleFramePort, ApplicationLifecycleInputPort, ApplicationLifecyclePort,
+    LifecyclePortError, LifecycleWindowId, LifecycleWindowInvalidationBatch,
+    LifecycleWindowPublication, LifecycleWindowRetirement, LifecycleWindowRetirementToken,
 };
 use fret_runtime::owner::CodeOrigin;
 use fret_runtime::platform_completion::{
     PlatformCompletion, PlatformCompletionDrainReport, PlatformCompletionPayload,
 };
+use fret_runtime::recovery::RecoveryActivityKind;
 use fret_runtime::window_publication::{WindowPublicationId, WindowUiAuthority};
 use winit::window::Window;
 
@@ -38,6 +39,31 @@ const PORT_RUNTIME_RETIREMENT: u32 = 0x13_05;
 const PORT_TARGET_RELEASE: u32 = 0x13_06;
 const PORT_UI_INPUT: u32 = 0x13_07;
 const PORT_UI_PUBLICATION: u32 = 0x13_08;
+const PORT_PRESENT_ABANDON: u32 = 0x13_0d;
+const PORT_UI_LAYOUT: u32 = 0x13_09;
+const PORT_UI_PAINT: u32 = 0x13_0a;
+const PORT_RENDER_FRAME: u32 = 0x13_0b;
+const PORT_PRESENT_FRAME: u32 = 0x13_0c;
+
+/// Exact native presentation authority retained between the render and present frame phases.
+#[doc(hidden)]
+#[must_use = "a native Window presentation must be presented or retained for recovery"]
+pub struct NativeWindowPresentation {
+    window: LifecycleWindowId,
+    publication: WindowPublicationId,
+    ticket: PresentationTicket,
+}
+
+impl std::fmt::Debug for NativeWindowPresentation {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("NativeWindowPresentation")
+            .field("window", &self.window)
+            .field("publication", &self.publication)
+            .field("frame", &self.ticket.frame_id())
+            .finish()
+    }
+}
 
 /// Registration failure while handing a host Window to the lifecycle port.
 #[derive(Debug)]
@@ -560,5 +586,164 @@ impl<B: RenderBackend> ApplicationLifecycleInputPort for NativeLifecyclePort<B> 
         self.ui
             .dispatch_window_event(app, authority, window.platform_window(), services, event)
             .map_err(|_| LifecyclePortError::new(PORT_UI_INPUT))
+    }
+}
+
+impl<B: RenderBackend> ApplicationLifecycleFramePort for NativeLifecyclePort<B> {
+    type WindowPresentation = NativeWindowPresentation;
+
+    fn render_window_frame(
+        &mut self,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        target: &mut Self::WindowTarget,
+        window: LifecycleWindowId,
+        publication: LifecycleWindowPublication,
+        frame_sequence: u64,
+    ) -> Result<Self::WindowPresentation, LifecyclePortError> {
+        if target.platform_window != window.platform_window() || target.retirement.is_some() {
+            return Err(LifecyclePortError::new(PORT_BAD_RETIREMENT));
+        }
+        let LifecycleWindowPublication::Known(publication) = publication else {
+            return Err(LifecyclePortError::new(PORT_UI_PUBLICATION));
+        };
+        if app.window_publication_head(window.scope()) != Ok(Some(publication)) {
+            return Err(LifecyclePortError::new(PORT_UI_PUBLICATION));
+        }
+        let frame_id = RenderFrameId::new(frame_sequence)
+            .ok_or_else(|| LifecyclePortError::new(PORT_RENDER_FRAME))?;
+        let metrics = target.render.metrics();
+        let (physical_width, physical_height) = metrics.physical_size();
+        let logical_width = f64::from(physical_width) / metrics.scale_factor();
+        let logical_height = f64::from(physical_height) / metrics.scale_factor();
+        if metrics.scale_factor() > f64::from(f32::MAX)
+            || !logical_width.is_finite()
+            || !logical_height.is_finite()
+            || logical_width > f64::from(f32::MAX)
+            || logical_height > f64::from(f32::MAX)
+        {
+            return Err(LifecyclePortError::new(PORT_UI_LAYOUT));
+        }
+        let scale_factor = metrics.scale_factor() as f32;
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(logical_width as f32), Px(logical_height as f32)),
+        );
+
+        self.ui
+            .layout_window(
+                app,
+                authority,
+                window.platform_window(),
+                target.render.services().ui(),
+                bounds,
+                scale_factor,
+            )
+            .map_err(|_| LifecyclePortError::new(PORT_UI_LAYOUT))?;
+        if app.window_publication_head(window.scope()) != Ok(Some(publication)) {
+            return Err(LifecyclePortError::new(PORT_UI_PUBLICATION));
+        }
+
+        let _paint_activity = app
+            .begin_recovery_activity(RecoveryActivityKind::Paint)
+            .map_err(|_| LifecyclePortError::new(PORT_UI_PAINT))?;
+        let mut scene = Scene::default();
+        self.ui
+            .paint_window(
+                app,
+                authority,
+                window.platform_window(),
+                target.render.services().ui(),
+                bounds,
+                &mut scene,
+                scale_factor,
+            )
+            .map_err(|_| LifecyclePortError::new(PORT_UI_PAINT))?;
+        if app.window_publication_head(window.scope()) != Ok(Some(publication)) {
+            return Err(LifecyclePortError::new(PORT_UI_PUBLICATION));
+        }
+
+        let coordinates = target
+            .render
+            .coordinates()
+            .map_err(|_| LifecyclePortError::new(PORT_RENDER_FRAME))?;
+        let frame = RenderFrame::new(
+            coordinates,
+            frame_id,
+            RenderFrameSource::FlatCompat { scene: &scene },
+            ClearColor::default(),
+            metrics,
+        );
+        let ticket = match target.render.render(frame) {
+            Ok(ticket) => ticket,
+            Err(error) => {
+                std::mem::forget(error);
+                return Err(LifecyclePortError::new(PORT_RENDER_FRAME));
+            }
+        };
+        Ok(NativeWindowPresentation {
+            window,
+            publication,
+            ticket,
+        })
+    }
+
+    fn present_window_frame(
+        &mut self,
+        app: &mut Application,
+        _authority: &WindowUiAuthority,
+        target: &mut Self::WindowTarget,
+        window: LifecycleWindowId,
+        publication: LifecycleWindowPublication,
+        presentation: &mut Option<Self::WindowPresentation>,
+    ) -> Result<(), LifecyclePortError> {
+        let LifecycleWindowPublication::Known(publication) = publication else {
+            return Err(LifecyclePortError::new(PORT_UI_PUBLICATION));
+        };
+        let validated_presentation = presentation
+            .as_ref()
+            .ok_or_else(|| LifecyclePortError::new(PORT_PRESENT_FRAME))?;
+        if target.platform_window != window.platform_window()
+            || target.retirement.is_some()
+            || validated_presentation.window != window
+            || validated_presentation.publication != publication
+            || app.window_publication_head(window.scope()) != Ok(Some(publication))
+        {
+            return Err(LifecyclePortError::new(PORT_BAD_RETIREMENT));
+        }
+        let presentation = presentation
+            .take()
+            .expect("the validated native presentation remains available");
+        if let Err(error) = target.render.present(presentation.ticket) {
+            std::mem::forget(error);
+            return Err(LifecyclePortError::new(PORT_PRESENT_FRAME));
+        }
+        Ok(())
+    }
+
+    fn abandon_window_frame(
+        &mut self,
+        target: &mut Self::WindowTarget,
+        window: LifecycleWindowId,
+        publication: LifecycleWindowPublication,
+        presentation: &Self::WindowPresentation,
+    ) -> Result<(), LifecyclePortError> {
+        let LifecycleWindowPublication::Known(publication) = publication else {
+            return Err(LifecyclePortError::new(PORT_PRESENT_ABANDON));
+        };
+        if target.platform_window != window.platform_window()
+            || presentation.window != window
+            || presentation.publication != publication
+        {
+            return Err(LifecyclePortError::new(PORT_PRESENT_ABANDON));
+        }
+        if let Err(error) = target
+            .render
+            .quarantine_pending_presentation(&presentation.ticket)
+        {
+            std::mem::forget(error);
+            return Err(LifecyclePortError::new(PORT_PRESENT_ABANDON));
+        }
+        Ok(())
     }
 }

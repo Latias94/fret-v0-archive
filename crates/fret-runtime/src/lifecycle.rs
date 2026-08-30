@@ -5,6 +5,7 @@
 //! state machine instead of recreating scope, Window, publication, or recovery sequencing.
 
 use std::collections::{HashMap, HashSet};
+use std::mem::ManuallyDrop;
 use std::ops::{Deref, DerefMut};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
@@ -15,8 +16,8 @@ use fret_core::{AppWindowId, Event};
 use slotmap::Key;
 
 use crate::application::{
-    Application, LifecycleFinalExitGateState, LifecycleRuntimeShutdownState,
-    LifecycleWindowUiShutdownState, RuntimeInner,
+    Application, ApplicationLifetimeAnchor, LifecycleFinalExitGateState,
+    LifecycleRuntimeShutdownState, LifecycleWindowUiShutdownState, RuntimeInner,
 };
 use crate::entity::{Entity, EntityError, EntityId, EntityReclaim, EntityReclaimError};
 use crate::execution::{AsyncWorkPoll, DispatcherHandle, FutureSpawnerHandle};
@@ -41,12 +42,12 @@ use crate::platform_completion::{
     PlatformCompletion, PlatformCompletionDrainReport, PlatformCompletionPayload,
 };
 use crate::recovery::{
-    LiveCodeSafePoint, RecoveryActivityKind, RecoveryCheckpoint, RecoveryCheckpointStatus,
-    RecoveryExtensionOperationKind, RecoveryMode, RecoveryOutcome, RecoveryPhase, RecoveryPoll,
-    RecoveryRequestSnapshot, RecoveryRuntimeBlocker, RecoverySafePointBlocker,
-    RecoverySafePointPoll, RecoverySessionId, RecoveryShutdownDisposition, RecoveryShutdownReport,
-    RecoveryTarget, RecoveryTargetTeardownPhase, RecoveryTeardownFailure,
-    RecoveryWindowTeardownPhase,
+    LiveCodeSafePoint, RecoveryActivityGuard, RecoveryActivityKind, RecoveryCheckpoint,
+    RecoveryCheckpointStatus, RecoveryExtensionOperationKind, RecoveryMode, RecoveryOutcome,
+    RecoveryPhase, RecoveryPoll, RecoveryRequestSnapshot, RecoveryRuntimeBlocker,
+    RecoverySafePointBlocker, RecoverySafePointPoll, RecoverySessionId,
+    RecoveryShutdownDisposition, RecoveryShutdownReport, RecoveryTarget,
+    RecoveryTargetTeardownPhase, RecoveryTeardownFailure, RecoveryWindowTeardownPhase,
 };
 use crate::resource::{
     Resource, ResourceError, ResourceId, ResourceSlot, ResourceSnapshot, ScopeError, ScopeId,
@@ -211,6 +212,54 @@ pub trait ApplicationLifecycleInputPort: ApplicationLifecyclePort {
     {
         PlatformCompletionDrainReport::empty()
     }
+}
+
+/// Host-neutral render/present seam for one exact lifecycle-owned Window.
+///
+/// The lifecycle supplies the current Application, UI authority, target, logical Window, and
+/// publication only for the borrowed call. The port owns layout/paint integration and renderer
+/// presentation authority; callers never receive the raw Application or Window target.
+#[doc(hidden)]
+pub trait ApplicationLifecycleFramePort: ApplicationLifecycleInputPort {
+    /// Code-free move-only authorization for one backend-prepared frame. Dropping this value must
+    /// not release or discard backend state; an unconsumed value leaves the target recovery-bound.
+    type WindowPresentation;
+
+    /// Build and render one frame for the exact current Window publication.
+    fn render_window_frame(
+        &mut self,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        target: &mut Self::WindowTarget,
+        window: LifecycleWindowId,
+        publication: LifecycleWindowPublication,
+        frame_sequence: u64,
+    ) -> Result<Self::WindowPresentation, LifecyclePortError>;
+
+    /// Present the exact move-only frame authority returned by [`Self::render_window_frame`].
+    fn present_window_frame(
+        &mut self,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        target: &mut Self::WindowTarget,
+        window: LifecycleWindowId,
+        publication: LifecycleWindowPublication,
+        presentation: &mut Option<Self::WindowPresentation>,
+    ) -> Result<(), LifecyclePortError>;
+
+    /// Quarantine an exact unconsumed presentation without invoking backend discard or Drop glue.
+    ///
+    /// The lifecycle retains ownership of `presentation` across this call. A successful return
+    /// certifies that the backend no longer has a retryable pending frame, while the target remains
+    /// recovery-bound until process/page teardown. An error or panic leaves exact target custody in
+    /// the lifecycle, which will mark release outcome unknown instead of retrying ordinary close.
+    fn abandon_window_frame(
+        &mut self,
+        target: &mut Self::WindowTarget,
+        window: LifecycleWindowId,
+        publication: LifecycleWindowPublication,
+        presentation: &Self::WindowPresentation,
+    ) -> Result<(), LifecyclePortError>;
 }
 
 /// One runtime-issued exact placement batch for a single current Window publication.
@@ -1313,6 +1362,12 @@ impl LifecycleWindowId {
     pub const fn scope(self) -> ScopeId {
         self.scope
     }
+
+    /// Stable process-local ordering key for deterministic host scheduling.
+    #[doc(hidden)]
+    pub fn stable_order_key(self) -> u64 {
+        self.platform_window.data().as_ffi()
+    }
 }
 
 /// Publication-side disposition returned to the lifecycle after detached preparation.
@@ -2402,6 +2457,96 @@ pub enum LifecycleWindowFrameOutcome {
     },
 }
 
+/// Render disposition for one exact lifecycle-owned Window.
+#[doc(hidden)]
+#[must_use = "a rendered Window frame must be presented or recovery must be handled"]
+pub enum LifecycleWindowRenderOutcome<T> {
+    Rendered(T),
+    Rejected,
+    RecoveryRequired,
+}
+
+/// Lifecycle-issued exact authority for one rendered Window publication.
+///
+/// The wrapper prevents a host from presenting a backend ticket against a sibling Window or a
+/// newer publication. Its payload remains opaque and move-only until the lifecycle consumes it.
+#[doc(hidden)]
+#[must_use = "a rendered Window presentation must be presented or abandoned through the lifecycle"]
+pub struct LifecycleWindowPresentation<T> {
+    window: LifecycleWindowId,
+    publication: WindowPublicationId,
+    value: ManuallyDrop<T>,
+    runtime: ApplicationLifetimeAnchor,
+    activity: Option<RecoveryActivityGuard>,
+    armed: bool,
+}
+
+impl<T> LifecycleWindowPresentation<T> {
+    fn new(
+        window: LifecycleWindowId,
+        publication: WindowPublicationId,
+        value: T,
+        runtime: ApplicationLifetimeAnchor,
+        activity: Option<RecoveryActivityGuard>,
+    ) -> Self {
+        Self {
+            window,
+            publication,
+            value: ManuallyDrop::new(value),
+            runtime,
+            activity,
+            armed: true,
+        }
+    }
+
+    fn belongs_to(&self, app: &Application) -> bool {
+        Rc::ptr_eq(self.runtime.runtime(), app.runtime())
+    }
+
+    fn into_parts(
+        mut self,
+    ) -> (
+        LifecycleWindowId,
+        WindowPublicationId,
+        T,
+        ApplicationLifetimeAnchor,
+        Option<RecoveryActivityGuard>,
+    ) {
+        self.armed = false;
+        // SAFETY: `armed` prevents the wrapper's Drop fallback from observing or releasing the
+        // payload after this single consuming path takes it.
+        let value = unsafe { ManuallyDrop::take(&mut self.value) };
+        let runtime = self.runtime.clone();
+        let activity = self.activity.take();
+        (self.window, self.publication, value, runtime, activity)
+    }
+}
+
+impl<T> Drop for LifecycleWindowPresentation<T> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.runtime.runtime().request_restart_no_unwind(
+                RuntimeRestartReason::UiWindowPresentationAbandoned {
+                    window: self.window.scope,
+                    publication: self.publication,
+                },
+            );
+        }
+        // `value` is deliberately ManuallyDrop. An unconsumed backend ticket may still name an
+        // opaque prepared frame, so automatic Drop cannot certify discard or target release.
+    }
+}
+
+/// Presentation disposition for one exact lifecycle-owned Window.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use = "a Window presentation failure may require recovery"]
+pub enum LifecycleWindowPresentOutcome {
+    Presented,
+    Rejected,
+    RecoveryRequired,
+}
+
 /// Complete lifecycle disposition for one Window close attempt.
 #[doc(hidden)]
 #[must_use = "a Window close must be resumed while pending and recovery must be handled"]
@@ -2583,6 +2728,7 @@ struct LifecycleWindow<P: ApplicationLifecyclePort> {
     retirement_recovery: bool,
     close_progress_blocked: bool,
     target_release_unknown: bool,
+    presentation_pending: bool,
     first_close_fault: Option<Rc<LifecycleWindowCloseError<LifecyclePortError>>>,
 }
 
@@ -4150,6 +4296,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                 window.retirement_recovery
                     || window.close_progress_blocked
                     || window.target_release_unknown
+                    || window.presentation_pending
                     || window.first_close_fault.is_some()
             })
         {
@@ -5724,6 +5871,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                     retirement_recovery: false,
                     close_progress_blocked: false,
                     target_release_unknown: false,
+                    presentation_pending: false,
                     first_close_fault: None,
                 },
             );
@@ -6474,6 +6622,35 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                 ),
             };
         }
+        if window.presentation_pending {
+            let fallback = match window.publication {
+                LifecycleWindowPublication::Known(publication) => {
+                    RuntimeRestartReason::UiWindowPresentationAbandoned {
+                        window: id.scope,
+                        publication,
+                    }
+                }
+                LifecycleWindowPublication::None | LifecycleWindowPublication::Unknown => {
+                    RuntimeRestartReason::UiPlacementWorkFailed
+                }
+            };
+            let reason = self
+                .app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .runtime()
+                .request_restart_no_unwind(fallback);
+            let error = window
+                .first_close_fault
+                .get_or_insert_with(|| Rc::new(LifecycleWindowCloseError::RuntimeRecovery(reason)))
+                .clone();
+            self.windows.insert(id.platform_window, window.take());
+            return LifecycleWindowCloseOutcome::RecoveryRequired {
+                window: id,
+                closed: false,
+                error,
+            };
+        }
         if window.retirement.is_some()
             || window.retirement_recovery
             || window.runtime_retired
@@ -6601,6 +6778,36 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                         actual,
                     },
                 ),
+            };
+        }
+
+        if window.presentation_pending {
+            let fallback = match window.publication {
+                LifecycleWindowPublication::Known(publication) => {
+                    RuntimeRestartReason::UiWindowPresentationAbandoned {
+                        window: id.scope,
+                        publication,
+                    }
+                }
+                LifecycleWindowPublication::None | LifecycleWindowPublication::Unknown => {
+                    RuntimeRestartReason::UiPlacementWorkFailed
+                }
+            };
+            let reason = self
+                .app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .runtime()
+                .request_restart_no_unwind(fallback);
+            let error = window
+                .first_close_fault
+                .get_or_insert_with(|| Rc::new(LifecycleWindowCloseError::RuntimeRecovery(reason)))
+                .clone();
+            self.windows.insert(id.platform_window, window.take());
+            return LifecycleWindowCloseOutcome::RecoveryRequired {
+                window: id,
+                closed: false,
+                error,
             };
         }
 
@@ -7409,6 +7616,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                 retirement_recovery: false,
                 close_progress_blocked: false,
                 target_release_unknown: false,
+                presentation_pending: false,
                 first_close_fault: None,
             },
         );
@@ -7509,6 +7717,22 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
     /// this same batch through a detached placement patch.
     #[doc(hidden)]
     pub fn republish_invalidated_windows(&mut self) -> LifecycleWindowFrameOutcome {
+        self.republish_invalidated_windows_inner(None)
+    }
+
+    /// Rebuild only one exact lifecycle Window while leaving every sibling invalidation queued.
+    #[doc(hidden)]
+    pub fn republish_invalidated_window(
+        &mut self,
+        window: LifecycleWindowId,
+    ) -> LifecycleWindowFrameOutcome {
+        self.republish_invalidated_windows_inner(Some(window))
+    }
+
+    fn republish_invalidated_windows_inner(
+        &mut self,
+        exact_window: Option<LifecycleWindowId>,
+    ) -> LifecycleWindowFrameOutcome {
         let _recovery_activity = match self
             .app
             .as_ref()
@@ -7518,7 +7742,7 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
             Ok(activity) => activity,
             Err(_) => {
                 return LifecycleWindowFrameOutcome::RecoveryRequired {
-                    window: None,
+                    window: exact_window,
                     published: 0,
                 };
             }
@@ -7532,19 +7756,51 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
             .is_some()
         {
             return LifecycleWindowFrameOutcome::RecoveryRequired {
-                window: None,
+                window: exact_window,
                 published: 0,
             };
         }
 
+        if let Some(id) = exact_window {
+            let live = self.windows.get(&id.platform_window).is_some_and(|window| {
+                window.id == id
+                    && !window.runtime_retired
+                    && window.retirement.is_none()
+                    && !window.retirement_recovery
+                    && !window.close_progress_blocked
+                    && !window.target_release_unknown
+                    && !window.presentation_pending
+            });
+            if !live {
+                return LifecycleWindowFrameOutcome::Rejected {
+                    window: id,
+                    published: 0,
+                };
+            }
+        }
+
         let invalidated = catch_unwind(AssertUnwindSafe(|| {
-            self.app
+            let app = self
+                .app
                 .as_mut()
-                .expect("an active lifecycle retains its Application")
-                .take_invalidated_view_placements()
+                .expect("an active lifecycle retains its Application");
+            match exact_window {
+                Some(window) => app.try_take_invalidated_view_placements_for_window(window.scope),
+                None => Ok(app.take_invalidated_view_placements()),
+            }
         }));
         let invalidated = match invalidated {
-            Ok(invalidated) => invalidated,
+            Ok(Ok(invalidated)) => invalidated,
+            Ok(Err(())) => {
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .request_ui_placement_work_restart_no_unwind();
+                return LifecycleWindowFrameOutcome::RecoveryRequired {
+                    window: exact_window,
+                    published: 0,
+                };
+            }
             Err(panic) => {
                 self.app
                     .as_ref()
@@ -7552,7 +7808,7 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
                     .request_ui_placement_work_restart_no_unwind();
                 let _ = crate::task::dispose_panic_payload(panic);
                 return LifecycleWindowFrameOutcome::RecoveryRequired {
-                    window: None,
+                    window: exact_window,
                     published: 0,
                 };
             }
@@ -7564,7 +7820,7 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
                 .expect("an active lifecycle retains its Application")
                 .request_ui_placement_work_restart_no_unwind();
             return LifecycleWindowFrameOutcome::RecoveryRequired {
-                window: None,
+                window: exact_window,
                 published: 0,
             };
         }
@@ -7588,7 +7844,7 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
                         .request_ui_placement_work_restart_no_unwind();
                     let _ = crate::task::dispose_panic_payload(panic);
                     return LifecycleWindowFrameOutcome::RecoveryRequired {
-                        window: None,
+                        window: exact_window,
                         published: 0,
                     };
                 }
@@ -7606,7 +7862,7 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
                 .expect("an active lifecycle retains its Application")
                 .request_ui_placement_work_restart_no_unwind();
             return LifecycleWindowFrameOutcome::RecoveryRequired {
-                window: None,
+                window: exact_window,
                 published: 0,
             };
         }
@@ -7625,7 +7881,7 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
                         .expect("an active lifecycle retains its Application")
                         .request_ui_placement_work_restart_no_unwind();
                     return LifecycleWindowFrameOutcome::RecoveryRequired {
-                        window: None,
+                        window: exact_window,
                         published: 0,
                     };
                 }
@@ -7636,7 +7892,7 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
                         .request_ui_placement_work_restart_no_unwind();
                     let _ = crate::task::dispose_panic_payload(panic);
                     return LifecycleWindowFrameOutcome::RecoveryRequired {
-                        window: None,
+                        window: exact_window,
                         published: 0,
                     };
                 }
@@ -7654,7 +7910,7 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
                     .expect("an active lifecycle retains its Application")
                     .request_ui_placement_work_restart_no_unwind();
                 return LifecycleWindowFrameOutcome::RecoveryRequired {
-                    window: None,
+                    window: exact_window,
                     published: 0,
                 };
             };
@@ -7674,6 +7930,7 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
                 || window.retirement_recovery
                 || window.close_progress_blocked
                 || window.target_release_unknown
+                || window.presentation_pending
             {
                 let id = window.id;
                 self.app
@@ -7748,6 +8005,7 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
                     && !window.retirement_recovery
                     && !window.close_progress_blocked
                     && !window.target_release_unknown
+                    && !window.presentation_pending
             });
             if !still_current {
                 self.app
@@ -7926,6 +8184,7 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
                 || window.retirement_recovery
                 || window.close_progress_blocked
                 || window.target_release_unknown
+                || window.presentation_pending
             {
                 return LifecycleWindowEventOutcome::Rejected;
             }
@@ -7992,6 +8251,462 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
                 LifecycleWindowEventOutcome::RecoveryRequired
             }
         }
+    }
+}
+
+impl<P: ApplicationLifecycleFramePort> ApplicationLifecycle<P> {
+    /// Render one exact current lifecycle Window and return its move-only presentation authority.
+    #[doc(hidden)]
+    pub fn render_window_frame(
+        &mut self,
+        id: LifecycleWindowId,
+        frame_sequence: u64,
+    ) -> LifecycleWindowRenderOutcome<LifecycleWindowPresentation<P::WindowPresentation>> {
+        let _recovery_activity = match self
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .begin_recovery_activity(RecoveryActivityKind::Render)
+        {
+            Ok(activity) => activity,
+            Err(_) => return LifecycleWindowRenderOutcome::RecoveryRequired,
+        };
+        if self
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .runtime()
+            .current_first_restart_reason()
+            .is_some()
+        {
+            return LifecycleWindowRenderOutcome::RecoveryRequired;
+        }
+
+        let publication_id = {
+            let Some(window) = self.windows.get(&id.platform_window) else {
+                return LifecycleWindowRenderOutcome::Rejected;
+            };
+            if window.id != id
+                || window.runtime_retired
+                || window.retirement.is_some()
+                || window.retirement_recovery
+                || window.close_progress_blocked
+                || window.target_release_unknown
+                || window.presentation_pending
+            {
+                return LifecycleWindowRenderOutcome::Rejected;
+            }
+            let LifecycleWindowPublication::Known(publication) = window.publication else {
+                return LifecycleWindowRenderOutcome::Rejected;
+            };
+            publication
+        };
+
+        let Self {
+            windows,
+            port,
+            authority,
+            app,
+            ..
+        } = self;
+        let window = windows
+            .get_mut(&id.platform_window)
+            .expect("the validated lifecycle Window remains present");
+        let port = port
+            .as_mut()
+            .expect("an active lifecycle retains its platform port");
+        let authority = authority
+            .as_ref()
+            .expect("an active lifecycle retains its UI authority");
+        let app = app
+            .as_mut()
+            .expect("an active lifecycle retains its Application");
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            port.render_window_frame(
+                app,
+                authority,
+                &mut window.target,
+                id,
+                LifecycleWindowPublication::Known(publication_id),
+                frame_sequence,
+            )
+        }));
+
+        match result {
+            Ok(Ok(presentation)) => {
+                let runtime = self
+                    .app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .lifetime_anchor();
+                let mut presentation = LifecycleWindowPresentation::new(
+                    id,
+                    publication_id,
+                    presentation,
+                    runtime,
+                    None,
+                );
+                self.windows
+                    .get_mut(&id.platform_window)
+                    .expect("the rendered lifecycle Window remains present")
+                    .presentation_pending = true;
+                let activity = self
+                    .app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .begin_recovery_activity(RecoveryActivityKind::Present);
+                let Ok(activity) = activity else {
+                    self.abandon_window_presentation(presentation);
+                    return LifecycleWindowRenderOutcome::RecoveryRequired;
+                };
+                presentation.activity = Some(activity);
+                if self
+                    .app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .runtime()
+                    .current_first_restart_reason()
+                    .is_some()
+                {
+                    self.abandon_window_presentation(presentation);
+                    LifecycleWindowRenderOutcome::RecoveryRequired
+                } else {
+                    LifecycleWindowRenderOutcome::Rendered(presentation)
+                }
+            }
+            Ok(Err(error)) => {
+                app.runtime().request_restart_no_unwind(
+                    RuntimeRestartReason::UiWindowExecutionFailed {
+                        window: id.scope,
+                        publication: publication_id,
+                        phase: UiWindowExecutionPhase::Render,
+                        port_code: error.code(),
+                    },
+                );
+                LifecycleWindowRenderOutcome::RecoveryRequired
+            }
+            Err(panic) => {
+                app.runtime().request_restart_no_unwind(
+                    RuntimeRestartReason::UiWindowExecutionPanicked {
+                        window: id.scope,
+                        publication: publication_id,
+                        phase: UiWindowExecutionPhase::Render,
+                    },
+                );
+                let _ = crate::task::dispose_panic_payload(panic);
+                LifecycleWindowRenderOutcome::RecoveryRequired
+            }
+        }
+    }
+
+    /// Present one exact frame authority previously returned by [`Self::render_window_frame`].
+    #[doc(hidden)]
+    pub fn present_window_frame(
+        &mut self,
+        id: LifecycleWindowId,
+        presentation: &mut Option<LifecycleWindowPresentation<P::WindowPresentation>>,
+    ) -> LifecycleWindowPresentOutcome {
+        let Some(pending) = presentation.as_ref() else {
+            return LifecycleWindowPresentOutcome::Rejected;
+        };
+        let expected_window = pending.window;
+        let expected_publication = pending.publication;
+        let belongs_to_lifecycle = pending.belongs_to(
+            self.app
+                .as_ref()
+                .expect("an active lifecycle retains its Application"),
+        );
+        if !belongs_to_lifecycle {
+            self.abandon_pending_window_presentation(presentation);
+            return LifecycleWindowPresentOutcome::RecoveryRequired;
+        }
+        if self
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .runtime()
+            .current_first_restart_reason()
+            .is_some()
+        {
+            self.abandon_pending_window_presentation(presentation);
+            return LifecycleWindowPresentOutcome::RecoveryRequired;
+        }
+        if id != expected_window {
+            self.abandon_pending_window_presentation(presentation);
+            return LifecycleWindowPresentOutcome::RecoveryRequired;
+        }
+
+        let current_publication = {
+            let Some(window) = self.windows.get(&id.platform_window) else {
+                self.abandon_pending_window_presentation(presentation);
+                return LifecycleWindowPresentOutcome::RecoveryRequired;
+            };
+            if window.id != id
+                || window.runtime_retired
+                || window.retirement.is_some()
+                || window.retirement_recovery
+                || window.close_progress_blocked
+                || window.target_release_unknown
+                || !window.presentation_pending
+            {
+                self.abandon_pending_window_presentation(presentation);
+                return LifecycleWindowPresentOutcome::RecoveryRequired;
+            }
+            let LifecycleWindowPublication::Known(publication) = window.publication else {
+                self.abandon_pending_window_presentation(presentation);
+                return LifecycleWindowPresentOutcome::RecoveryRequired;
+            };
+            publication
+        };
+        if current_publication != expected_publication {
+            self.abandon_pending_window_presentation(presentation);
+            return LifecycleWindowPresentOutcome::RecoveryRequired;
+        }
+
+        let presentation = presentation
+            .take()
+            .expect("the validated lifecycle presentation remains available");
+        let (_, _, value, runtime, activity) = presentation.into_parts();
+        let mut port_presentation = Some(value);
+        let result = {
+            let Self {
+                windows,
+                port,
+                authority,
+                app,
+                ..
+            } = self;
+            let window = windows
+                .get_mut(&id.platform_window)
+                .expect("the validated lifecycle Window remains present");
+            let port = port
+                .as_mut()
+                .expect("an active lifecycle retains its platform port");
+            let authority = authority
+                .as_ref()
+                .expect("an active lifecycle retains its UI authority");
+            let app = app
+                .as_mut()
+                .expect("an active lifecycle retains its Application");
+            catch_unwind(AssertUnwindSafe(|| {
+                port.present_window_frame(
+                    app,
+                    authority,
+                    &mut window.target,
+                    id,
+                    LifecycleWindowPublication::Known(expected_publication),
+                    &mut port_presentation,
+                )
+            }))
+        };
+
+        match result {
+            Ok(Ok(())) => {
+                if let Some(value) = port_presentation.take() {
+                    self.abandon_window_presentation(LifecycleWindowPresentation::new(
+                        id,
+                        expected_publication,
+                        value,
+                        runtime,
+                        activity,
+                    ));
+                    LifecycleWindowPresentOutcome::RecoveryRequired
+                } else {
+                    self.clear_window_presentation_pending(id);
+                    drop(activity);
+                    drop(runtime);
+                    if self
+                        .app
+                        .as_ref()
+                        .expect("an active lifecycle retains its Application")
+                        .runtime()
+                        .current_first_restart_reason()
+                        .is_some()
+                    {
+                        LifecycleWindowPresentOutcome::RecoveryRequired
+                    } else {
+                        LifecycleWindowPresentOutcome::Presented
+                    }
+                }
+            }
+            Ok(Err(error)) => {
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .runtime()
+                    .request_restart_no_unwind(RuntimeRestartReason::UiWindowExecutionFailed {
+                        window: id.scope,
+                        publication: expected_publication,
+                        phase: UiWindowExecutionPhase::Present,
+                        port_code: error.code(),
+                    });
+                if let Some(value) = port_presentation.take() {
+                    self.abandon_window_presentation(LifecycleWindowPresentation::new(
+                        id,
+                        expected_publication,
+                        value,
+                        runtime,
+                        activity,
+                    ));
+                } else {
+                    self.mark_window_target_release_unknown(id);
+                    drop(activity);
+                    drop(runtime);
+                }
+                LifecycleWindowPresentOutcome::RecoveryRequired
+            }
+            Err(panic) => {
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .runtime()
+                    .request_restart_no_unwind(RuntimeRestartReason::UiWindowExecutionPanicked {
+                        window: id.scope,
+                        publication: expected_publication,
+                        phase: UiWindowExecutionPhase::Present,
+                    });
+                if let Some(value) = port_presentation.take() {
+                    self.abandon_window_presentation(LifecycleWindowPresentation::new(
+                        id,
+                        expected_publication,
+                        value,
+                        runtime,
+                        activity,
+                    ));
+                } else {
+                    self.mark_window_target_release_unknown(id);
+                    drop(activity);
+                    drop(runtime);
+                }
+                let _ = crate::task::dispose_panic_payload(panic);
+                LifecycleWindowPresentOutcome::RecoveryRequired
+            }
+        }
+    }
+
+    fn abandon_pending_window_presentation(
+        &mut self,
+        presentation: &mut Option<LifecycleWindowPresentation<P::WindowPresentation>>,
+    ) {
+        if let Some(presentation) = presentation.take() {
+            self.abandon_window_presentation(presentation);
+        }
+    }
+
+    fn mark_window_target_release_unknown(&mut self, window: LifecycleWindowId) {
+        if let Some(record) = self.windows.get_mut(&window.platform_window)
+            && record.id == window
+        {
+            record.presentation_pending = false;
+            record.target_release_unknown = true;
+        }
+    }
+
+    fn clear_window_presentation_pending(&mut self, window: LifecycleWindowId) {
+        if let Some(record) = self.windows.get_mut(&window.platform_window)
+            && record.id == window
+        {
+            record.presentation_pending = false;
+        }
+    }
+
+    /// Abandon one rendered backend ticket after recording its exact Window/publication recovery.
+    #[doc(hidden)]
+    pub fn abandon_window_presentation(
+        &mut self,
+        presentation: LifecycleWindowPresentation<P::WindowPresentation>,
+    ) {
+        let (window, publication, value, runtime, _activity) = presentation.into_parts();
+        runtime.runtime().request_restart_no_unwind(
+            RuntimeRestartReason::UiWindowPresentationAbandoned {
+                window: window.scope,
+                publication,
+            },
+        );
+        let belongs_to_lifecycle = Rc::ptr_eq(
+            runtime.runtime(),
+            self.app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .runtime(),
+        );
+        if !belongs_to_lifecycle {
+            self.app
+                .as_ref()
+                .expect("an active lifecycle retains its Application")
+                .runtime()
+                .request_restart_no_unwind(RuntimeRestartReason::UiPlacementWorkFailed);
+            std::mem::forget(value);
+            return;
+        }
+        let result = {
+            let Self { windows, port, .. } = self;
+            let Some(record) = windows.get_mut(&window.platform_window) else {
+                std::mem::forget(value);
+                return;
+            };
+            if record.id != window {
+                std::mem::forget(value);
+                return;
+            }
+            record.presentation_pending = false;
+            let port = port
+                .as_mut()
+                .expect("an active lifecycle retains its platform port");
+            catch_unwind(AssertUnwindSafe(|| {
+                port.abandon_window_frame(
+                    &mut record.target,
+                    window,
+                    LifecycleWindowPublication::Known(publication),
+                    &value,
+                )
+            }))
+        };
+        if !matches!(result, Ok(Ok(())))
+            && let Some(record) = self.windows.get_mut(&window.platform_window)
+            && record.id == window
+        {
+            record.target_release_unknown = true;
+        }
+        if let Err(panic) = result {
+            let _ = crate::task::dispose_panic_payload(panic);
+        }
+        std::mem::forget(value);
+    }
+
+    /// Whether ordinary frame work must hand the lifecycle to recovery at the next safe point.
+    #[doc(hidden)]
+    pub fn recovery_requested(&self) -> bool {
+        self.app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .runtime()
+            .current_first_restart_reason()
+            .is_some()
+    }
+
+    /// Resolve only a currently live exact lifecycle Window identity.
+    #[doc(hidden)]
+    pub fn window_for_platform(&self, platform_window: AppWindowId) -> Option<LifecycleWindowId> {
+        if self
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .runtime()
+            .current_first_restart_reason()
+            .is_some()
+        {
+            return None;
+        }
+        self.windows.get(&platform_window).and_then(|window| {
+            (!window.runtime_retired
+                && window.retirement.is_none()
+                && !window.retirement_recovery
+                && !window.close_progress_blocked
+                && !window.target_release_unknown
+                && !window.presentation_pending)
+                .then_some(window.id)
+        })
     }
 }
 
@@ -8561,6 +9276,7 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
                     || record.retirement_recovery
                     || record.runtime_retired
                     || record.target_release_unknown
+                    || record.presentation_pending
             };
             let outcome = catch_unwind(AssertUnwindSafe(|| {
                 if started {
@@ -9072,6 +9788,10 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
             };
         }
 
+        if window.presentation_pending {
+            return FinalExitWindowDisposition::Blocked;
+        }
+
         if window.retirement_recovery || window.close_progress_blocked {
             return FinalExitWindowDisposition::Blocked;
         }
@@ -9112,7 +9832,11 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycleFinalExit<P> {
             });
         };
         let mut window = FailClosedTransfer::new(window);
-        if window.id != id || !window.runtime_retired || !window.target_release_unknown {
+        if window.id != id
+            || !window.runtime_retired
+            || !window.target_release_unknown
+            || window.presentation_pending
+        {
             self.lifecycle_mut()
                 .windows
                 .insert(window.id.platform_window(), window.take());
@@ -10198,6 +10922,64 @@ mod tests {
         assert!(matches!(
             lifecycle.close_window(window),
             LifecycleWindowCloseOutcome::Closed { window: closed } if closed == window
+        ));
+        let mut exit = lifecycle.begin_final_exit();
+        assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn lifecycle_frame_exact_window_keeps_sibling_invalidation_queued() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        let first = open_committed_window(&mut lifecycle, 794);
+        let second = open_committed_window(&mut lifecycle, 795);
+        let first_publication = match lifecycle
+            .window(first.platform_window())
+            .expect("the first Window remains live")
+            .publication
+        {
+            LifecycleWindowPublication::Known(publication) => publication,
+            _ => panic!("the first Window must retain a known publication"),
+        };
+        let second_publication = match lifecycle
+            .window(second.platform_window())
+            .expect("the second Window remains live")
+            .publication
+        {
+            LifecycleWindowPublication::Known(publication) => publication,
+            _ => panic!("the second Window must retain a known publication"),
+        };
+        mutate_lifecycle_root(&mut lifecycle, first);
+        mutate_lifecycle_root(&mut lifecycle, second);
+
+        assert_eq!(
+            lifecycle.republish_invalidated_window(first),
+            LifecycleWindowFrameOutcome::Rejected {
+                window: first,
+                published: 0,
+            }
+        );
+        assert_eq!(lifecycle.port().republish_attempts, 1);
+        assert_eq!(lifecycle.port().republish_batches[0].0, first_publication);
+
+        assert_eq!(
+            lifecycle.republish_invalidated_window(second),
+            LifecycleWindowFrameOutcome::Rejected {
+                window: second,
+                published: 0,
+            }
+        );
+        assert_eq!(lifecycle.port().republish_attempts, 2);
+        assert_eq!(lifecycle.port().republish_batches[1].0, second_publication);
+        assert_eq!(lifecycle.app().restart_reason(), None);
+
+        assert!(matches!(
+            lifecycle.close_window(first),
+            LifecycleWindowCloseOutcome::Closed { window: closed } if closed == first
+        ));
+        assert!(matches!(
+            lifecycle.close_window(second),
+            LifecycleWindowCloseOutcome::Closed { window: closed } if closed == second
         ));
         let mut exit = lifecycle.begin_final_exit();
         assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));

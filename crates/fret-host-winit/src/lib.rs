@@ -9,6 +9,7 @@ compile_error!("fret-host-winit is native-only; use fret-host-web for wasm targe
 pub mod completions;
 pub mod event_loop;
 pub mod frame;
+mod lifecycle_frame;
 pub mod lifecycle_port;
 pub mod recovery;
 pub mod render_driver;
@@ -26,6 +27,9 @@ pub use event_loop::{
 };
 pub use frame::{
     NativeFrameDriver, NativeFrameError, NativeFramePhase, NativeFramePort, NativeFrameReport,
+};
+pub use lifecycle_frame::{
+    NativeLifecycleFrameDriver, NativeLifecycleFrameFailure, NativeLifecycleFrameOutcome,
 };
 pub use lifecycle_port::NativePortTargetBindError;
 pub use lifecycle_port::{NativeLifecyclePort, NativePortRegistrationError, NativeWindowTarget};

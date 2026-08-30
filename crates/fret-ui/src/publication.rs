@@ -4930,6 +4930,31 @@ impl LifecycleWindowUiStore {
         Ok(())
     }
 
+    /// Paint the current lifecycle-owned Window publication into one borrowed frame scene.
+    #[doc(hidden)]
+    pub fn paint_window(
+        &mut self,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        window: AppWindowId,
+        services: &mut dyn UiServices,
+        bounds: Rect,
+        scene: &mut fret_core::Scene,
+        scale_factor: f32,
+    ) -> Result<(), AuthoringError> {
+        with_current_product_phase(
+            &mut self.publications,
+            app,
+            authority,
+            window,
+            UiWindowExecutionPhase::Paint,
+            |tree, app, phase| {
+                tree.paint_all_in_phase(app, services, phase, bounds, scene, scale_factor);
+            },
+        )?;
+        Ok(())
+    }
+
     /// Dispatch one event only through the current lifecycle-owned Window publication.
     #[doc(hidden)]
     pub fn dispatch_window_event(

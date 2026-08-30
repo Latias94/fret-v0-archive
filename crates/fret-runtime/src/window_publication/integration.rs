@@ -1968,6 +1968,17 @@ impl Application {
             .take_invalidated()
     }
 
+    pub(crate) fn try_take_invalidated_view_placements_for_window(
+        &mut self,
+        window: ScopeId,
+    ) -> Result<Vec<InvalidatedViewPlacement>, ()> {
+        self.runtime()
+            .window_publications
+            .borrow_mut()
+            .try_take_invalidated_for_window(window)
+            .map_err(|_| ())
+    }
+
     /// Validate one exact current placement batch before a UI owner executes replacement code.
     ///
     /// The lifecycle is the only producer of the surrounding batch capability. This runtime

@@ -315,6 +315,46 @@ fn release_timeout_quarantines_without_dropping_target() {
 }
 
 #[test]
+fn explicit_presentation_quarantine_retains_target_and_detaches_binding() {
+    let drops = Rc::new(Cell::new(0));
+    let mut owner = SurfaceTargetOwner::new_opaque(
+        DropProbe(Rc::clone(&drops)),
+        SurfaceMetrics::initial(320, 200),
+        SurfaceRecoveryAction::WebFullReload,
+    );
+    let lease = owner.lease().expect("lease");
+    let mut coordinator = RenderCoordinator::new(MockBackend {
+        release_polls: 0,
+        render_failure: Rc::new(Cell::new(None)),
+        services: fret_render::NullRenderServices,
+    });
+    owner
+        .with_target_thread(|token| coordinator.bind(&token, lease))
+        .expect("target thread")
+        .expect("bind");
+
+    let coordinates = coordinator.coordinates().expect("coordinates");
+    let scene = fret_core::Scene::default();
+    let frame = RenderFrame::new(
+        coordinates,
+        RenderFrameId::first(),
+        RenderFrameSource::FlatCompat { scene: &scene },
+        ClearColor::default(),
+        SurfaceMetrics::initial(320, 200),
+    );
+    let ticket = coordinator.render(frame).expect("render");
+    coordinator
+        .quarantine_pending_presentation(&ticket)
+        .expect("exact presentation quarantine");
+
+    assert_eq!(coordinator.coordinates(), None);
+    assert_eq!(coordinator.quarantined_count(), 1);
+    drop(coordinator);
+    drop(owner);
+    assert_eq!(drops.get(), 0, "quarantine must retain the target");
+}
+
+#[test]
 fn release_start_rejection_returns_the_exact_ticket_to_the_bound_coordinator() {
     let mut owner = SurfaceTargetOwner::new_opaque(
         (),

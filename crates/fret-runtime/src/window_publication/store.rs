@@ -1944,6 +1944,43 @@ impl WindowPublicationStore {
         invalidated
     }
 
+    pub(super) fn try_take_invalidated_for_window(
+        &mut self,
+        window: ScopeId,
+    ) -> Result<Vec<InvalidatedViewPlacement>, std::collections::TryReserveError> {
+        let pending_len = self.invalidated.len();
+        let mut selected = Vec::new();
+        selected.try_reserve(pending_len)?;
+        self.invalidated_set
+            .try_reserve(pending_len.saturating_sub(self.invalidated_set.len()))?;
+
+        // All fallible allocation completes above. Retain unrelated live invalidations in their
+        // original order while moving only this exact Window's current entries into the caller's
+        // frame-local batch.
+        let mut retained = std::mem::take(&mut self.invalidated);
+        retained.retain(|entry| {
+            if !self.is_current_publication_member(entry.publication, entry.placement) {
+                return false;
+            }
+            if entry.window == window {
+                selected.push(*entry);
+                false
+            } else {
+                true
+            }
+        });
+
+        self.invalidated_set.clear();
+        for entry in &retained {
+            let inserted = self
+                .invalidated_set
+                .insert((entry.placement, entry.publication));
+            debug_assert!(inserted, "the invalidation queue must remain deduplicated");
+        }
+        self.invalidated = retained;
+        Ok(selected)
+    }
+
     pub(super) fn restore_invalidated(
         &mut self,
         invalidated: impl IntoIterator<Item = InvalidatedViewPlacement>,

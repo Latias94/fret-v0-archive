@@ -469,6 +469,27 @@ impl<B: RenderBackend> RenderCoordinator<B> {
         Ok(())
     }
 
+    /// Quarantine one exact backend-prepared frame without invoking backend discard or Drop glue.
+    ///
+    /// This is the recovery-only counterpart to [`Self::discard_presentation`]. The caller retains
+    /// the ticket value until this method returns, so a rejected or panicking outer lifecycle can
+    /// still preserve the exact presentation authority. Success permanently detaches the current
+    /// binding and retains its surface, lease, and prepared frame until process/page teardown.
+    pub fn quarantine_pending_presentation(
+        &mut self,
+        ticket: &PresentationTicket,
+    ) -> Result<(), RenderError<B::Error>> {
+        let pending = self
+            .pending_presentation
+            .as_ref()
+            .ok_or(RenderError::WrongPresentationTicket)?;
+        if pending.identity != ticket.identity {
+            return Err(RenderError::WrongPresentationTicket);
+        }
+        self.quarantine_current();
+        Ok(())
+    }
+
     pub fn begin_release(
         &mut self,
         ticket: SurfaceReleaseTicket,

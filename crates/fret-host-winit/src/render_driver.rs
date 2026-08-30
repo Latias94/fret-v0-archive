@@ -10,11 +10,11 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use fret_render::{
-    BackendFailure, BindError, MetricsUpdateOutcome, PresentationOutcome, ReadyRenderBootstrap,
-    RenderBackend, RenderBackendBootstrap, RenderBackendBootstrapPending, RenderBootstrapError,
-    RenderBootstrapStartError, RenderCoordinator, RenderError, RenderFrame, SurfaceClockTick,
-    SurfaceMetrics, SurfaceMetricsUpdate, SurfaceRecoveryAction, SurfaceReleaseAck,
-    SurfaceReleaseDeadline, SurfaceReleaseDisposition, SurfaceReleaseFailure,
+    BackendFailure, BindError, MetricsUpdateOutcome, PresentationOutcome, PresentationTicket,
+    ReadyRenderBootstrap, RenderBackend, RenderBackendBootstrap, RenderBackendBootstrapPending,
+    RenderBootstrapError, RenderBootstrapStartError, RenderCoordinator, RenderError, RenderFrame,
+    SurfaceClockTick, SurfaceMetrics, SurfaceMetricsUpdate, SurfaceRecoveryAction,
+    SurfaceReleaseAck, SurfaceReleaseDeadline, SurfaceReleaseDisposition, SurfaceReleaseFailure,
     SurfaceReleaseStartError, SurfaceTargetError, SurfaceTargetOwner, begin_backend_bootstrap,
 };
 
@@ -589,23 +589,53 @@ impl<B: RenderBackend> NativeRenderDriver<B> {
         }
     }
 
-    /// Render and present one frame in one host turn.
-    pub fn render_present(
+    /// Render one frame and return the exact move-only presentation ticket.
+    pub fn render(
         &mut self,
         frame: RenderFrame<'_>,
-    ) -> Result<PresentationOutcome, NativeRenderError<B::Error>> {
+    ) -> Result<PresentationTicket, NativeRenderError<B::Error>> {
         if self.release_started || self.release_complete {
             return Err(NativeRenderError::InvalidState(
                 "cannot render after release begins",
             ));
         }
-        let ticket = self
-            .coordinator
+        self.coordinator
             .render(frame)
-            .map_err(NativeRenderError::Render)?;
+            .map_err(NativeRenderError::Render)
+    }
+
+    /// Present one exact ticket previously returned by [`Self::render`].
+    pub fn present(
+        &mut self,
+        ticket: PresentationTicket,
+    ) -> Result<PresentationOutcome, NativeRenderError<B::Error>> {
+        if self.release_started || self.release_complete {
+            return Err(NativeRenderError::InvalidState(
+                "cannot present after release begins",
+            ));
+        }
         self.coordinator
             .present(ticket)
             .map_err(NativeRenderError::Render)
+    }
+
+    /// Quarantine one exact pending presentation without running backend discard or Drop glue.
+    pub fn quarantine_pending_presentation(
+        &mut self,
+        ticket: &PresentationTicket,
+    ) -> Result<(), NativeRenderError<B::Error>> {
+        self.coordinator
+            .quarantine_pending_presentation(ticket)
+            .map_err(NativeRenderError::Render)
+    }
+
+    /// Render and present one frame in one host turn.
+    pub fn render_present(
+        &mut self,
+        frame: RenderFrame<'_>,
+    ) -> Result<PresentationOutcome, NativeRenderError<B::Error>> {
+        let ticket = self.render(frame)?;
+        self.present(ticket)
     }
 
     /// Start an exact renderer release.  If the target is unbound, release is complete without
@@ -694,6 +724,11 @@ impl<B: RenderBackend> NativeRenderDriver<B> {
             return Poll::Ready(Ok(self
                 .release_disposition
                 .unwrap_or(SurfaceReleaseDisposition::CloseTarget)));
+        }
+        if !self.is_bound() && !self.can_drop_target() {
+            return Poll::Ready(Err(NativeRenderError::InvalidState(
+                "a quarantined binding cannot produce a release acknowledgement",
+            )));
         }
         if !self.release_started || self.pending_release_start.is_some() {
             return Poll::Pending;

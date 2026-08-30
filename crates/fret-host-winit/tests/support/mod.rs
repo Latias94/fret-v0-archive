@@ -19,10 +19,21 @@ pub enum BindMode {
     Panic,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameMode {
+    Accept,
+    Reject,
+    Panic,
+}
+
 #[derive(Debug)]
 pub struct MockBackend {
     pub release_polls: Rc<Cell<u8>>,
     pub bind_mode: BindMode,
+    pub render_mode: FrameMode,
+    pub present_mode: FrameMode,
+    pub render_calls: Rc<Cell<usize>>,
+    pub present_calls: Rc<Cell<usize>>,
     services: fret_render::NullRenderServices,
 }
 
@@ -39,12 +50,26 @@ impl MockBackend {
         Self {
             release_polls: Rc::new(Cell::new(release_polls)),
             bind_mode: BindMode::Accept,
+            render_mode: FrameMode::Accept,
+            present_mode: FrameMode::Accept,
+            render_calls: Rc::new(Cell::new(0)),
+            present_calls: Rc::new(Cell::new(0)),
             services: fret_render::NullRenderServices,
         }
     }
 
     pub fn with_bind_mode(mut self, bind_mode: BindMode) -> Self {
         self.bind_mode = bind_mode;
+        self
+    }
+
+    pub fn with_render_mode(mut self, render_mode: FrameMode) -> Self {
+        self.render_mode = render_mode;
+        self
+    }
+
+    pub fn with_present_mode(mut self, present_mode: FrameMode) -> Self {
+        self.present_mode = present_mode;
         self
     }
 }
@@ -88,7 +113,13 @@ unsafe impl RenderBackend for MockBackend {
         _surface: &mut Self::Surface,
         frame: RenderFrame<'_>,
     ) -> Result<Self::PreparedFrame, Self::Error> {
-        Ok(frame.frame_id())
+        self.render_calls
+            .set(self.render_calls.get().saturating_add(1));
+        match self.render_mode {
+            FrameMode::Accept => Ok(frame.frame_id()),
+            FrameMode::Reject => Err("mock render rejected"),
+            FrameMode::Panic => panic!("mock render panicked"),
+        }
     }
 
     fn present(
@@ -96,7 +127,13 @@ unsafe impl RenderBackend for MockBackend {
         _surface: &mut Self::Surface,
         _prepared: Self::PreparedFrame,
     ) -> Result<(), Self::Error> {
-        Ok(())
+        self.present_calls
+            .set(self.present_calls.get().saturating_add(1));
+        match self.present_mode {
+            FrameMode::Accept => Ok(()),
+            FrameMode::Reject => Err("mock present rejected"),
+            FrameMode::Panic => panic!("mock present panicked"),
+        }
     }
 
     fn discard(&mut self, _prepared: Self::PreparedFrame) {}

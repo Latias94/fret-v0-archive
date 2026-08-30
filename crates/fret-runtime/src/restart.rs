@@ -21,6 +21,8 @@ pub enum UiWindowExecutionPhase {
     Publication,
     Layout,
     Paint,
+    Render,
+    Present,
     Dispatch,
     PlatformTextInput,
 }
@@ -98,6 +100,16 @@ pub enum RuntimeRestartReason {
         publication: WindowPublicationId,
         phase: UiWindowExecutionPhase,
     },
+    UiWindowExecutionFailed {
+        window: ScopeId,
+        publication: WindowPublicationId,
+        phase: UiWindowExecutionPhase,
+        port_code: u32,
+    },
+    UiWindowPresentationAbandoned {
+        window: ScopeId,
+        publication: WindowPublicationId,
+    },
     UiRuntimeAbandoned,
 }
 
@@ -124,6 +136,8 @@ impl RuntimeRestartReason {
             | Self::UiPublicationSubscriptionCleanupPanicked { .. }
             | Self::UiWindowShutdownPanicked { .. }
             | Self::UiWindowExecutionPanicked { .. }
+            | Self::UiWindowExecutionFailed { .. }
+            | Self::UiWindowPresentationAbandoned { .. }
             | Self::UiRuntimeAbandoned => None,
         }
     }
