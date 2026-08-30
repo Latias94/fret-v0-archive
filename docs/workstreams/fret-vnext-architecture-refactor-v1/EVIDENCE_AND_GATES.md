@@ -2,28 +2,27 @@
 
 Status: Active evidence
 
-Last updated: 2026-08-24
+Last updated: 2026-08-30
 
 This file records only the current reproducible checkpoint. It is not an append-only build log.
 The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
 memory lives under `docs/knowledge/engineering/`.
 
-### U13 native host progress — 2026-08-24
+### U13 native host progress — 2026-08-30
 
-[`U13_PROGRESS_2026-08-24.md`](U13_PROGRESS_2026-08-24.md) records the native target,
-frame/lifecycle, completion-ingress, and Window-identity boundary through implementation baseline
-`ff21433edb`. The bounded frame driver, backend-neutral render driver, exact target retention,
-asynchronous bootstrap custody, UI-plus-renderer retirement acknowledgement, lifecycle-routed
-platform completions, generation-checked `winit::WindowId <-> AppWindowId` bijection, real
-`ApplicationHandler`, lexical non-thread-transferable target handoff, admitted redraw-only frame
-entry, single-use install identity, exact post-bootstrap port-install proof, and
-release-before-destruction close ordering are proven by 48/48 focused host tests plus host compile,
-strict clippy/rustdoc, layering, topology, and repository-skill gates. U13 is still open: production
-lifecycle/frame composition using the authenticated bootstrap handoff, hidden-window first-frame,
-resize, rebind, and device-loss proof, concrete native service producers, dispatcher
-acknowledgement, and supervised restart remain future slices. The preceding target/renderer
-checkpoint remains recorded in
-[`U13_PROGRESS_2026-08-21.md`](U13_PROGRESS_2026-08-21.md).
+[`U13_PROGRESS_2026-08-30.md`](U13_PROGRESS_2026-08-30.md) records lifecycle-owned native frame
+composition through implementation baseline `7678319caf`. One exact Window now runs through
+bounded input/runtime work, isolated invalidation republication, layout/paint, backend-neutral
+render, exact presentation, completion ingress, and the recovery safe point. Presentation authority
+is runtime/Window/publication-bound; drop, deliberate forget, foreign replay, render failure,
+present panic, and explicit abandon fail closed through exact restart evidence, target quarantine,
+or unknown-release custody. The three affected packages pass 1,159/1,159 tests, workspace check,
+strict clippy/rustdoc, layering, topology, workstream, ADR, retained-state, and skill gates. U13 is
+still open: the production event-loop composition does not yet own the authenticated bootstrap
+handoff or invoke this driver, and real hidden-window first-frame/resize/rebind/device-loss proof,
+service producers, dispatcher acknowledgement, and supervised restart remain future slices. The
+preceding authenticated-install checkpoint remains recorded in
+[`U13_PROGRESS_2026-08-24.md`](U13_PROGRESS_2026-08-24.md).
 
 ### U12 completion audit — 2026-08-21
 

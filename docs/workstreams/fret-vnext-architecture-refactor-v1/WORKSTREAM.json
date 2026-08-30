@@ -3,7 +3,7 @@
   "slug": "fret-vnext-architecture-refactor-v1",
   "title": "Fret vNext Architecture Refactor v1",
   "status": "active",
-  "updated": "2026-08-24",
+  "updated": "2026-08-30",
   "scope_kind": "execution",
   "problem": "Fret's proven UI mechanisms are split across competing authoring, state, extension, host, and live-code models. This lane converges them on one vNext contract and deletes the superseded generation without a compatibility product.",
   "authoritative_docs": [
@@ -84,6 +84,7 @@
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U12_COMPLETION_AUDIT_2026-08-21.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U13_PROGRESS_2026-08-21.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U13_PROGRESS_2026-08-24.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/U13_PROGRESS_2026-08-30.md",
     "docs/adr/IMPLEMENTATION_ALIGNMENT.md"
   ],
   "adr_refs": [
