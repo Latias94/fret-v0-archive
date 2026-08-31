@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-30
+Last updated: 2026-08-31
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -68,7 +68,7 @@ access, wasm compilation, and zero-direct-`fret-render-core` consumer gates are 
 independently reproducible, untouched `fret-chart` slider test; the U12 package/conformance gates
 are green. U13 is next for the real native host and first-frame acknowledgement.
 
-The first U13 implementation slices are landed through `7678319caf`. `fret-host-winit` owns a
+The first U13 implementation slices are landed through `36ff28952e`. `fret-host-winit` owns a
 bounded native frame-phase driver, an exact target/lifecycle port, a backend-neutral render driver
 that retains one target through asynchronous bootstrap and release acknowledgement, and a
 bounded event-loop-owned ingress for origin-bearing platform completions. Reversible
@@ -91,10 +91,15 @@ U13 completion. The runtime lifecycle and native port now compose one exact Wind
 input/runtime work, isolated invalidation republication, layout/paint, render, presentation,
 completion, and safe-point phases. Presentation authority is exact and move-only; drop, deliberate
 forget, foreign replay, renderer failure, present panic, and explicit abandon retain recovery or
-unknown-release custody instead of manufacturing success. The production event-loop composition
-still does not own the authenticated bootstrap handoff or call this frame driver. Real hidden-window
-first-frame/resize/rebind/device-loss evidence, concrete native service producers, dispatcher
-acknowledgement, and supervised restart remain open.
+unknown-release custody instead of manufacturing success. A hidden production composition now owns
+that lifecycle, renderer bootstrap, initial typed root, pending exact binding, and frame driver. It
+issues the initial open request, polls the same authenticated bootstrap, lexically installs the
+prepared target into the lifecycle-owned port, commits the initial publication, drives the exact
+admitted redraw, and maps close through renderer release to exact native destruction. The real
+`winit::ApplicationHandler` owns this type, while behavior evidence still uses the owner-crate
+headless target lease rather than a display-backed Window. Real hidden-window
+first-frame/resize/rebind/device-loss evidence, native event translation and service producers,
+dispatcher acknowledgement, dynamic public Windows, and supervised restart remain open.
 
 U8's base lowering unit is complete. The production Entity/View/RenderOnce/IntoElement path now lowers primitive,
 downstream direct advanced, and RenderOnce children through one publication contract. Direct and

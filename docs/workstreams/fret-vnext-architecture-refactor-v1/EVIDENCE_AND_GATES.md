@@ -2,27 +2,29 @@
 
 Status: Active evidence
 
-Last updated: 2026-08-30
+Last updated: 2026-08-31
 
 This file records only the current reproducible checkpoint. It is not an append-only build log.
 The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
 memory lives under `docs/knowledge/engineering/`.
 
-### U13 native host progress — 2026-08-30
+### U13 native host progress — 2026-08-31
 
-[`U13_PROGRESS_2026-08-30.md`](U13_PROGRESS_2026-08-30.md) records lifecycle-owned native frame
-composition through implementation baseline `7678319caf`. One exact Window now runs through
-bounded input/runtime work, isolated invalidation republication, layout/paint, backend-neutral
-render, exact presentation, completion ingress, and the recovery safe point. Presentation authority
-is runtime/Window/publication-bound; drop, deliberate forget, foreign replay, render failure,
-present panic, and explicit abandon fail closed through exact restart evidence, target quarantine,
-or unknown-release custody. The three affected packages pass 1,159/1,159 tests, workspace check,
-strict clippy/rustdoc, layering, topology, workstream, ADR, retained-state, and skill gates. U13 is
-still open: the production event-loop composition does not yet own the authenticated bootstrap
-handoff or invoke this driver, and real hidden-window first-frame/resize/rebind/device-loss proof,
-service producers, dispatcher acknowledgement, and supervised restart remain future slices. The
-preceding authenticated-install checkpoint remains recorded in
-[`U13_PROGRESS_2026-08-24.md`](U13_PROGRESS_2026-08-24.md).
+[`U13_PROGRESS_2026-08-31.md`](U13_PROGRESS_2026-08-31.md) records the production-shaped native
+startup composition through implementation baseline `36ff28952e`. The hidden application owned by
+the real `winit::ApplicationHandler` now retains the shared lifecycle, asynchronous renderer
+bootstrap, initial typed root, exact pending binding, and lifecycle frame driver. It issues one
+initial Window request, installs only the event-loop-authenticated target through a lexical
+lifecycle-port seam, atomically publishes the initial root, drives the exact admitted redraw, and
+maps close through renderer release to native destruction. Reclaimable bootstrap failures return
+the target and dispose the root once; panic, unknown installation, unrepresentable bounds, and root
+destructor failure enter fail-closed recovery. The three affected packages pass 1,170/1,170 tests,
+workspace check, strict clippy/rustdoc, layering, topology, workstream, ADR, retained-state, and
+skill gates. U13 remains open because the behavior proof uses the owner-crate headless target lease:
+display-backed hidden-window first-frame/resize/rebind/device-loss proof, native event translation,
+service producers, dispatcher acknowledgement, dynamic public Windows, and supervised restart are
+future slices. The preceding lifecycle-frame checkpoint remains recorded in
+[`U13_PROGRESS_2026-08-30.md`](U13_PROGRESS_2026-08-30.md).
 
 ### U12 completion audit — 2026-08-21
 
