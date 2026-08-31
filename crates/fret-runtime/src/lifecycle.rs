@@ -1537,6 +1537,20 @@ pub enum LifecycleProtocolError {
     RetirementTokenOverflow,
 }
 
+/// Rejection produced before an owner-crate target-install operation may borrow the lifecycle
+/// platform port.
+///
+/// This is deliberately narrower than exposing the port itself. The borrow is lexical, the
+/// operation cannot retain it, and a panic is converted into the lifecycle's sticky recovery
+/// state before the host receives the rejection.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LifecycleWindowTargetInstallError {
+    RuntimeRecovery(RuntimeRestartReason),
+    Protocol(LifecycleProtocolError),
+    OperationPanicked,
+}
+
 /// Complete author-value disposition for one initial Window request.
 #[doc(hidden)]
 #[must_use = "an initial Window request retains either its value or lifecycle ownership"]
@@ -3603,6 +3617,66 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             .as_ref()
             .expect("an active lifecycle retains its Application")
             .origin()
+    }
+
+    /// Lend the platform port for one owner-crate target-install operation.
+    ///
+    /// The operation is admitted only for a platform Window that is not already live or
+    /// quarantined. It receives no `Application`, UI authority, or lifecycle handle and its return
+    /// value must not retain the borrowed port. A panic means that the port may have crossed an
+    /// unknown renderer boundary, so the lifecycle records sticky recovery and returns a typed
+    /// rejection instead of unwinding through the host event loop.
+    #[doc(hidden)]
+    pub fn with_window_target_install<T, F>(
+        &mut self,
+        platform_window: AppWindowId,
+        operation: F,
+    ) -> Result<T, LifecycleWindowTargetInstallError>
+    where
+        F: FnOnce(&mut P) -> T,
+    {
+        if let Some(operation) = self.extension_operation.as_ref() {
+            return Err(LifecycleWindowTargetInstallError::Protocol(
+                LifecycleProtocolError::ExtensionOperationPending {
+                    extension: operation.extension(),
+                },
+            ));
+        }
+        if let Some(reason) = self
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .runtime()
+            .current_first_restart_reason()
+        {
+            return Err(LifecycleWindowTargetInstallError::RuntimeRecovery(reason));
+        }
+        if self.windows.contains_key(&platform_window)
+            || self.quarantined_targets.contains_key(&platform_window)
+        {
+            return Err(LifecycleWindowTargetInstallError::Protocol(
+                LifecycleProtocolError::PlatformWindowAlreadyOpen { platform_window },
+            ));
+        }
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            operation(
+                self.port
+                    .as_mut()
+                    .expect("an active lifecycle retains its platform port"),
+            )
+        }));
+        match result {
+            Ok(value) => Ok(value),
+            Err(panic) => {
+                self.app
+                    .as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .request_ui_placement_work_restart_no_unwind();
+                let _ = crate::task::dispose_panic_payload(panic);
+                Err(LifecycleWindowTargetInstallError::OperationPanicked)
+            }
+        }
     }
 
     /// Install one builder-complete Extension through the running lifecycle owner.
@@ -11633,6 +11707,81 @@ mod tests {
             Ok(lifecycle) => lifecycle,
             Err(_) => panic!("the fake bootstrap must acquire its sole UI authority"),
         }
+    }
+
+    #[test]
+    fn target_install_seam_lends_only_the_active_platform_port() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+
+        let value = lifecycle
+            .with_window_target_install(platform_window(71), |port| {
+                port.prepared += 1;
+                73_u32
+            })
+            .expect("a fresh platform Window may borrow the active port once");
+
+        assert_eq!(value, 73);
+        assert_eq!(lifecycle.port_mut().prepared, 1);
+        assert!(lifecycle.app().restart_reason().is_none());
+    }
+
+    #[test]
+    fn target_install_seam_rejects_an_existing_window_before_calling_the_port() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        let opened = lifecycle.open_initial_window(
+            request(72),
+            String::from("root"),
+            |_, app, authority, _, id, entity| commit_initial_root(app, authority, id, entity),
+        );
+        let window = match opened {
+            LifecycleWindowOpenOutcome::Committed { window } => window,
+            _ => panic!("the fake Window must commit"),
+        };
+        let called = Cell::new(false);
+
+        let error = lifecycle
+            .with_window_target_install(window.platform_window(), |_| {
+                called.set(true);
+            })
+            .expect_err("an existing lifecycle Window rejects another target install");
+
+        assert_eq!(
+            error,
+            LifecycleWindowTargetInstallError::Protocol(
+                LifecycleProtocolError::PlatformWindowAlreadyOpen {
+                    platform_window: window.platform_window(),
+                },
+            )
+        );
+        assert!(!called.get());
+    }
+
+    #[test]
+    fn target_install_panic_is_contained_and_requests_sticky_recovery() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+
+        let error = lifecycle
+            .with_window_target_install(platform_window(73), |_| -> () {
+                panic!("target install panicked after entering the owner port")
+            })
+            .expect_err("a target-install panic must become a typed rejection");
+
+        assert_eq!(error, LifecycleWindowTargetInstallError::OperationPanicked);
+        assert!(lifecycle.app().restart_reason().is_some());
+        let called = Cell::new(false);
+        let rejected = lifecycle
+            .with_window_target_install(platform_window(74), |_| {
+                called.set(true);
+            })
+            .expect_err("sticky recovery rejects later target installation");
+        assert!(matches!(
+            rejected,
+            LifecycleWindowTargetInstallError::RuntimeRecovery(_)
+        ));
+        assert!(!called.get());
     }
 
     #[test]

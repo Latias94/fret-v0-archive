@@ -1,0 +1,620 @@
+mod support;
+
+use std::cell::Cell;
+use std::future::{Future, Ready, ready};
+use std::pin::Pin;
+use std::rc::Rc;
+use std::task::{Context, Poll};
+
+use fret_core::AppWindowId;
+use fret_host_winit::{
+    NativeEventLoopApplication, NativeEventLoopCore, NativeEventLoopDisposition,
+    NativeEventLoopOwner, NativeLifecycleApplication, NativeLifecycleInitialWindow,
+    NativeOpaqueWindowTargetLease, NativeWindowBinding, NativeWindowEventState,
+    NativeWindowRegistrationError,
+};
+use fret_render::{
+    BorrowedSurfaceTarget, RenderBackendBootstrap, RenderTargetColorSpace, SurfaceMetrics,
+    SurfaceMetricsRevision,
+};
+use fret_runtime::lifecycle::LifecycleWindowRequest;
+use fret_runtime::resource::ScopeKey;
+use fret_ui::element::TextProps;
+use fret_ui::{IntoElement, View, ViewCx};
+use slotmap::KeyData;
+use winit::event::WindowEvent;
+use winit::window::WindowId;
+
+use support::MockBackend;
+
+fn native(raw: usize) -> WindowId {
+    WindowId::from_raw(raw)
+}
+
+fn application(raw: u64) -> AppWindowId {
+    AppWindowId::from(KeyData::from_ffi(raw))
+}
+
+fn opaque_target_lease<A>(
+    core: &NativeEventLoopCore<A>,
+    binding: NativeWindowBinding,
+) -> Result<NativeOpaqueWindowTargetLease, NativeWindowRegistrationError> {
+    // SAFETY: these tests own a complete headless core and never substitute the opaque target for
+    // a retained real winit Window.
+    unsafe { core.opaque_target_lease_unchecked(binding) }
+}
+
+#[derive(Debug, Default)]
+struct RejectingBootstrap;
+
+impl RenderBackendBootstrap for RejectingBootstrap {
+    type Backend = MockBackend;
+    type Error = &'static str;
+    type Future = Ready<Result<Self::Backend, Self::Error>>;
+
+    fn begin(
+        &mut self,
+        _target: &BorrowedSurfaceTarget<'_>,
+        _metrics: SurfaceMetrics,
+    ) -> Result<Self::Future, Self::Error> {
+        Ok(ready(Err("bootstrap rejected")))
+    }
+}
+
+#[derive(Debug, Default)]
+struct StartRejectingBootstrap;
+
+impl RenderBackendBootstrap for StartRejectingBootstrap {
+    type Backend = MockBackend;
+    type Error = &'static str;
+    type Future = Ready<Result<Self::Backend, Self::Error>>;
+
+    fn begin(
+        &mut self,
+        _target: &BorrowedSurfaceTarget<'_>,
+        _metrics: SurfaceMetrics,
+    ) -> Result<Self::Future, Self::Error> {
+        Err("bootstrap start rejected")
+    }
+}
+
+#[derive(Debug, Default)]
+struct PanickingBootstrap;
+
+impl RenderBackendBootstrap for PanickingBootstrap {
+    type Backend = MockBackend;
+    type Error = &'static str;
+    type Future = Ready<Result<Self::Backend, Self::Error>>;
+
+    fn begin(
+        &mut self,
+        _target: &BorrowedSurfaceTarget<'_>,
+        _metrics: SurfaceMetrics,
+    ) -> Result<Self::Future, Self::Error> {
+        panic!("bootstrap start panicked")
+    }
+}
+
+#[derive(Debug)]
+struct ObservedBootstrap {
+    backend: Option<MockBackend>,
+}
+
+impl ObservedBootstrap {
+    fn new(release_polls: u8) -> (Self, Rc<Cell<usize>>, Rc<Cell<usize>>) {
+        let backend = MockBackend::new(release_polls);
+        let render_calls = Rc::clone(&backend.render_calls);
+        let present_calls = Rc::clone(&backend.present_calls);
+        (
+            Self {
+                backend: Some(backend),
+            },
+            render_calls,
+            present_calls,
+        )
+    }
+}
+
+impl RenderBackendBootstrap for ObservedBootstrap {
+    type Backend = MockBackend;
+    type Error = &'static str;
+    type Future = Ready<Result<Self::Backend, Self::Error>>;
+
+    fn begin(
+        &mut self,
+        _target: &BorrowedSurfaceTarget<'_>,
+        _metrics: SurfaceMetrics,
+    ) -> Result<Self::Future, Self::Error> {
+        Ok(ready(
+            self.backend
+                .take()
+                .ok_or("observed bootstrap already consumed"),
+        ))
+    }
+}
+
+#[derive(Debug, Clone)]
+struct PendingOnceBootstrap {
+    polls: Rc<Cell<usize>>,
+}
+
+impl PendingOnceBootstrap {
+    fn new() -> (Self, Rc<Cell<usize>>) {
+        let polls = Rc::new(Cell::new(0));
+        (
+            Self {
+                polls: Rc::clone(&polls),
+            },
+            polls,
+        )
+    }
+}
+
+struct PendingOnceFuture {
+    polls: Rc<Cell<usize>>,
+}
+
+impl Future for PendingOnceFuture {
+    type Output = Result<MockBackend, &'static str>;
+
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        let polls = self.polls.get();
+        self.polls.set(polls.saturating_add(1));
+        if polls == 0 {
+            context.waker().wake_by_ref();
+            Poll::Pending
+        } else {
+            Poll::Ready(Ok(MockBackend::new(0)))
+        }
+    }
+}
+
+impl RenderBackendBootstrap for PendingOnceBootstrap {
+    type Backend = MockBackend;
+    type Error = &'static str;
+    type Future = PendingOnceFuture;
+
+    fn begin(
+        &mut self,
+        _target: &BorrowedSurfaceTarget<'_>,
+        _metrics: SurfaceMetrics,
+    ) -> Result<Self::Future, Self::Error> {
+        Ok(PendingOnceFuture {
+            polls: Rc::clone(&self.polls),
+        })
+    }
+}
+
+struct RootView;
+
+impl View for RootView {
+    fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        TextProps::new("event-loop lifecycle root")
+    }
+}
+
+struct CountedRootView {
+    drops: Rc<Cell<usize>>,
+}
+
+impl Drop for CountedRootView {
+    fn drop(&mut self) {
+        self.drops.set(self.drops.get().saturating_add(1));
+    }
+}
+
+impl View for CountedRootView {
+    fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        TextProps::new("counted event-loop lifecycle root")
+    }
+}
+
+struct PanickingDropRootView {
+    drops: Rc<Cell<usize>>,
+}
+
+impl Drop for PanickingDropRootView {
+    fn drop(&mut self) {
+        self.drops.set(self.drops.get().saturating_add(1));
+        panic!("initial native root destructor panicked")
+    }
+}
+
+impl View for PanickingDropRootView {
+    fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        TextProps::new("panicking-drop event-loop lifecycle root")
+    }
+}
+
+#[test]
+fn composition_is_the_application_owned_by_the_real_winit_handler() {
+    fn assert_handler<T: winit::application::ApplicationHandler>() {}
+
+    assert_handler::<NativeEventLoopOwner<NativeLifecycleApplication<RootView, ObservedBootstrap>>>(
+    );
+}
+
+#[test]
+fn composition_owns_install_bootstrap_exact_redraw_and_release() {
+    let platform_window = application(32);
+    let request = LifecycleWindowRequest::new(
+        platform_window,
+        ScopeKey::from_u128(0x1316),
+        "production-shaped lifecycle window",
+        None,
+    );
+    let (bootstrap, render_calls, present_calls) = ObservedBootstrap::new(1);
+    let application = NativeLifecycleApplication::new(
+        NativeLifecycleInitialWindow::new(request, RootView),
+        bootstrap,
+    )
+    .expect("the lifecycle composition must acquire one UI authority");
+    let mut core = NativeEventLoopCore::new(application);
+    let requests = core.application_mut().take_window_open_requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].application(), platform_window);
+    assert!(
+        core.application_mut()
+            .take_window_open_requests()
+            .is_empty()
+    );
+    let binding = core
+        .begin_window_install(native(10), platform_window)
+        .expect("fresh native binding");
+    let lease = opaque_target_lease(&core, binding).expect("exact opaque install authority");
+    let pending = core.application_mut().begin_opaque_window_install(
+        binding,
+        lease,
+        (),
+        SurfaceMetrics::initial(320, 200),
+    );
+    let started = core.finish_window_install(binding, pending);
+    assert_eq!(
+        started.disposition(),
+        NativeEventLoopDisposition::InstallPending
+    );
+
+    let installed = core.poll_host_turn();
+    assert_eq!(installed.pending_installs(), 0);
+    assert_eq!(installed.transitions().len(), 1);
+    assert_eq!(
+        installed.transitions()[0].disposition(),
+        NativeEventLoopDisposition::InstallAccepted
+    );
+    assert!(core.application().lifecycle_window().is_some());
+
+    let frame = core.handle_window_event(native(10), &WindowEvent::RedrawRequested);
+    assert_eq!(frame.disposition(), NativeEventLoopDisposition::FrameDriven);
+    assert!(!frame.directive().exits());
+    assert_eq!(render_calls.get(), 1);
+    assert_eq!(present_calls.get(), 1);
+
+    let close = core.handle_window_event(native(10), &WindowEvent::CloseRequested);
+    assert_eq!(
+        close.disposition(),
+        NativeEventLoopDisposition::ClosePending
+    );
+    let released = core.poll_host_turn();
+    assert_eq!(released.transitions().len(), 1);
+    assert_eq!(
+        released.transitions()[0].disposition(),
+        NativeEventLoopDisposition::ReleaseAwaitingDestroyed
+    );
+    let destroyed = core.handle_window_event(native(10), &WindowEvent::Destroyed);
+    assert_eq!(
+        destroyed.disposition(),
+        NativeEventLoopDisposition::DestroyedAfterRelease
+    );
+    assert!(core.application().lifecycle_window().is_none());
+}
+
+#[test]
+fn composition_retains_pending_bootstrap_until_the_same_binding_is_ready() {
+    let platform_window = application(33);
+    let request = LifecycleWindowRequest::new(
+        platform_window,
+        ScopeKey::from_u128(0x1317),
+        "pending lifecycle window",
+        None,
+    );
+    let (bootstrap, polls) = PendingOnceBootstrap::new();
+    let application = NativeLifecycleApplication::new(
+        NativeLifecycleInitialWindow::new(request, RootView),
+        bootstrap,
+    )
+    .expect("the lifecycle composition must acquire one UI authority");
+    let mut core = NativeEventLoopCore::new(application);
+    let binding = core
+        .begin_window_install(native(11), platform_window)
+        .expect("fresh native binding");
+    let lease = opaque_target_lease(&core, binding).expect("exact opaque install authority");
+    let pending = core.application_mut().begin_opaque_window_install(
+        binding,
+        lease,
+        (),
+        SurfaceMetrics::initial(320, 200),
+    );
+    let started = core.finish_window_install(binding, pending);
+    assert_eq!(
+        started.disposition(),
+        NativeEventLoopDisposition::InstallPending
+    );
+
+    let first_poll = core.poll_host_turn();
+    assert_eq!(polls.get(), 1);
+    assert_eq!(first_poll.pending_installs(), 1);
+    assert_eq!(first_poll.transitions().len(), 1);
+    assert_eq!(
+        first_poll.transitions()[0].disposition(),
+        NativeEventLoopDisposition::InstallPending
+    );
+    assert_eq!(
+        core.state(binding),
+        Some(NativeWindowEventState::Installing)
+    );
+    assert!(core.application().lifecycle_window().is_none());
+
+    let second_poll = core.poll_host_turn();
+    assert_eq!(polls.get(), 2);
+    assert_eq!(second_poll.pending_installs(), 0);
+    assert_eq!(second_poll.transitions().len(), 1);
+    assert_eq!(
+        second_poll.transitions()[0].disposition(),
+        NativeEventLoopDisposition::InstallAccepted
+    );
+    assert_eq!(core.state(binding), Some(NativeWindowEventState::Open));
+    assert!(core.application().lifecycle_window().is_some());
+}
+
+#[test]
+fn composition_fails_closed_when_surface_metrics_cannot_form_logical_bounds() {
+    let platform_window = application(38);
+    let request = LifecycleWindowRequest::new(
+        platform_window,
+        ScopeKey::from_u128(0x1322),
+        "unrepresentable lifecycle window",
+        None,
+    );
+    let root_drops = Rc::new(Cell::new(0));
+    let (bootstrap, _, _) = ObservedBootstrap::new(0);
+    let application = NativeLifecycleApplication::new(
+        NativeLifecycleInitialWindow::new(
+            request,
+            CountedRootView {
+                drops: Rc::clone(&root_drops),
+            },
+        ),
+        bootstrap,
+    )
+    .expect("the lifecycle composition must acquire one UI authority");
+    let mut core = NativeEventLoopCore::new(application);
+    let binding = core
+        .begin_window_install(native(16), platform_window)
+        .expect("fresh native binding");
+    let lease = opaque_target_lease(&core, binding).expect("exact opaque install authority");
+    let metrics = SurfaceMetrics::new(
+        SurfaceMetricsRevision::new(2).expect("non-zero metrics revision"),
+        320,
+        200,
+        f64::MAX,
+        RenderTargetColorSpace::Srgb,
+        true,
+    )
+    .expect("surface metrics retain the backend-neutral f64 scale contract");
+    let pending = core
+        .application_mut()
+        .begin_opaque_window_install(binding, lease, (), metrics);
+    let started = core.finish_window_install(binding, pending);
+    assert_eq!(
+        started.disposition(),
+        NativeEventLoopDisposition::InstallPending
+    );
+
+    let recovery = core.poll_host_turn();
+    assert_eq!(recovery.transitions().len(), 1);
+    assert_eq!(
+        recovery.transitions()[0].disposition(),
+        NativeEventLoopDisposition::InstallRecoveryRequired
+    );
+    assert!(!recovery.transitions()[0].releases_window());
+    assert!(recovery.transitions()[0].directive().exits());
+    assert!(core.application().recovery_requested());
+    assert_eq!(root_drops.get(), 0);
+}
+
+#[test]
+fn composition_cleanly_rejects_a_reclaimable_backend_failure() {
+    let platform_window = application(34);
+    let request = LifecycleWindowRequest::new(
+        platform_window,
+        ScopeKey::from_u128(0x1318),
+        "rejected lifecycle window",
+        None,
+    );
+    let root_drops = Rc::new(Cell::new(0));
+    let application = NativeLifecycleApplication::new(
+        NativeLifecycleInitialWindow::new(
+            request,
+            CountedRootView {
+                drops: Rc::clone(&root_drops),
+            },
+        ),
+        RejectingBootstrap,
+    )
+    .expect("the lifecycle composition must acquire one UI authority");
+    let mut core = NativeEventLoopCore::new(application);
+    let binding = core
+        .begin_window_install(native(12), platform_window)
+        .expect("fresh native binding");
+    let lease = opaque_target_lease(&core, binding).expect("exact opaque install authority");
+    let pending = core.application_mut().begin_opaque_window_install(
+        binding,
+        lease,
+        (),
+        SurfaceMetrics::initial(320, 200),
+    );
+    let started = core.finish_window_install(binding, pending);
+    assert_eq!(
+        started.disposition(),
+        NativeEventLoopDisposition::InstallPending
+    );
+
+    let rejected = core.poll_host_turn();
+    assert_eq!(rejected.pending_installs(), 0);
+    assert_eq!(rejected.transitions().len(), 1);
+    assert_eq!(
+        rejected.transitions()[0].disposition(),
+        NativeEventLoopDisposition::InstallRejected
+    );
+    assert!(rejected.transitions()[0].releases_window());
+    assert!(rejected.transitions()[0].directive().exits());
+    assert_eq!(
+        core.state(binding),
+        Some(NativeWindowEventState::ReleasedAwaitingDestroyed)
+    );
+    assert!(core.application().lifecycle_window().is_none());
+    assert!(!core.application().recovery_requested());
+    assert_eq!(root_drops.get(), 1);
+
+    let destroyed = core.handle_window_event(native(12), &WindowEvent::Destroyed);
+    assert_eq!(
+        destroyed.disposition(),
+        NativeEventLoopDisposition::DestroyedAfterRelease
+    );
+}
+
+#[test]
+fn composition_cleanly_rejects_a_reclaimable_bootstrap_start_failure() {
+    let platform_window = application(35);
+    let request = LifecycleWindowRequest::new(
+        platform_window,
+        ScopeKey::from_u128(0x1319),
+        "start-rejected lifecycle window",
+        None,
+    );
+    let root_drops = Rc::new(Cell::new(0));
+    let application = NativeLifecycleApplication::new(
+        NativeLifecycleInitialWindow::new(
+            request,
+            CountedRootView {
+                drops: Rc::clone(&root_drops),
+            },
+        ),
+        StartRejectingBootstrap,
+    )
+    .expect("the lifecycle composition must acquire one UI authority");
+    let mut core = NativeEventLoopCore::new(application);
+    let binding = core
+        .begin_window_install(native(13), platform_window)
+        .expect("fresh native binding");
+    let lease = opaque_target_lease(&core, binding).expect("exact opaque install authority");
+    let outcome = core.application_mut().begin_opaque_window_install(
+        binding,
+        lease,
+        (),
+        SurfaceMetrics::initial(320, 200),
+    );
+    let rejected = core.finish_window_install(binding, outcome);
+
+    assert_eq!(
+        rejected.disposition(),
+        NativeEventLoopDisposition::InstallRejected
+    );
+    assert!(rejected.releases_window());
+    assert!(rejected.directive().exits());
+    assert!(!core.application().recovery_requested());
+    assert_eq!(root_drops.get(), 1);
+}
+
+#[test]
+fn composition_quarantines_an_unrecoverable_bootstrap_panic() {
+    let platform_window = application(36);
+    let request = LifecycleWindowRequest::new(
+        platform_window,
+        ScopeKey::from_u128(0x1320),
+        "panicking lifecycle window",
+        None,
+    );
+    let root_drops = Rc::new(Cell::new(0));
+    let application = NativeLifecycleApplication::new(
+        NativeLifecycleInitialWindow::new(
+            request,
+            CountedRootView {
+                drops: Rc::clone(&root_drops),
+            },
+        ),
+        PanickingBootstrap,
+    )
+    .expect("the lifecycle composition must acquire one UI authority");
+    let mut core = NativeEventLoopCore::new(application);
+    let binding = core
+        .begin_window_install(native(14), platform_window)
+        .expect("fresh native binding");
+    let lease = opaque_target_lease(&core, binding).expect("exact opaque install authority");
+    let outcome = core.application_mut().begin_opaque_window_install(
+        binding,
+        lease,
+        (),
+        SurfaceMetrics::initial(320, 200),
+    );
+    let recovery = core.finish_window_install(binding, outcome);
+
+    assert_eq!(
+        recovery.disposition(),
+        NativeEventLoopDisposition::InstallRecoveryRequired
+    );
+    assert!(!recovery.releases_window());
+    assert!(recovery.directive().exits());
+    assert_eq!(core.state(binding), Some(NativeWindowEventState::Closing));
+    assert!(core.application().recovery_requested());
+    assert_eq!(root_drops.get(), 0);
+}
+
+#[test]
+fn composition_contains_initial_root_drop_panic_during_clean_rejection() {
+    let platform_window = application(37);
+    let request = LifecycleWindowRequest::new(
+        platform_window,
+        ScopeKey::from_u128(0x1321),
+        "drop-panicking lifecycle window",
+        None,
+    );
+    let root_drops = Rc::new(Cell::new(0));
+    let application = NativeLifecycleApplication::new(
+        NativeLifecycleInitialWindow::new(
+            request,
+            PanickingDropRootView {
+                drops: Rc::clone(&root_drops),
+            },
+        ),
+        RejectingBootstrap,
+    )
+    .expect("the lifecycle composition must acquire one UI authority");
+    let mut core = NativeEventLoopCore::new(application);
+    let binding = core
+        .begin_window_install(native(15), platform_window)
+        .expect("fresh native binding");
+    let lease = opaque_target_lease(&core, binding).expect("exact opaque install authority");
+    let pending = core.application_mut().begin_opaque_window_install(
+        binding,
+        lease,
+        (),
+        SurfaceMetrics::initial(320, 200),
+    );
+    let started = core.finish_window_install(binding, pending);
+    assert_eq!(
+        started.disposition(),
+        NativeEventLoopDisposition::InstallPending
+    );
+
+    let recovery = core.poll_host_turn();
+    assert_eq!(recovery.transitions().len(), 1);
+    assert_eq!(
+        recovery.transitions()[0].disposition(),
+        NativeEventLoopDisposition::InstallRecoveryRequired
+    );
+    assert!(!recovery.transitions()[0].releases_window());
+    assert!(recovery.transitions()[0].directive().exits());
+    assert!(core.application().recovery_requested());
+    assert_eq!(root_drops.get(), 1);
+}
