@@ -500,15 +500,28 @@ where
     fn dispatch_window_event(
         &mut self,
         binding: NativeWindowBinding,
-        _event: &WindowEvent,
+        event: &WindowEvent,
     ) -> NativeEventLoopDirective {
-        if self
+        let Some(window) = self
             .lifecycle_window
-            .is_some_and(|window| window.platform_window() == binding.application())
-        {
-            NativeEventLoopDirective::WAIT
-        } else {
-            NativeEventLoopDirective::EXIT
+            .filter(|window| window.platform_window() == binding.application())
+        else {
+            return NativeEventLoopDirective::EXIT;
+        };
+
+        let translated = self.lifecycle.with_window_target(window, |_, target| {
+            crate::window_metrics::translate_event(target, event)
+        });
+        match translated {
+            Ok(Ok(Some(event))) => {
+                self.frame_driver.enqueue_window_event(window, event);
+                NativeEventLoopDirective::WAIT
+            }
+            Ok(Ok(None)) => NativeEventLoopDirective::WAIT,
+            Ok(Err(_)) | Err(_) => {
+                self.request_recovery();
+                NativeEventLoopDirective::EXIT
+            }
         }
     }
 

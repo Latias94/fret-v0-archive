@@ -1551,6 +1551,19 @@ pub enum LifecycleWindowTargetInstallError {
     OperationPanicked,
 }
 
+/// Rejection produced before an owner-crate operation may borrow one live Window target.
+///
+/// The borrow is lexical and tied to the exact lifecycle generation.  This keeps host-side
+/// metrics/rebind work on the lifecycle owner without exposing the runtime, UI authority, or a
+/// target handle to ordinary application authors.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LifecycleWindowTargetAccessError {
+    RuntimeRecovery(RuntimeRestartReason),
+    Protocol(LifecycleProtocolError),
+    OperationPanicked,
+}
+
 /// Complete author-value disposition for one initial Window request.
 #[doc(hidden)]
 #[must_use = "an initial Window request retains either its value or lifecycle ownership"]
@@ -3675,6 +3688,91 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
                     .request_ui_placement_work_restart_no_unwind();
                 let _ = crate::task::dispose_panic_payload(panic);
                 Err(LifecycleWindowTargetInstallError::OperationPanicked)
+            }
+        }
+    }
+
+    /// Lend one exact live Window target for an owner-crate operation.
+    ///
+    /// The caller must present the current [`LifecycleWindowId`], not merely a platform Window
+    /// key.  Retirement, presentation, and recovery states are rejected before the callback is
+    /// entered.  Both the platform port and target are borrowed only for the callback duration;
+    /// the return value cannot retain either borrow.  A panic crosses into sticky lifecycle
+    /// recovery and is returned as a typed rejection.
+    #[doc(hidden)]
+    pub fn with_window_target<T, F>(
+        &mut self,
+        id: LifecycleWindowId,
+        operation: F,
+    ) -> Result<T, LifecycleWindowTargetAccessError>
+    where
+        F: FnOnce(&mut P, &mut P::WindowTarget) -> T,
+    {
+        if let Some(operation) = self.extension_operation.as_ref() {
+            return Err(LifecycleWindowTargetAccessError::Protocol(
+                LifecycleProtocolError::ExtensionOperationPending {
+                    extension: operation.extension(),
+                },
+            ));
+        }
+        if let Some(reason) = self
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .runtime()
+            .current_first_restart_reason()
+        {
+            return Err(LifecycleWindowTargetAccessError::RuntimeRecovery(reason));
+        }
+
+        let Some(window) = self.windows.get(&id.platform_window) else {
+            return Err(LifecycleWindowTargetAccessError::Protocol(
+                LifecycleProtocolError::WindowNotOpen {
+                    platform_window: id.platform_window,
+                },
+            ));
+        };
+        if window.id != id {
+            return Err(LifecycleWindowTargetAccessError::Protocol(
+                LifecycleProtocolError::WindowIdentityMismatch {
+                    platform_window: id.platform_window,
+                    expected: window.id.scope(),
+                    actual: id.scope(),
+                },
+            ));
+        }
+        if window.runtime_retired
+            || window.retirement.is_some()
+            || window.retirement_recovery
+            || window.close_progress_blocked
+            || window.target_release_unknown
+            || window.presentation_pending
+        {
+            return Err(LifecycleWindowTargetAccessError::Protocol(
+                LifecycleProtocolError::WindowNotOpen {
+                    platform_window: id.platform_window,
+                },
+            ));
+        }
+
+        let Self {
+            windows, port, app, ..
+        } = self;
+        let window = windows
+            .get_mut(&id.platform_window)
+            .expect("the validated lifecycle Window remains present");
+        let port = port
+            .as_mut()
+            .expect("an active lifecycle retains its platform port");
+        let result = catch_unwind(AssertUnwindSafe(|| operation(port, &mut window.target)));
+        match result {
+            Ok(value) => Ok(value),
+            Err(panic) => {
+                app.as_ref()
+                    .expect("an active lifecycle retains its Application")
+                    .request_ui_placement_work_restart_no_unwind();
+                let _ = crate::task::dispose_panic_payload(panic);
+                Err(LifecycleWindowTargetAccessError::OperationPanicked)
             }
         }
     }
@@ -11780,6 +11878,83 @@ mod tests {
         assert!(matches!(
             rejected,
             LifecycleWindowTargetInstallError::RuntimeRecovery(_)
+        ));
+        assert!(!called.get());
+    }
+
+    #[test]
+    fn live_target_seam_lends_the_exact_window_target_and_platform_port() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        let window = open_committed_window(&mut lifecycle, 75);
+
+        let borrowed = lifecycle
+            .with_window_target(window, |port, target| {
+                port.prepared += 1;
+                target.platform_window
+            })
+            .expect("an exact live Window may lend its port and target lexically");
+
+        assert_eq!(borrowed, window.platform_window());
+        assert_eq!(lifecycle.port().prepared, 2);
+        assert!(lifecycle.app().restart_reason().is_none());
+    }
+
+    #[test]
+    fn live_target_seam_rejects_a_mismatched_window_generation_before_calling() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        let current = open_committed_window(&mut lifecycle, 76);
+        let other = open_committed_window(&mut lifecycle, 77);
+        let mismatched = LifecycleWindowId {
+            platform_window: current.platform_window(),
+            scope: other.scope(),
+        };
+        let called = Cell::new(false);
+
+        let error = lifecycle
+            .with_window_target(mismatched, |_, _| {
+                called.set(true);
+            })
+            .expect_err("a mismatched lifecycle generation must reject before target access");
+
+        assert_eq!(
+            error,
+            LifecycleWindowTargetAccessError::Protocol(
+                LifecycleProtocolError::WindowIdentityMismatch {
+                    platform_window: current.platform_window(),
+                    expected: current.scope(),
+                    actual: other.scope(),
+                },
+            )
+        );
+        assert!(!called.get());
+        assert!(lifecycle.app().restart_reason().is_none());
+    }
+
+    #[test]
+    fn live_target_operation_panic_is_contained_and_requests_sticky_recovery() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        let window = open_committed_window(&mut lifecycle, 78);
+
+        let error = lifecycle
+            .with_window_target(window, |_, _| -> () {
+                panic!("live target operation panicked after exact admission")
+            })
+            .expect_err("a live target panic must become a typed rejection");
+
+        assert_eq!(error, LifecycleWindowTargetAccessError::OperationPanicked);
+        assert!(lifecycle.app().restart_reason().is_some());
+        let called = Cell::new(false);
+        let rejected = lifecycle
+            .with_window_target(window, |_, _| {
+                called.set(true);
+            })
+            .expect_err("sticky recovery rejects later live target access");
+        assert!(matches!(
+            rejected,
+            LifecycleWindowTargetAccessError::RuntimeRecovery(_)
         ));
         assert!(!called.get());
     }

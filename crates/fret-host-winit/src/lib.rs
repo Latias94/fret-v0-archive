@@ -15,6 +15,7 @@ pub mod lifecycle_port;
 pub mod recovery;
 pub mod render_driver;
 mod window_install;
+mod window_metrics;
 pub mod window_registry;
 pub mod window_sources;
 

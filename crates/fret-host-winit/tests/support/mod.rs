@@ -30,10 +30,13 @@ pub enum FrameMode {
 pub struct MockBackend {
     pub release_polls: Rc<Cell<u8>>,
     pub bind_mode: BindMode,
+    pub metrics_mode: FrameMode,
     pub render_mode: FrameMode,
     pub present_mode: FrameMode,
     pub render_calls: Rc<Cell<usize>>,
     pub present_calls: Rc<Cell<usize>>,
+    pub metrics_calls: Rc<Cell<usize>>,
+    pub last_metrics: Rc<Cell<Option<SurfaceMetrics>>>,
     services: fret_render::NullRenderServices,
 }
 
@@ -50,10 +53,13 @@ impl MockBackend {
         Self {
             release_polls: Rc::new(Cell::new(release_polls)),
             bind_mode: BindMode::Accept,
+            metrics_mode: FrameMode::Accept,
             render_mode: FrameMode::Accept,
             present_mode: FrameMode::Accept,
             render_calls: Rc::new(Cell::new(0)),
             present_calls: Rc::new(Cell::new(0)),
+            metrics_calls: Rc::new(Cell::new(0)),
+            last_metrics: Rc::new(Cell::new(None)),
             services: fret_render::NullRenderServices,
         }
     }
@@ -65,6 +71,11 @@ impl MockBackend {
 
     pub fn with_render_mode(mut self, render_mode: FrameMode) -> Self {
         self.render_mode = render_mode;
+        self
+    }
+
+    pub fn with_metrics_mode(mut self, metrics_mode: FrameMode) -> Self {
+        self.metrics_mode = metrics_mode;
         self
     }
 
@@ -103,9 +114,16 @@ unsafe impl RenderBackend for MockBackend {
     fn update_metrics(
         &mut self,
         _surface: &mut Self::Surface,
-        _update: SurfaceMetricsUpdate,
+        update: SurfaceMetricsUpdate,
     ) -> Result<(), Self::Error> {
-        Ok(())
+        self.metrics_calls
+            .set(self.metrics_calls.get().saturating_add(1));
+        self.last_metrics.set(Some(update.metrics()));
+        match self.metrics_mode {
+            FrameMode::Accept => Ok(()),
+            FrameMode::Reject => Err("mock metrics rejected"),
+            FrameMode::Panic => panic!("mock metrics panicked"),
+        }
     }
 
     fn render(

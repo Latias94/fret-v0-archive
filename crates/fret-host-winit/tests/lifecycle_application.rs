@@ -25,7 +25,7 @@ use slotmap::KeyData;
 use winit::event::WindowEvent;
 use winit::window::WindowId;
 
-use support::MockBackend;
+use support::{FrameMode, MockBackend};
 
 fn native(raw: usize) -> WindowId {
     WindowId::from_raw(raw)
@@ -100,17 +100,33 @@ struct ObservedBootstrap {
     backend: Option<MockBackend>,
 }
 
+struct ObservedSignals {
+    render_calls: Rc<Cell<usize>>,
+    present_calls: Rc<Cell<usize>>,
+    metrics_calls: Rc<Cell<usize>>,
+    last_metrics: Rc<Cell<Option<SurfaceMetrics>>>,
+}
+
 impl ObservedBootstrap {
-    fn new(release_polls: u8) -> (Self, Rc<Cell<usize>>, Rc<Cell<usize>>) {
-        let backend = MockBackend::new(release_polls);
+    fn new(release_polls: u8) -> (Self, ObservedSignals) {
+        Self::with_backend(MockBackend::new(release_polls))
+    }
+
+    fn with_backend(backend: MockBackend) -> (Self, ObservedSignals) {
         let render_calls = Rc::clone(&backend.render_calls);
         let present_calls = Rc::clone(&backend.present_calls);
+        let metrics_calls = Rc::clone(&backend.metrics_calls);
+        let last_metrics = Rc::clone(&backend.last_metrics);
         (
             Self {
                 backend: Some(backend),
             },
-            render_calls,
-            present_calls,
+            ObservedSignals {
+                render_calls,
+                present_calls,
+                metrics_calls,
+                last_metrics,
+            },
         )
     }
 }
@@ -243,7 +259,7 @@ fn composition_owns_install_bootstrap_exact_redraw_and_release() {
         "production-shaped lifecycle window",
         None,
     );
-    let (bootstrap, render_calls, present_calls) = ObservedBootstrap::new(1);
+    let (bootstrap, signals) = ObservedBootstrap::new(1);
     let application = NativeLifecycleApplication::new(
         NativeLifecycleInitialWindow::new(request, RootView),
         bootstrap,
@@ -283,11 +299,58 @@ fn composition_owns_install_bootstrap_exact_redraw_and_release() {
     );
     assert!(core.application().lifecycle_window().is_some());
 
+    let resize = core.handle_window_event(
+        native(10),
+        &WindowEvent::SurfaceResized(winit::dpi::PhysicalSize::new(640, 400)),
+    );
+    assert_eq!(
+        resize.disposition(),
+        NativeEventLoopDisposition::EventDispatched
+    );
+    assert!(resize.requests_redraw());
+    assert_eq!(signals.metrics_calls.get(), 1);
+    let metrics = signals
+        .last_metrics
+        .get()
+        .expect("the accepted resize reaches the injected backend");
+    assert_eq!(metrics.physical_size(), (640, 400));
+    assert_eq!(metrics.revision().get(), 2);
+
+    let duplicate_resize = core.handle_window_event(
+        native(10),
+        &WindowEvent::SurfaceResized(winit::dpi::PhysicalSize::new(640, 400)),
+    );
+    assert_eq!(
+        duplicate_resize.disposition(),
+        NativeEventLoopDisposition::EventDispatched
+    );
+    assert_eq!(signals.metrics_calls.get(), 1);
+
+    let scale = core.handle_window_event(
+        native(10),
+        &WindowEvent::ScaleFactorChanged {
+            scale_factor: 2.0,
+            surface_size_writer: winit::event::SurfaceSizeWriter::new(std::sync::Weak::new()),
+        },
+    );
+    assert_eq!(
+        scale.disposition(),
+        NativeEventLoopDisposition::EventDispatched
+    );
+    assert_eq!(signals.metrics_calls.get(), 2);
+    let metrics = signals
+        .last_metrics
+        .get()
+        .expect("the accepted scale update reaches the injected backend");
+    assert_eq!(metrics.physical_size(), (640, 400));
+    assert_eq!(metrics.scale_factor(), 2.0);
+    assert_eq!(metrics.revision().get(), 3);
+
     let frame = core.handle_window_event(native(10), &WindowEvent::RedrawRequested);
     assert_eq!(frame.disposition(), NativeEventLoopDisposition::FrameDriven);
     assert!(!frame.directive().exits());
-    assert_eq!(render_calls.get(), 1);
-    assert_eq!(present_calls.get(), 1);
+    assert_eq!(signals.render_calls.get(), 1);
+    assert_eq!(signals.present_calls.get(), 1);
 
     let close = core.handle_window_event(native(10), &WindowEvent::CloseRequested);
     assert_eq!(
@@ -376,7 +439,7 @@ fn composition_fails_closed_when_surface_metrics_cannot_form_logical_bounds() {
         None,
     );
     let root_drops = Rc::new(Cell::new(0));
-    let (bootstrap, _, _) = ObservedBootstrap::new(0);
+    let (bootstrap, _) = ObservedBootstrap::new(0);
     let application = NativeLifecycleApplication::new(
         NativeLifecycleInitialWindow::new(
             request,
@@ -420,6 +483,124 @@ fn composition_fails_closed_when_surface_metrics_cannot_form_logical_bounds() {
     assert!(recovery.transitions()[0].directive().exits());
     assert!(core.application().recovery_requested());
     assert_eq!(root_drops.get(), 0);
+}
+
+#[test]
+fn composition_rejects_unrepresentable_scale_before_backend_metrics_mutation() {
+    let platform_window = application(39);
+    let request = LifecycleWindowRequest::new(
+        platform_window,
+        ScopeKey::from_u128(0x1323),
+        "invalid-scale lifecycle window",
+        None,
+    );
+    let (bootstrap, signals) = ObservedBootstrap::new(0);
+    let application = NativeLifecycleApplication::new(
+        NativeLifecycleInitialWindow::new(request, RootView),
+        bootstrap,
+    )
+    .expect("the lifecycle composition must acquire one UI authority");
+    let mut core = NativeEventLoopCore::new(application);
+    let binding = core
+        .begin_window_install(native(17), platform_window)
+        .expect("fresh native binding");
+    let lease = opaque_target_lease(&core, binding).expect("exact opaque install authority");
+    let pending = core.application_mut().begin_opaque_window_install(
+        binding,
+        lease,
+        (),
+        SurfaceMetrics::initial(320, 200),
+    );
+    let started = core.finish_window_install(binding, pending);
+    assert_eq!(
+        started.disposition(),
+        NativeEventLoopDisposition::InstallPending
+    );
+    let installed = core.poll_host_turn();
+    assert_eq!(installed.pending_installs(), 0);
+    assert_eq!(
+        installed.transitions()[0].disposition(),
+        NativeEventLoopDisposition::InstallAccepted
+    );
+
+    let invalid = core.handle_window_event(
+        native(17),
+        &WindowEvent::ScaleFactorChanged {
+            scale_factor: 1.0e-40,
+            surface_size_writer: winit::event::SurfaceSizeWriter::new(std::sync::Weak::new()),
+        },
+    );
+
+    assert_eq!(
+        invalid.disposition(),
+        NativeEventLoopDisposition::EventDispatched
+    );
+    assert!(invalid.directive().exits());
+    assert!(core.application().recovery_requested());
+    assert_eq!(signals.metrics_calls.get(), 0);
+    assert_eq!(signals.last_metrics.get(), None);
+}
+
+#[test]
+fn composition_enters_recovery_when_backend_rejects_metrics() {
+    let platform_window = application(40);
+    let request = LifecycleWindowRequest::new(
+        platform_window,
+        ScopeKey::from_u128(0x1324),
+        "metrics-rejection lifecycle window",
+        None,
+    );
+    let (bootstrap, signals) =
+        ObservedBootstrap::with_backend(MockBackend::new(0).with_metrics_mode(FrameMode::Reject));
+    let application = NativeLifecycleApplication::new(
+        NativeLifecycleInitialWindow::new(request, RootView),
+        bootstrap,
+    )
+    .expect("the lifecycle composition must acquire one UI authority");
+    let mut core = NativeEventLoopCore::new(application);
+    let binding = core
+        .begin_window_install(native(18), platform_window)
+        .expect("fresh native binding");
+    let lease = opaque_target_lease(&core, binding).expect("exact opaque install authority");
+    let pending = core.application_mut().begin_opaque_window_install(
+        binding,
+        lease,
+        (),
+        SurfaceMetrics::initial(320, 200),
+    );
+    let started = core.finish_window_install(binding, pending);
+    assert_eq!(
+        started.disposition(),
+        NativeEventLoopDisposition::InstallPending
+    );
+    let installed = core.poll_host_turn();
+    assert_eq!(installed.pending_installs(), 0);
+    assert_eq!(
+        installed.transitions()[0].disposition(),
+        NativeEventLoopDisposition::InstallAccepted
+    );
+
+    let rejected = core.handle_window_event(
+        native(18),
+        &WindowEvent::SurfaceResized(winit::dpi::PhysicalSize::new(640, 400)),
+    );
+
+    assert_eq!(
+        rejected.disposition(),
+        NativeEventLoopDisposition::EventDispatched
+    );
+    assert!(rejected.directive().exits());
+    assert!(core.application().recovery_requested());
+    assert_eq!(signals.metrics_calls.get(), 1);
+    assert_eq!(
+        signals
+            .last_metrics
+            .get()
+            .expect("the backend receives the exact rejected revision")
+            .revision()
+            .get(),
+        2
+    );
 }
 
 #[test]

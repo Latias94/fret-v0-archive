@@ -582,6 +582,7 @@ impl<B: RenderBackend> ApplicationLifecycleInputPort for NativeLifecyclePort<B> 
         if target.platform_window != window.platform_window() || target.retirement.is_some() {
             return Err(LifecyclePortError::new(PORT_BAD_RETIREMENT));
         }
+        fret_runtime::apply_window_metrics_event(app, window.platform_window(), event);
         let services = target.render.services().ui();
         self.ui
             .dispatch_window_event(app, authority, window.platform_window(), services, event)
