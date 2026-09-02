@@ -2,29 +2,27 @@
 
 Status: Active evidence
 
-Last updated: 2026-08-31
+Last updated: 2026-09-02
 
 This file records only the current reproducible checkpoint. It is not an append-only build log.
 The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
 memory lives under `docs/knowledge/engineering/`.
 
-### U13 native host progress — 2026-08-31
+### U13 native host progress — 2026-09-02
 
-[`U13_PROGRESS_2026-08-31.md`](U13_PROGRESS_2026-08-31.md) records the production-shaped native
-startup composition through implementation baseline `36ff28952e`. The hidden application owned by
-the real `winit::ApplicationHandler` now retains the shared lifecycle, asynchronous renderer
-bootstrap, initial typed root, exact pending binding, and lifecycle frame driver. It issues one
-initial Window request, installs only the event-loop-authenticated target through a lexical
-lifecycle-port seam, atomically publishes the initial root, drives the exact admitted redraw, and
-maps close through renderer release to native destruction. Reclaimable bootstrap failures return
-the target and dispose the root once; panic, unknown installation, unrepresentable bounds, and root
-destructor failure enter fail-closed recovery. The three affected packages pass 1,170/1,170 tests,
-workspace check, strict clippy/rustdoc, layering, topology, workstream, ADR, retained-state, and
-skill gates. U13 remains open because the behavior proof uses the owner-crate headless target lease:
-display-backed hidden-window first-frame/resize/rebind/device-loss proof, native event translation,
-service producers, dispatcher acknowledgement, dynamic public Windows, and supervised restart are
-future slices. The preceding lifecycle-frame checkpoint remains recorded in
-[`U13_PROGRESS_2026-08-30.md`](U13_PROGRESS_2026-08-30.md).
+[`U13_PROGRESS_2026-09-02.md`](U13_PROGRESS_2026-09-02.md) records the lifecycle-owned native
+size/scale revision slice through implementation baseline `d20a7f8d0e`. An exact current
+`LifecycleWindowId` now gates lexical live-target access; native resize/scale translation
+preflights logical geometry, assigns only the next metrics revision, updates the injected backend,
+and queues the matching portable event into the lifecycle frame. Duplicate metrics are suppressed;
+invalid geometry reaches no backend mutation, and renderer rejection enters recovery. The three
+affected packages pass 1,175/1,175 tests across 38 binaries plus workspace check, strict
+clippy/rustdoc, layering, topology, workstream, ADR, retained-state, and skill gates. U13 remains
+open because the behavior proof still uses the owner-crate headless target lease: display-backed
+hidden-window create/first-present/OS-resize/close, rebind/device-loss/timeout custody, remaining
+native event/service producers, dispatcher acknowledgement, dynamic public Windows, and supervised
+restart are future slices. The preceding startup-composition checkpoint remains recorded in
+[`U13_PROGRESS_2026-08-31.md`](U13_PROGRESS_2026-08-31.md).
 
 ### U12 completion audit — 2026-08-21
 
