@@ -127,6 +127,27 @@ jobs:
       - name: Check explicit mobile host/common profile
         run: python3 tools/check_consumption_profiles.py --ci-profile mobile
 
+  native_hidden_window_smoke:
+    name: Native hidden-window lifecycle smoke (macOS)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust (from rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.92"
+
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run display-backed hidden-window lifecycle smoke
+        env:
+          FRET_RUN_DISPLAY_SMOKE: "1"
+        run: cargo test -j 1 -p fret-host-winit --test hidden_window_smoke
+
   wasm_text_wrap:
     name: Wasm Text Wrap Conformance (node)
     runs-on: ubuntu-latest

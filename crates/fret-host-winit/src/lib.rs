@@ -11,6 +11,7 @@ pub mod event_loop;
 pub mod frame;
 mod lifecycle_application;
 mod lifecycle_frame;
+mod lifecycle_initial_window;
 pub mod lifecycle_port;
 pub mod recovery;
 pub mod render_driver;
@@ -26,16 +27,16 @@ pub use event_loop::{
     NativeEventLoopTransition, NativeWindowCloseOutcome, NativeWindowDestroyedDisposition,
     NativeWindowEventState, NativeWindowInstallOutcome, NativeWindowOpenRejected,
     NativeWindowOpenRejection, NativeWindowOpenRequest, NativeWindowRegistrationError,
+    NativeWindowSurfaceSizeRequestError, NativeWindowSurfaceSizeRequestOutcome,
 };
 pub use frame::{
     NativeFrameDriver, NativeFrameError, NativeFramePhase, NativeFramePort, NativeFrameReport,
 };
-pub use lifecycle_application::{
-    NativeLifecycleApplication, NativeLifecycleApplicationInitError, NativeLifecycleInitialWindow,
-};
+pub use lifecycle_application::{NativeLifecycleApplication, NativeLifecycleApplicationInitError};
 pub use lifecycle_frame::{
     NativeLifecycleFrameDriver, NativeLifecycleFrameFailure, NativeLifecycleFrameOutcome,
 };
+pub use lifecycle_initial_window::NativeLifecycleInitialWindow;
 pub use lifecycle_port::NativePortTargetBindError;
 pub use lifecycle_port::{NativeLifecyclePort, NativePortRegistrationError, NativeWindowTarget};
 pub use render_driver::{

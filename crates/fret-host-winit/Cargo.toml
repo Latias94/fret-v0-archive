@@ -21,3 +21,8 @@ winit.workspace = true
 [dev-dependencies]
 slotmap.workspace = true
 static_assertions.workspace = true
+
+[[test]]
+name = "hidden_window_smoke"
+path = "tests/hidden_window_smoke.rs"
+harness = false

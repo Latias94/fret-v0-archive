@@ -10,26 +10,24 @@ use std::future::Future;
 use std::mem;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
-use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
 use fret_core::{AppWindowId, Event, Point, Px, Rect, Size};
 use fret_render::{RenderBackend, RenderBackendBootstrap, SurfaceMetrics};
 use fret_runtime::lifecycle::{
     ApplicationLifecycle, ApplicationLifecycleBootstrap, LifecycleInitialWindowBatchOpenOutcome,
-    LifecycleInitialWindowRequest, LifecyclePortError, LifecycleWindowCloseOutcome,
-    LifecycleWindowId, LifecycleWindowRequest,
+    LifecyclePortError, LifecycleWindowCloseOutcome, LifecycleWindowId,
 };
 use fret_ui::View;
 use fret_ui::publication::InitialWindowUiBatchMember;
 use winit::event::{StartCause, WindowEvent};
-use winit::window::WindowAttributes;
 
 use crate::event_loop::{
     NativeEventLoopApplication, NativeEventLoopDirective, NativeWindowCloseOutcome,
     NativeWindowDestroyedDisposition, NativeWindowInstallOutcome, NativeWindowOpenRequest,
 };
 use crate::lifecycle_frame::NativeLifecycleFrameDriver;
+use crate::lifecycle_initial_window::NativeLifecycleInitialWindow;
 use crate::lifecycle_port::NativeLifecyclePort;
 use crate::window_install::{
     NativeOpaqueWindowTargetLease, NativeWindowTargetBootstrapFailure,
@@ -43,32 +41,6 @@ use crate::window_registry::NativeWindowBinding;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeLifecycleApplicationInitError {
     UiAuthorityUnavailable,
-}
-
-/// One typed initial root and its lifecycle Window metadata.
-///
-/// The value is consumed exactly once when the authenticated native target is ready. Until then
-/// this object is only an author-owned startup value; it contains no runtime or host handle.
-#[doc(hidden)]
-pub struct NativeLifecycleInitialWindow<R: View + 'static> {
-    request: LifecycleWindowRequest,
-    root_name: Arc<str>,
-    root: Option<R>,
-}
-
-impl<R: View + 'static> NativeLifecycleInitialWindow<R> {
-    pub fn new(request: LifecycleWindowRequest, root: R) -> Self {
-        let root_name = Arc::<str>::from(request.name());
-        Self {
-            request,
-            root_name,
-            root: Some(root),
-        }
-    }
-
-    pub fn request(&self) -> &LifecycleWindowRequest {
-        &self.request
-    }
 }
 
 /// Lifecycle-owned native application composition consumed by [`crate::NativeEventLoopOwner`].
@@ -190,7 +162,7 @@ where
     fn can_begin_install(&self, binding: NativeWindowBinding) -> bool {
         self.initial_window
             .as_ref()
-            .is_some_and(|initial| initial.request.platform_window() == binding.application())
+            .is_some_and(|initial| initial.platform_window() == binding.application())
             && self.lifecycle_window.is_none()
             && self.pending_install.is_none()
             && self.pending_binding.is_none()
@@ -365,18 +337,16 @@ where
             self.request_recovery();
             return Err(());
         };
-        let Some(mut initial) = self.initial_window.take() else {
+        let Some(initial) = self.initial_window.take() else {
             return Err(());
         };
-        if initial.request.platform_window() != platform_window {
+        if initial.platform_window() != platform_window {
             self.initial_window = Some(initial);
             return Err(());
         }
-        let Some(root) = initial.root.take() else {
+        let Some((request, root_name)) = initial.into_lifecycle_request() else {
             return Err(());
         };
-        let request = LifecycleInitialWindowRequest::new(initial.request, root);
-        let root_name = initial.root_name;
         let outcome = catch_unwind(AssertUnwindSafe(|| {
             self.lifecycle
                 .open_initial_window_batch(vec![request], move |cx| {
@@ -467,14 +437,16 @@ where
         if self.initial_request_issued {
             return Vec::new();
         }
-        let Some(initial) = self.initial_window.as_ref() else {
+        let request = self
+            .initial_window
+            .as_mut()
+            .and_then(NativeLifecycleInitialWindow::take_open_request);
+        let Some(request) = request else {
+            self.request_recovery();
             return Vec::new();
         };
         self.initial_request_issued = true;
-        vec![NativeWindowOpenRequest::new(
-            initial.request.platform_window(),
-            WindowAttributes::default().with_title(initial.request.name()),
-        )]
+        vec![request]
     }
 
     fn install_window(

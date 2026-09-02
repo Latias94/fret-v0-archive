@@ -22,8 +22,9 @@ use fret_runtime::resource::ScopeKey;
 use fret_ui::element::TextProps;
 use fret_ui::{IntoElement, View, ViewCx};
 use slotmap::KeyData;
+use winit::dpi::{PhysicalSize, Size as WinitSize};
 use winit::event::WindowEvent;
-use winit::window::WindowId;
+use winit::window::{WindowAttributes, WindowId};
 
 use support::{FrameMode, MockBackend};
 
@@ -248,6 +249,42 @@ fn composition_is_the_application_owned_by_the_real_winit_handler() {
 
     assert_handler::<NativeEventLoopOwner<NativeLifecycleApplication<RootView, ObservedBootstrap>>>(
     );
+}
+
+#[test]
+fn initial_window_transfers_configured_native_attributes_once() {
+    let platform_window = application(31);
+    let request = LifecycleWindowRequest::new(
+        platform_window,
+        ScopeKey::from_u128(0x1315),
+        "configured native lifecycle window",
+        None,
+    );
+    let initial = NativeLifecycleInitialWindow::new(request, RootView).with_window_attributes(
+        WindowAttributes::default()
+            .with_title("hidden lifecycle smoke")
+            .with_visible(false)
+            .with_surface_size(PhysicalSize::new(360, 240)),
+    );
+    let mut application = NativeLifecycleApplication::new(
+        initial,
+        ObservedBootstrap {
+            backend: Some(MockBackend::new(0)),
+        },
+    )
+    .expect("the lifecycle composition must acquire one UI authority");
+
+    let requests = application.take_window_open_requests();
+
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].application(), platform_window);
+    assert_eq!(requests[0].attributes().title, "hidden lifecycle smoke");
+    assert!(!requests[0].attributes().visible);
+    assert_eq!(
+        requests[0].attributes().surface_size,
+        Some(WinitSize::Physical(PhysicalSize::new(360, 240)))
+    );
+    assert!(application.take_window_open_requests().is_empty());
 }
 
 #[test]

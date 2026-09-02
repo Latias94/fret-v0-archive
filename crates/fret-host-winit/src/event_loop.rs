@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use fret_core::AppWindowId;
 use winit::application::ApplicationHandler;
+use winit::dpi::PhysicalSize;
 use winit::error::RequestError;
 use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
@@ -255,6 +256,35 @@ impl NativeWindowCloseOutcome {
 pub enum NativeWindowDestroyedDisposition {
     AfterRelease,
     BeforeRelease,
+}
+
+/// Result of requesting one physical surface size from the exact retained native Window.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeWindowSurfaceSizeRequestOutcome {
+    /// The display system accepted the request and will report the actual size asynchronously.
+    Deferred,
+    /// The platform applied or resolved the request synchronously and may omit a resize event.
+    AppliedImmediately { size: PhysicalSize<u32> },
+}
+
+/// Typed rejection before a physical surface-size request reaches winit.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeWindowSurfaceSizeRequestError {
+    StaleBinding {
+        binding: NativeWindowBinding,
+    },
+    MissingEventState {
+        binding: NativeWindowBinding,
+    },
+    WindowNotOpen {
+        binding: NativeWindowBinding,
+        state: NativeWindowEventState,
+    },
+    MissingWindow {
+        binding: NativeWindowBinding,
+    },
 }
 
 /// Observable result of one event-loop state transition.
@@ -1023,6 +1053,35 @@ impl<A: NativeEventLoopApplication> NativeEventLoopOwner<A> {
 
     pub fn window_count(&self) -> usize {
         self.windows.len()
+    }
+
+    /// Request one physical surface size without exposing or lending the retained Window.
+    ///
+    /// The caller must name the exact current native generation. A synchronously applied result
+    /// must enter the same `SurfaceResized` admission path because winit is allowed to omit the OS
+    /// callback in that case.
+    #[doc(hidden)]
+    pub fn request_window_surface_size(
+        &self,
+        binding: NativeWindowBinding,
+        size: PhysicalSize<u32>,
+    ) -> Result<NativeWindowSurfaceSizeRequestOutcome, NativeWindowSurfaceSizeRequestError> {
+        if !self.core.registry().validate(binding) {
+            return Err(NativeWindowSurfaceSizeRequestError::StaleBinding { binding });
+        }
+        let Some(state) = self.core.state(binding) else {
+            return Err(NativeWindowSurfaceSizeRequestError::MissingEventState { binding });
+        };
+        if state != NativeWindowEventState::Open {
+            return Err(NativeWindowSurfaceSizeRequestError::WindowNotOpen { binding, state });
+        }
+        let Some(window) = self.windows.get(&binding.native()) else {
+            return Err(NativeWindowSurfaceSizeRequestError::MissingWindow { binding });
+        };
+        Ok(match window.request_surface_size(size.into()) {
+            Some(size) => NativeWindowSurfaceSizeRequestOutcome::AppliedImmediately { size },
+            None => NativeWindowSurfaceSizeRequestOutcome::Deferred,
+        })
     }
 
     fn collect_application_window_requests(&mut self) -> NativeEventLoopDirective {
