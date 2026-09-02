@@ -68,7 +68,7 @@ access, wasm compilation, and zero-direct-`fret-render-core` consumer gates are 
 independently reproducible, untouched `fret-chart` slider test; the U12 package/conformance gates
 are green. U13 is next for the real native host and first-frame acknowledgement.
 
-The first U13 implementation slices are landed through `d20a7f8d0e`. `fret-host-winit` owns a
+The first U13 implementation slices are landed through `4e123f4dde`. `fret-host-winit` owns a
 bounded native frame-phase driver, an exact target/lifecycle port, a backend-neutral render driver
 that retains one target through asynchronous bootstrap and release acknowledgement, and a
 bounded event-loop-owned ingress for origin-bearing platform completions. Reversible
@@ -101,9 +101,13 @@ headless target lease rather than a display-backed Window. The exact live lifecy
 accepts only preflighted native size/scale changes, assigns monotonic metrics revisions, updates the
 injected renderer, and queues the matching portable event for the next frame; duplicate metrics are
 ignored, while invalid geometry and backend rejection enter recovery. Real hidden-window
-first-frame/OS-resize/rebind/device-loss evidence, the remaining native event translation and
-service producers, dispatcher acknowledgement, dynamic public Windows, and supervised restart
-remain open.
+creation now runs on the process main thread through the same composition: an injected backend
+borrows real window/display handles, first and resized frames present, an OS-delivered physical
+resize advances renderer metrics, Closing/stale bindings reject later resize requests, and native
+destruction occurs only after a deliberately pending renderer release acknowledges. An isolated
+macOS CI job owns that hard display gate. Real-wgpu composition, rebind/device-loss/timeout custody,
+the remaining native event translation and service producers, dispatcher acknowledgement, dynamic
+public Windows, and supervised restart remain open.
 
 U8's base lowering unit is complete. The production Entity/View/RenderOnce/IntoElement path now lowers primitive,
 downstream direct advanced, and RenderOnce children through one publication contract. Direct and

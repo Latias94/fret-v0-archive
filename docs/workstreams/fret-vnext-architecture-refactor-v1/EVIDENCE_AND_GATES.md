@@ -8,21 +8,23 @@ This file records only the current reproducible checkpoint. It is not an append-
 The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
 memory lives under `docs/knowledge/engineering/`.
 
-### U13 native host progress — 2026-09-02
+### U13 display-backed native host progress — 2026-09-02
 
-[`U13_PROGRESS_2026-09-02.md`](U13_PROGRESS_2026-09-02.md) records the lifecycle-owned native
-size/scale revision slice through implementation baseline `d20a7f8d0e`. An exact current
-`LifecycleWindowId` now gates lexical live-target access; native resize/scale translation
-preflights logical geometry, assigns only the next metrics revision, updates the injected backend,
-and queues the matching portable event into the lifecycle frame. Duplicate metrics are suppressed;
-invalid geometry reaches no backend mutation, and renderer rejection enters recovery. The three
-affected packages pass 1,175/1,175 tests across 38 binaries plus workspace check, strict
-clippy/rustdoc, layering, topology, workstream, ADR, retained-state, and skill gates. U13 remains
-open because the behavior proof still uses the owner-crate headless target lease: display-backed
-hidden-window create/first-present/OS-resize/close, rebind/device-loss/timeout custody, remaining
-native event/service producers, dispatcher acknowledgement, dynamic public Windows, and supervised
-restart are future slices. The preceding startup-composition checkpoint remains recorded in
-[`U13_PROGRESS_2026-08-31.md`](U13_PROGRESS_2026-08-31.md).
+[`U13_PROGRESS_2026-09-02_DISPLAY_SMOKE.md`](U13_PROGRESS_2026-09-02_DISPLAY_SMOKE.md) records the
+real hidden-Window journey through implementation baseline `4e123f4dde`. The process-main-thread
+winit owner creates one invisible OS Window; the injected backend borrows and validates real window
+and display handles, first and resized frames present through the shared lifecycle, and an
+OS-delivered `480 × 320` physical resize produces one exact renderer metrics update. Close observes
+the Window retained through one pending release poll, accepts destruction only after the ready
+acknowledgement, and proves Closing/stale bindings cannot resize or touch renderer metrics. The
+three affected packages pass 1,176/1,176 tests across 39 binaries plus workspace check, strict
+clippy/rustdoc, formatting, layering, topology, workstream, ADR, retained-state, skill, and workflow
+syntax gates. The display command passes locally and is wired as an isolated hard-gated
+`macos-latest` job; hosted-runner execution remains pending until CI runs the commit. U13 remains
+open for real-wgpu composition, rebind/device-loss/release-timeout custody, remaining native
+event/service producers, dispatcher acknowledgement, dynamic public Windows, and supervised
+restart. The preceding metrics checkpoint remains recorded in
+[`U13_PROGRESS_2026-09-02.md`](U13_PROGRESS_2026-09-02.md).
 
 ### U12 completion audit — 2026-08-21
 
