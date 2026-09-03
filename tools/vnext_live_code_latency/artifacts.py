@@ -59,7 +59,6 @@ publish = false
 
 [dependencies]
 fret = {{ path = {quote(repository_root / "ecosystem/fret")}, default-features = false, features = ["desktop"] }}
-fret-app = {{ path = {quote(repository_root / "crates/fret-app")} }}
 fret-core = {{ path = {quote(repository_root / "crates/fret-core")} }}
 fret-launch = {{ path = {quote(repository_root / "crates/fret-launch")} }}
 fret-runtime = {{ path = {quote(repository_root / "crates/fret-runtime")} }}

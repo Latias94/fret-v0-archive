@@ -1,6 +1,6 @@
-use fret_app::{App, Effect};
 use fret_core::{AppWindowId, Corners, Edges, Px, Rect, SceneOp, Size};
 use fret_launch::{WinitEventContext, WinitRenderContext, WinitRunnerConfig};
+use fret_runtime::{Application, Effect};
 
 struct Driver {
     extension_registration_revision: u32,
@@ -34,7 +34,11 @@ fn register_extension_probe() -> u32 {
     0x25_52_61
 }
 
-fn create_window_state(_driver: &mut Driver, _app: &mut App, _window: AppWindowId) -> WindowState {
+fn create_window_state(
+    _driver: &mut Driver,
+    _app: &mut Application,
+    _window: AppWindowId,
+) -> WindowState {
     WindowState::default()
 }
 
@@ -105,7 +109,7 @@ fn main() -> fret::Result<()> {
     };
     fret::advanced::run_native_with_fn_driver(
         config,
-        App::new(),
+        Application::new(),
         Driver {
             extension_registration_revision: register_extension_probe(),
         },

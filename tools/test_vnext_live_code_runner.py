@@ -37,6 +37,22 @@ class LiveCodeLatencyRunnerTests(unittest.TestCase):
         self.assertEqual("before-ready", pump._lines.get_nowait())
         self.assertTrue(pump._lines.empty())
 
+    def test_output_pump_reports_initial_build_failure_without_waiting_for_timeout(self) -> None:
+        class RunningProcess:
+            returncode = None
+
+            @staticmethod
+            def poll() -> None:
+                return None
+
+        pump = object.__new__(runner.OutputPump)
+        pump._process = RunningProcess()
+        pump._lines = queue.Queue()
+        pump._lines.put("  waiting for changes...")
+
+        with self.assertRaisesRegex(RuntimeError, "initial build failed"):
+            pump.wait_for("Watch: child started", 1.0)
+
     def test_measurement_evidence_includes_every_implementation_module(self) -> None:
         evidence = {
             path.relative_to(REPOSITORY_ROOT).as_posix()

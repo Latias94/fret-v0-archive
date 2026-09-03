@@ -66,6 +66,10 @@ class OutputPump:
                 line = self._lines.get(timeout=min(0.25, deadline - time.monotonic()))
             except queue.Empty:
                 continue
+            if needle == "Watch: child started" and "waiting for changes..." in line:
+                raise RuntimeError(
+                    "fretboard initial build failed before child startup; inspect watch.log"
+                )
             if needle in line:
                 return
         raise TimeoutError(f"timed out waiting for fretboard output `{needle}`")
