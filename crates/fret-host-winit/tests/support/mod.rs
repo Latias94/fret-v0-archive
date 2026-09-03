@@ -23,6 +23,8 @@ pub enum BindMode {
 pub enum FrameMode {
     Accept,
     Reject,
+    RebindRequired,
+    RebindOnce,
     Panic,
 }
 
@@ -138,6 +140,8 @@ unsafe impl RenderBackend for MockBackend {
         match self.metrics_mode {
             FrameMode::Accept => Ok(()),
             FrameMode::Reject => Err("mock metrics rejected"),
+            FrameMode::RebindRequired => Err("mock metrics needs rebind"),
+            FrameMode::RebindOnce => Err("mock metrics needs rebind"),
             FrameMode::Panic => panic!("mock metrics panicked"),
         }
     }
@@ -152,6 +156,11 @@ unsafe impl RenderBackend for MockBackend {
         match self.render_mode {
             FrameMode::Accept => Ok(frame.frame_id()),
             FrameMode::Reject => Err("mock render rejected"),
+            FrameMode::RebindRequired => Err("mock render needs rebind"),
+            FrameMode::RebindOnce if self.render_calls.get() == 1 => {
+                Err("mock render needs rebind")
+            }
+            FrameMode::RebindOnce => Ok(frame.frame_id()),
             FrameMode::Panic => panic!("mock render panicked"),
         }
     }
@@ -166,14 +175,20 @@ unsafe impl RenderBackend for MockBackend {
         match self.present_mode {
             FrameMode::Accept => Ok(()),
             FrameMode::Reject => Err("mock present rejected"),
+            FrameMode::RebindRequired => Err("mock present needs rebind"),
+            FrameMode::RebindOnce => Err("mock present needs rebind"),
             FrameMode::Panic => panic!("mock present panicked"),
         }
     }
 
     fn discard(&mut self, _prepared: Self::PreparedFrame) {}
 
-    fn classify_error(&self, _error: &Self::Error) -> BackendFailure {
-        BackendFailure::Transient
+    fn classify_error(&self, error: &Self::Error) -> BackendFailure {
+        if error.ends_with("needs rebind") {
+            BackendFailure::RebindRequired
+        } else {
+            BackendFailure::Transient
+        }
     }
 
     fn begin_release(&mut self, _surface: &mut Self::Surface) -> Result<(), Self::Error> {

@@ -11,8 +11,9 @@ use std::task::Poll;
 
 use fret_core::{AppWindowId, Event, Point, Px, Rect, Scene, Size};
 use fret_render::{
-    ClearColor, PresentationTicket, RenderBackend, RenderFrame, RenderFrameId, RenderFrameSource,
-    SurfaceClockTick, SurfaceMetrics, SurfaceReleaseDeadline, SurfaceReleaseDisposition,
+    BackendFailure, ClearColor, PresentationTicket, RenderBackend, RenderError, RenderFrame,
+    RenderFrameId, RenderFrameSource, SurfaceClockTick, SurfaceMetrics, SurfaceReleaseDeadline,
+    SurfaceReleaseDisposition,
 };
 use fret_runtime::Application;
 use fret_runtime::lifecycle::{
@@ -398,6 +399,34 @@ impl<B: RenderBackend> NativeLifecyclePort<B> {
             self.clock.get().saturating_add(self.release_grace_ticks),
         ))
     }
+
+    pub(crate) fn begin_window_rebind(
+        &mut self,
+        target: &mut NativeWindowTarget<B>,
+    ) -> Result<(), NativeRenderError<B::Error>> {
+        target
+            .render
+            .begin_release(SurfaceReleaseDisposition::Rebind, self.release_deadline())
+    }
+
+    pub(crate) fn poll_window_rebind(
+        &mut self,
+        target: &mut NativeWindowTarget<B>,
+    ) -> Poll<Result<(), NativeRenderError<B::Error>>> {
+        self.advance_clock();
+        match target.render.poll_release(self.clock) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Ok(SurfaceReleaseDisposition::Rebind)) => {
+                Poll::Ready(target.render.rebind())
+            }
+            Poll::Ready(Ok(SurfaceReleaseDisposition::CloseTarget)) => {
+                Poll::Ready(Err(NativeRenderError::InvalidState(
+                    "a rebind transaction received a CloseTarget acknowledgement",
+                )))
+            }
+            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
+        }
+    }
 }
 
 impl<B: RenderBackend> ApplicationLifecyclePort for NativeLifecyclePort<B> {
@@ -678,6 +707,10 @@ impl<B: RenderBackend> ApplicationLifecycleFramePort for NativeLifecyclePort<B> 
         let ticket = match target.render.render(frame) {
             Ok(ticket) => ticket,
             Err(error) => {
+                if native_render_error_requires_rebind(&error) {
+                    std::mem::forget(error);
+                    return Err(LifecyclePortError::rebind_required(PORT_RENDER_FRAME));
+                }
                 std::mem::forget(error);
                 return Err(LifecyclePortError::new(PORT_RENDER_FRAME));
             }
@@ -747,4 +780,15 @@ impl<B: RenderBackend> ApplicationLifecycleFramePort for NativeLifecyclePort<B> 
         }
         Ok(())
     }
+}
+
+fn native_render_error_requires_rebind<E: std::fmt::Debug>(error: &NativeRenderError<E>) -> bool {
+    matches!(
+        error,
+        NativeRenderError::Render(RenderError::RebindRequired)
+            | NativeRenderError::Render(RenderError::Backend {
+                failure: BackendFailure::RebindRequired,
+                ..
+            })
+    )
 }

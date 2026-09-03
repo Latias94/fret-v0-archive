@@ -211,6 +211,29 @@ fn lifecycle_frame_render_failure_stops_before_present_and_requests_recovery() {
 }
 
 #[test]
+fn lifecycle_frame_render_rebind_stops_before_present_without_runtime_recovery() {
+    let platform_window = AppWindowId::default();
+    let backend = MockBackend::new(0).with_render_mode(FrameMode::RebindRequired);
+    let render_calls = backend.render_calls.clone();
+    let present_calls = backend.present_calls.clone();
+    let (mut lifecycle, window) = open_lifecycle_with_backend(platform_window, backend);
+
+    let mut frames = NativeLifecycleFrameDriver::default();
+    let error = frames
+        .drive_window(&mut lifecycle, window)
+        .expect_err("a rebind-required renderer failure must stop the frame");
+    assert_eq!(error.phase(), NativeFramePhase::Render);
+    assert_eq!(
+        error.into_source(),
+        NativeLifecycleFrameFailure::RebindRequired
+    );
+    assert_eq!(render_calls.get(), 1);
+    assert_eq!(present_calls.get(), 0);
+    assert!(!lifecycle.recovery_requested());
+    assert_eq!(lifecycle.window_for_platform(platform_window), Some(window));
+}
+
+#[test]
 fn abandoned_rendered_presentation_quarantines_before_window_close() {
     let platform_window = AppWindowId::default();
     let backend = MockBackend::new(0);

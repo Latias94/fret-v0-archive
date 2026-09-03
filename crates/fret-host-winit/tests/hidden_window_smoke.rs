@@ -59,6 +59,7 @@ enum SmokePhase {
     AwaitDestroyed,
     AwaitTimeoutRecovery,
     AwaitDeviceLossRecovery,
+    AwaitReboundPresent { presents_before: usize },
     Complete,
 }
 
@@ -71,6 +72,7 @@ struct SmokeResult {
     release_ack_before_window_drop: Cell<bool>,
     timeout_recovery_observed: Cell<bool>,
     device_loss_recovery_observed: Cell<bool>,
+    device_loss_rebind_observed: Cell<bool>,
 }
 
 type LifecycleApplication = NativeLifecycleApplication<RootView, SmokeBootstrap>;
@@ -230,9 +232,37 @@ impl HiddenWindowSmoke {
         event_loop.exit();
     }
 
+    fn observe_device_loss_rebind(&mut self, event_loop: &dyn ActiveEventLoop) {
+        if self.kind != SmokeKind::DeviceLoss
+            || self.phase != SmokePhase::AwaitDeviceLossRecovery
+            || self.owner.application().recovery_requested()
+            || self.signals.create_surface_calls.get() != 2
+            || self.signals.begin_release_calls.get() != 1
+            || self.signals.poll_release_calls.get() == 0
+            || self.owner.window_count() != 1
+            || self
+                .owner
+                .binding_for_application(self.application)
+                .is_none()
+        {
+            return;
+        }
+        self.result.device_loss_rebind_observed.set(true);
+        self.phase = SmokePhase::AwaitReboundPresent {
+            presents_before: self.signals.present_calls.get(),
+        };
+        if self.owner.application().lifecycle_window().is_none() {
+            self.fail(
+                event_loop,
+                "successful native rebind lost the lifecycle Window before redraw",
+            );
+        }
+    }
+
     fn finish_callback(&mut self, event_loop: &dyn ActiveEventLoop) {
         self.observe_timeout_recovery(event_loop);
         self.observe_device_loss_recovery(event_loop);
+        self.observe_device_loss_rebind(event_loop);
         self.observe_release_custody(event_loop);
         if event_loop.exiting()
             && self.phase != SmokePhase::Complete
@@ -346,22 +376,29 @@ impl HiddenWindowSmoke {
         self.phase = match self.kind {
             SmokeKind::SuccessfulClose => SmokePhase::AwaitDestroyed,
             SmokeKind::ReleaseTimeout => SmokePhase::AwaitTimeoutRecovery,
+            SmokeKind::DeviceLoss if self.result.device_loss_rebind_observed.get() => {
+                SmokePhase::AwaitDestroyed
+            }
             SmokeKind::DeviceLoss => {
                 self.fail(
                     event_loop,
-                    "device-loss smoke reached ordinary close instead of renderer recovery",
+                    "device-loss smoke reached close before a successful rebind",
                 );
                 return;
             }
         };
         self.owner
             .window_event(event_loop, window_id, WindowEvent::CloseRequested);
-        if self.signals.begin_release_calls.get() != 1 {
+        let expected_release_starts = match self.kind {
+            SmokeKind::DeviceLoss => 2,
+            SmokeKind::SuccessfulClose | SmokeKind::ReleaseTimeout => 1,
+        };
+        if self.signals.begin_release_calls.get() != expected_release_starts {
             self.fail(
                 event_loop,
                 format!(
-                    "close began {} renderer releases instead of one",
-                    self.signals.begin_release_calls.get()
+                    "close began {} renderer releases instead of {expected_release_starts}",
+                    self.signals.begin_release_calls.get(),
                 ),
             );
             return;
@@ -408,7 +445,11 @@ impl HiddenWindowSmoke {
     }
 
     fn complete_destroyed(&mut self, event_loop: &dyn ActiveEventLoop) {
-        if self.kind != SmokeKind::SuccessfulClose || self.phase != SmokePhase::AwaitDestroyed {
+        if !matches!(
+            self.kind,
+            SmokeKind::SuccessfulClose | SmokeKind::DeviceLoss
+        ) || self.phase != SmokePhase::AwaitDestroyed
+        {
             self.fail(
                 event_loop,
                 format!("native Window was destroyed in phase {:?}", self.phase),
@@ -561,6 +602,11 @@ impl HiddenWindowSmoke {
                 {
                     self.begin_close(event_loop, window_id);
                 }
+                SmokePhase::AwaitReboundPresent { presents_before }
+                    if self.signals.present_calls.get() > presents_before =>
+                {
+                    self.begin_close(event_loop, window_id);
+                }
                 _ => {}
             }
         }
@@ -703,7 +749,14 @@ fn run_smoke_with_config(
         "hidden-window journey did not complete"
     );
     assert_eq!(signals.bootstrap_target_calls.get(), 1);
-    assert_eq!(signals.create_surface_calls.get(), 1);
+    let expected_surface_creations = match kind {
+        SmokeKind::DeviceLoss => 2,
+        SmokeKind::SuccessfulClose | SmokeKind::ReleaseTimeout => 1,
+    };
+    assert_eq!(
+        signals.create_surface_calls.get(),
+        expected_surface_creations
+    );
     assert!(signals.metrics_calls.get() >= 1);
     let delivery = result
         .resize_delivery
@@ -739,14 +792,19 @@ fn run_smoke_with_config(
             );
         }
         SmokeKind::DeviceLoss => {
-            assert!(result.device_loss_recovery_observed.get());
-            assert_eq!(signals.render_calls.get(), 2);
-            assert_eq!(signals.present_calls.get(), 1);
-            assert_eq!(signals.begin_release_calls.get(), 0);
-            assert_eq!(signals.poll_release_calls.get(), 0);
+            assert!(result.device_loss_rebind_observed.get());
+            assert!(!result.device_loss_recovery_observed.get());
+            assert!(signals.render_calls.get() >= 3);
+            assert!(signals.present_calls.get() >= 2);
+            assert_eq!(signals.begin_release_calls.get(), 2);
+            assert!(signals.poll_release_calls.get() >= 2);
+            assert!(result.release_ack_before_window_drop.get());
             println!(
-                "[hidden-window-device-loss-smoke] passed: resize={delivery:?}, metrics={}, renders=2, presents=1, window_retained=true, recovery=true",
-                signals.metrics_calls.get()
+                "[hidden-window-device-loss-rebind-smoke] passed: resize={delivery:?}, metrics={}, renders={}, presents={}, release_polls={}, window_retained=true, recovery=false",
+                signals.metrics_calls.get(),
+                signals.render_calls.get(),
+                signals.present_calls.get(),
+                signals.poll_release_calls.get()
             );
         }
     }
@@ -764,7 +822,7 @@ fn run_timeout_smoke() {
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn run_device_loss_smoke() {
-    run_smoke_with_config(SmokeKind::DeviceLoss, 0, 8, Some(2));
+    run_smoke_with_config(SmokeKind::DeviceLoss, 1, 8, Some(2));
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]

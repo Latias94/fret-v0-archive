@@ -17,6 +17,7 @@ use fret_render::{RenderBackend, RenderBackendBootstrap, SurfaceMetrics};
 use fret_runtime::lifecycle::{
     ApplicationLifecycle, ApplicationLifecycleBootstrap, LifecycleInitialWindowBatchOpenOutcome,
     LifecyclePortError, LifecycleWindowCloseOutcome, LifecycleWindowId,
+    LifecycleWindowTargetAccessError,
 };
 use fret_ui::View;
 use fret_ui::publication::InitialWindowUiBatchMember;
@@ -26,14 +27,16 @@ use crate::event_loop::{
     NativeEventLoopApplication, NativeEventLoopDirective, NativeWindowCloseOutcome,
     NativeWindowDestroyedDisposition, NativeWindowInstallOutcome, NativeWindowOpenRequest,
 };
-use crate::lifecycle_frame::NativeLifecycleFrameDriver;
+use crate::lifecycle_frame::{NativeLifecycleFrameDriver, NativeLifecycleFrameFailure};
 use crate::lifecycle_initial_window::NativeLifecycleInitialWindow;
 use crate::lifecycle_port::NativeLifecyclePort;
+use crate::render_driver::NativeRenderError;
 use crate::window_install::{
     NativeOpaqueWindowTargetLease, NativeWindowTargetBootstrapFailure,
     NativeWindowTargetBootstrapStartFailure, NativeWindowTargetLease,
     PendingNativeWindowTargetBootstrap, PreparedNativeWindowTarget,
 };
+use crate::window_metrics::{DeferredNativeMetricsEvent, NativeSurfaceMetricState};
 use crate::window_registry::NativeWindowBinding;
 
 /// Failure while creating the hidden lifecycle owner used by the native composition.
@@ -41,6 +44,13 @@ use crate::window_registry::NativeWindowBinding;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeLifecycleApplicationInitError {
     UiAuthorityUnavailable,
+}
+
+#[derive(Debug)]
+struct PendingNativeRebind {
+    binding: NativeWindowBinding,
+    window: LifecycleWindowId,
+    deferred_metrics: Option<DeferredNativeMetricsEvent>,
 }
 
 /// Lifecycle-owned native application composition consumed by [`crate::NativeEventLoopOwner`].
@@ -66,6 +76,8 @@ where
     pending_metrics: Option<SurfaceMetrics>,
     lifecycle_window: Option<LifecycleWindowId>,
     frame_driver: NativeLifecycleFrameDriver,
+    pending_rebind: Option<PendingNativeRebind>,
+    redraw_requests: Vec<AppWindowId>,
 }
 
 impl<R, S> NativeLifecycleApplication<R, S>
@@ -113,6 +125,8 @@ where
             pending_metrics: None,
             lifecycle_window: None,
             frame_driver: NativeLifecycleFrameDriver::default(),
+            pending_rebind: None,
+            redraw_requests: Vec::new(),
         })
     }
 
@@ -135,6 +149,114 @@ where
     #[doc(hidden)]
     pub fn recovery_requested(&self) -> bool {
         self.lifecycle.recovery_requested()
+    }
+
+    fn begin_window_rebind(&mut self, binding: NativeWindowBinding) -> NativeEventLoopDirective {
+        if let Some(pending) = self.pending_rebind.as_ref() {
+            if pending.binding == binding {
+                return NativeEventLoopDirective::POLL;
+            }
+            self.request_recovery();
+            return NativeEventLoopDirective::EXIT;
+        }
+        let Some(window) = self
+            .lifecycle_window
+            .filter(|window| window.platform_window() == binding.application())
+        else {
+            self.request_recovery();
+            return NativeEventLoopDirective::EXIT;
+        };
+        let result = self
+            .lifecycle
+            .with_window_target(window, |port, target| port.begin_window_rebind(target));
+        match result {
+            Ok(Ok(())) => {
+                self.pending_rebind = Some(PendingNativeRebind {
+                    binding,
+                    window,
+                    deferred_metrics: None,
+                });
+                NativeEventLoopDirective::POLL
+            }
+            Ok(Err(error)) => {
+                std::mem::forget(error);
+                self.request_recovery();
+                NativeEventLoopDirective::EXIT
+            }
+            Err(_) => {
+                self.request_recovery();
+                NativeEventLoopDirective::EXIT
+            }
+        }
+    }
+
+    fn poll_pending_rebind(&mut self) -> NativeEventLoopDirective {
+        let Some(pending) = self.pending_rebind.as_ref() else {
+            return NativeEventLoopDirective::WAIT;
+        };
+        let binding = pending.binding;
+        let window = pending.window;
+        let result = self
+            .lifecycle
+            .with_window_target(window, |port, target| port.poll_window_rebind(target));
+        match result {
+            Ok(std::task::Poll::Pending) => NativeEventLoopDirective::POLL,
+            Ok(std::task::Poll::Ready(Ok(()))) => {
+                let deferred_metrics = std::mem::take(
+                    &mut self
+                        .pending_rebind
+                        .as_mut()
+                        .expect("a rebind completion retains its pending transaction")
+                        .deferred_metrics,
+                );
+                let translated = self.lifecycle.with_window_target(
+                    window,
+                    |_,
+                     target|
+                     -> Result<
+                        Option<Event>,
+                        NativeRenderError<<S::Backend as RenderBackend>::Error>,
+                    > {
+                        deferred_metrics
+                            .map(|deferred| deferred.apply(target))
+                            .transpose()
+                            .map(Option::flatten)
+                    },
+                );
+                match translated {
+                    Ok(Ok(event)) => {
+                        if let Some(event) = event {
+                            self.frame_driver.enqueue_window_event(window, event);
+                        }
+                        self.pending_rebind = None;
+                        self.redraw_requests.push(binding.application());
+                        NativeEventLoopDirective::WAIT
+                    }
+                    Ok(Err(error)) => {
+                        std::mem::forget(error);
+                        self.request_recovery();
+                        NativeEventLoopDirective::EXIT
+                    }
+                    Err(LifecycleWindowTargetAccessError::RuntimeRecovery(_))
+                    | Err(LifecycleWindowTargetAccessError::Protocol(_))
+                    | Err(LifecycleWindowTargetAccessError::OperationPanicked) => {
+                        self.request_recovery();
+                        NativeEventLoopDirective::EXIT
+                    }
+                }
+            }
+            Ok(std::task::Poll::Ready(Err(error))) => {
+                std::mem::forget(error);
+                self.request_recovery();
+                NativeEventLoopDirective::EXIT
+            }
+            Err(LifecycleWindowTargetAccessError::RuntimeRecovery(_))
+            | Err(LifecycleWindowTargetAccessError::Protocol(_))
+            | Err(LifecycleWindowTargetAccessError::OperationPanicked) => {
+                self.request_recovery();
+                NativeEventLoopDirective::EXIT
+            }
+        }
     }
 
     /// Headless counterpart of the real event-loop install callback used by contract tests.
@@ -449,6 +571,10 @@ where
         vec![request]
     }
 
+    fn take_window_redraw_requests(&mut self) -> Vec<AppWindowId> {
+        std::mem::take(&mut self.redraw_requests)
+    }
+
     fn install_window(
         &mut self,
         binding: NativeWindowBinding,
@@ -474,6 +600,41 @@ where
         binding: NativeWindowBinding,
         event: &WindowEvent,
     ) -> NativeEventLoopDirective {
+        let pending_rebind = self
+            .pending_rebind
+            .as_ref()
+            .filter(|pending| pending.binding == binding)
+            .map(|pending| {
+                (
+                    pending.window,
+                    pending
+                        .deferred_metrics
+                        .map(DeferredNativeMetricsEvent::metrics),
+                )
+            });
+        if let Some((window, queued_basis)) = pending_rebind {
+            let basis = match queued_basis {
+                Some(basis) => basis,
+                None => match self.lifecycle.with_window_target(window, |_, target| {
+                    NativeSurfaceMetricState::from_metrics(target.renderer().metrics())
+                }) {
+                    Ok(basis) => basis,
+                    Err(_) => {
+                        self.request_recovery();
+                        return NativeEventLoopDirective::EXIT;
+                    }
+                },
+            };
+            if let Some(deferred) = DeferredNativeMetricsEvent::from_window_event(basis, event) {
+                self.pending_rebind
+                    .as_mut()
+                    .expect("a deferred metrics event retains its rebind transaction")
+                    .deferred_metrics
+                    .replace(deferred);
+            }
+            return NativeEventLoopDirective::POLL;
+        }
+
         let Some(window) = self
             .lifecycle_window
             .filter(|window| window.platform_window() == binding.application())
@@ -504,6 +665,13 @@ where
         if window.platform_window() != binding.application() {
             return NativeEventLoopDirective::EXIT;
         }
+        if self
+            .pending_rebind
+            .as_ref()
+            .is_some_and(|pending| pending.binding == binding)
+        {
+            return NativeEventLoopDirective::POLL;
+        }
         match self.frame_driver.drive_window(&mut self.lifecycle, window) {
             Ok(outcome) => {
                 if outcome.needs_poll() || outcome.needs_redraw() {
@@ -512,11 +680,25 @@ where
                     NativeEventLoopDirective::WAIT
                 }
             }
+            Err(error) if *error.source() == NativeLifecycleFrameFailure::RebindRequired => {
+                self.begin_window_rebind(binding)
+            }
             Err(_) => NativeEventLoopDirective::EXIT,
         }
     }
 
     fn begin_window_close(&mut self, binding: NativeWindowBinding) -> NativeWindowCloseOutcome {
+        if self
+            .pending_rebind
+            .as_ref()
+            .is_some_and(|pending| pending.binding == binding)
+        {
+            self.request_recovery();
+            return NativeWindowCloseOutcome::recovery_required(
+                false,
+                NativeEventLoopDirective::EXIT,
+            );
+        }
         if self.pending_binding == Some(binding) {
             return self.cancel_pending_install_for_close();
         }
@@ -606,10 +788,14 @@ where
         if self.recovery_requested() {
             return NativeEventLoopDirective::EXIT;
         }
+        let rebind_directive = self.poll_pending_rebind();
+        if rebind_directive.exits() || self.pending_rebind.is_some() {
+            return rebind_directive;
+        }
         if self.lifecycle.poll_async_work().needs_repoll() {
-            NativeEventLoopDirective::POLL
+            rebind_directive.merge(NativeEventLoopDirective::POLL)
         } else {
-            NativeEventLoopDirective::WAIT
+            rebind_directive
         }
     }
 

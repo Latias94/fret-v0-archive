@@ -409,6 +409,83 @@ fn composition_owns_install_bootstrap_exact_redraw_and_release() {
 }
 
 #[test]
+fn composition_defers_metrics_until_an_acknowledged_rebind() {
+    let platform_window = application(321);
+    let request = LifecycleWindowRequest::new(
+        platform_window,
+        ScopeKey::from_u128(0x13_40),
+        "deferred rebind metrics lifecycle window",
+        None,
+    );
+    let backend = MockBackend::new(0).with_render_mode(FrameMode::RebindOnce);
+    let (bootstrap, signals) = ObservedBootstrap::with_backend(backend);
+    let application = NativeLifecycleApplication::new(
+        NativeLifecycleInitialWindow::new(request, RootView),
+        bootstrap,
+    )
+    .expect("the lifecycle composition must acquire one UI authority");
+    let mut core = NativeEventLoopCore::new(application);
+    let request = core
+        .application_mut()
+        .take_window_open_requests()
+        .pop()
+        .expect("one initial Window request");
+    assert_eq!(request.application(), platform_window);
+    let binding = core
+        .begin_window_install(native(321), platform_window)
+        .expect("fresh native binding");
+    let lease = opaque_target_lease(&core, binding).expect("exact opaque install authority");
+    let pending = core.application_mut().begin_opaque_window_install(
+        binding,
+        lease,
+        (),
+        SurfaceMetrics::initial(320, 200),
+    );
+    core.finish_window_install(binding, pending);
+    core.poll_host_turn();
+
+    let first = core.handle_window_event(native(321), &WindowEvent::RedrawRequested);
+    assert_eq!(first.disposition(), NativeEventLoopDisposition::FrameDriven);
+    assert!(!first.directive().exits());
+    assert_eq!(signals.render_calls.get(), 1);
+    assert_eq!(signals.present_calls.get(), 0);
+    assert!(!core.application().recovery_requested());
+
+    let resize = core.handle_window_event(
+        native(321),
+        &WindowEvent::SurfaceResized(PhysicalSize::new(800, 600)),
+    );
+    assert_eq!(
+        resize.disposition(),
+        NativeEventLoopDisposition::EventDispatched
+    );
+    assert!(!resize.directive().exits());
+    assert_eq!(signals.metrics_calls.get(), 0);
+
+    let rebound = core.poll_host_turn();
+    assert!(!rebound.directive().exits());
+    assert_eq!(signals.metrics_calls.get(), 1);
+    assert_eq!(
+        signals
+            .last_metrics
+            .get()
+            .expect("deferred resize reaches the new binding")
+            .physical_size(),
+        (800, 600)
+    );
+
+    let second = core.handle_window_event(native(321), &WindowEvent::RedrawRequested);
+    assert_eq!(
+        second.disposition(),
+        NativeEventLoopDisposition::FrameDriven
+    );
+    assert!(!second.directive().exits());
+    assert_eq!(signals.render_calls.get(), 2);
+    assert_eq!(signals.present_calls.get(), 1);
+    assert!(!core.application().recovery_requested());
+}
+
+#[test]
 fn composition_retains_pending_bootstrap_until_the_same_binding_is_ready() {
     let platform_window = application(33);
     let request = LifecycleWindowRequest::new(

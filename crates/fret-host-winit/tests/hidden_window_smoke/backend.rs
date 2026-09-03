@@ -52,6 +52,7 @@ pub(super) struct SmokeBackend {
     signals: Rc<BackendSignals>,
     expected_thread: ThreadId,
     release_pending_polls: usize,
+    release_poll_attempts: usize,
     render_failure_after: Option<usize>,
     render_failure_requires_metrics: bool,
     services: NullRenderServices,
@@ -110,7 +111,7 @@ unsafe impl RenderBackend for SmokeBackend {
             .render_calls
             .set(self.signals.render_calls.get().saturating_add(1));
         if self.render_failure_after.is_some_and(|failure_after| {
-            self.signals.render_calls.get() >= failure_after
+            self.signals.render_calls.get() == failure_after
                 && (!self.render_failure_requires_metrics || self.signals.metrics_calls.get() > 0)
         }) {
             return Err(SmokeBackendError::InjectedRebindRequired);
@@ -150,6 +151,7 @@ unsafe impl RenderBackend for SmokeBackend {
         self.signals
             .begin_release_calls
             .set(self.signals.begin_release_calls.get().saturating_add(1));
+        self.release_poll_attempts = 0;
         Ok(())
     }
 
@@ -159,7 +161,8 @@ unsafe impl RenderBackend for SmokeBackend {
         }
         let calls = self.signals.poll_release_calls.get().saturating_add(1);
         self.signals.poll_release_calls.set(calls);
-        if calls <= self.release_pending_polls {
+        self.release_poll_attempts = self.release_poll_attempts.saturating_add(1);
+        if self.release_poll_attempts <= self.release_pending_polls {
             Poll::Pending
         } else {
             Poll::Ready(Ok(()))
@@ -212,6 +215,7 @@ impl RenderBackendBootstrap for SmokeBootstrap {
             signals: Rc::clone(&self.signals),
             expected_thread: self.expected_thread,
             release_pending_polls: self.release_pending_polls,
+            release_poll_attempts: 0,
             render_failure_after: self.render_failure_after,
             render_failure_requires_metrics: self.render_failure_requires_metrics,
             services: NullRenderServices,

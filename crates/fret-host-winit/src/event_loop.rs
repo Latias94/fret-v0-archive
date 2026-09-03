@@ -377,6 +377,11 @@ pub trait NativeEventLoopApplication {
         Vec::new()
     }
 
+    /// Drain exact logical Windows that need one redraw after a host-side recovery transaction.
+    fn take_window_redraw_requests(&mut self) -> Vec<AppWindowId> {
+        Vec::new()
+    }
+
     /// Hand one exact OS Window to the lifecycle/renderer composition.
     fn install_window(
         &mut self,
@@ -1194,6 +1199,18 @@ impl<A: NativeEventLoopApplication> NativeEventLoopOwner<A> {
         let report = self.core.poll_host_turn();
         for transition in report.transitions().iter().copied() {
             directive = directive.merge(self.apply_transition(transition));
+        }
+        let redraw_requests = self.core.application_mut().take_window_redraw_requests();
+        for application in redraw_requests {
+            let Some(binding) = self.core.registry().resolve_application(application) else {
+                continue;
+            };
+            if self.core.state(binding) != Some(NativeWindowEventState::Open) {
+                continue;
+            }
+            if let Some(window) = self.windows.get(&binding.native()) {
+                window.request_redraw();
+            }
         }
         directive = directive.merge(report.directive());
         directive.apply(event_loop);

@@ -86,6 +86,15 @@ impl LifecycleWindowRetirementToken {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LifecyclePortError {
     code: u32,
+    kind: LifecyclePortErrorKind,
+}
+
+/// Classification for a port failure that can be handled without entering runtime recovery.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LifecyclePortErrorKind {
+    Standard,
+    RebindRequired,
 }
 
 impl LifecyclePortError {
@@ -93,12 +102,35 @@ impl LifecyclePortError {
     /// code-free; human-readable diagnostics belong in a separate, runtime-owned sidecar.
     #[doc(hidden)]
     pub const fn new(code: u32) -> Self {
-        Self { code }
+        Self {
+            code,
+            kind: LifecyclePortErrorKind::Standard,
+        }
+    }
+
+    /// Creates a code-free port failure requesting a fresh renderer binding for the same target.
+    /// The lifecycle keeps the Window/publication live and leaves recovery admission unchanged.
+    #[doc(hidden)]
+    pub const fn rebind_required(code: u32) -> Self {
+        Self {
+            code,
+            kind: LifecyclePortErrorKind::RebindRequired,
+        }
     }
 
     #[doc(hidden)]
     pub const fn code(self) -> u32 {
         self.code
+    }
+
+    #[doc(hidden)]
+    pub const fn kind(self) -> LifecyclePortErrorKind {
+        self.kind
+    }
+
+    #[doc(hidden)]
+    pub const fn is_rebind_required(self) -> bool {
+        matches!(self.kind, LifecyclePortErrorKind::RebindRequired)
     }
 }
 
@@ -2490,6 +2522,7 @@ pub enum LifecycleWindowFrameOutcome {
 pub enum LifecycleWindowRenderOutcome<T> {
     Rendered(T),
     Rejected,
+    RebindRequired,
     RecoveryRequired,
 }
 
@@ -8547,6 +8580,9 @@ impl<P: ApplicationLifecycleFramePort> ApplicationLifecycle<P> {
                 }
             }
             Ok(Err(error)) => {
+                if error.is_rebind_required() {
+                    return LifecycleWindowRenderOutcome::RebindRequired;
+                }
                 app.runtime().request_restart_no_unwind(
                     RuntimeRestartReason::UiWindowExecutionFailed {
                         window: id.scope,

@@ -30,6 +30,7 @@ use crate::lifecycle_port::{NativeLifecyclePort, NativeWindowPresentation};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeLifecycleFrameFailure {
     WindowRejected,
+    RebindRequired,
     RecoveryRequired,
     MissingPresentation,
     FrameSequenceExhausted,
@@ -309,6 +310,9 @@ impl<B: RenderBackend> NativeFramePort for NativeLifecycleFrameTurn<'_, B> {
             }
             LifecycleWindowRenderOutcome::Rejected => {
                 Err(NativeLifecycleFrameFailure::WindowRejected)
+            }
+            LifecycleWindowRenderOutcome::RebindRequired => {
+                Err(NativeLifecycleFrameFailure::RebindRequired)
             }
             LifecycleWindowRenderOutcome::RecoveryRequired => {
                 Err(NativeLifecycleFrameFailure::RecoveryRequired)
