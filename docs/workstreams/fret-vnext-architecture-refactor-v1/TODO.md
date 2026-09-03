@@ -105,15 +105,16 @@ creation now runs on the process main thread through the same composition: an in
 borrows real window/display handles, first and resized frames present, an OS-delivered physical
 resize advances renderer metrics, Closing/stale bindings reject later resize requests, and native
 destruction occurs only after a deliberately pending renderer release acknowledges. The same
-harness now proves release-timeout custody and injected device-loss classification: recovery keeps
-the OS Window, exact binding, and lifecycle Window retained, and device-loss recovery does not begin
-release or claim a successful rebind. An isolated macOS CI job owns all three hard display gates.
-The 2026-09-03 driver slice adds an acknowledged same-target rebind transaction: a fresh binding
-generation is required, released coordinates fail closed, reversible bind rejection remains
-retryable, and backend panic preserves quarantine. This is still a host-driver proof using an
-injected backend; real-wgpu composition, lifecycle/event-loop rebind orchestration, device
-recreation, the remaining native event translation and service producers, dispatcher
-acknowledgement, dynamic public Windows, and supervised restart remain open.
+harness now proves release-timeout custody and an injected device-loss rebind: recovery keeps the
+OS Window and exact binding retained on timeout, while a `RebindRequired` render result starts an
+acknowledged `Rebind` release, recreates the renderer binding for the same logical Window, requests
+another redraw, and completes a second present without runtime recovery. A headless lifecycle
+regression defers and coalesces a resize until the fresh binding exists. An isolated macOS CI job
+owns all three hard display gates. The 2026-09-03 driver and lifecycle slices keep the fresh
+binding generation, released-coordinate rejection, reversible bind-rejection custody, and
+backend-panic quarantine guarantees. This remains injected-backend evidence; real-wgpu
+composition/device recreation, the remaining native event translation and service producers,
+dispatcher acknowledgement, dynamic public Windows, and supervised restart remain open.
 
 U8's base lowering unit is complete. The production Entity/View/RenderOnce/IntoElement path now lowers primitive,
 downstream direct advanced, and RenderOnce children through one publication contract. Direct and

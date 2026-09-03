@@ -8,6 +8,19 @@ This file records only the current reproducible checkpoint. It is not an append-
 The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
 memory lives under `docs/knowledge/engineering/`.
 
+### U13 native lifecycle rebind progress — 2026-09-03
+
+[`U13_PROGRESS_2026-09-03_LIFECYCLE_REBIND.md`](U13_PROGRESS_2026-09-03_LIFECYCLE_REBIND.md) records
+implementation baseline `cac8031bbe`. A renderer `RebindRequired` result now travels through a
+distinct lifecycle outcome without setting sticky runtime recovery. The native composition starts
+an exact `Rebind` release, waits for its acknowledgement, recreates the renderer binding for the
+same logical Window and OS binding, and requests another redraw. A real hidden-window smoke with an
+injected backend proves two surface creations, three render attempts, two committed presents, and
+successful close/destruction after the rebind; a headless regression proves that a resize arriving
+while release is pending is applied only to the fresh binding. Normal close and release-timeout
+custody remain green. Real-wgpu device recreation and the remaining U13 product boundaries remain
+open.
+
 ### U13 acknowledged rebind custody progress — 2026-09-03
 
 [`U13_PROGRESS_2026-09-03_REBIND.md`](U13_PROGRESS_2026-09-03_REBIND.md) records implementation
@@ -17,22 +30,24 @@ generation, and rejects released coordinates. Reversible bind rejection aborts t
 remains retryable; backend panic remains quarantined without resetting release state. The host
 package passes 72/72 nextest tests, including 12 focused render-driver boundary tests, strict
 clippy/rustdoc, formatting, and diff checks. This is a driver-level custody proof using an injected
-backend; lifecycle/event-loop integration, real-wgpu surface/device recreation, and the existing
-display smoke's successful rebind remain open.
+backend; lifecycle/event-loop integration is recorded by the newer lifecycle-rebind shard below,
+while real-wgpu surface/device recreation remains open.
 
-### U13 native failure-custody progress — 2026-09-03
+### U13 native failure-custody progress — 2026-09-03 (historical baseline)
 
 [`U13_PROGRESS_2026-09-03_FAILURE_CUSTODY.md`](U13_PROGRESS_2026-09-03_FAILURE_CUSTODY.md) records
 the real-owner failure boundary through implementation baseline `13a13fe24d`. The same
 process-main-thread hidden OS Window now runs explicit normal-close, release-timeout, and injected
 `RebindRequired` modes. Timeout observes one pending backend release poll, then recovery while the
-OS Window, exact native binding, and lifecycle Window remain retained; device-loss classification
-recovers after one committed present without beginning release or dropping the Window. The host
+OS Window, exact native binding, and lifecycle Window remain retained; at this historical baseline,
+device-loss classification recovered after one committed present without beginning release or
+dropping the Window. The host
 package passes 68/68 nextest tests, strict clippy/rustdoc, formatting, and workflow syntax. All
 three display modes are sequential hard gates in the isolated `macos-latest` job; hosted execution
-remains pending until CI runs the commit. This is failure-custody evidence only: real-wgpu
-composition, successful target rebind/device recreation, remaining native services, dynamic public
-Windows, and supervised restart remain open. The preceding successful display journey is recorded
+remains pending until CI runs the commit. This is historical failure-custody evidence at
+`13a13fe24d`; the current device-loss behavior is recorded by the lifecycle-rebind shard above.
+Real-wgpu composition, remaining native services, dynamic public Windows, and supervised restart
+remain open. The preceding successful display journey is recorded
 in [`U13_PROGRESS_2026-09-02_DISPLAY_SMOKE.md`](U13_PROGRESS_2026-09-02_DISPLAY_SMOKE.md).
 
 ### U13 display-backed native host progress — 2026-09-02
