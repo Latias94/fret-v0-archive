@@ -30,9 +30,11 @@ pub enum FrameMode {
 pub struct MockBackend {
     pub release_polls: Rc<Cell<u8>>,
     pub bind_mode: BindMode,
+    pub rebind_mode: Rc<Cell<Option<BindMode>>>,
     pub metrics_mode: FrameMode,
     pub render_mode: FrameMode,
     pub present_mode: FrameMode,
+    pub create_surface_calls: Rc<Cell<usize>>,
     pub render_calls: Rc<Cell<usize>>,
     pub present_calls: Rc<Cell<usize>>,
     pub metrics_calls: Rc<Cell<usize>>,
@@ -53,9 +55,11 @@ impl MockBackend {
         Self {
             release_polls: Rc::new(Cell::new(release_polls)),
             bind_mode: BindMode::Accept,
+            rebind_mode: Rc::new(Cell::new(None)),
             metrics_mode: FrameMode::Accept,
             render_mode: FrameMode::Accept,
             present_mode: FrameMode::Accept,
+            create_surface_calls: Rc::new(Cell::new(0)),
             render_calls: Rc::new(Cell::new(0)),
             present_calls: Rc::new(Cell::new(0)),
             metrics_calls: Rc::new(Cell::new(0)),
@@ -66,6 +70,11 @@ impl MockBackend {
 
     pub fn with_bind_mode(mut self, bind_mode: BindMode) -> Self {
         self.bind_mode = bind_mode;
+        self
+    }
+
+    pub fn with_rebind_mode(self, bind_mode: BindMode) -> Self {
+        self.rebind_mode.set(Some(bind_mode));
         self
     }
 
@@ -104,7 +113,14 @@ unsafe impl RenderBackend for MockBackend {
         _target: &BorrowedSurfaceTarget<'_>,
         _metrics: SurfaceMetrics,
     ) -> Result<Self::Surface, Self::Error> {
-        match self.bind_mode {
+        let calls = self.create_surface_calls.get().saturating_add(1);
+        self.create_surface_calls.set(calls);
+        let bind_mode = if calls > 1 {
+            self.rebind_mode.get().unwrap_or(self.bind_mode)
+        } else {
+            self.bind_mode
+        };
+        match bind_mode {
             BindMode::Accept => Ok(()),
             BindMode::Reject => Err("mock bind rejected"),
             BindMode::Panic => panic!("mock bind panicked"),

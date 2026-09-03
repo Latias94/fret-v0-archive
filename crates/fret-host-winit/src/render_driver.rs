@@ -518,6 +518,37 @@ impl<B: RenderBackend> NativeRenderDriver<B> {
             ));
         }
         let lease = self.target.lease().map_err(NativeRenderError::Target)?;
+        self.bind_lease(lease)
+    }
+
+    /// Rebind the same logical target after an acknowledged [`SurfaceReleaseDisposition::Rebind`].
+    ///
+    /// The release acknowledgement is the capability boundary: before it arrives the old binding
+    /// may still be using the target, so a new lease cannot be issued.  A failed rebind leaves the
+    /// acknowledged release state intact and can be retried when the backend rejection is
+    /// reversible.  Panics and invariant failures never reset the state or report a false bind.
+    pub fn rebind(&mut self) -> Result<(), NativeRenderError<B::Error>> {
+        if !self.release_complete
+            || self.release_disposition != Some(SurfaceReleaseDisposition::Rebind)
+        {
+            return Err(NativeRenderError::InvalidState(
+                "rebind requires an acknowledged Rebind release",
+            ));
+        }
+        let lease = self.target.lease().map_err(NativeRenderError::Target)?;
+        let result = self.bind_lease(lease);
+        if result.is_ok() {
+            self.release_disposition = None;
+            self.release_started = false;
+            self.release_complete = false;
+        }
+        result
+    }
+
+    fn bind_lease(
+        &mut self,
+        lease: fret_render::SurfaceTargetLease,
+    ) -> Result<(), NativeRenderError<B::Error>> {
         let result = self
             .target
             .with_target_thread(|token| self.coordinator.bind(&token, lease));

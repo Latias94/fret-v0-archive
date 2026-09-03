@@ -79,6 +79,140 @@ fn stale_render_after_release_is_rejected_without_backend_access() {
 }
 
 #[test]
+fn acknowledged_rebind_preserves_target_and_advances_binding_generation() {
+    let metrics = SurfaceMetrics::initial(100, 100);
+    let backend = MockBackend::new(0);
+    let create_surface_calls = backend.create_surface_calls.clone();
+    let mut driver = NativeRenderDriver::new_opaque((), metrics, backend);
+    driver.bind().expect("initial bind");
+    let first = driver.coordinates().expect("initial coordinates");
+
+    driver
+        .begin_release(
+            SurfaceReleaseDisposition::Rebind,
+            SurfaceReleaseDeadline::at(SurfaceClockTick::new(4)),
+        )
+        .expect("rebind release begins");
+    assert!(matches!(
+        driver.poll_release(SurfaceClockTick::new(1)),
+        Poll::Ready(Ok(SurfaceReleaseDisposition::Rebind))
+    ));
+    assert!(driver.release_complete());
+    assert!(!driver.is_bound());
+
+    driver.rebind().expect("acknowledged release can rebind");
+    let second = driver.coordinates().expect("rebound coordinates");
+    assert_eq!(first.target(), second.target());
+    assert_eq!(first.target_generation(), second.target_generation());
+    assert_eq!(
+        first.binding_generation().next(),
+        second.binding_generation()
+    );
+    assert_eq!(create_surface_calls.get(), 2);
+    assert!(!driver.release_started());
+    assert!(!driver.release_complete());
+
+    let stale = driver
+        .render_present(frame_for(first, metrics, 1))
+        .expect_err("the released binding must stay stale");
+    assert!(matches!(
+        stale,
+        NativeRenderError::Render(fret_render::RenderError::StaleCoordinates)
+    ));
+    driver
+        .render_present(frame_for(second, metrics, 1))
+        .expect("the fresh binding accepts new work");
+}
+
+#[test]
+fn reversible_rebind_rejection_preserves_acknowledged_state_for_retry() {
+    let metrics = SurfaceMetrics::initial(100, 100);
+    let backend = MockBackend::new(0).with_rebind_mode(BindMode::Reject);
+    let rebind_mode = backend.rebind_mode.clone();
+    let mut driver = NativeRenderDriver::new_opaque((), metrics, backend);
+    driver.bind().expect("initial bind");
+    driver
+        .begin_release(
+            SurfaceReleaseDisposition::Rebind,
+            SurfaceReleaseDeadline::at(SurfaceClockTick::new(4)),
+        )
+        .expect("rebind release begins");
+    assert!(matches!(
+        driver.poll_release(SurfaceClockTick::new(1)),
+        Poll::Ready(Ok(SurfaceReleaseDisposition::Rebind))
+    ));
+
+    assert!(matches!(
+        driver.rebind(),
+        Err(NativeRenderError::BindBackend { .. })
+    ));
+    assert!(driver.release_complete());
+    assert!(!driver.is_bound());
+    assert!(driver.can_drop_target());
+
+    rebind_mode.set(None);
+    driver
+        .rebind()
+        .expect("a reversible bind rejection can retry");
+    assert!(driver.is_bound());
+    assert!(!driver.release_complete());
+}
+
+#[test]
+fn panicking_rebind_keeps_the_rebound_target_quarantined() {
+    let drops = std::rc::Rc::new(std::cell::Cell::new(0));
+    let metrics = SurfaceMetrics::initial(100, 100);
+    let backend = MockBackend::new(0).with_rebind_mode(BindMode::Panic);
+    let mut driver = NativeRenderDriver::new_opaque(DropProbe(drops.clone()), metrics, backend);
+    driver.bind().expect("initial bind");
+    driver
+        .begin_release(
+            SurfaceReleaseDisposition::Rebind,
+            SurfaceReleaseDeadline::at(SurfaceClockTick::new(4)),
+        )
+        .expect("rebind release begins");
+    assert!(matches!(
+        driver.poll_release(SurfaceClockTick::new(1)),
+        Poll::Ready(Ok(SurfaceReleaseDisposition::Rebind))
+    ));
+
+    let error = driver
+        .rebind()
+        .expect_err("a backend panic must remain a typed recovery boundary");
+    assert!(matches!(error, NativeRenderError::BindPanicked { .. }));
+    assert!(driver.release_complete());
+    assert!(!driver.is_bound());
+    assert!(!driver.can_drop_target());
+    assert_eq!(drops.get(), 0, "a panicking rebind retains target custody");
+}
+
+#[test]
+fn rebind_requires_the_exact_acknowledged_disposition() {
+    let metrics = SurfaceMetrics::initial(100, 100);
+    let mut driver = NativeRenderDriver::new_opaque((), metrics, MockBackend::new(0));
+    driver.bind().expect("bind");
+
+    assert!(matches!(
+        driver.rebind(),
+        Err(NativeRenderError::InvalidState(_))
+    ));
+    driver
+        .begin_release(
+            SurfaceReleaseDisposition::CloseTarget,
+            SurfaceReleaseDeadline::at(SurfaceClockTick::new(4)),
+        )
+        .expect("close release begins");
+    assert!(matches!(
+        driver.poll_release(SurfaceClockTick::new(1)),
+        Poll::Ready(Ok(SurfaceReleaseDisposition::CloseTarget))
+    ));
+    assert!(matches!(
+        driver.rebind(),
+        Err(NativeRenderError::InvalidState(_))
+    ));
+}
+
+#[test]
 fn reversible_bind_rejection_releases_the_unaccepted_lease() {
     let drops = std::rc::Rc::new(std::cell::Cell::new(0));
     let metrics = SurfaceMetrics::initial(80, 80);
