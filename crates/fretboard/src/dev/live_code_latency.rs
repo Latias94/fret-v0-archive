@@ -43,6 +43,133 @@ struct CommittedFrameAckV1 {
     outcome: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct CommittedFrameObservation {
+    present_returned_at_unix_ns: u64,
+    committed_frame_id: u64,
+    window_id: u64,
+    child_pid: u32,
+}
+
+impl CommittedFrameObservation {
+    pub(super) const fn present_returned_at_unix_ns(self) -> u64 {
+        self.present_returned_at_unix_ns
+    }
+
+    pub(super) const fn committed_frame_id(self) -> u64 {
+        self.committed_frame_id
+    }
+
+    pub(super) const fn window_id(self) -> u64 {
+        self.window_id
+    }
+
+    pub(super) const fn child_pid(self) -> u32 {
+        self.child_pid
+    }
+}
+
+/// Exact environment tuple and acknowledgement path for one replacement's first committed frame.
+///
+/// The ordinary supervisor and the latency campaign share this code-free protocol so a measured
+/// sample cannot report a weaker startup boundary than the public restart path.
+#[derive(Debug, Clone)]
+pub(super) struct FirstFrameExpectation {
+    session_id: String,
+    run_id: u64,
+    sample_id: u64,
+    case_id: String,
+    source_digest: String,
+    saved_at_unix_ns: u64,
+    candidate_path: PathBuf,
+}
+
+impl FirstFrameExpectation {
+    pub(super) fn new(
+        session_id: impl Into<String>,
+        run_id: u64,
+        sample_id: u64,
+        case_id: impl Into<String>,
+        source_digest: impl Into<String>,
+        saved_at_unix_ns: u64,
+        candidate_path: PathBuf,
+    ) -> Result<Self, String> {
+        let expectation = Self {
+            session_id: session_id.into(),
+            run_id,
+            sample_id,
+            case_id: case_id.into(),
+            source_digest: source_digest.into(),
+            saved_at_unix_ns,
+            candidate_path,
+        };
+        expectation.validate()?;
+        Ok(expectation)
+    }
+
+    pub(super) fn configure_child(&self, command: &mut Command) {
+        command
+            .env("FRET_DEV_LOOP_PROBE_ACK_PATH", &self.candidate_path)
+            .env("FRET_DEV_LOOP_PROBE_SESSION_ID", &self.session_id)
+            .env("FRET_DEV_LOOP_PROBE_RUN_ID", self.run_id.to_string())
+            .env("FRET_DEV_LOOP_PROBE_SAMPLE_ID", self.sample_id.to_string())
+            .env(
+                "FRET_DEV_LOOP_PROBE_SAVED_AT_UNIX_NS",
+                self.saved_at_unix_ns.to_string(),
+            )
+            .env("FRET_DEV_LOOP_PROBE_MODE", MODE)
+            .env("FRET_DEV_LOOP_PROBE_CASE_ID", &self.case_id)
+            .env("FRET_DEV_LOOP_PROBE_SOURCE_DIGEST", &self.source_digest);
+    }
+
+    pub(super) fn poll(&self) -> Result<Option<CommittedFrameObservation>, String> {
+        if !self.candidate_path.is_file() {
+            return Ok(None);
+        }
+        let bytes = std::fs::read(&self.candidate_path).map_err(|error| {
+            format!(
+                "failed to read committed-frame candidate `{}`: {error}",
+                self.candidate_path.display()
+            )
+        })?;
+        let ack: CommittedFrameAckV1 = serde_json::from_slice(&bytes).map_err(|error| {
+            format!(
+                "invalid committed-frame candidate `{}`: {error}",
+                self.candidate_path.display()
+            )
+        })?;
+        validate_ack_tuple(self, &ack)?;
+        Ok(Some(CommittedFrameObservation {
+            present_returned_at_unix_ns: ack.present_returned_at_unix_ns,
+            committed_frame_id: ack.committed_frame_id,
+            window_id: ack.window_id,
+            child_pid: ack.child_pid,
+        }))
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        validate_identifier("session_id", &self.session_id)?;
+        validate_identifier("case_id", &self.case_id)?;
+        if self.run_id == 0 || self.sample_id == 0 || self.saved_at_unix_ns == 0 {
+            return Err("first-frame expectation IDs and timestamp must be non-zero".to_string());
+        }
+        validate_digest(&self.source_digest)?;
+        if !self.candidate_path.is_absolute()
+            || self.candidate_path.file_name().is_none()
+            || !self.candidate_path.parent().is_some_and(Path::is_dir)
+        {
+            return Err(
+                "first-frame acknowledgement path must be absolute with an existing parent"
+                    .to_string(),
+            );
+        }
+        if self.candidate_path.exists() {
+            return Err("first-frame acknowledgement path already exists".to_string());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct CensoredSampleV1 {
@@ -77,19 +204,16 @@ pub(super) struct PendingWatchProbe {
 }
 
 impl PendingWatchProbe {
-    pub(super) fn configure_child(&self, command: &mut Command) {
-        command
-            .env("FRET_DEV_LOOP_PROBE_ACK_PATH", &self.candidate_path)
-            .env("FRET_DEV_LOOP_PROBE_SESSION_ID", &self.session_id)
-            .env("FRET_DEV_LOOP_PROBE_RUN_ID", self.run_id.to_string())
-            .env("FRET_DEV_LOOP_PROBE_SAMPLE_ID", self.sample_id.to_string())
-            .env(
-                "FRET_DEV_LOOP_PROBE_SAVED_AT_UNIX_NS",
-                self.saved_at_unix_ns.to_string(),
-            )
-            .env("FRET_DEV_LOOP_PROBE_MODE", MODE)
-            .env("FRET_DEV_LOOP_PROBE_CASE_ID", &self.case_id)
-            .env("FRET_DEV_LOOP_PROBE_SOURCE_DIGEST", &self.source_digest);
+    pub(super) fn first_frame_expectation(&self) -> FirstFrameExpectation {
+        FirstFrameExpectation {
+            session_id: self.session_id.clone(),
+            run_id: self.run_id,
+            sample_id: self.sample_id,
+            case_id: self.case_id.clone(),
+            source_digest: self.source_digest.clone(),
+            saved_at_unix_ns: self.saved_at_unix_ns,
+            candidate_path: self.candidate_path.clone(),
+        }
     }
 
     pub(super) fn verify_source_digest(&self) -> Result<(), String> {
@@ -408,6 +532,13 @@ fn read_save_marker_when_ready(path: &Path, timeout: Duration) -> Result<SaveMar
 }
 
 fn validate_ack(expected: &PendingWatchProbe, ack: &CommittedFrameAckV1) -> Result<(), String> {
+    validate_ack_tuple(&expected.first_frame_expectation(), ack)
+}
+
+fn validate_ack_tuple(
+    expected: &FirstFrameExpectation,
+    ack: &CommittedFrameAckV1,
+) -> Result<(), String> {
     let tuple_matches = ack.schema_version == SCHEMA_VERSION
         && ack.session_id == expected.session_id
         && ack.run_id == expected.run_id
@@ -418,7 +549,7 @@ fn validate_ack(expected: &PendingWatchProbe, ack: &CommittedFrameAckV1) -> Resu
         && ack.saved_at_unix_ns == expected.saved_at_unix_ns
         && ack.outcome == "committed";
     if !tuple_matches {
-        return Err("committed-frame ack does not match the active watch probe tuple".to_string());
+        return Err("committed-frame ack does not match the active supervisor tuple".to_string());
     }
     if ack.present_returned_at_unix_ns == 0
         || ack.committed_frame_id == 0
@@ -674,7 +805,9 @@ mod tests {
 
         let probe = coordinator.accept_next_save().expect("accept marker");
         let mut command = Command::new("app");
-        probe.configure_child(&mut command);
+        probe
+            .first_frame_expectation()
+            .configure_child(&mut command);
         let env_value = |name: &str| {
             command
                 .get_envs()

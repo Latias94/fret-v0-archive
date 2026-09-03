@@ -1,6 +1,7 @@
 pub mod contracts;
 mod live_code_latency;
-mod native;
+#[doc(hidden)]
+pub mod native;
 mod project;
 mod web;
 

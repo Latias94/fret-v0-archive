@@ -50,6 +50,13 @@ class LiveCodeLatencyRunnerTests(unittest.TestCase):
                 "tools/vnext_live_code_latency/artifacts.py",
                 "tools/vnext_live_code_latency/environment.py",
                 "tools/vnext_live_code_latency/runner.py",
+                "crates/fretboard/src/dev/native/build_watch.rs",
+                "crates/fretboard/src/dev/native/checkpoint.rs",
+                "crates/fretboard/src/dev/native/evidence.rs",
+                "crates/fretboard/src/dev/native/recovery.rs",
+                "crates/fretboard/src/dev/native/supervisor.rs",
+                "crates/fretboard/tests/live_code_latency.rs",
+                "crates/fretboard/tests/native_restart_supervision.rs",
             }.issubset(evidence)
         )
 

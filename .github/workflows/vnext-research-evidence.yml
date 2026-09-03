@@ -8,6 +8,10 @@ on:
     paths:
       - .github/workflows/vnext-research-evidence.yml
       - crates/fretboard/src/dev/live_code_latency.rs
+      - crates/fretboard/src/dev/native.rs
+      - crates/fretboard/src/dev/native/**
+      - crates/fretboard/tests/live_code_latency.rs
+      - crates/fretboard/tests/native_restart_supervision.rs
       - tools/fixtures/vnext-live-code-latency/**
       - tools/measure_vnext_live_code_latency.py
       - tools/test_measure_vnext_live_code_latency.py
@@ -42,3 +46,9 @@ jobs:
           python3 tools/test_vnext_live_code_environment.py
           python3 tools/test_vnext_live_code_runner.py
           python3 tools/test_measure_vnext_live_code_latency.py
+
+      - name: Test supervised native restart contracts
+        run: >-
+          cargo test -j 1 -p fretboard
+          --test native_restart_supervision
+          --test live_code_latency

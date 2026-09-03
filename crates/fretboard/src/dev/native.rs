@@ -1,13 +1,35 @@
 use std::collections::VecDeque;
 use std::path::Path;
-use std::process::{Child, Command};
+use std::process::Command;
 
-use fret_core::time::{Duration, Instant, SystemTime};
+use fret_core::time::{Duration, Instant};
 
 use super::contracts::DevNativeCommandArgs;
 use super::live_code_latency::{PendingWatchProbe, ProbePoll, WatchProbeCoordinator};
 use super::project::{NativeTargetKind, SelectedNativeTarget, resolve_native_target};
 use super::resolve_bool_override;
+
+mod build_watch;
+mod checkpoint;
+mod evidence;
+mod recovery;
+mod supervisor;
+
+pub use build_watch::{
+    NativeBuildFailure, NativeBuildFailureKind, NativeBuildOutcome, NativeBuildReady,
+    NativeExecutableArtifact,
+};
+pub use checkpoint::{
+    NATIVE_RESTART_ATTEMPT_ENV, NATIVE_RESTART_HANDOFF_PATH_ENV, NATIVE_RESTART_REQUEST_PATH_ENV,
+    NATIVE_RESTART_SESSION_ID_ENV, NativeCheckpointArtifact, NativeCheckpointEvidence,
+    NativeRecoveryHandoff, NativeRestartReason, NativeRestartRequest, NativeRestartResetClass,
+    NativeShutdownDisposition,
+};
+pub use recovery::NativeChildHandoff;
+pub use supervisor::{
+    NativeFirstFrameCommit, NativeLaunchCommand, NativeRestartBudget, NativeRestartFailure,
+    NativeRestartFailureKind, NativeRestartSuccess, NativeRestartSupervisor,
+};
 
 pub(crate) fn run_native_contract(args: DevNativeCommandArgs) -> Result<(), String> {
     let selected = resolve_native_target(
@@ -157,81 +179,74 @@ fn dev_native_watch_build_and_run(
         .as_deref()
         .map(|dir| WatchProbeCoordinator::new(&selected.workspace_root, dir, watch.probe_timeout))
         .transpose()?;
+    let restart_budget = NativeRestartBudget::new(
+        Duration::from_millis(1_500),
+        watch.probe_timeout,
+        Duration::from_millis(10),
+        supervisor_opts.crash_window,
+        supervisor_opts.crash_threshold,
+        supervisor_opts.max_restarts,
+    )?;
+    let mut restart_supervisor = NativeRestartSupervisor::new(
+        &selected.workspace_root,
+        supervisor_opts.target_label.clone(),
+        restart_budget,
+    )?;
     let mut watcher = WorkspaceWatch::new(&selected.workspace_root, watch.poll_interval)?;
     if let Some(coordinator) = probe_coordinator.as_ref() {
         watcher.exclude_subtree(coordinator.artifact_dir());
     }
+    watcher.exclude_subtree(restart_supervisor.artifact_dir());
     watcher.baseline()?;
     let mut pending_probe: Option<PendingWatchProbe> = None;
 
-    let restart_trigger_path = selected
-        .workspace_root
-        .join(".fret")
-        .join("watch_restart.touch");
-    ensure_restart_trigger_file_initialized(&restart_trigger_path)?;
+    let exe = dev_native_exe_path(
+        &selected.target_directory,
+        selected.kind,
+        &selected.target_name,
+        profile,
+    );
 
-    loop {
+    'build_and_launch: loop {
         verify_pending_watch_probe_source(
             &probe_coordinator,
             &mut pending_probe,
             "source_changed_before_build",
         )?;
-        let status = match build_cmd.status() {
-            Ok(status) => status,
-            Err(error) => {
-                if let (Some(coordinator), Some(probe)) =
-                    (probe_coordinator.as_ref(), pending_probe.take())
-                {
-                    coordinator.censor(&probe, "build_process_failed")?;
-                }
-                return Err(error.to_string());
+        let artifact = match restart_supervisor.build_candidate(&mut build_cmd, &exe, None) {
+            NativeBuildOutcome::Ready(ready) => ready.into_artifact(),
+            NativeBuildOutcome::Failed(failure) => {
+                report_build_failure(&probe_coordinator, &mut pending_probe, &failure)?;
+                eprintln!("error: {}", failure.message());
+                eprintln!("  waiting for changes...");
+                watcher.wait_for_change()?;
+                pending_probe = accept_watch_probe_after_change(&mut probe_coordinator)?;
+                build_cmd =
+                    recreate_build_command(&build_cmd, &selected.invocation_root, &build_env);
+                continue;
             }
         };
-        if !status.success() {
-            if let (Some(coordinator), Some(probe)) =
-                (probe_coordinator.as_ref(), pending_probe.take())
-            {
-                coordinator.censor_with_build_exit_code(&probe, "build_failed", status.code())?;
-            }
-            eprintln!("error: build failed (status: {status})");
-            eprintln!("  waiting for changes...");
-            watcher.wait_for_change()?;
-            pending_probe = accept_watch_probe_after_change(&mut probe_coordinator)?;
-            continue;
-        }
         verify_pending_watch_probe_source(
             &probe_coordinator,
             &mut pending_probe,
             "source_changed_before_spawn",
         )?;
 
-        let exe = dev_native_exe_path(
-            &selected.target_directory,
-            selected.kind,
-            &selected.target_name,
-            profile,
-        );
-        if !exe.is_file() {
-            if let (Some(coordinator), Some(probe)) =
-                (probe_coordinator.as_ref(), pending_probe.take())
-            {
-                coordinator.censor(&probe, "built_executable_missing")?;
-            }
-            return Err(format!(
-                "expected built executable at `{}` but it was not found",
-                exe.display()
-            ));
-        }
-
         let mut crash_times: VecDeque<Instant> = VecDeque::new();
         let mut restarts = 0usize;
-        let mut child = match spawn_native_run_process(
-            &exe,
+        let launch = native_launch_command(
+            &artifact,
             &selected.invocation_root,
             &build_env,
-            &restart_trigger_path,
             &passthrough,
-            pending_probe.as_ref(),
+        );
+        let first_frame = pending_probe
+            .as_ref()
+            .map(PendingWatchProbe::first_frame_expectation);
+        let mut child = match restart_supervisor.launch_initial_with_expectation(
+            &artifact,
+            &launch,
+            first_frame.as_ref(),
         ) {
             Ok(child) => child,
             Err(error) => {
@@ -243,6 +258,7 @@ fn dev_native_watch_build_and_run(
                 return Err(error);
             }
         };
+        let mut current_artifact = artifact;
         let mut active_probe = pending_probe.take();
         eprintln!("Watch: child started (pid={})", child.id());
         let mut start = Instant::now();
@@ -252,21 +268,103 @@ fn dev_native_watch_build_and_run(
             poll_active_watch_probe(&probe_coordinator, &mut active_probe)?;
 
             if watch_schedule.scan_is_due(Instant::now()) && watcher.poll_changed()? {
-                let next_probe = match accept_watch_probe_after_change(&mut probe_coordinator) {
+                let mut next_probe = match accept_watch_probe_after_change(&mut probe_coordinator) {
                     Ok(probe) => probe,
                     Err(error) => {
-                        request_graceful_watch_restart(&mut child, &restart_trigger_path)?;
-                        finalize_probe_before_restart(&probe_coordinator, &mut active_probe)?;
-                        return Err(error);
+                        eprintln!(
+                            "warning: watch probe rejected while the current child remains active: {error}"
+                        );
+                        continue;
                     }
                 };
-                eprintln!("Watch: change detected, restarting...");
-                request_graceful_watch_restart(&mut child, &restart_trigger_path)?;
                 finalize_probe_before_restart(&probe_coordinator, &mut active_probe)?;
-                pending_probe = next_probe;
-                build_cmd =
+                verify_pending_watch_probe_source(
+                    &probe_coordinator,
+                    &mut next_probe,
+                    "source_changed_before_build",
+                )?;
+                let mut candidate_build =
                     recreate_build_command(&build_cmd, &selected.invocation_root, &build_env);
-                break;
+                eprintln!(
+                    "Watch: change detected, building replacement while pid={} remains active...",
+                    child.id()
+                );
+                let next_artifact = match restart_supervisor.build_candidate(
+                    &mut candidate_build,
+                    &exe,
+                    Some(&mut child),
+                ) {
+                    NativeBuildOutcome::Ready(ready) => ready.into_artifact(),
+                    NativeBuildOutcome::Failed(failure) => {
+                        report_build_failure(&probe_coordinator, &mut next_probe, &failure)?;
+                        if failure.current_child_alive() == Some(true) {
+                            eprintln!(
+                                "error: replacement build failed; pid={} remains active ({})",
+                                child.id(),
+                                failure.message()
+                            );
+                        } else {
+                            eprintln!("error: replacement build failed ({})", failure.message());
+                        }
+                        build_cmd = recreate_build_command(
+                            &candidate_build,
+                            &selected.invocation_root,
+                            &build_env,
+                        );
+                        continue;
+                    }
+                };
+                verify_pending_watch_probe_source(
+                    &probe_coordinator,
+                    &mut next_probe,
+                    "source_changed_before_spawn",
+                )?;
+                let launch = native_launch_command(
+                    &next_artifact,
+                    &selected.invocation_root,
+                    &build_env,
+                    &passthrough,
+                );
+                let first_frame = next_probe
+                    .as_ref()
+                    .map(PendingWatchProbe::first_frame_expectation);
+                eprintln!("Watch: replacement built, requesting bounded restart handoff...");
+                let success = match restart_supervisor.restart_with_expectation(
+                    &mut child,
+                    &next_artifact,
+                    &launch,
+                    NativeRestartReason::SourceChanged,
+                    first_frame,
+                ) {
+                    Ok(success) => success,
+                    Err(failure) => {
+                        censor_restart_failure(
+                            &probe_coordinator,
+                            &mut next_probe,
+                            failure.kind(),
+                        )?;
+                        return Err(format!(
+                            "native restart failed: {} (evidence: {})",
+                            failure.message(),
+                            failure.evidence_path().display()
+                        ));
+                    }
+                };
+                child = success.into_child();
+                current_artifact = next_artifact;
+                active_probe = next_probe;
+                poll_active_watch_probe(&probe_coordinator, &mut active_probe)?;
+                eprintln!(
+                    "Watch: replacement committed its first frame (pid={})",
+                    child.id()
+                );
+                crash_times.clear();
+                restarts = 0;
+                start = Instant::now();
+                watch_schedule = WatchPollSchedule::new(start, watch.poll_interval);
+                build_cmd =
+                    recreate_build_command(&candidate_build, &selected.invocation_root, &build_env);
+                continue;
             }
 
             if let Some(status) = child.try_wait().map_err(|err| err.to_string())? {
@@ -284,9 +382,10 @@ fn dev_native_watch_build_and_run(
                     }
                     eprintln!("  waiting for changes (or press Ctrl+C to stop)...");
                     watcher.wait_for_change()?;
+                    pending_probe = accept_watch_probe_after_change(&mut probe_coordinator)?;
                     build_cmd =
                         recreate_build_command(&build_cmd, &selected.invocation_root, &build_env);
-                    break;
+                    continue 'build_and_launch;
                 }
 
                 record_crash(
@@ -297,16 +396,33 @@ fn dev_native_watch_build_and_run(
                     status.to_string(),
                 )?;
                 std::thread::sleep(Duration::from_millis(200));
-                child = spawn_native_run_process(
-                    &exe,
+                let launch = native_launch_command(
+                    &current_artifact,
                     &selected.invocation_root,
                     &build_env,
-                    &restart_trigger_path,
                     &passthrough,
-                    None,
-                )?;
-                eprintln!("Watch: child restarted (pid={})", child.id());
+                );
+                let success = restart_supervisor
+                    .restart(
+                        &mut child,
+                        &current_artifact,
+                        &launch,
+                        NativeRestartReason::ChildCrash,
+                    )
+                    .map_err(|failure| {
+                        format!(
+                            "native crash restart failed: {} (evidence: {})",
+                            failure.message(),
+                            failure.evidence_path().display()
+                        )
+                    })?;
+                child = success.into_child();
+                eprintln!(
+                    "Watch: child restarted after a committed frame (pid={})",
+                    child.id()
+                );
                 start = Instant::now();
+                watch_schedule = WatchPollSchedule::new(start, watch.poll_interval);
             }
 
             std::thread::sleep(
@@ -314,6 +430,60 @@ fn dev_native_watch_build_and_run(
             );
         }
     }
+}
+
+fn native_launch_command(
+    artifact: &NativeExecutableArtifact,
+    invocation_root: &Path,
+    build_env: &CapturedEnv,
+    passthrough: &[String],
+) -> NativeLaunchCommand {
+    let mut launch = NativeLaunchCommand::new(artifact, invocation_root);
+    launch.envs(build_env.0.iter().map(|(key, value)| (key, value)));
+    launch.args(passthrough);
+    launch
+}
+
+fn report_build_failure(
+    coordinator: &Option<WatchProbeCoordinator>,
+    probe: &mut Option<PendingWatchProbe>,
+    failure: &NativeBuildFailure,
+) -> Result<(), String> {
+    let (Some(coordinator), Some(probe)) = (coordinator.as_ref(), probe.take()) else {
+        return Ok(());
+    };
+    match failure.kind() {
+        NativeBuildFailureKind::BuildFailed => {
+            coordinator.censor_with_build_exit_code(&probe, "build_failed", failure.exit_code())
+        }
+        NativeBuildFailureKind::BuiltExecutableUnavailable => {
+            coordinator.censor(&probe, "built_executable_missing")
+        }
+        NativeBuildFailureKind::BuildProcessFailed
+        | NativeBuildFailureKind::CurrentChildStatusUnavailable => {
+            coordinator.censor(&probe, "build_process_failed")
+        }
+    }
+}
+
+fn censor_restart_failure(
+    coordinator: &Option<WatchProbeCoordinator>,
+    probe: &mut Option<PendingWatchProbe>,
+    kind: NativeRestartFailureKind,
+) -> Result<(), String> {
+    let (Some(coordinator), Some(probe)) = (coordinator.as_ref(), probe.take()) else {
+        return Ok(());
+    };
+    let reason = match kind {
+        NativeRestartFailureKind::ArtifactChanged => "source_changed_before_spawn",
+        NativeRestartFailureKind::ChildSpawnFailed => "child_spawn_failed",
+        NativeRestartFailureKind::InvalidFirstFrameAcknowledgement => "invalid_committed_frame_ack",
+        NativeRestartFailureKind::FirstFrameTimedOut => "present_timeout",
+        NativeRestartFailureKind::HandoffRequestFailed
+        | NativeRestartFailureKind::EarlyChildExit
+        | NativeRestartFailureKind::CrashLoopExhausted => "child_exit_before_commit",
+    };
+    coordinator.censor(&probe, reason)
 }
 
 fn probe_sleep_interval(probe_active: bool, watch_poll_interval: Duration) -> Duration {
@@ -362,27 +532,6 @@ fn recreate_build_command(
     next.args(previous.get_args());
     apply_captured_env(&mut next, build_env);
     next
-}
-
-fn spawn_native_run_process(
-    exe: &Path,
-    invocation_root: &Path,
-    build_env: &CapturedEnv,
-    restart_trigger_path: &Path,
-    passthrough: &[String],
-    probe: Option<&PendingWatchProbe>,
-) -> Result<Child, String> {
-    let mut cmd = Command::new(exe);
-    cmd.current_dir(invocation_root);
-    apply_captured_env(&mut cmd, build_env);
-    cmd.env("FRET_WATCH_RESTART_TRIGGER_PATH", restart_trigger_path);
-    if let Some(probe) = probe {
-        probe.configure_child(&mut cmd);
-    }
-    if !passthrough.is_empty() {
-        cmd.args(passthrough.iter());
-    }
-    cmd.spawn().map_err(|err| err.to_string())
 }
 
 fn accept_watch_probe_after_change(
@@ -464,47 +613,6 @@ fn finalize_probe_after_child_exit(
     if let (Some(coordinator), Some(probe)) = (coordinator.as_ref(), active.take()) {
         coordinator.censor(&probe, "child_exit_before_commit")?;
     }
-    Ok(())
-}
-
-fn ensure_restart_trigger_file_initialized(path: &Path) -> Result<(), String> {
-    if path.is_file() {
-        return Ok(());
-    }
-    poke_restart_trigger_file(path)
-}
-
-fn poke_restart_trigger_file(path: &Path) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
-    }
-    let marker = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map(|duration| format!("restart-{}", duration.as_millis()))
-        .unwrap_or_else(|_| "restart".to_string());
-    std::fs::write(path, marker).map_err(|err| err.to_string())
-}
-
-fn request_graceful_watch_restart(child: &mut Child, trigger_path: &Path) -> Result<(), String> {
-    if child.try_wait().map_err(|err| err.to_string())?.is_some() {
-        return Ok(());
-    }
-
-    let _ = poke_restart_trigger_file(trigger_path);
-    let start = Instant::now();
-    let timeout = Duration::from_millis(1500);
-    loop {
-        if child.try_wait().map_err(|err| err.to_string())?.is_some() {
-            return Ok(());
-        }
-        if start.elapsed() >= timeout {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-
-    let _ = child.kill();
-    let _ = child.wait();
     Ok(())
 }
 
