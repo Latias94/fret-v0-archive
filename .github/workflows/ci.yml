@@ -148,6 +148,16 @@ jobs:
           FRET_RUN_DISPLAY_SMOKE: "1"
         run: cargo test -j 1 -p fret-host-winit --test hidden_window_smoke
 
+      - name: Run release-timeout custody smoke
+        env:
+          FRET_RUN_DISPLAY_SMOKE: timeout
+        run: cargo test -j 1 -p fret-host-winit --test hidden_window_smoke
+
+      - name: Run device-loss recovery custody smoke
+        env:
+          FRET_RUN_DISPLAY_SMOKE: device-loss
+        run: cargo test -j 1 -p fret-host-winit --test hidden_window_smoke
+
   wasm_text_wrap:
     name: Wasm Text Wrap Conformance (node)
     runs-on: ubuntu-latest

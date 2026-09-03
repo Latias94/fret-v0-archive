@@ -16,6 +16,7 @@ pub(super) enum SmokeBackendError {
     WrongThread,
     MissingWindowHandle,
     MissingDisplayHandle,
+    InjectedRebindRequired,
 }
 
 #[derive(Debug, Default)]
@@ -50,6 +51,9 @@ fn validate_target_thread_and_handles(
 pub(super) struct SmokeBackend {
     signals: Rc<BackendSignals>,
     expected_thread: ThreadId,
+    release_pending_polls: usize,
+    render_failure_after: Option<usize>,
+    render_failure_requires_metrics: bool,
     services: NullRenderServices,
 }
 
@@ -105,6 +109,12 @@ unsafe impl RenderBackend for SmokeBackend {
         self.signals
             .render_calls
             .set(self.signals.render_calls.get().saturating_add(1));
+        if self.render_failure_after.is_some_and(|failure_after| {
+            self.signals.render_calls.get() >= failure_after
+                && (!self.render_failure_requires_metrics || self.signals.metrics_calls.get() > 0)
+        }) {
+            return Err(SmokeBackendError::InjectedRebindRequired);
+        }
         Ok(frame.frame_id())
     }
 
@@ -124,8 +134,13 @@ unsafe impl RenderBackend for SmokeBackend {
 
     fn discard(&mut self, _prepared: Self::PreparedFrame) {}
 
-    fn classify_error(&self, _error: &Self::Error) -> BackendFailure {
-        BackendFailure::Fatal
+    fn classify_error(&self, error: &Self::Error) -> BackendFailure {
+        match error {
+            SmokeBackendError::InjectedRebindRequired => BackendFailure::RebindRequired,
+            SmokeBackendError::WrongThread
+            | SmokeBackendError::MissingWindowHandle
+            | SmokeBackendError::MissingDisplayHandle => BackendFailure::Fatal,
+        }
     }
 
     fn begin_release(&mut self, _surface: &mut Self::Surface) -> Result<(), Self::Error> {
@@ -144,7 +159,7 @@ unsafe impl RenderBackend for SmokeBackend {
         }
         let calls = self.signals.poll_release_calls.get().saturating_add(1);
         self.signals.poll_release_calls.set(calls);
-        if calls == 1 {
+        if calls <= self.release_pending_polls {
             Poll::Pending
         } else {
             Poll::Ready(Ok(()))
@@ -156,13 +171,25 @@ unsafe impl RenderBackend for SmokeBackend {
 pub(super) struct SmokeBootstrap {
     signals: Rc<BackendSignals>,
     expected_thread: ThreadId,
+    release_pending_polls: usize,
+    render_failure_after: Option<usize>,
+    render_failure_requires_metrics: bool,
 }
 
 impl SmokeBootstrap {
-    pub(super) fn new(signals: Rc<BackendSignals>, expected_thread: ThreadId) -> Self {
+    pub(super) fn new(
+        signals: Rc<BackendSignals>,
+        expected_thread: ThreadId,
+        release_pending_polls: usize,
+        render_failure_after: Option<usize>,
+        render_failure_requires_metrics: bool,
+    ) -> Self {
         Self {
             signals,
             expected_thread,
+            release_pending_polls,
+            render_failure_after,
+            render_failure_requires_metrics,
         }
     }
 }
@@ -184,6 +211,9 @@ impl RenderBackendBootstrap for SmokeBootstrap {
         Ok(ready(Ok(SmokeBackend {
             signals: Rc::clone(&self.signals),
             expected_thread: self.expected_thread,
+            release_pending_polls: self.release_pending_polls,
+            render_failure_after: self.render_failure_after,
+            render_failure_requires_metrics: self.render_failure_requires_metrics,
             services: NullRenderServices,
         })))
     }
