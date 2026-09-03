@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-09-02
+Last updated: 2026-09-03
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -108,9 +108,12 @@ destruction occurs only after a deliberately pending renderer release acknowledg
 harness now proves release-timeout custody and injected device-loss classification: recovery keeps
 the OS Window, exact binding, and lifecycle Window retained, and device-loss recovery does not begin
 release or claim a successful rebind. An isolated macOS CI job owns all three hard display gates.
-Real-wgpu composition, successful target rebind/device recreation, the remaining native event
-translation and service producers, dispatcher acknowledgement, dynamic public Windows, and
-supervised restart remain open.
+The 2026-09-03 driver slice adds an acknowledged same-target rebind transaction: a fresh binding
+generation is required, released coordinates fail closed, reversible bind rejection remains
+retryable, and backend panic preserves quarantine. This is still a host-driver proof using an
+injected backend; real-wgpu composition, lifecycle/event-loop rebind orchestration, device
+recreation, the remaining native event translation and service producers, dispatcher
+acknowledgement, dynamic public Windows, and supervised restart remain open.
 
 U8's base lowering unit is complete. The production Entity/View/RenderOnce/IntoElement path now lowers primitive,
 downstream direct advanced, and RenderOnce children through one publication contract. Direct and

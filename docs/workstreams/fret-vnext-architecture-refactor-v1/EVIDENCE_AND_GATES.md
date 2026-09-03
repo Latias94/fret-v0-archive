@@ -8,6 +8,18 @@ This file records only the current reproducible checkpoint. It is not an append-
 The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
 memory lives under `docs/knowledge/engineering/`.
 
+### U13 acknowledged rebind custody progress — 2026-09-03
+
+[`U13_PROGRESS_2026-09-03_REBIND.md`](U13_PROGRESS_2026-09-03_REBIND.md) records implementation
+baseline `73ffc26338`. `NativeRenderDriver::rebind` now requires an exact acknowledged
+`SurfaceReleaseDisposition::Rebind`, preserves the logical target identity, advances the binding
+generation, and rejects released coordinates. Reversible bind rejection aborts the new lease and
+remains retryable; backend panic remains quarantined without resetting release state. The host
+package passes 72/72 nextest tests, including 12 focused render-driver boundary tests, strict
+clippy/rustdoc, formatting, and diff checks. This is a driver-level custody proof using an injected
+backend; lifecycle/event-loop integration, real-wgpu surface/device recreation, and the existing
+display smoke's successful rebind remain open.
+
 ### U13 native failure-custody progress — 2026-09-03
 
 [`U13_PROGRESS_2026-09-03_FAILURE_CUSTODY.md`](U13_PROGRESS_2026-09-03_FAILURE_CUSTODY.md) records

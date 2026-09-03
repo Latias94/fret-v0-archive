@@ -63,6 +63,10 @@
       "command": "FRET_RUN_DISPLAY_SMOKE=device-loss cargo test -j 1 -p fret-host-winit --test hidden_window_smoke"
     },
     {
+      "name": "native-acknowledged-rebind-boundary",
+      "command": "cargo nextest run -j 1 -p fret-host-winit --test render_driver_boundary"
+    },
+    {
       "name": "fret-ui-without-diagnostics",
       "command": "cargo nextest run -j 1 -p fret-ui --no-default-features --no-fail-fast"
     },
@@ -101,6 +105,7 @@
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U13_PROGRESS_2026-09-02.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U13_PROGRESS_2026-09-02_DISPLAY_SMOKE.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U13_PROGRESS_2026-09-03_FAILURE_CUSTODY.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/U13_PROGRESS_2026-09-03_REBIND.md",
     "docs/adr/IMPLEMENTATION_ALIGNMENT.md"
   ],
   "adr_refs": [
