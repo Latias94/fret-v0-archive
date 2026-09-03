@@ -104,10 +104,13 @@ ignored, while invalid geometry and backend rejection enter recovery. Real hidde
 creation now runs on the process main thread through the same composition: an injected backend
 borrows real window/display handles, first and resized frames present, an OS-delivered physical
 resize advances renderer metrics, Closing/stale bindings reject later resize requests, and native
-destruction occurs only after a deliberately pending renderer release acknowledges. An isolated
-macOS CI job owns that hard display gate. Real-wgpu composition, rebind/device-loss/timeout custody,
-the remaining native event translation and service producers, dispatcher acknowledgement, dynamic
-public Windows, and supervised restart remain open.
+destruction occurs only after a deliberately pending renderer release acknowledges. The same
+harness now proves release-timeout custody and injected device-loss classification: recovery keeps
+the OS Window, exact binding, and lifecycle Window retained, and device-loss recovery does not begin
+release or claim a successful rebind. An isolated macOS CI job owns all three hard display gates.
+Real-wgpu composition, successful target rebind/device recreation, the remaining native event
+translation and service producers, dispatcher acknowledgement, dynamic public Windows, and
+supervised restart remain open.
 
 U8's base lowering unit is complete. The production Entity/View/RenderOnce/IntoElement path now lowers primitive,
 downstream direct advanced, and RenderOnce children through one publication contract. Direct and

@@ -2,11 +2,26 @@
 
 Status: Active evidence
 
-Last updated: 2026-09-02
+Last updated: 2026-09-03
 
 This file records only the current reproducible checkpoint. It is not an append-only build log.
 The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
 memory lives under `docs/knowledge/engineering/`.
+
+### U13 native failure-custody progress — 2026-09-03
+
+[`U13_PROGRESS_2026-09-03_FAILURE_CUSTODY.md`](U13_PROGRESS_2026-09-03_FAILURE_CUSTODY.md) records
+the real-owner failure boundary through implementation baseline `13a13fe24d`. The same
+process-main-thread hidden OS Window now runs explicit normal-close, release-timeout, and injected
+`RebindRequired` modes. Timeout observes one pending backend release poll, then recovery while the
+OS Window, exact native binding, and lifecycle Window remain retained; device-loss classification
+recovers after one committed present without beginning release or dropping the Window. The host
+package passes 68/68 nextest tests, strict clippy/rustdoc, formatting, and workflow syntax. All
+three display modes are sequential hard gates in the isolated `macos-latest` job; hosted execution
+remains pending until CI runs the commit. This is failure-custody evidence only: real-wgpu
+composition, successful target rebind/device recreation, remaining native services, dynamic public
+Windows, and supervised restart remain open. The preceding successful display journey is recorded
+in [`U13_PROGRESS_2026-09-02_DISPLAY_SMOKE.md`](U13_PROGRESS_2026-09-02_DISPLAY_SMOKE.md).
 
 ### U13 display-backed native host progress — 2026-09-02
 
