@@ -55,6 +55,10 @@
       "command": "FRET_RUN_DISPLAY_SMOKE=1 cargo test -j 1 -p fret-host-winit --test hidden_window_smoke"
     },
     {
+      "name": "vnext-actual-gpu-integration-probe",
+      "command": "cargo run -j 1 -p fret-vnext-render-probe -- --diagnostics --output vnext-gpu-probe.json"
+    },
+    {
       "name": "native-release-timeout-custody-smoke",
       "command": "FRET_RUN_DISPLAY_SMOKE=timeout cargo test -j 1 -p fret-host-winit --test hidden_window_smoke"
     },
@@ -112,7 +116,8 @@
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U13_PROGRESS_2026-09-03_REBIND.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U13_PROGRESS_2026-09-03_LIFECYCLE_REBIND.md",
     "docs/adr/IMPLEMENTATION_ALIGNMENT.md",
-    "docs/audits/rendering-architecture-reassessment-2026-10.md"
+    "docs/audits/rendering-architecture-reassessment-2026-10.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-29_GPU_PROBE.md"
   ],
   "adr_refs": [
     "docs/adr/0334-public-authoring-and-element-lowering-v2.md",

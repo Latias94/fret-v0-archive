@@ -23,6 +23,25 @@ GPU-wide persistence is not a target by itself.
 The chosen design reuses code-free CPU products and submits one complete ordered scene; compact full assembly/upload remains valid.
 Detailed mechanism alternatives and invariants live in ADR 0345, not in a second lane-local specification.
 
+## Dependency modernization and modularization
+
+Major-version dependency upgrades, required Fret API breaks, and responsibility-based module splits are authorized within this fearless refactor.
+Existing ADRs, especially ADR 0345, and the plan's Verification Contract remain authoritative.
+
+- First capture an actual-GPU U26 baseline on the pinned current dependency graph.
+  Use its fixed measurement tuple and protocol; vary only the source/lockfile edits required by one dependency migration.
+  Keep dependency migration and optimization in separate units and comparisons; archive both tuples, then pin the accepted graph before measuring further optimization.
+  Characterize a required toolchain change separately or begin a new campaign with explicit attribution limits.
+- Select each upgrade for a stated correctness, platform, maintenance, or measured-cost reason; do not chase `latest`.
+  Prioritize wgpu patch upgrades.
+  Treat winit beta adoption and substantial taffy/parley layout or text semantic changes as separate units, each with its own behavior evidence.
+- Split modules by frame ownership, publication, scene, and backend execution under the existing ADR owners.
+  Each split names the state owner, boundary handoff, and focused behavior gate; file size alone does not define a boundary.
+  Migrate consumers and delete superseded implementation at cutover; add no new facade, compatibility layer, or parallel ownership path.
+  Proof scripts remain orchestration/data checks, never a Rust semantic or provenance compiler.
+
+Required receipts are in [EVIDENCE_AND_GATES.md](EVIDENCE_AND_GATES.md#dependency-modernization-and-modularization-gates).
+
 ## Safety and deferred work
 
 In-process patching is deferred/not evaluated for V1.

@@ -83,6 +83,7 @@ native = [
   "fret-svg-atlas-stress",
   "fret-typography-real-shaping-gates",
   "fret-ui-gallery",
+  "fret-vnext-render-probe",
   "fretboard-dev",
 ]
 web = [
@@ -771,6 +772,14 @@ publishable = true
 path = "apps/fret-minimal"
 disposition = "app-only"
 targets = ["fret-minimal"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-vnext-render-probe"]
+path = "apps/fret-vnext-render-probe"
+disposition = "app-only"
+targets = ["fret-vnext-render-probe"]
 boundary_role = "app"
 migration_state = "present"
 publishable = false

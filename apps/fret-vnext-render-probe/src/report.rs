@@ -1,0 +1,309 @@
+use std::time::{Duration, Instant};
+
+use fret_host_winit::NativeFrameTimings;
+use fret_render::SurfaceMetrics;
+use fret_render_wgpu::RenderPerfSnapshot;
+use serde::Serialize;
+
+pub(crate) fn micros(value: Duration) -> u64 {
+    u64::try_from(value.as_micros()).unwrap_or(u64::MAX)
+}
+
+pub(crate) struct GpuCompletion {
+    pub frame_id: u64,
+    pub observed_after_us: u64,
+    pub observed_at: Instant,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct PhaseTimings {
+    input: u64,
+    runtime: u64,
+    publication: u64,
+    render: u64,
+    present: u64,
+    completions: u64,
+    safe_point: u64,
+    total: u64,
+}
+
+impl From<NativeFrameTimings> for PhaseTimings {
+    fn from(timings: NativeFrameTimings) -> Self {
+        Self {
+            input: micros(timings.input()),
+            runtime: micros(timings.runtime()),
+            publication: micros(timings.publication()),
+            render: micros(timings.render()),
+            present: micros(timings.present()),
+            completions: micros(timings.completions()),
+            safe_point: micros(timings.safe_point()),
+            total: micros(timings.total()),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct FrameSample {
+    pub frame_id: u64,
+    pub metrics_revision: u64,
+    pub physical_size: (u32, u32),
+    pub scale_factor: f64,
+    pub render_cpu_us: u64,
+    pub present_cpu_us: u64,
+    pub redraw_cpu_us: u64,
+    pub root_views_authored: u64,
+    pub local_views_authored: u64,
+    pub gpu_completion_observed_us: Option<u64>,
+    pub input_to_gpu_completion_observed_us: Option<u64>,
+    pub local_revision: Option<u64>,
+    pub native_phases_us: Option<PhaseTimings>,
+    #[serde(skip)]
+    pub input_started: Option<Instant>,
+    pub draw_calls: Option<u64>,
+    pub text_draw_calls: Option<u64>,
+    pub quad_draw_calls: Option<u64>,
+    pub encode_scene_us: Option<u64>,
+    pub prepare_text_us: Option<u64>,
+    pub plan_compile_us: Option<u64>,
+    pub upload_us: Option<u64>,
+}
+
+impl FrameSample {
+    pub fn new(
+        frame_id: u64,
+        metrics: SurfaceMetrics,
+        render_cpu_us: u64,
+        perf: Option<RenderPerfSnapshot>,
+    ) -> Self {
+        Self {
+            frame_id,
+            metrics_revision: metrics.revision().get(),
+            physical_size: metrics.physical_size(),
+            scale_factor: metrics.scale_factor(),
+            render_cpu_us,
+            present_cpu_us: 0,
+            redraw_cpu_us: 0,
+            root_views_authored: 0,
+            local_views_authored: 0,
+            gpu_completion_observed_us: None,
+            input_to_gpu_completion_observed_us: None,
+            local_revision: None,
+            native_phases_us: None,
+            input_started: None,
+            draw_calls: perf.map(|value| value.draw_calls),
+            text_draw_calls: perf.map(|value| value.text_draw_calls),
+            quad_draw_calls: perf.map(|value| value.quad_draw_calls),
+            encode_scene_us: perf.map(|value| value.encode_scene_us),
+            prepare_text_us: perf.map(|value| value.prepare_text_us),
+            plan_compile_us: perf.map(|value| value.plan_compile_us),
+            upload_us: perf.map(|value| value.upload_us),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ProbeState {
+    pub adapter: Option<String>,
+    pub device: Option<wgpu::Device>,
+    pub surface_creations: usize,
+    pub metrics_updates: usize,
+    pub releases_started: usize,
+    pub releases_acknowledged: usize,
+    pub frames: Vec<FrameSample>,
+    pending_completions: usize,
+    pub pending_input: Option<Instant>,
+    pub pending_revision: Option<u64>,
+    pub failure: Option<String>,
+    pub completed: bool,
+}
+
+impl ProbeState {
+    pub fn record_presented(&mut self, sample: FrameSample) {
+        self.frames.push(sample);
+        self.pending_completions += 1;
+    }
+
+    pub fn accept_completion(&mut self, completion: GpuCompletion) -> anyhow::Result<()> {
+        let index = self
+            .frames
+            .binary_search_by_key(&completion.frame_id, |frame| frame.frame_id)
+            .map_err(|_| anyhow::anyhow!("completion refers to an unpresented frame"))?;
+        let frame = &mut self.frames[index];
+        anyhow::ensure!(
+            frame.gpu_completion_observed_us.is_none(),
+            "duplicate GPU completion for frame {}",
+            frame.frame_id
+        );
+        frame.gpu_completion_observed_us = Some(completion.observed_after_us);
+        frame.input_to_gpu_completion_observed_us = frame
+            .input_started
+            .map(|start| micros(completion.observed_at.duration_since(start)));
+        self.pending_completions -= 1;
+        Ok(())
+    }
+
+    pub fn all_frames_complete(&self) -> bool {
+        !self.frames.is_empty() && self.pending_completions == 0
+    }
+
+    pub fn complete_close(
+        &mut self,
+        recovery_requested: bool,
+        window_count: usize,
+    ) -> anyhow::Result<bool> {
+        anyhow::ensure!(
+            !recovery_requested,
+            "native lifecycle requested recovery during close"
+        );
+        if window_count == 0 && self.releases_acknowledged == 1 && self.all_frames_complete() {
+            self.completed = true;
+        }
+        Ok(self.completed)
+    }
+
+    pub fn has_completed_frame_for_resize(
+        &self,
+        after: usize,
+        metrics_before: u64,
+        size: (u32, u32),
+    ) -> bool {
+        self.frames.iter().skip(after).any(|frame| {
+            frame.metrics_revision > metrics_before
+                && frame.physical_size == size
+                && frame.gpu_completion_observed_us.is_some()
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn completion(frame_id: u64) -> GpuCompletion {
+        GpuCompletion {
+            frame_id,
+            observed_after_us: 7,
+            observed_at: Instant::now(),
+        }
+    }
+
+    #[test]
+    fn unknown_and_duplicate_completions_cannot_finish_another_frame() {
+        let mut state = ProbeState::default();
+        assert!(!state.all_frames_complete());
+        state.record_presented(FrameSample::new(
+            1,
+            SurfaceMetrics::initial(960, 640),
+            0,
+            None,
+        ));
+        state.record_presented(FrameSample::new(
+            3,
+            SurfaceMetrics::initial(960, 640),
+            0,
+            None,
+        ));
+        assert!(state.accept_completion(completion(2)).is_err());
+        state.accept_completion(completion(1)).unwrap();
+        assert!(state.accept_completion(completion(1)).is_err());
+        assert!(!state.all_frames_complete());
+        state.accept_completion(completion(3)).unwrap();
+        assert!(state.all_frames_complete());
+    }
+
+    #[test]
+    fn out_of_order_completion_keeps_the_input_observation_and_pending_work() {
+        let mut state = ProbeState::default();
+        let started = Instant::now();
+        let mut frame = FrameSample::new(1, SurfaceMetrics::initial(960, 640), 0, None);
+        frame.input_started = Some(started);
+        state.record_presented(frame);
+        state.record_presented(FrameSample::new(
+            2,
+            SurfaceMetrics::initial(960, 640),
+            0,
+            None,
+        ));
+        state.accept_completion(completion(2)).unwrap();
+        assert!(!state.all_frames_complete());
+        state
+            .accept_completion(GpuCompletion {
+                frame_id: 1,
+                observed_after_us: 7,
+                observed_at: started + Duration::from_micros(50),
+            })
+            .unwrap();
+        assert_eq!(
+            state.frames[0].input_to_gpu_completion_observed_us,
+            Some(50)
+        );
+        assert_eq!(state.frames[1].input_to_gpu_completion_observed_us, None);
+        assert!(state.all_frames_complete());
+    }
+
+    #[test]
+    fn resize_requires_a_completed_frame_at_the_new_metrics_and_size() {
+        use fret_render::{RenderTargetColorSpace, SurfaceMetricsRevision};
+
+        let mut state = ProbeState::default();
+        let old = SurfaceMetrics::initial(960, 640);
+        let target = (1000, 700);
+        state.record_presented(FrameSample::new(1, old, 0, None));
+        state.accept_completion(completion(1)).unwrap();
+        let after = state.frames.len();
+        let metrics_before = old.revision().get();
+
+        state.record_presented(FrameSample::new(2, old, 0, None));
+        state.accept_completion(completion(2)).unwrap();
+        state.metrics_updates = 2;
+        assert!(!state.has_completed_frame_for_resize(after, metrics_before, target));
+
+        let wrong_size = SurfaceMetrics::new(
+            SurfaceMetricsRevision::new(2).unwrap(),
+            980,
+            680,
+            1.0,
+            RenderTargetColorSpace::Srgb,
+            true,
+        )
+        .unwrap();
+        state.record_presented(FrameSample::new(3, wrong_size, 0, None));
+        state.accept_completion(completion(3)).unwrap();
+        assert!(!state.has_completed_frame_for_resize(after, metrics_before, target));
+
+        let new = SurfaceMetrics::new(
+            SurfaceMetricsRevision::new(3).unwrap(),
+            target.0,
+            target.1,
+            1.0,
+            RenderTargetColorSpace::Srgb,
+            true,
+        )
+        .unwrap();
+        state.record_presented(FrameSample::new(4, new, 0, None));
+        assert!(!state.has_completed_frame_for_resize(after, metrics_before, target));
+        state.accept_completion(completion(4)).unwrap();
+        assert!(state.has_completed_frame_for_resize(after, metrics_before, target));
+        assert!(!state.has_completed_frame_for_resize(4, metrics_before, target));
+        assert!(!state.has_completed_frame_for_resize(after, new.revision().get(), target));
+    }
+
+    #[test]
+    fn released_close_with_completed_gpu_work_cannot_hide_recovery() {
+        let mut state = ProbeState {
+            releases_acknowledged: 1,
+            ..Default::default()
+        };
+        state.record_presented(FrameSample::new(
+            1,
+            SurfaceMetrics::initial(1000, 700),
+            0,
+            None,
+        ));
+        state.accept_completion(completion(1)).unwrap();
+        assert!(state.complete_close(true, 0).is_err());
+        assert!(!state.completed);
+        assert!(!state.complete_close(false, 1).unwrap());
+        assert!(state.complete_close(false, 0).unwrap());
+    }
+}

@@ -1494,14 +1494,14 @@ impl WindowUiPublication {
         root_binding: ViewPlacementBinding,
         source_placements: Vec<ViewPlacementId>,
     ) -> Result<Option<PreparedPreservedWindowUiShell>, AuthoringError> {
-        if target_publication == self.id
-            || self.candidate.tree.base_root() != Some(self.root)
-            || self.retained_field_inventory() != WindowUiProductInventory::Complete
-        {
+        if target_publication == self.id || self.candidate.tree.base_root() != Some(self.root) {
             return Err(WindowPublicationError::PlacementPlanMismatch {
                 publication: target_publication,
             }
             .into());
+        }
+        if self.retained_field_inventory() != WindowUiProductInventory::Complete {
+            return Ok(None);
         }
         if !self.overlay_focus_restores.is_empty()
             || self.candidate.tree.layer_ids_in_paint_order().len() != 1

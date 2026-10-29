@@ -27,6 +27,7 @@ use crate::event_loop::{
     NativeEventLoopApplication, NativeEventLoopDirective, NativeWindowCloseOutcome,
     NativeWindowDestroyedDisposition, NativeWindowInstallOutcome, NativeWindowOpenRequest,
 };
+use crate::frame::NativeFrameTimings;
 use crate::lifecycle_frame::{NativeLifecycleFrameDriver, NativeLifecycleFrameFailure};
 use crate::lifecycle_initial_window::NativeLifecycleInitialWindow;
 use crate::lifecycle_port::NativeLifecyclePort;
@@ -133,6 +134,18 @@ where
     /// Return the exact lifecycle Window after the initial publication commits.
     pub const fn lifecycle_window(&self) -> Option<LifecycleWindowId> {
         self.lifecycle_window
+    }
+
+    /// Enable host frame phase timings. Timing is disabled by default.
+    pub fn set_frame_timings_enabled(&mut self, enabled: bool) {
+        self.frame_driver.set_frame_timings_enabled(enabled);
+    }
+
+    /// Timings of the latest attempted lifecycle frame, without runtime or renderer access.
+    ///
+    /// Returns `None` before the first timed frame, after a failed frame, or while disabled.
+    pub fn last_frame_timings(&self) -> Option<NativeFrameTimings> {
+        self.frame_driver.last_frame_timings()
     }
 
     /// Queue one already-translated portable event for the next exact frame.

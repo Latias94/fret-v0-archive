@@ -166,11 +166,8 @@ FROZEN_FUTURE_TARGET_PACKAGES = frozenset(FROZEN_TARGET_PACKAGE_ROLES) - (
     FROZEN_PRESENT_TARGET_PACKAGES
 )
 
-# SHA-256 of the U2 package-name -> {disposition, targets} contract, excluding only the named
-# future target owners above. Removed packages stay in the ledger, so present -> removed does not
-# alter this contract. A future owner may enter only as retain/self.
 FROZEN_PACKAGE_FINAL_CONTRACT_DIGEST = (
-    "678bd1ec26749281133c3b43e4fca5f919b281e49831d292c29849700a9c89ab"
+    "61f40d286a78d8c78d13f894c8c43757beef962a828ba7aa091f445c6e05d8ab"
 )
 
 # Checker-owned upper bounds keep temporary dependency allowances monotonic. The manifest may

@@ -12,9 +12,15 @@ use taffy::{TaffyTree, prelude::NodeId as TaffyNodeId};
 
 use crate::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
 mod flow;
+mod solve_profile;
 pub(crate) use flow::{
     ViewportRootOverride, build_viewport_flow_subtree, build_viewport_flow_subtree_for_available,
     layout_children_from_engine_if_solved,
+};
+use solve_profile::LayoutEngineSolveProfileBase;
+pub(crate) use solve_profile::{
+    AvailableSpaceKind, LayoutEngineFlexWrapPatchProfile, LayoutEngineSolveProfile,
+    LayoutEngineSolveReason,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,59 +116,6 @@ struct RootSolveKey {
 struct RootSolveDebugStamp {
     frame_id: Option<FrameId>,
     key: RootSolveKey,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct LayoutEngineSolveProfile {
-    pub(crate) reason: &'static str,
-    pub(crate) available_w_kind: &'static str,
-    pub(crate) available_h_kind: &'static str,
-    pub(crate) available_w: Option<f32>,
-    pub(crate) available_h: Option<f32>,
-    pub(crate) previous_available_w_kind: Option<&'static str>,
-    pub(crate) previous_available_h_kind: Option<&'static str>,
-    pub(crate) previous_available_w: Option<f32>,
-    pub(crate) previous_available_h: Option<f32>,
-    pub(crate) available_w_delta: Option<f32>,
-    pub(crate) available_h_delta: Option<f32>,
-    pub(crate) scale_factor: f32,
-    pub(crate) previous_scale_factor: Option<f32>,
-    pub(crate) scale_factor_delta: Option<f32>,
-    pub(crate) previous_frame_delta: Option<u64>,
-    pub(crate) batch_roots: u32,
-    pub(crate) subtree_nodes: u32,
-    pub(crate) flex_wrap_patch: LayoutEngineFlexWrapPatchProfile,
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct LayoutEngineFlexWrapPatchProfile {
-    pub(crate) elapsed: Duration,
-    pub(crate) visited_nodes: u32,
-    pub(crate) wrap_nodes: u32,
-    pub(crate) candidate_children: u32,
-    pub(crate) probes: u32,
-    pub(crate) mutations: u32,
-    pub(crate) skipped_no_wrap_descendant: bool,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct LayoutEngineSolveProfileBase {
-    reason: &'static str,
-    available_w_kind: &'static str,
-    available_h_kind: &'static str,
-    available_w: Option<f32>,
-    available_h: Option<f32>,
-    previous_available_w_kind: Option<&'static str>,
-    previous_available_h_kind: Option<&'static str>,
-    previous_available_w: Option<f32>,
-    previous_available_h: Option<f32>,
-    available_w_delta: Option<f32>,
-    available_h_delta: Option<f32>,
-    scale_factor: f32,
-    previous_scale_factor: Option<f32>,
-    scale_factor_delta: Option<f32>,
-    previous_frame_delta: Option<u64>,
-    batch_roots: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -313,10 +266,6 @@ impl TaffyLayoutEngine {
             debug_last_root_solve_key,
         } = self;
 
-        // Taffy and the sibling indexes retain only layout DTOs and generational node IDs. The
-        // solve profile is deliberately excluded because it retains diagnostic `&'static str`
-        // provenance; once profiling has populated it, the enclosing Window product stays
-        // incomplete until a fresh non-debug tree is built.
         let _: &TaffyTree<NodeContext> = tree;
         let _: &SecondaryMap<NodeId, LayoutId> = node_to_layout;
         let _: &FxHashMap<LayoutId, NodeId> = layout_to_node;
@@ -337,7 +286,9 @@ impl TaffyLayoutEngine {
         let _: &[TaffyNodeId] = batch_root_children_scratch;
         let _: &[LayoutEngineMeasureHotspot] = last_solve_measure_hotspots;
         let _: &SecondaryMap<NodeId, RootSolveDebugStamp> = debug_last_root_solve_key;
-        last_solve_profile.is_none()
+        last_solve_profile
+            .as_ref()
+            .is_none_or(LayoutEngineSolveProfile::retained_product_is_code_free)
     }
 
     fn warn_taffy_error_once(op: &'static str, err: taffy::TaffyError) {
@@ -580,12 +531,15 @@ impl TaffyLayoutEngine {
         }
     }
 
-    fn root_solve_key_axis_profile(bits: u64) -> (&'static str, Option<f32>) {
+    fn root_solve_key_axis_profile(bits: u64) -> (AvailableSpaceKind, Option<f32>) {
         match bits {
-            Self::ROOT_SOLVE_KEY_MIN_CONTENT_BITS => ("min_content", None),
-            Self::ROOT_SOLVE_KEY_MAX_CONTENT_BITS => ("max_content", None),
-            bits if bits <= u32::MAX as u64 => ("definite", Some(f32::from_bits(bits as u32))),
-            _ => ("unknown", None),
+            Self::ROOT_SOLVE_KEY_MIN_CONTENT_BITS => (AvailableSpaceKind::MinContent, None),
+            Self::ROOT_SOLVE_KEY_MAX_CONTENT_BITS => (AvailableSpaceKind::MaxContent, None),
+            bits if bits <= u32::MAX as u64 => (
+                AvailableSpaceKind::Definite,
+                Some(f32::from_bits(bits as u32)),
+            ),
+            _ => (AvailableSpaceKind::Unknown, None),
         }
     }
 
@@ -604,11 +558,11 @@ impl TaffyLayoutEngine {
         scale_factor: f32,
         batch_roots: u32,
     ) -> LayoutEngineSolveProfileBase {
-        fn axis_profile(axis: AvailableSpace) -> (&'static str, Option<f32>) {
+        fn axis_profile(axis: AvailableSpace) -> (AvailableSpaceKind, Option<f32>) {
             match axis {
-                AvailableSpace::Definite(px) => ("definite", Some(px.0)),
-                AvailableSpace::MinContent => ("min_content", None),
-                AvailableSpace::MaxContent => ("max_content", None),
+                AvailableSpace::Definite(px) => (AvailableSpaceKind::Definite, Some(px.0)),
+                AvailableSpace::MinContent => (AvailableSpaceKind::MinContent, None),
+                AvailableSpace::MaxContent => (AvailableSpaceKind::MaxContent, None),
             }
         }
 
@@ -616,13 +570,15 @@ impl TaffyLayoutEngine {
         let key = Self::root_solve_key(available, sf);
         let previous = self.debug_last_root_solve_key.get(root).copied();
         let reason = match previous {
-            None => "first_solve",
+            None => LayoutEngineSolveReason::FirstSolve,
             Some(prev) if prev.frame_id == self.frame_id && prev.key == key => {
-                "same_frame_same_key_forced"
+                LayoutEngineSolveReason::SameFrameSameKeyForced
             }
-            Some(prev) if prev.frame_id == self.frame_id => "same_frame_key_changed",
-            Some(prev) if prev.key == key => "new_frame_same_key",
-            Some(_) => "new_frame_key_changed",
+            Some(prev) if prev.frame_id == self.frame_id => {
+                LayoutEngineSolveReason::SameFrameKeyChanged
+            }
+            Some(prev) if prev.key == key => LayoutEngineSolveReason::NewFrameSameKey,
+            Some(_) => LayoutEngineSolveReason::NewFrameKeyChanged,
         };
         let (available_w_kind, available_w) = axis_profile(available.width);
         let (available_h_kind, available_h) = axis_profile(available.height);
@@ -2336,32 +2292,81 @@ mod tests {
     }
 
     #[test]
-    fn diagnostic_solve_profile_keeps_retained_layout_inventory_incomplete() {
+    fn diagnostic_solve_profiles_are_code_free_after_ordinary_layout() {
+        let [root] = fresh_node_ids(1).try_into().unwrap();
         let mut engine = TaffyLayoutEngine::default();
         assert!(engine.retained_product_is_code_free());
 
-        engine.last_solve_profile = Some(LayoutEngineSolveProfile {
-            reason: "test",
-            available_w_kind: "definite",
-            available_h_kind: "definite",
-            available_w: Some(100.0),
-            available_h: Some(40.0),
-            previous_available_w_kind: None,
-            previous_available_h_kind: None,
-            previous_available_w: None,
-            previous_available_h: None,
-            available_w_delta: None,
-            available_h_delta: None,
-            scale_factor: 1.0,
-            previous_scale_factor: None,
-            scale_factor_delta: None,
-            previous_frame_delta: None,
-            batch_roots: 1,
-            subtree_nodes: 1,
-            flex_wrap_patch: LayoutEngineFlexWrapPatchProfile::default(),
-        });
+        for (frame, width, reason) in [
+            (1, 100.0, LayoutEngineSolveReason::FirstSolve),
+            (1, 100.0, LayoutEngineSolveReason::SameFrameSameKeyForced),
+            (1, 120.0, LayoutEngineSolveReason::SameFrameKeyChanged),
+            (2, 120.0, LayoutEngineSolveReason::NewFrameSameKey),
+            (3, 140.0, LayoutEngineSolveReason::NewFrameKeyChanged),
+        ] {
+            engine.begin_frame(FrameId(frame));
+            engine.set_style(root, taffy::Style::default());
+            let root_id = engine.layout_id_for_node(root).unwrap();
+            engine.compute_root(
+                root_id,
+                LayoutSize::new(
+                    AvailableSpace::Definite(Px(width)),
+                    AvailableSpace::Definite(Px(40.0)),
+                ),
+                1.0,
+            );
 
-        assert!(!engine.retained_product_is_code_free());
+            let profile = engine.last_solve_profile().unwrap();
+            assert_eq!(profile.reason, reason);
+            assert_eq!(profile.available_w_kind, AvailableSpaceKind::Definite);
+            assert_eq!(profile.available_h_kind, AvailableSpaceKind::Definite);
+            assert_eq!(profile.available_w, Some(width));
+            assert_eq!(profile.subtree_nodes, 1);
+            assert!(!engine.measure_profiling_enabled);
+            assert!(profile.retained_product_is_code_free());
+            assert!(engine.retained_product_is_code_free());
+        }
+    }
+
+    #[test]
+    fn solve_profile_axes_preserve_available_space_and_unknown_key_decoding() {
+        let [root] = fresh_node_ids(1).try_into().unwrap();
+        let engine = TaffyLayoutEngine::default();
+
+        for (axis, kind, value) in [
+            (
+                AvailableSpace::Definite(Px(100.0)),
+                AvailableSpaceKind::Definite,
+                Some(100.0),
+            ),
+            (
+                AvailableSpace::MinContent,
+                AvailableSpaceKind::MinContent,
+                None,
+            ),
+            (
+                AvailableSpace::MaxContent,
+                AvailableSpaceKind::MaxContent,
+                None,
+            ),
+        ] {
+            let profile = engine.solve_profile_base(root, LayoutSize::new(axis, axis), 1.0, 1);
+            assert_eq!(profile.available_w_kind, kind);
+            assert_eq!(profile.available_h_kind, kind);
+            assert_eq!(profile.available_w, value);
+            assert_eq!(profile.available_h, value);
+            assert_eq!(
+                TaffyLayoutEngine::root_solve_key_axis_profile(
+                    TaffyLayoutEngine::root_solve_key_axis_bits(axis)
+                ),
+                (kind, value)
+            );
+        }
+
+        assert_eq!(
+            TaffyLayoutEngine::root_solve_key_axis_profile(u64::MAX),
+            (AvailableSpaceKind::Unknown, None)
+        );
     }
 
     #[test]
@@ -2514,6 +2519,8 @@ mod tests {
             Size::default()
         });
         assert_eq!(engine.solve_count(), 1);
+        assert_eq!(engine.last_solve_profile().unwrap().batch_roots, 2);
+        assert!(engine.retained_product_is_code_free());
 
         let a = engine.layout_rect(engine.layout_id_for_node(child_a).unwrap());
         assert!((a.size.width.0 - 100.0).abs() < 0.01);

@@ -3245,6 +3245,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "fret-vnext-render-probe"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "fret-core",
+ "fret-host-winit",
+ "fret-render",
+ "fret-render-wgpu",
+ "fret-runtime",
+ "fret-ui",
+ "fret-ui-primitives",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "wgpu",
+ "winit",
+]
+
+[[package]]
 name = "fret-vscode-theme"
 version = "0.1.0"
 dependencies = [

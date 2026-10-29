@@ -23,6 +23,7 @@ use fret_runtime::recovery::{RecoveryMode, RecoveryTarget};
 
 use crate::frame::{
     NativeFrameDriver, NativeFrameError, NativeFramePhase, NativeFramePort, NativeFrameReport,
+    NativeFrameTimings,
 };
 use crate::lifecycle_port::{NativeLifecyclePort, NativeWindowPresentation};
 
@@ -79,6 +80,7 @@ pub struct NativeLifecycleFrameDriver {
     next_frame_sequence: Option<NonZeroU64>,
     pending_input: HashMap<LifecycleWindowId, VecDeque<Event>>,
     rejected_completions: VecDeque<RejectedPlatformCompletion>,
+    last_frame_timings: Option<NativeFrameTimings>,
 }
 
 impl Default for NativeLifecycleFrameDriver {
@@ -96,7 +98,21 @@ impl NativeLifecycleFrameDriver {
             next_frame_sequence: NonZeroU64::new(1),
             pending_input: HashMap::new(),
             rejected_completions: VecDeque::new(),
+            last_frame_timings: None,
         }
+    }
+
+    /// Enable host frame timings explicitly; disabling also discards the previous sample.
+    pub fn set_frame_timings_enabled(&mut self, enabled: bool) {
+        self.driver = self.driver.with_timings_enabled(enabled);
+        if !enabled {
+            self.last_frame_timings = None;
+        }
+    }
+
+    /// Timings of the latest attempted frame, or `None` after failure or while disabled.
+    pub const fn last_frame_timings(&self) -> Option<NativeFrameTimings> {
+        self.last_frame_timings
     }
 
     pub const fn with_input_budget(mut self, budget: usize) -> Self {
@@ -152,6 +168,7 @@ impl NativeLifecycleFrameDriver {
         lifecycle: &mut ApplicationLifecycle<NativeLifecyclePort<B>>,
         window: LifecycleWindowId,
     ) -> Result<NativeLifecycleFrameOutcome, NativeFrameError<NativeLifecycleFrameFailure>> {
+        self.last_frame_timings = None;
         let Some(frame_sequence) = self.next_frame_sequence else {
             let _ = catch_unwind(AssertUnwindSafe(|| {
                 lifecycle.request_recovery(
@@ -216,6 +233,7 @@ impl NativeLifecycleFrameDriver {
             self.next_frame_sequence = frame_sequence.checked_add(1).and_then(NonZeroU64::new);
         }
         let report = result?;
+        self.last_frame_timings = report.timings();
         let needs_redraw = turn.pending_input.values().any(|events| !events.is_empty());
         let needs_poll = turn.runtime_needs_repoll || turn.completion_remaining != 0;
         Ok(NativeLifecycleFrameOutcome {
@@ -503,11 +521,14 @@ mod tests {
 
     #[test]
     fn unexpected_phase_panic_is_contained_and_classified() {
-        let mut port = PanickingPresentPort;
-        let panic = match drive_catching_unwind(NativeFrameDriver::default(), &mut port) {
-            Err(panic) => panic,
-            Ok(_) => panic!("the injected presentation panic must be contained"),
-        };
-        assert_eq!(panic.phase, NativeFramePhase::Present);
+        for timings_enabled in [false, true] {
+            let mut port = PanickingPresentPort;
+            let driver = NativeFrameDriver::default().with_timings_enabled(timings_enabled);
+            let panic = match drive_catching_unwind(driver, &mut port) {
+                Err(panic) => panic,
+                Ok(_) => panic!("the injected presentation panic must be contained"),
+            };
+            assert_eq!(panic.phase, NativeFramePhase::Present);
+        }
     }
 }

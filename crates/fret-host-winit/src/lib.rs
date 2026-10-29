@@ -31,6 +31,7 @@ pub use event_loop::{
 };
 pub use frame::{
     NativeFrameDriver, NativeFrameError, NativeFramePhase, NativeFramePort, NativeFrameReport,
+    NativeFrameTimings,
 };
 pub use lifecycle_application::{NativeLifecycleApplication, NativeLifecycleApplicationInitError};
 pub use lifecycle_frame::{

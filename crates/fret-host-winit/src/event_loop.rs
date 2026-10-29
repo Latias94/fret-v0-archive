@@ -1060,6 +1060,22 @@ impl<A: NativeEventLoopApplication> NativeEventLoopOwner<A> {
         self.windows.len()
     }
 
+    /// Schedule a redraw only for an exact current, open native binding.
+    ///
+    /// Internal compositions can wake a scripted or translated portable event without borrowing
+    /// the host-owned Window or synthesizing a `RedrawRequested` callback.
+    #[doc(hidden)]
+    pub fn request_window_redraw(&self, binding: NativeWindowBinding) -> bool {
+        if self.core.state(binding) != Some(NativeWindowEventState::Open) {
+            return false;
+        }
+        let Some(window) = self.windows.get(&binding.native()) else {
+            return false;
+        };
+        window.request_redraw();
+        true
+    }
+
     /// Request one physical surface size without exposing or lending the retained Window.
     ///
     /// The caller must name the exact current native generation. A synchronously applied result
@@ -1205,12 +1221,7 @@ impl<A: NativeEventLoopApplication> NativeEventLoopOwner<A> {
             let Some(binding) = self.core.registry().resolve_application(application) else {
                 continue;
             };
-            if self.core.state(binding) != Some(NativeWindowEventState::Open) {
-                continue;
-            }
-            if let Some(window) = self.windows.get(&binding.native()) {
-                window.request_redraw();
-            }
+            self.request_window_redraw(binding);
         }
         directive = directive.merge(report.directive());
         directive.apply(event_loop);

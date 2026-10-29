@@ -24,7 +24,7 @@ git diff --check
 ```
 
 Implementation checks for U26-U28 will use focused serial Cargo/nextest commands in the owning crates and actual display/GPU modes.
-The new probe and work counters do not exist yet; U26 must publish exact executable commands, workload/budget artifacts, and diagnostics-off measurement evidence before tuning.
+The [initial U26 integration probe](U26_PROGRESS_2026-10-29_GPU_PROBE.md) now exists with default-off host phase timings. Complete work/byte counters, frozen workload/budget artifacts, and diagnostics-off release measurement evidence remain required before tuning.
 Existing commands below are historical evidence or reusable gates, never proof that the new probe has run.
 Full workspace checks remain a final integration/release requirement; do not run them merely for this documentation change.
 
@@ -58,6 +58,28 @@ Validation for this documentation/ADR-graph change used Python 3.13 where tomlli
 
 The system `python3` resolves to 3.9.6 and cannot import tomllib; rerunning the two affected graph checks with the installed `python3.13` succeeded without changing project dependencies.
 No Rust production implementation, Cargo test, GPU benchmark, or public performance claim is part of this checkpoint.
+
+### Dependency modernization and modularization gates
+
+Apply the [execution rules](DESIGN.md#dependency-modernization-and-modularization) with U26 and the plan's [cost protocol and decision budgets](../../plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md#cost-protocol-and-decision-budgets).
+These are acceptance requirements; this amendment records no U26 measurement or implementation completion.
+
+Each dependency receipt records old/new pinned versions, the selection reason, affected APIs, transitive dependencies, features, targets, toolchain requirements, and exact commands/outcomes.
+Compare the real U26 baseline and candidate before optimization using the fixed tuple/protocol; record both source/lockfile identities and any separately characterized toolchain change.
+Archive work counters, diagnostics-off release timings, actual-GPU completion/presentation evidence, and limitations; pin the accepted graph before subsequent optimization comparisons.
+Compilation alone is not behavior evidence.
+
+| Dependency change | Required behavior evidence |
+| --- | --- |
+| wgpu patch first; larger upgrades remain allowed | Actual new-host frame/pixel/resource/surface/presentation behavior, device recovery, and close on affected native/web profiles. |
+| winit beta in its own unit | Display-backed event scheduling, multi-Window lifecycle, IME/focus, and target release ordering. |
+| taffy layout semantic change in its own unit | Constraint sizing, reflow, scroll/virtualization geometry, and preserved hit/focus regions. |
+| parley text semantic change in its own unit | Shaping, fallback/bidi, wrapping, selection/IME geometry, clipping, and text pixels. |
+
+Each module-split receipt identifies old/new owners, state/handoff contracts, cutover consumers, and deleted implementation paths.
+Run focused owner behavior tests and the existing layering/topology gates; rerun affected real-host correctness/cost scenarios when the frame path changes.
+The plan's proof boundary still applies: scripts orchestrate and validate artifacts, while Rust and compiler-backed tests prove semantics.
+Missing required environments or measurements remain unverified.
 
 ## Historical implementation receipts
 

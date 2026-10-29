@@ -158,6 +158,16 @@ jobs:
           FRET_RUN_DISPLAY_SMOKE: device-loss
         run: cargo test -j 1 -p fret-host-winit --test hidden_window_smoke
 
+      - name: Run actual-wgpu vNext native probe
+        run: caffeinate -d -u cargo run -j 1 -p fret-vnext-render-probe -- --diagnostics --output vnext-gpu-probe.json
+
+      - name: Upload actual-wgpu probe receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vnext-native-gpu-probe
+          path: vnext-gpu-probe.json
+
   wasm_text_wrap:
     name: Wasm Text Wrap Conformance (node)
     runs-on: ubuntu-latest

@@ -5,6 +5,7 @@
 //! work or run a completion after the safe point.
 
 use std::fmt::Debug;
+use std::time::{Duration, Instant};
 
 /// The externally observable order of one native frame turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +61,56 @@ pub trait NativeFramePort {
     fn poll_safe_point(&mut self) -> Result<bool, Self::Error>;
 }
 
+/// Host wall-clock durations for one complete frame, without runtime or renderer authority.
+///
+/// Runtime includes the entire bounded fixed-point loop. These are host phase durations, not
+/// GPU execution timings. The total includes phase bookkeeping as well as the port calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NativeFrameTimings {
+    input: Duration,
+    runtime: Duration,
+    publication: Duration,
+    render: Duration,
+    present: Duration,
+    completions: Duration,
+    safe_point: Duration,
+    total: Duration,
+}
+
+impl NativeFrameTimings {
+    pub const fn input(self) -> Duration {
+        self.input
+    }
+
+    pub const fn runtime(self) -> Duration {
+        self.runtime
+    }
+
+    pub const fn publication(self) -> Duration {
+        self.publication
+    }
+
+    pub const fn render(self) -> Duration {
+        self.render
+    }
+
+    pub const fn present(self) -> Duration {
+        self.present
+    }
+
+    pub const fn completions(self) -> Duration {
+        self.completions
+    }
+
+    pub const fn safe_point(self) -> Duration {
+        self.safe_point
+    }
+
+    pub const fn total(self) -> Duration {
+        self.total
+    }
+}
+
 /// Summary of one completed host frame turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NativeFrameReport {
@@ -71,9 +122,15 @@ pub struct NativeFrameReport {
     present_progress: bool,
     completion_progress: bool,
     safe_point_progress: bool,
+    timings: Option<NativeFrameTimings>,
 }
 
 impl NativeFrameReport {
+    /// Durations are present only when explicitly enabled for this completed frame.
+    pub const fn timings(self) -> Option<NativeFrameTimings> {
+        self.timings
+    }
+
     pub const fn input_progress(self) -> bool {
         self.input_progress
     }
@@ -121,6 +178,7 @@ impl NativeFrameReport {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NativeFrameDriver {
     runtime_turn_limit: usize,
+    timings_enabled: bool,
 }
 
 impl Default for NativeFrameDriver {
@@ -131,7 +189,16 @@ impl Default for NativeFrameDriver {
 
 impl NativeFrameDriver {
     pub const fn new(runtime_turn_limit: usize) -> Self {
-        Self { runtime_turn_limit }
+        Self {
+            runtime_turn_limit,
+            timings_enabled: false,
+        }
+    }
+
+    /// Opt in to host phase timing. Disabled drivers never read the clock.
+    pub const fn with_timings_enabled(mut self, enabled: bool) -> Self {
+        self.timings_enabled = enabled;
+        self
     }
 
     pub const fn runtime_turn_limit(self) -> usize {
@@ -144,9 +211,12 @@ impl NativeFrameDriver {
         self,
         port: &mut P,
     ) -> Result<NativeFrameReport, NativeFrameError<P::Error>> {
+        let frame_started = self.timings_enabled.then(Instant::now);
+        let mut phase_started = frame_started;
         let input_progress = port
             .drain_input()
             .map_err(|error| NativeFrameError::new(NativeFramePhase::Input, error))?;
+        let input = finish_phase(&mut phase_started);
 
         let mut runtime_turns: usize = 0;
         let mut runtime_progress = false;
@@ -160,22 +230,38 @@ impl NativeFrameDriver {
                 break;
             }
         }
+        let runtime = finish_phase(&mut phase_started);
 
         let publication_progress = port
             .republish()
             .map_err(|error| NativeFrameError::new(NativeFramePhase::Publication, error))?;
+        let publication = finish_phase(&mut phase_started);
         let render_progress = port
             .render()
             .map_err(|error| NativeFrameError::new(NativeFramePhase::Render, error))?;
+        let render = finish_phase(&mut phase_started);
         let present_progress = port
             .present()
             .map_err(|error| NativeFrameError::new(NativeFramePhase::Present, error))?;
+        let present = finish_phase(&mut phase_started);
         let completion_progress = port
             .drain_completions()
             .map_err(|error| NativeFrameError::new(NativeFramePhase::Completions, error))?;
+        let completions = finish_phase(&mut phase_started);
         let safe_point_progress = port
             .poll_safe_point()
             .map_err(|error| NativeFrameError::new(NativeFramePhase::SafePoint, error))?;
+        let safe_point = finish_phase(&mut phase_started);
+        let timings = frame_started.map(|started| NativeFrameTimings {
+            input,
+            runtime,
+            publication,
+            render,
+            present,
+            completions,
+            safe_point,
+            total: started.elapsed(),
+        });
 
         Ok(NativeFrameReport {
             input_progress,
@@ -186,8 +272,19 @@ impl NativeFrameDriver {
             present_progress,
             completion_progress,
             safe_point_progress,
+            timings,
         })
     }
+}
+
+fn finish_phase(started: &mut Option<Instant>) -> Duration {
+    let Some(started) = started else {
+        return Duration::ZERO;
+    };
+    let finished = Instant::now();
+    let elapsed = finished.duration_since(*started);
+    *started = finished;
+    elapsed
 }
 
 #[cfg(test)]

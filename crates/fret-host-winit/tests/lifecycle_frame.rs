@@ -109,6 +109,7 @@ fn lifecycle_frame_orders_completion_before_the_next_turn_input() {
         .expect("native port accepts one exact completion");
 
     let mut frames = NativeLifecycleFrameDriver::new(4);
+    frames.set_frame_timings_enabled(true);
     let first = frames
         .drive_window(&mut lifecycle, window)
         .expect("first native lifecycle frame");
@@ -120,6 +121,11 @@ fn lifecycle_frame_orders_completion_before_the_next_turn_input() {
     assert!(first_report.completion_progress());
     assert!(first.needs_redraw());
     assert_eq!(frames.pending_input_count(window), 1);
+    assert!(frames.last_frame_timings().is_some());
+    assert_eq!(frames.last_frame_timings(), first_report.timings());
+
+    frames.set_frame_timings_enabled(false);
+    assert!(frames.last_frame_timings().is_none());
 
     let second = frames
         .drive_window(&mut lifecycle, window)
@@ -132,6 +138,8 @@ fn lifecycle_frame_orders_completion_before_the_next_turn_input() {
     assert!(!second_report.completion_progress());
     assert!(!second.needs_redraw());
     assert_eq!(frames.pending_input_count(window), 0);
+    assert!(second_report.timings().is_none());
+    assert!(frames.last_frame_timings().is_none());
 
     assert!(matches!(
         lifecycle.close_window(window),
@@ -170,12 +178,17 @@ fn lifecycle_frame_keeps_foreign_completions_sealed() {
 fn lifecycle_frame_rejects_retired_window_input_without_consuming_it() {
     let platform_window = AppWindowId::default();
     let (mut lifecycle, window) = open_lifecycle(platform_window);
+    let mut frames = NativeLifecycleFrameDriver::default();
+    frames.set_frame_timings_enabled(true);
+    frames
+        .drive_window(&mut lifecycle, window)
+        .expect("the live Window produces a timing sample before retirement");
+    assert!(frames.last_frame_timings().is_some());
     assert!(matches!(
         lifecycle.close_window(window),
         fret_runtime::lifecycle::LifecycleWindowCloseOutcome::Closed { .. }
     ));
 
-    let mut frames = NativeLifecycleFrameDriver::default();
     frames.enqueue_window_event(window, Event::WindowFocusChanged(true));
     let error = frames
         .drive_window(&mut lifecycle, window)
@@ -186,6 +199,7 @@ fn lifecycle_frame_rejects_retired_window_input_without_consuming_it() {
         NativeLifecycleFrameFailure::WindowRejected
     );
     assert_eq!(frames.pending_input_count(window), 1);
+    assert!(frames.last_frame_timings().is_none());
 }
 
 #[test]

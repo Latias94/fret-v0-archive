@@ -1,4 +1,5 @@
 use super::super::*;
+use crate::layout_engine::{AvailableSpaceKind, LayoutEngineSolveReason};
 
 #[derive(Debug, Clone, Default)]
 pub struct UiDebugLayoutEngineMeasureHotspot {
@@ -123,16 +124,43 @@ pub struct UiDebugLayoutEngineSolveProfile {
     pub flex_wrap_patch_skipped_no_wrap_descendant: bool,
 }
 
+impl LayoutEngineSolveReason {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::FirstSolve => "first_solve",
+            Self::SameFrameSameKeyForced => "same_frame_same_key_forced",
+            Self::SameFrameKeyChanged => "same_frame_key_changed",
+            Self::NewFrameSameKey => "new_frame_same_key",
+            Self::NewFrameKeyChanged => "new_frame_key_changed",
+        }
+    }
+}
+
+impl AvailableSpaceKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Definite => "definite",
+            Self::MinContent => "min_content",
+            Self::MaxContent => "max_content",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
 impl From<crate::layout_engine::LayoutEngineSolveProfile> for UiDebugLayoutEngineSolveProfile {
     fn from(profile: crate::layout_engine::LayoutEngineSolveProfile) -> Self {
         Self {
-            reason: profile.reason,
-            available_w_kind: profile.available_w_kind,
-            available_h_kind: profile.available_h_kind,
+            reason: profile.reason.as_str(),
+            available_w_kind: profile.available_w_kind.as_str(),
+            available_h_kind: profile.available_h_kind.as_str(),
             available_w: profile.available_w,
             available_h: profile.available_h,
-            previous_available_w_kind: profile.previous_available_w_kind,
-            previous_available_h_kind: profile.previous_available_h_kind,
+            previous_available_w_kind: profile
+                .previous_available_w_kind
+                .map(AvailableSpaceKind::as_str),
+            previous_available_h_kind: profile
+                .previous_available_h_kind
+                .map(AvailableSpaceKind::as_str),
             previous_available_w: profile.previous_available_w,
             previous_available_h: profile.previous_available_h,
             available_w_delta: profile.available_w_delta,
@@ -189,4 +217,155 @@ pub struct UiDebugPaintWidgetHotspot {
     pub exclusive_time: Duration,
     pub inclusive_scene_ops_delta: u32,
     pub exclusive_scene_ops_delta: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout_engine::{LayoutEngineFlexWrapPatchProfile, LayoutEngineSolveProfile};
+
+    #[test]
+    fn diagnostic_solve_profile_is_code_free_and_preserves_text_and_values() {
+        let profile = LayoutEngineSolveProfile {
+            reason: LayoutEngineSolveReason::NewFrameKeyChanged,
+            available_w_kind: AvailableSpaceKind::Definite,
+            available_h_kind: AvailableSpaceKind::Definite,
+            available_w: Some(120.0),
+            available_h: Some(70.0),
+            previous_available_w_kind: Some(AvailableSpaceKind::Definite),
+            previous_available_h_kind: Some(AvailableSpaceKind::Definite),
+            previous_available_w: Some(100.0),
+            previous_available_h: Some(40.0),
+            available_w_delta: Some(20.0),
+            available_h_delta: Some(30.0),
+            scale_factor: 2.0,
+            previous_scale_factor: Some(1.0),
+            scale_factor_delta: Some(1.0),
+            previous_frame_delta: Some(3),
+            batch_roots: 2,
+            subtree_nodes: 7,
+            flex_wrap_patch: LayoutEngineFlexWrapPatchProfile {
+                elapsed: Duration::from_micros(17),
+                visited_nodes: 7,
+                wrap_nodes: 3,
+                candidate_children: 11,
+                probes: 13,
+                mutations: 5,
+                skipped_no_wrap_descendant: true,
+            },
+        };
+        assert!(profile.retained_product_is_code_free());
+
+        let debug = UiDebugLayoutEngineSolveProfile::from(profile);
+        assert_eq!(
+            (
+                debug.reason,
+                debug.available_w_kind,
+                debug.available_h_kind,
+                debug.previous_available_w_kind,
+                debug.previous_available_h_kind,
+            ),
+            (
+                "new_frame_key_changed",
+                "definite",
+                "definite",
+                Some("definite"),
+                Some("definite"),
+            )
+        );
+        assert_eq!(
+            (
+                debug.available_w,
+                debug.available_h,
+                debug.previous_available_w,
+                debug.previous_available_h,
+                debug.available_w_delta,
+                debug.available_h_delta,
+            ),
+            (
+                Some(120.0),
+                Some(70.0),
+                Some(100.0),
+                Some(40.0),
+                Some(20.0),
+                Some(30.0)
+            )
+        );
+        assert_eq!(
+            (
+                debug.scale_factor,
+                debug.previous_scale_factor,
+                debug.scale_factor_delta,
+                debug.previous_frame_delta,
+                debug.batch_roots,
+                debug.subtree_nodes,
+            ),
+            (2.0, Some(1.0), Some(1.0), Some(3), 2, 7)
+        );
+        assert_eq!(
+            (
+                debug.flex_wrap_patch_time,
+                debug.flex_wrap_patch_visited_nodes,
+                debug.flex_wrap_patch_wrap_nodes,
+                debug.flex_wrap_patch_candidate_children,
+                debug.flex_wrap_patch_probes,
+                debug.flex_wrap_patch_mutations,
+                debug.flex_wrap_patch_skipped_no_wrap_descendant,
+            ),
+            (Duration::from_micros(17), 7, 3, 11, 13, 5, true)
+        );
+
+        for (reason, text) in [
+            (LayoutEngineSolveReason::FirstSolve, "first_solve"),
+            (
+                LayoutEngineSolveReason::SameFrameSameKeyForced,
+                "same_frame_same_key_forced",
+            ),
+            (
+                LayoutEngineSolveReason::SameFrameKeyChanged,
+                "same_frame_key_changed",
+            ),
+            (
+                LayoutEngineSolveReason::NewFrameSameKey,
+                "new_frame_same_key",
+            ),
+            (
+                LayoutEngineSolveReason::NewFrameKeyChanged,
+                "new_frame_key_changed",
+            ),
+        ] {
+            let profile = LayoutEngineSolveProfile { reason, ..profile };
+            assert!(profile.retained_product_is_code_free());
+            assert_eq!(UiDebugLayoutEngineSolveProfile::from(profile).reason, text);
+        }
+
+        for (kind, text) in [
+            (AvailableSpaceKind::Definite, "definite"),
+            (AvailableSpaceKind::MinContent, "min_content"),
+            (AvailableSpaceKind::MaxContent, "max_content"),
+            (AvailableSpaceKind::Unknown, "unknown"),
+        ] {
+            let profile = LayoutEngineSolveProfile {
+                available_w_kind: kind,
+                available_h_kind: kind,
+                previous_available_w_kind: Some(kind),
+                previous_available_h_kind: Some(kind),
+                ..profile
+            };
+            assert!(profile.retained_product_is_code_free());
+            let debug = UiDebugLayoutEngineSolveProfile::from(profile);
+            assert_eq!(debug.available_w_kind, text);
+            assert_eq!(debug.available_h_kind, text);
+            assert_eq!(debug.previous_available_w_kind, Some(text));
+            assert_eq!(debug.previous_available_h_kind, Some(text));
+        }
+
+        let debug = UiDebugLayoutEngineSolveProfile::from(LayoutEngineSolveProfile {
+            previous_available_w_kind: None,
+            previous_available_h_kind: None,
+            ..profile
+        });
+        assert_eq!(debug.previous_available_w_kind, None);
+        assert_eq!(debug.previous_available_h_kind, None);
+    }
 }

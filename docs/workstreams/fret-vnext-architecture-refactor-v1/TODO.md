@@ -13,7 +13,7 @@ Older detailed checkpoints are retained in dated audits and Git history, not com
 - [x] Reassess publication/rendering against source at `38fe6397f5` and local GPUI `7f9a39a9c0`.
 - [x] Accept ADR 0345 and amend ordering, retention-proof, publication, and restart-only V1 scope.
 - [x] Replan U26-U29 before broad migration; preserve existing unit IDs and scoped completion evidence.
-- [ ] Implement ADR 0345. This documentation checkpoint does not implement or measure its target.
+- [ ] Implement ADR 0345. The initial U26 actual-GPU integration slice is implemented; whole-frame measurements and the target mechanisms remain open.
 
 U8a/U14a ordinary authoring and Dialog work, U9a safety floor, U9c virtual-window scope, U10a recovery, and U12 render boundary have their recorded completion evidence.
 U13 includes real hidden-Window/injected-backend presentation, resize, release-timeout custody, and acknowledged lifecycle rebind; actual-wgpu device recreation and the remaining input/services/public Windows are still open.
@@ -21,7 +21,7 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 ## Next executable slices
 
-- [ ] U26: compose the smallest actual-wgpu probe through the new host; keep injected-backend and real-GPU results distinct.
+- [x] U26: compose the smallest actual-wgpu probe through the new host; keep injected-backend and real-GPU results distinct. See [integration receipt](U26_PROGRESS_2026-10-29_GPU_PROBE.md); this does not close U26.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics.
 - [ ] U26: freeze workload, machine/build tuple, sampling, absolute display target, and memory budgets; run source-level cold-author TestApp feedback.
 - [ ] U27: characterize abort/stale-input/owner-close safety before replacing whole-Window shell reconstruction.

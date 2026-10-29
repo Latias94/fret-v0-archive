@@ -206,6 +206,7 @@ landed results discoverable without making obsolete execution documents active t
 
 - Contract and ADR supersession, including state ownership, authoring, extensions, code lifetime, live patching, and crate topology.
 - Runtime, UI, renderer, host, facade, diagnostics, and component-boundary changes required to reach the target architecture.
+- Dependency modernization, including major-version upgrades and Fret API breaks, and module splits by frame ownership/publication/scene/backend responsibility, following the [lane execution rules](../workstreams/fret-vnext-architecture-refactor-v1/DESIGN.md#dependency-modernization-and-modularization) and [migration evidence gates](../workstreams/fret-vnext-architecture-refactor-v1/EVIDENCE_AND_GATES.md#dependency-modernization-and-modularization-gates).
 - An explicit disposition for every in-tree crate and app: migrate active V1 owners, extract required behavior evidence, and physically delete deferred old-generation packages rather than hiding uncompilable legacy islands outside the workspace.
 - Removal of old public APIs, aggregate crates, compatibility paths, migration-only source gates, and outdated current documentation.
 - A mandatory supervised native rebuild/restart loop and web full reload with bounded recovery diagnostics.

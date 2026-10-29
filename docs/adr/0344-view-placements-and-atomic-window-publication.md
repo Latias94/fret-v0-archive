@@ -384,6 +384,11 @@ supported atomic path for shapes that cannot prove selective composition. Resour
 remain active-only until an exact service-release receipt exists; detached reuse is an optional
 later optimization rather than permission to weaken atomicity.
 
+A coherent current product with an explicitly incomplete retained inventory is ineligible for
+selective shell reuse. It may take the same complete-root publication path before placement author
+code runs; this does not upgrade the inventory or relax its Extension-departure restrictions.
+Invalid publication identity and base-root mismatch remain errors rather than reuse ineligibility.
+
 During that complete-root transaction, the source UI product is held by a private move-only transfer
 guard while the remaining candidate and runtime preparation work runs. Dropping the guard before
 the head swap restores the exact source publication slot; only after the swap may the guard be
