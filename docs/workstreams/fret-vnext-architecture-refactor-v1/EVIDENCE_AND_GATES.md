@@ -49,6 +49,10 @@ keyboard ingress remains unavailable. These are source-level feedback, not U24a 
 The subsequent [public key-press implementation](U26_PROGRESS_2026-10-29_PUBLIC_KEYBOARD.md) supplies
 that specific TestApp operation with owner proofs. It preserves the original preflight and does not
 declare S2 admitted before a fresh public composition/evaluation confirms the complete task.
+The [neutral public composition slice](U26_PROGRESS_2026-10-29_PUBLIC_NEUTRAL.md) directly exposes
+the existing target primitives and executes maintainer counter/Dialog fixtures. It also refreshes
+the public focus observation on republication. Initial zero-state observation and fresh cold authors
+remain separate open requirements; the original failed S1 receipt is unchanged.
 Existing commands below are historical evidence or reusable gates, never proof that the new probe has run.
 Full workspace checks remain a final integration/release requirement; do not run them merely for this documentation change.
 

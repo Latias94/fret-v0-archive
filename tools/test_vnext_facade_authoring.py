@@ -165,6 +165,10 @@ def main() -> None:
     if check.returncode != 0:
         fail("facade-only downstream authoring contract failed", check)
 
+    behavior = run_cargo("test", "-j", "1", "--offline", "--lib")
+    if behavior.returncode != 0:
+        fail("facade-only downstream behavior failed", behavior)
+
     root_leaks = run_cargo(
         "check",
         "--offline",

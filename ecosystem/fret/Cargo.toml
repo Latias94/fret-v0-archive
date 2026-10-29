@@ -154,6 +154,7 @@ fret-selector = { version = "0.1.0", path = "../fret-selector", optional = true 
 fret-ui-editor = { version = "0.1.0", path = "../fret-ui-editor", optional = true }
 fret-ui-assets = { version = "0.1.0", path = "../fret-ui-assets", optional = true, default-features = false }
 fret-ui-headless = { version = "0.1.0", path = "../fret-ui-headless" }
+fret-ui-primitives = { version = "0.1.0", path = "../fret-ui-primitives" }
 fret-ui-shadcn = { version = "0.1.0", path = "../fret-ui-shadcn", optional = true, features = ["app-integration"] }
 fret-ui-kit = { version = "0.1.0", path = "../fret-ui-kit" }
 fret-workspace = { version = "0.1.0", path = "../fret-workspace", optional = true }

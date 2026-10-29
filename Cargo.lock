@@ -1840,6 +1840,7 @@ dependencies = [
  "fret-ui-editor",
  "fret-ui-headless",
  "fret-ui-kit",
+ "fret-ui-primitives",
  "fret-ui-shadcn",
  "fret-workspace",
  "slotmap",

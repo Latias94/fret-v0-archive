@@ -574,6 +574,167 @@ fn observe_extension_operation(
 
 fn hand_off_recovery(_recovery: RecoveryRequired) {}
 
+#[cfg(test)]
+mod neutral_public_composition {
+    use fret::application::{self, WindowKey};
+    use fret::authoring::{
+        ActivateOutcome, ParentElement, column, container, dialog, pressable, text,
+    };
+    use fret::commands::{KeyCode, Modifiers};
+    use fret::semantics::SemanticsRole;
+    use fret::style::{LayoutStyle, Length, Px, SizeStyle};
+    use fret::testing::{
+        TestApp, TestExitOutcome, TestFrameOutcome, TestPressOutcome, TestWindowCloseOutcome,
+    };
+    use fret::{IntoElement, View, ViewCx};
+
+    fn fixed_height(height: f32) -> LayoutStyle {
+        LayoutStyle {
+            size: SizeStyle {
+                width: Length::Fill,
+                height: Length::Px(Px(height)),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    struct Counter {
+        clicks: u64,
+    }
+
+    impl View for Counter {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            column()
+                .fill()
+                .child(
+                    text("Counter")
+                        .role(SemanticsRole::Heading)
+                        .layout(fixed_height(40.0)),
+                )
+                .child(
+                    pressable()
+                        .layout(fixed_height(40.0))
+                        .test_id("counter.increment")
+                        .on_activate(cx.listener(|view, _, _| {
+                            view.clicks += 1;
+                            Ok(ActivateOutcome::none())
+                        }))
+                        .child(text("Increment")),
+                )
+                .child(
+                    text(format!("Clicks: {}", self.clicks))
+                        .test_id(format!("counter.count.{}", self.clicks)),
+                )
+        }
+    }
+
+    struct Modal {
+        open: bool,
+        trigger_has_id: bool,
+    }
+
+    impl View for Modal {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            let mut trigger = pressable()
+                .layout(fixed_height(40.0))
+                .on_activate(cx.listener(|view, _, _| {
+                    view.open = true;
+                    Ok(ActivateOutcome::none())
+                }))
+                .child(text("Open"));
+            if self.trigger_has_id {
+                trigger = trigger.test_id("modal.trigger");
+            }
+            dialog(
+                self.open,
+                trigger,
+                container().fill(),
+                pressable().test_id("modal.content").child(text("Content")),
+            )
+            .on_dismiss(cx.listener(|view, _, _| {
+                view.open = false;
+                Ok(ActivateOutcome::none())
+            }))
+        }
+    }
+
+    fn close_and_exit(mut app: TestApp, window: fret::testing::TestWindow) {
+        assert_eq!(app.close_window(window), TestWindowCloseOutcome::Closed);
+        let mut exit = app.begin_final_exit();
+        for _ in 0..32 {
+            match exit.poll() {
+                TestExitOutcome::Pending { .. } => {}
+                TestExitOutcome::Exited => return,
+                other => panic!("exit failed: {other:?}"),
+            }
+        }
+        panic!("exit did not complete");
+    }
+
+    #[test]
+    fn public_neutral_counter_publishes_each_event_created_revision() {
+        let mut app = TestApp::start(application::new(|cx| {
+            cx.window(WindowKey::new("main"), Counter { clicks: 0 })
+        }))
+        .unwrap_or_else(|error| panic!("counter startup failed: {error:?}"));
+        let window = app.window(WindowKey::new("main")).unwrap();
+        for expected in [1, 2] {
+            assert_eq!(app.press_at(window, 20.0, 60.0), TestPressOutcome::Pressed);
+            assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 1 });
+            assert!(
+                app.published_test_ids(window)
+                    .iter()
+                    .any(|id| id.as_ref() == format!("counter.count.{expected}"))
+            );
+        }
+        close_and_exit(app, window);
+    }
+
+    #[test]
+    fn public_neutral_dialog_accepts_escape_and_restores_its_trigger() {
+        for trigger_has_id in [true, false] {
+            let mut app = TestApp::start(application::new(move |cx| {
+                cx.window(
+                    WindowKey::new("main"),
+                    Modal {
+                        open: false,
+                        trigger_has_id,
+                    },
+                )
+            }))
+            .unwrap_or_else(|error| panic!("modal startup failed: {error:?}"));
+            let window = app.window(WindowKey::new("main")).unwrap();
+            assert_eq!(app.press_at(window, 20.0, 20.0), TestPressOutcome::Pressed);
+            assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 1 });
+            assert!(
+                app.published_test_ids(window)
+                    .iter()
+                    .any(|id| id.as_ref() == "modal.content")
+            );
+            assert_eq!(
+                app.focused_test_id(window).as_deref(),
+                Some("modal.content")
+            );
+            assert_eq!(
+                app.press_key(window, KeyCode::Escape, Modifiers::default()),
+                TestPressOutcome::Pressed
+            );
+            assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 1 });
+            assert!(
+                !app.published_test_ids(window)
+                    .iter()
+                    .any(|id| id.as_ref() == "modal.content")
+            );
+            assert_eq!(
+                app.focused_test_id(window).as_deref(),
+                trigger_has_id.then_some("modal.trigger")
+            );
+            close_and_exit(app, window);
+        }
+    }
+}
+
 pub struct OwnedWorkState {
     pub tasks: Vec<Task>,
     pub subscription: Option<Subscription>,

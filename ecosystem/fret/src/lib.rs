@@ -31,6 +31,10 @@ pub mod authoring {
         ActionFailure, ActivateOutcome, AuthoringError, EitherElement, ElementKey, Fragment,
         ParentElement,
     };
+    pub use fret_ui_primitives::{
+        AspectRatio, Container, Dialog, DialogDismissReason, Flex, Grid, Pressable, Scroll, Text,
+        VisuallyHidden, column, container, dialog, grid, pressable, row, scroll, text,
+    };
 }
 
 /// Focused third-party Extension authoring support.

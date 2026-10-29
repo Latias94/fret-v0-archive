@@ -428,10 +428,23 @@ impl ApplicationLifecycleInputPort for TestPort {
             .current_snapshot(app, authority, window.platform_window())
             .map_err(|_| LifecyclePortError::new(0x5445_0013))?
             .ok_or(LifecyclePortError::new(0x5445_0014))?;
-        self.observations.borrow_mut().published_test_ids.insert(
+        let mut observations = self.observations.borrow_mut();
+        observations.published_test_ids.insert(
             window.platform_window(),
             snapshot.published_test_ids().to_vec(),
         );
+        match snapshot.focused_test_id() {
+            Some(test_id) => {
+                observations
+                    .focused_test_ids
+                    .insert(window.platform_window(), Arc::from(test_id));
+            }
+            None => {
+                observations
+                    .focused_test_ids
+                    .remove(&window.platform_window());
+            }
+        }
         Ok(publication)
     }
 
@@ -1191,7 +1204,7 @@ impl TestApp {
             .unwrap_or_default()
     }
 
-    /// Return the stable `test_id` observed after the most recent routed input event.
+    /// Return the stable `test_id` observed after the most recent routed input or frame rebuild.
     ///
     /// The adapter intentionally does not expose the underlying element identity.
     pub fn focused_test_id(&self, window: TestWindow) -> Option<Arc<str>> {

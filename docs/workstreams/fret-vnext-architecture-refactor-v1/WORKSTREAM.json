@@ -124,6 +124,7 @@
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-29_CONSTRUCTION_STORAGE.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-29_INPUT_ACCOUNTING.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-29_PUBLIC_KEYBOARD.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-29_PUBLIC_NEUTRAL.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-source-author-s1-2026-10-29/README.md"
   ],
   "adr_refs": [

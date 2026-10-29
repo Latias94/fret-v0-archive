@@ -118,6 +118,7 @@ dependencies = [
  "fret-ui",
  "fret-ui-headless",
  "fret-ui-kit",
+ "fret-ui-primitives",
  "slotmap",
  "thiserror",
  "time",
@@ -255,6 +256,14 @@ dependencies = [
  "time",
  "tracing",
  "virtualizer",
+]
+
+[[package]]
+name = "fret-ui-primitives"
+version = "0.1.0"
+dependencies = [
+ "fret-core",
+ "fret-ui",
 ]
 
 [[package]]
