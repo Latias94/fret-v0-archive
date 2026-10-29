@@ -435,7 +435,12 @@ fn prepare_window_frame_for_frame(window_frame: &mut WindowFrame, frame_id: Fram
     }
 }
 
-fn sync_window_frame_children(window_frame: &mut WindowFrame, parent: NodeId, children: &[NodeId]) {
+fn sync_window_frame_children(
+    window_frame: &mut WindowFrame,
+    parent: NodeId,
+    children: &[NodeId],
+    construction: Option<&mut crate::publication::WindowUiConstructionWork>,
+) {
     if let Some(prev) = window_frame.children.get(parent)
         && prev.as_ref() == children
     {
@@ -444,6 +449,14 @@ fn sync_window_frame_children(window_frame: &mut WindowFrame, parent: NodeId, ch
     window_frame
         .children
         .insert(parent, Arc::<[NodeId]>::from(children));
+    if let Some(work) = construction {
+        let elements = u64::try_from(children.len()).unwrap_or(u64::MAX);
+        work.child_slice_constructions = work.child_slice_constructions.saturating_add(1);
+        work.child_slice_elements = work.child_slice_elements.saturating_add(elements);
+        work.child_slice_payload_bytes = work
+            .child_slice_payload_bytes
+            .saturating_add(elements.saturating_mul(size_of::<NodeId>() as u64));
+    }
 }
 
 pub(crate) fn children_for_node_in_window_frame(
@@ -710,10 +723,16 @@ where
                         &theme,
                         &mut scroll_bindings,
                         &mut pending_invalidations,
+                        None,
                     ));
                 }
                 ui.set_children(root_node, mounted_children);
-                sync_window_frame_children(window_frame, root_node, ui.children_ref(root_node));
+                sync_window_frame_children(
+                    window_frame,
+                    root_node,
+                    ui.children_ref(root_node),
+                    None,
+                );
                 if inserted {
                     window_frame.revision = window_frame.revision.saturating_add(1);
                 }
@@ -1255,6 +1274,7 @@ where
                         &theme,
                         &mut scroll_bindings,
                         &mut pending_invalidations,
+                        None,
                     ));
                 }
                 ui.set_children(root_node, mounted_children);
@@ -1588,6 +1608,7 @@ pub(crate) fn mount_detached_root(
     window_frame: &mut WindowFrame,
     mut children: Vec<AnyElement>,
     theme: &crate::ThemeSnapshot,
+    mut construction: Option<&mut crate::publication::WindowUiConstructionWork>,
 ) -> Result<(NodeId, Vec<crate::declarative::frame::ScrollHandleBinding>), DetachedMountIdentityError>
 {
     let root_id = crate::elements::global_root(window, root_name);
@@ -1624,6 +1645,9 @@ pub(crate) fn mount_detached_root(
             layout_direction: fret_core::LayoutDirection::default(),
         },
     );
+    if let Some(work) = construction.as_deref_mut() {
+        work.record_frame_record_write(replaced.is_some());
+    }
     debug_assert!(
         replaced.is_none(),
         "a detached root must start from a fresh frame"
@@ -1658,10 +1682,16 @@ pub(crate) fn mount_detached_root(
             theme,
             &mut scroll_bindings,
             &mut pending_invalidations,
+            construction.as_deref_mut(),
         ));
     }
     ui.set_children(root_node, mounted_children);
-    sync_window_frame_children(window_frame, root_node, ui.children_ref(root_node));
+    sync_window_frame_children(
+        window_frame,
+        root_node,
+        ui.children_ref(root_node),
+        construction,
+    );
     apply_pending_invalidations(ui, &mut pending_invalidations);
     ui.restore_scratch_pending_invalidations(pending_invalidations);
     window_state.set_root_bounds(root_id, bounds);
@@ -1692,6 +1722,7 @@ pub(crate) fn mount_detached_overlay_root(
     options: crate::tree::OverlayRootOptions,
     wants_outside_press: bool,
     wants_escape_dismiss: bool,
+    mut construction: Option<&mut crate::publication::WindowUiConstructionWork>,
 ) -> Result<
     (
         NodeId,
@@ -1743,6 +1774,9 @@ pub(crate) fn mount_detached_overlay_root(
         replaced.is_none(),
         "a detached overlay root must start from a fresh frame"
     );
+    if let Some(work) = construction.as_deref_mut() {
+        work.record_frame_record_write(replaced.is_some());
+    }
     window_frame.revision = window_frame.revision.saturating_add(1);
     ui.set_node_paint_passthrough(
         root_node,
@@ -1773,10 +1807,16 @@ pub(crate) fn mount_detached_overlay_root(
             theme,
             &mut scroll_bindings,
             &mut pending_invalidations,
+            construction.as_deref_mut(),
         ));
     }
     ui.set_children(root_node, mounted_children);
-    sync_window_frame_children(window_frame, root_node, ui.children_ref(root_node));
+    sync_window_frame_children(
+        window_frame,
+        root_node,
+        ui.children_ref(root_node),
+        construction,
+    );
     apply_pending_invalidations(ui, &mut pending_invalidations);
     ui.restore_scratch_pending_invalidations(pending_invalidations);
     window_state.set_root_bounds(root_id, bounds);
@@ -1803,6 +1843,7 @@ fn mount_element(
     theme: &crate::ThemeSnapshot,
     scroll_bindings: &mut Vec<crate::declarative::frame::ScrollHandleBinding>,
     pending_invalidations: &mut HashMap<NodeId, u8>,
+    mut construction: Option<&mut crate::publication::WindowUiConstructionWork>,
 ) -> NodeId {
     let mut element = element;
     let id = element.id;
@@ -2092,6 +2133,9 @@ fn mount_element(
     window_frame
         .accessibility_hook_stamps
         .insert(node, accessibility_hook_stamp);
+    if let Some(work) = construction.as_deref_mut() {
+        work.record_frame_record_write(!inserted);
+    }
 
     if reuse_view_cache {
         let reuse_span = if tracing::enabled!(tracing::Level::TRACE) {
@@ -2117,7 +2161,12 @@ fn mount_element(
         let _reuse_guard = reuse_span.enter();
 
         if window_frame.children.get(node).is_none() {
-            sync_window_frame_children(window_frame, node, ui.children_ref(node));
+            sync_window_frame_children(
+                window_frame,
+                node,
+                ui.children_ref(node),
+                construction.as_deref_mut(),
+            );
         }
 
         window_state.touch_view_cache_authoring_identities_if_recorded(id);
@@ -2205,6 +2254,7 @@ fn mount_element(
                 theme,
                 scroll_bindings,
                 pending_invalidations,
+                construction.as_deref_mut(),
             ));
         }
         if use_barrier_set_children {
@@ -2214,7 +2264,12 @@ fn mount_element(
         } else {
             ui.set_children_in_mount(node, child_nodes);
         }
-        sync_window_frame_children(window_frame, node, ui.children_ref(node));
+        sync_window_frame_children(
+            window_frame,
+            node,
+            ui.children_ref(node),
+            construction.as_deref_mut(),
+        );
 
         // Build-time element membership is recorded while the view-cache scope is active.
         // Cache-hit frames replay that membership without scanning retained subtrees.
@@ -2235,6 +2290,7 @@ fn mount_element(
                 theme,
                 scroll_bindings,
                 pending_invalidations,
+                construction.as_deref_mut(),
             ));
         }
         if use_barrier_set_children {
@@ -2244,7 +2300,7 @@ fn mount_element(
         } else {
             ui.set_children_in_mount(node, child_nodes);
         }
-        sync_window_frame_children(window_frame, node, ui.children_ref(node));
+        sync_window_frame_children(window_frame, node, ui.children_ref(node), construction);
     }
 
     node
@@ -2599,6 +2655,7 @@ fn reconcile_retained_virtual_list_hosts(
                 theme,
                 scroll_bindings,
                 pending_invalidations,
+                None,
             );
             next_children.push(child_node);
         }
@@ -3757,6 +3814,45 @@ mod tests {
             key_context: None,
             layout_direction: fret_core::LayoutDirection::default(),
         }
+    }
+
+    #[test]
+    fn child_directory_construction_counts_changes_and_preserves_unchanged_slice() {
+        let mut ui = UiTree::new();
+        let parent = ui.create_node(TestWidget);
+        let first = ui.create_node(TestWidget);
+        let second = ui.create_node(TestWidget);
+        let mut frame = WindowFrame::default();
+        let mut work = crate::publication::WindowUiConstructionWork::default();
+
+        sync_window_frame_children(&mut frame, parent, &[first], Some(&mut work));
+        assert_eq!(work.child_slice_constructions, 1);
+        assert_eq!(work.child_slice_elements, 1);
+        assert_eq!(work.child_slice_payload_bytes, size_of::<NodeId>() as u64);
+        let original = Arc::clone(frame.children.get(parent).unwrap());
+
+        sync_window_frame_children(&mut frame, parent, &[first], Some(&mut work));
+        assert!(Arc::ptr_eq(&original, frame.children.get(parent).unwrap()));
+        assert_eq!(work.child_slice_constructions, 1);
+
+        sync_window_frame_children(&mut frame, parent, &[first, second], Some(&mut work));
+        assert_eq!(
+            frame.children.get(parent).unwrap().as_ref(),
+            &[first, second]
+        );
+        assert_eq!(work.child_slice_constructions, 2);
+        assert_eq!(work.child_slice_elements, 3);
+        assert_eq!(
+            work.child_slice_payload_bytes,
+            3 * size_of::<NodeId>() as u64
+        );
+
+        sync_window_frame_children(&mut frame, parent, &[], Some(&mut work));
+        assert_eq!(work.child_slice_constructions, 3);
+        assert_eq!(work.child_slice_elements, 3);
+        sync_window_frame_children(&mut frame, parent, &[second], None);
+        assert_eq!(frame.children.get(parent).unwrap().as_ref(), &[second]);
+        assert_eq!(work.child_slice_constructions, 3);
     }
 
     #[test]

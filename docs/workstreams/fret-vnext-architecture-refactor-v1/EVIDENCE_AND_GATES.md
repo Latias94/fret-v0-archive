@@ -33,6 +33,9 @@ invocations through temporary phase borrows; complete inventory visits, copies a
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four
 named predicate scans in the existing post-phase audit, preserving short-circuit admission. They
 do not cover every earlier/nested field or directory, nor physical CPU memory traffic.
+The [construction/storage slice](U26_PROGRESS_2026-10-29_CONSTRUCTION_STORAGE.md) observes actual
+detached mount/shell operations and O(1) container capacities at named ownership boundaries.
+Capacity and logical slice payload bytes do not establish allocator totals or a complete live set.
 The [measurement protocol v1 draft](evidence/U26_MEASUREMENT_PROTOCOL_V1.md) predeclares sampling,
 accounting, reference-device latency, directory/byte, and live-storage targets. Its admission tuple,
 complete counters/workloads and actual comparison runs remain open.

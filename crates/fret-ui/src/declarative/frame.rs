@@ -1,4 +1,5 @@
 use super::prelude::*;
+use crate::publication::WindowUiFrameStorage;
 use slotmap::SecondaryMap;
 use std::sync::Arc;
 
@@ -32,6 +33,21 @@ impl Default for WindowFrame {
 }
 
 impl WindowFrame {
+    pub(crate) fn storage_measurements(&self) -> WindowUiFrameStorage {
+        WindowUiFrameStorage {
+            records: self.instances.storage_measurements(),
+            child_directories: u64::try_from(self.children.len()).unwrap_or(u64::MAX),
+            child_directory_slots_capacity: u64::try_from(self.children.capacity())
+                .unwrap_or(u64::MAX),
+            accessibility_stamps: u64::try_from(self.accessibility_hook_stamps.len())
+                .unwrap_or(u64::MAX),
+            accessibility_stamp_slots_capacity: u64::try_from(
+                self.accessibility_hook_stamps.capacity(),
+            )
+            .unwrap_or(u64::MAX),
+        }
+    }
+
     /// Exhaustive production retained-field audit for the detached frame product.
     ///
     /// Every retained field is named here and nested retained products continue their own

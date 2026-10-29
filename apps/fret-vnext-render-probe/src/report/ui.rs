@@ -1,6 +1,7 @@
 use fret_ui::publication::{
-    WindowUiFrameCosts, WindowUiInventoryCosts, WindowUiInventoryVisits, WindowUiNodeWork,
-    WindowUiOperationCosts,
+    WindowUiConstructionWork, WindowUiFrameCosts, WindowUiFrameStorage, WindowUiInventoryCosts,
+    WindowUiInventoryVisits, WindowUiNodeWork, WindowUiOperationCosts, WindowUiPublicationStorage,
+    WindowUiStorageObservations, WindowUiStoreStorage,
 };
 use serde::Serialize;
 
@@ -87,9 +88,136 @@ impl From<WindowUiNodeWork> for NodeWork {
 }
 
 #[derive(Debug, Serialize)]
+struct ConstructionWork {
+    frame_record_writes: u64,
+    frame_record_replacements: u64,
+    preserved_record_clones: u64,
+    shell_probe_kind_clones: u64,
+    shell_lower_kind_clones: u64,
+    child_slice_constructions: u64,
+    child_slice_elements: u64,
+    child_slice_payload_bytes: u64,
+}
+
+impl From<WindowUiConstructionWork> for ConstructionWork {
+    fn from(work: WindowUiConstructionWork) -> Self {
+        Self {
+            frame_record_writes: work.frame_record_writes,
+            frame_record_replacements: work.frame_record_replacements,
+            preserved_record_clones: work.preserved_record_clones,
+            shell_probe_kind_clones: work.shell_probe_kind_clones,
+            shell_lower_kind_clones: work.shell_lower_kind_clones,
+            child_slice_constructions: work.child_slice_constructions,
+            child_slice_elements: work.child_slice_elements,
+            child_slice_payload_bytes: work.child_slice_payload_bytes,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct FrameStorage {
+    records: u64,
+    record_slots_capacity: u64,
+    element_identities: u64,
+    element_identity_capacity: u64,
+    child_directories: u64,
+    child_directory_slots_capacity: u64,
+    accessibility_stamps: u64,
+    accessibility_stamp_slots_capacity: u64,
+}
+
+impl From<WindowUiFrameStorage> for FrameStorage {
+    fn from(storage: WindowUiFrameStorage) -> Self {
+        Self {
+            records: storage.records.records,
+            record_slots_capacity: storage.records.record_slots_capacity,
+            element_identities: storage.records.element_identities,
+            element_identity_capacity: storage.records.element_identity_capacity,
+            child_directories: storage.child_directories,
+            child_directory_slots_capacity: storage.child_directory_slots_capacity,
+            accessibility_stamps: storage.accessibility_stamps,
+            accessibility_stamp_slots_capacity: storage.accessibility_stamp_slots_capacity,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct PublicationStorage {
+    publication: String,
+    frame: FrameStorage,
+    placements: u64,
+    placement_capacity: u64,
+}
+
+impl From<WindowUiPublicationStorage> for PublicationStorage {
+    fn from(storage: WindowUiPublicationStorage) -> Self {
+        Self {
+            publication: format!("{:?}", storage.publication),
+            frame: storage.frame.into(),
+            placements: storage.placements,
+            placement_capacity: storage.placement_capacity,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct StorageObservations {
+    current_before: Option<PublicationStorage>,
+    candidate_before_commit: Option<PublicationStorage>,
+    current_at_commit: Option<PublicationStorage>,
+    retired_before_destroy: Option<PublicationStorage>,
+    retirements_completed: u64,
+    pending_or_failed_retirements: u64,
+}
+
+impl From<WindowUiStorageObservations> for StorageObservations {
+    fn from(storage: WindowUiStorageObservations) -> Self {
+        Self {
+            current_before: storage.current_before.map(Into::into),
+            candidate_before_commit: storage.candidate_before_commit.map(Into::into),
+            current_at_commit: storage.current_at_commit.map(Into::into),
+            retired_before_destroy: storage.retired_before_destroy.map(Into::into),
+            retirements_completed: storage.retirements_completed,
+            pending_or_failed_retirements: storage.pending_or_failed_retirements,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct StoreStorage {
+    publications: u64,
+    publication_capacity: u64,
+    root_routes: u64,
+    root_route_capacity: u64,
+    placement_routes: u64,
+    placement_route_capacity: u64,
+    recovery_reporters: u64,
+    recovery_reporter_capacity: u64,
+}
+
+impl From<WindowUiStoreStorage> for StoreStorage {
+    fn from(storage: WindowUiStoreStorage) -> Self {
+        Self {
+            publications: storage.publications,
+            publication_capacity: storage.publication_capacity,
+            root_routes: storage.root_routes,
+            root_route_capacity: storage.root_route_capacity,
+            placement_routes: storage.placement_routes,
+            placement_route_capacity: storage.placement_route_capacity,
+            recovery_reporters: storage.recovery_reporters,
+            recovery_reporter_capacity: storage.recovery_reporter_capacity,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
 pub(crate) struct UiWork {
     frame_sequence: u64,
     node_work: NodeWork,
+    construction: ConstructionWork,
+    storage: StorageObservations,
+    store_before_publication: Option<StoreStorage>,
+    store_after_publication: Option<StoreStorage>,
     dispatch: UiOperationWork,
     layout: UiOperationWork,
     paint: UiOperationWork,
@@ -108,6 +236,10 @@ impl From<WindowUiFrameCosts> for UiWork {
         Self {
             frame_sequence: costs.frame_sequence,
             node_work: costs.node_work.into(),
+            construction: costs.construction.into(),
+            storage: costs.storage.into(),
+            store_before_publication: costs.store_before_publication.map(Into::into),
+            store_after_publication: costs.store_after_publication.map(Into::into),
             dispatch: costs.dispatch.into(),
             layout: costs.layout.into(),
             paint: costs.paint.into(),

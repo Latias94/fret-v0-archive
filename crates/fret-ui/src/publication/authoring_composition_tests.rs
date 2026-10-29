@@ -207,6 +207,76 @@ fn node_work_observes_cached_measurement_without_changing_products() {
     assert_eq!(observed_products[0], observed_products[1]);
 }
 
+#[test]
+fn construction_and_storage_observe_full_rebuild_without_changing_admission() {
+    let mut observed_products = Vec::new();
+    for enabled in [false, true] {
+        let (mut app, window, mut windows, bounds) = setup();
+        let mut costs = super::WindowUiFrameCosts::default();
+        let mut published = Vec::new();
+        for label in ["first", "second"] {
+            published.push(
+                super::publish_window_into(
+                    &mut windows.publications,
+                    None,
+                    &mut windows.placement_authoring_routes,
+                    &mut app,
+                    windows.authority.as_ref(),
+                    window,
+                    bounds,
+                    "construction-work",
+                    enabled.then_some(&mut costs),
+                    Fragment::new().children((TextProps::new(label), TextProps::new("unchanged"))),
+                )
+                .unwrap(),
+            );
+        }
+
+        if enabled {
+            assert_eq!(costs.construction.frame_record_writes, 6);
+            assert_eq!(costs.construction.frame_record_replacements, 0);
+            assert_eq!(costs.construction.preserved_record_clones, 0);
+            assert_eq!(costs.construction.shell_probe_kind_clones, 0);
+            assert_eq!(costs.construction.shell_lower_kind_clones, 0);
+            assert_eq!(costs.construction.child_slice_constructions, 6);
+            assert_eq!(costs.construction.child_slice_elements, 4);
+            assert_eq!(
+                costs.construction.child_slice_payload_bytes,
+                4 * size_of::<fret_core::NodeId>() as u64
+            );
+            assert_eq!(costs.full_rebuild_frame_elements, 6);
+            let storage = costs.storage;
+            let before = storage.current_before.unwrap();
+            let candidate = storage.candidate_before_commit.unwrap();
+            let committed = storage.current_at_commit.unwrap();
+            let retired = storage.retired_before_destroy.unwrap();
+            assert_eq!(before.publication, published[0]);
+            assert_eq!(candidate.publication, published[1]);
+            assert_eq!(committed, candidate);
+            assert_eq!(retired.publication, published[0]);
+            assert_eq!(committed.frame.records.records, 3);
+            assert_eq!(committed.frame.records.element_identities, 3);
+            assert!(committed.frame.records.record_slots_capacity >= 3);
+            assert_eq!(committed.frame.child_directories, 3);
+            assert_eq!(storage.retirements_completed, 1);
+            assert_eq!(storage.pending_or_failed_retirements, 0);
+        } else {
+            assert_eq!(costs, super::WindowUiFrameCosts::default());
+        }
+        let current = current_product(&windows, &app, window);
+        assert_eq!(current.id, published[1]);
+        assert!(!current.candidate.tree.debug_enabled());
+        observed_products.push((
+            current.retained_field_inventory(None),
+            current.candidate.frame.instances.len(),
+        ));
+        let status = windows.shutdown(&mut app).unwrap();
+        assert_eq!(status.retired_publications(), 1);
+    }
+    assert_eq!(observed_products[0], observed_products[1]);
+    assert_eq!(observed_products[0].0, WindowUiProductInventory::Complete);
+}
+
 fn coordinate_for_key(
     product: &WindowUiPublication,
     expected: impl IntoElementKey,
@@ -1360,7 +1430,7 @@ fn complete_root_placement_patch_composes_one_detached_window_candidate() {
     )
     .unwrap();
     let candidate = current
-        .compose_complete_placement_patch(&app, &mut frame_scope, patch)
+        .compose_complete_placement_patch(&app, &mut frame_scope, patch, None)
         .unwrap();
 
     assert_eq!(candidate.source_publication, source_publication);
@@ -1490,11 +1560,29 @@ fn nested_placement_patch_composes_one_detached_window_with_preserved_siblings()
     let target_publication = draft.id();
     app.bind_window_publication_frame_scope(authority, &draft, &mut frame_scope)
         .unwrap();
+    let mut construction = super::WindowUiConstructionWork::default();
+    let expected_preserved = current
+        .candidate
+        .frame
+        .instances
+        .iter()
+        .filter(|(_, record)| {
+            record.element != crate::elements::global_root(window, "nested-placement-patch")
+                && !source_placements.iter().any(|placement| {
+                    current
+                        .candidate
+                        .view_placement_elements
+                        .contains(*placement, record.element)
+                })
+        })
+        .count() as u64;
+    assert!(expected_preserved > 0);
     let shell = current
         .prepare_preserved_window_ui_shell(
             target_publication,
             nested_seed.binding,
             source_placements,
+            Some(&mut construction),
         )
         .unwrap()
         .expect("one nested placement leaves one exact preserved-sibling shell hole");
@@ -1508,7 +1596,25 @@ fn nested_placement_patch_composes_one_detached_window_with_preserved_siblings()
         route, attempt, &mut app, window, bounds, &draft, &snapshot,
     )
     .unwrap();
-    let candidate = shell.compose(&app, &mut frame_scope, patch).unwrap();
+    let candidate = shell
+        .compose(&app, &mut frame_scope, patch, Some(&mut construction))
+        .unwrap();
+    assert_eq!(construction.preserved_record_clones, expected_preserved);
+    assert_eq!(construction.shell_probe_kind_clones, expected_preserved);
+    assert_eq!(construction.shell_lower_kind_clones, expected_preserved);
+    assert_eq!(
+        construction.frame_record_writes,
+        candidate
+            .build
+            .product
+            .as_ref()
+            .unwrap()
+            .candidate
+            .frame
+            .instances
+            .len() as u64
+    );
+    assert_eq!(construction.frame_record_replacements, 0);
 
     assert_eq!(candidate.source_publication, source_publication);
     assert_eq!(candidate.target_publication, target_publication);
@@ -1639,10 +1745,11 @@ fn complete_placement_patch_rejects_a_foreign_publication_frame_before_mount() {
         .unwrap();
     app.bind_window_publication_frame_scope(authority, &foreign, &mut foreign_frame)
         .unwrap();
-    let error = match current.compose_complete_placement_patch(&app, &mut foreign_frame, patch) {
-        Ok(_) => panic!("a foreign publication frame cannot own candidate cleanup"),
-        Err(error) => error,
-    };
+    let error =
+        match current.compose_complete_placement_patch(&app, &mut foreign_frame, patch, None) {
+            Ok(_) => panic!("a foreign publication frame cannot own candidate cleanup"),
+            Err(error) => error,
+        };
 
     assert!(matches!(
         error,

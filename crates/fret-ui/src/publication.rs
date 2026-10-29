@@ -57,8 +57,9 @@ mod epoch_participant;
 mod measurements;
 use measurements::FrameMeasurements;
 pub use measurements::{
-    WindowUiFrameCosts, WindowUiInventoryCosts, WindowUiInventoryVisits, WindowUiNodeWork,
-    WindowUiOperationCosts,
+    WindowUiConstructionWork, WindowUiFrameCosts, WindowUiFrameRecordStorage, WindowUiFrameStorage,
+    WindowUiInventoryCosts, WindowUiInventoryVisits, WindowUiNodeWork, WindowUiOperationCosts,
+    WindowUiPublicationStorage, WindowUiStorageObservations, WindowUiStoreStorage,
 };
 
 /// One complete detached Window UI product addressed by the runtime publication head.
@@ -179,6 +180,15 @@ impl DetachedWindowUiPublication {
 }
 
 impl WindowUiPublication {
+    fn storage_measurements(&self) -> WindowUiPublicationStorage {
+        WindowUiPublicationStorage {
+            publication: self.id,
+            frame: self.candidate.frame.storage_measurements(),
+            placements: u64::try_from(self.placements.len()).unwrap_or(u64::MAX),
+            placement_capacity: u64::try_from(self.placements.capacity()).unwrap_or(u64::MAX),
+        }
+    }
+
     fn finalize_virtual_list_scroll_receivers(&mut self) -> Result<(), AuthoringError> {
         finalize_virtual_list_scroll_receivers(self.id, &self.candidate, &mut self._element_state)
     }
@@ -338,6 +348,7 @@ impl PreparedPreservedWindowUiShell {
         app: &Application,
         frame_scope: &mut WindowPublicationFrameScope,
         patch: PreparedPlacementAuthoringPatch<'route, 'draft>,
+        mut construction: Option<&mut WindowUiConstructionWork>,
     ) -> Result<PreparedPartialPlacementWindowUiBuild<'route, 'draft>, AuthoringError> {
         let partial = patch.into_partial_window_lowering(&self.source_placements)?;
         if partial.source_publication != self.source_publication
@@ -553,7 +564,8 @@ impl PreparedPreservedWindowUiShell {
             .try_reserve_exact(base_children.len())
             .map_err(|_| AuthoringError::PublicationCapacity)?;
         for child in base_children {
-            lowered_elements.push(child.into_element(&mut replacement)?);
+            lowered_elements
+                .push(child.into_element(&mut replacement, construction.as_deref_mut())?);
         }
         if replacement.is_some() {
             return Err(WindowPublicationError::PlacementPlanMismatch {
@@ -587,6 +599,7 @@ impl PreparedPreservedWindowUiShell {
                 lowered_elements,
                 Vec::new(),
                 &theme,
+                construction,
             )?;
         for (element, seed) in virtual_window_seeds {
             let state = build
@@ -656,6 +669,7 @@ impl PreservedWindowElementShell {
     fn into_element(
         self,
         replacement: &mut Option<crate::element::AnyElement>,
+        mut construction: Option<&mut WindowUiConstructionWork>,
     ) -> Result<crate::element::AnyElement, AuthoringError> {
         match self {
             Self::Hole => replacement
@@ -669,12 +683,15 @@ impl PreservedWindowElementShell {
                         reason: "an internal overlay root cannot enter the base publication shell",
                     },
                 )?;
+                if let Some(work) = construction.as_deref_mut() {
+                    work.shell_lower_kind_clones = work.shell_lower_kind_clones.saturating_add(1);
+                }
                 let mut lowered = Vec::new();
                 lowered
                     .try_reserve_exact(children.len())
                     .map_err(|_| AuthoringError::PublicationCapacity)?;
                 for child in children {
-                    lowered.push(child.into_element(replacement)?);
+                    lowered.push(child.into_element(replacement, construction.as_deref_mut())?);
                 }
                 Ok(crate::element::AnyElement {
                     id: record.element,
@@ -1517,6 +1534,7 @@ impl WindowUiPublication {
         target_publication: WindowPublicationId,
         root_binding: ViewPlacementBinding,
         source_placements: Vec<ViewPlacementId>,
+        mut construction: Option<&mut WindowUiConstructionWork>,
     ) -> Result<Option<PreparedPreservedWindowUiShell>, AuthoringError> {
         if target_publication == self.id || self.candidate.tree.base_root() != Some(self.root) {
             return Err(WindowPublicationError::PlacementPlanMismatch {
@@ -1637,6 +1655,7 @@ impl WindowUiPublication {
                 &mut preserved_elements,
                 &mut holes,
                 &mut hole_node,
+                construction.as_deref_mut(),
             )?);
         }
         let Some(hole_node) = hole_node else {
@@ -1797,6 +1816,7 @@ impl WindowUiPublication {
         app: &Application,
         frame_scope: &mut WindowPublicationFrameScope,
         patch: PreparedPlacementAuthoringPatch<'route, 'draft>,
+        construction: Option<&mut WindowUiConstructionWork>,
     ) -> Result<PreparedCompletePlacementWindowUiBuild<'source, 'route, 'draft>, AuthoringError>
     {
         let complete = patch.into_complete_window_lowering(self.placements.len())?;
@@ -1899,6 +1919,7 @@ impl WindowUiPublication {
                 lowered_elements,
                 overlays,
                 &theme,
+                construction,
             )?;
         build.finish_product(
             target_publication,
@@ -2289,6 +2310,7 @@ impl DetachedWindowUiCandidate {
         preserved_elements: &mut HashSet<crate::GlobalElementId>,
         holes: &mut usize,
         hole_node: &mut Option<NodeId>,
+        mut construction: Option<&mut WindowUiConstructionWork>,
     ) -> Result<PreservedWindowElementShell, AuthoringError> {
         let record =
             self.frame
@@ -2306,7 +2328,15 @@ impl DetachedWindowUiCandidate {
             }
             return Ok(PreservedWindowElementShell::Hole);
         }
-        if record.instance.clone_publication_shell_kind().is_none()
+        if record
+            .instance
+            .clone_publication_shell_kind()
+            .inspect(|_| {
+                if let Some(work) = construction.as_deref_mut() {
+                    work.shell_probe_kind_clones = work.shell_probe_kind_clones.saturating_add(1);
+                }
+            })
+            .is_none()
             || !preserved_elements.insert(record.element)
         {
             return Err(AuthoringError::InvalidVirtualListSpec {
@@ -2331,12 +2361,14 @@ impl DetachedWindowUiCandidate {
                 preserved_elements,
                 holes,
                 hole_node,
+                construction.as_deref_mut(),
             )?);
         }
-        Ok(PreservedWindowElementShell::Element {
-            record: record.clone(),
-            children,
-        })
+        let record = record.clone();
+        if let Some(work) = construction {
+            work.preserved_record_clones = work.preserved_record_clones.saturating_add(1);
+        }
+        Ok(PreservedWindowElementShell::Element { record, children })
     }
 
     fn collect_attached_subtree_elements(
@@ -4373,6 +4405,7 @@ fn mount_detached_window_lowering(
     lowered_elements: Vec<crate::element::AnyElement>,
     overlays: Vec<WindowOverlayLowering>,
     theme: &crate::ThemeSnapshot,
+    mut construction: Option<&mut WindowUiConstructionWork>,
 ) -> Result<(NodeId, Vec<OverlayFocusRestore>, Vec<ScrollHandleBinding>), AuthoringError> {
     let (candidate, element_state) = build.mount_parts();
     let (mounted_root, mut scroll_bindings) = crate::declarative::mount_detached_root(
@@ -4386,6 +4419,7 @@ fn mount_detached_window_lowering(
         &mut candidate.frame,
         lowered_elements,
         theme,
+        construction.as_deref_mut(),
     )
     .map_err(|error| AuthoringError::DuplicateElementId {
         element: error.element,
@@ -4417,6 +4451,7 @@ fn mount_detached_window_lowering(
             crate::tree::OverlayRootOptions::new(true),
             false,
             false,
+            construction.as_deref_mut(),
         )
         .map_err(|error| AuthoringError::DuplicateElementId {
             element: error.element,
@@ -4438,6 +4473,7 @@ fn mount_detached_window_lowering(
             crate::tree::OverlayRootOptions::new(false),
             dismiss_on_outside_press,
             dismiss_on_escape,
+            construction.as_deref_mut(),
         )
         .map_err(|error| AuthoringError::DuplicateElementId {
             element: error.element,
@@ -4472,6 +4508,7 @@ fn build_detached_window_ui<R>(
         crate::element_key::CanonicalElementKeyIdentity,
     >,
     current_virtual_window_seeds: &HashMap<crate::GlobalElementId, VirtualWindowRenderSeed>,
+    construction: Option<&mut WindowUiConstructionWork>,
 ) -> Result<DetachedWindowUiBuild, AuthoringError>
 where
     R: IntoElement,
@@ -4534,6 +4571,7 @@ where
         lowered_elements,
         overlays,
         &theme,
+        construction,
     )?;
     build.finish_product(
         publication,
@@ -4616,6 +4654,7 @@ where
         lowered_elements,
         overlays,
         &theme,
+        None,
     )?;
     build.finish_product(
         publication,
@@ -4924,6 +4963,23 @@ pub(crate) fn acquire_window_ui_authority_for_test(app: &mut Application) -> Win
 }
 
 impl LifecycleWindowUiStore {
+    fn storage_measurements(&self) -> WindowUiStoreStorage {
+        WindowUiStoreStorage {
+            publications: u64::try_from(self.publications.len()).unwrap_or(u64::MAX),
+            publication_capacity: u64::try_from(self.publications.capacity()).unwrap_or(u64::MAX),
+            root_routes: u64::try_from(self.root_authoring_routes.len()).unwrap_or(u64::MAX),
+            root_route_capacity: u64::try_from(self.root_authoring_routes.capacity())
+                .unwrap_or(u64::MAX),
+            placement_routes: u64::try_from(self.placement_authoring_routes.len())
+                .unwrap_or(u64::MAX),
+            placement_route_capacity: u64::try_from(self.placement_authoring_routes.capacity())
+                .unwrap_or(u64::MAX),
+            recovery_reporters: u64::try_from(self.recovery_reporters.len()).unwrap_or(u64::MAX),
+            recovery_reporter_capacity: u64::try_from(self.recovery_reporters.capacity())
+                .unwrap_or(u64::MAX),
+        }
+    }
+
     pub fn new() -> Self {
         Self {
             publications: HashMap::new(),
@@ -5090,6 +5146,10 @@ impl LifecycleWindowUiStore {
                 invalidations.placements(),
             );
         }
+        let store_before = self.storage_measurements();
+        if let Some(sample) = &mut self.frame_measurements {
+            sample.costs.store_before_publication = Some(store_before);
+        }
         let started = fret_core::time::Instant::now();
         let result = catch_unwind(AssertUnwindSafe(|| {
             self.republish_window_exact(
@@ -5101,7 +5161,9 @@ impl LifecycleWindowUiStore {
             )
         }));
         let elapsed = started.elapsed();
+        let store_after = self.storage_measurements();
         if let Some(sample) = &mut self.frame_measurements {
+            sample.costs.store_after_publication = Some(store_after);
             sample
                 .costs
                 .publication
@@ -5156,6 +5218,13 @@ impl LifecycleWindowUiStore {
                 publication: expected_publication,
             }
             .into());
+        }
+        if let Some(sample) = self
+            .frame_measurements
+            .as_mut()
+            .filter(|sample| sample.window == window)
+        {
+            sample.costs.storage.current_before = Some(current.storage_measurements());
         }
         let bounds = current.bounds;
         let root_name = Arc::clone(&current.root_name);
@@ -5293,7 +5362,15 @@ impl LifecycleWindowUiStore {
                     &mut route, attempt, app, window, bounds, &draft, &snapshot,
                 )?;
                 current
-                    .compose_complete_placement_patch(app, &mut frame_scope, patch)?
+                    .compose_complete_placement_patch(
+                        app,
+                        &mut frame_scope,
+                        patch,
+                        self.frame_measurements
+                            .as_mut()
+                            .filter(|sample| sample.window == window)
+                            .map(|sample| &mut sample.costs.construction),
+                    )?
                     .into_parts()
             };
             publish_complete_placement_patch_into(
@@ -5307,6 +5384,10 @@ impl LifecycleWindowUiStore {
                 invalidated_placements,
                 draft,
                 parts,
+                self.frame_measurements
+                    .as_mut()
+                    .filter(|sample| sample.window == window)
+                    .map(|sample| &mut sample.costs),
             )
         }));
 
@@ -5374,6 +5455,10 @@ impl LifecycleWindowUiStore {
                     draft.id(),
                     root_binding,
                     source_placements,
+                    self.frame_measurements
+                        .as_mut()
+                        .filter(|sample| sample.window == window)
+                        .map(|sample| &mut sample.costs.construction),
                 )?
             };
             Ok::<_, AuthoringError>((draft, shell))
@@ -5442,7 +5527,17 @@ impl LifecycleWindowUiStore {
                     &draft,
                     &snapshot,
                 )?;
-                shell.compose(app, &mut frame_scope, patch)?.into_parts()
+                shell
+                    .compose(
+                        app,
+                        &mut frame_scope,
+                        patch,
+                        self.frame_measurements
+                            .as_mut()
+                            .filter(|sample| sample.window == window)
+                            .map(|sample| &mut sample.costs.construction),
+                    )?
+                    .into_parts()
             };
             publish_partial_placement_patch_into(
                 &mut self.publications,
@@ -5455,6 +5550,10 @@ impl LifecycleWindowUiStore {
                 invalidated_placements,
                 draft,
                 parts,
+                self.frame_measurements
+                    .as_mut()
+                    .filter(|sample| sample.window == window)
+                    .map(|sample| &mut sample.costs),
             )
         }));
 
@@ -6451,6 +6550,7 @@ fn publish_complete_placement_patch_into(
     invalidated_placements: &[ViewPlacementId],
     draft: WindowPublicationDraft,
     parts: PreparedCompletePlacementWindowUiParts<'_>,
+    mut measurements: Option<&mut WindowUiFrameCosts>,
 ) -> Result<WindowPublicationId, AuthoringError> {
     let PreparedCompletePlacementWindowUiParts {
         source_publication,
@@ -6645,6 +6745,9 @@ fn publish_complete_placement_patch_into(
         .build_mut()
         .take_product()
         .with_retention(retention);
+    if let Some(costs) = measurements.as_mut() {
+        costs.storage.candidate_before_commit = Some(product.storage_measurements());
+    }
     let replaced = source_transfer
         .publications_mut()
         .insert(target_publication, product);
@@ -6653,6 +6756,9 @@ fn publish_complete_placement_patch_into(
     let runtime = prepared.take_runtime();
     drop(prepared);
     let post_commit = runtime.publish()?;
+    if let Some(costs) = measurements.as_mut() {
+        costs.storage.record_commit(true);
+    }
     // The head swap is the linearization point.  From here on the source is stale and must never
     // be restored into the map, even if route reanchoring or retirement reports recovery.
     let mut source_product = Some(source_transfer.take_after_head_swap());
@@ -6733,8 +6839,15 @@ fn publish_complete_placement_patch_into(
                     retired: retired_id,
                 });
             };
-            match retire_ui_publication(retired_product, request) {
+            if let Some(costs) = measurements.as_mut() {
+                costs.storage.retired_before_destroy = Some(retired_product.storage_measurements());
+            }
+            let retirement = retire_ui_publication(retired_product, request);
+            match retirement {
                 WindowUiRetirementFinish::Retired(proof) => {
+                    if let Some(costs) = measurements.as_mut() {
+                        costs.storage.record_retirement_completed();
+                    }
                     match runtime.accept_retirement(proof) {
                         Ok(activation) => activation,
                         Err(error) => {
@@ -6782,6 +6895,7 @@ fn publish_partial_placement_patch_into(
     invalidated_placements: &[ViewPlacementId],
     draft: WindowPublicationDraft,
     parts: PreparedPartialPlacementWindowUiParts<'_>,
+    mut measurements: Option<&mut WindowUiFrameCosts>,
 ) -> Result<WindowPublicationId, AuthoringError> {
     let PreparedPartialPlacementWindowUiParts {
         source_publication,
@@ -7027,6 +7141,9 @@ fn publish_partial_placement_patch_into(
         .build_mut()
         .take_product()
         .with_retention(retention);
+    if let Some(costs) = measurements.as_mut() {
+        costs.storage.candidate_before_commit = Some(product.storage_measurements());
+    }
     let replaced = source_transfer
         .publications_mut()
         .insert(target_publication, product);
@@ -7035,6 +7152,9 @@ fn publish_partial_placement_patch_into(
     let runtime = prepared.take_runtime();
     drop(prepared);
     let post_commit = runtime.publish()?;
+    if let Some(costs) = measurements.as_mut() {
+        costs.storage.record_commit(true);
+    }
     let mut source_product = Some(source_transfer.take_after_head_swap());
     if post_commit
         .reanchor_placement_authoring_route(root_route)
@@ -7131,8 +7251,15 @@ fn publish_partial_placement_patch_into(
                     retired: retired_id,
                 });
             };
-            match retire_ui_publication(retired_product, request) {
+            if let Some(costs) = measurements.as_mut() {
+                costs.storage.retired_before_destroy = Some(retired_product.storage_measurements());
+            }
+            let retirement = retire_ui_publication(retired_product, request);
+            match retirement {
                 WindowUiRetirementFinish::Retired(proof) => {
+                    if let Some(costs) = measurements.as_mut() {
+                        costs.storage.record_retirement_completed();
+                    }
                     match runtime.accept_retirement(proof) {
                         Ok(activation) => activation,
                         Err(error) => {
@@ -7194,6 +7321,13 @@ where
         let empty_placements = HashMap::new();
         let empty_key_identities = HashMap::new();
         let current_publication = app.window_publication_head(window_scope)?;
+        if let Some(costs) = measurements.as_mut() {
+            costs.storage.current_before = current_publication.and_then(|id| {
+                publications
+                    .get(&id)
+                    .map(WindowUiPublication::storage_measurements)
+            });
+        }
         let mut current_route_ids = Vec::new();
         if let Some(current) = current_publication {
             let product =
@@ -7244,26 +7378,29 @@ where
         app.bind_window_publication_frame_scope(authority, &draft, &mut frame_scope)?;
         let cleanup_guard = draft.sibling_cleanup_guard_from_publication_frame(&mut frame_scope)?;
         let publication = draft.id();
-        let mut build = measurements::measure_result(
-            measurements
-                .as_mut()
-                .map(|costs| &mut costs.full_rebuild_lower_mount),
-            || {
-                build_detached_window_ui(
-                    app,
-                    &draft,
-                    window,
-                    window_scope,
-                    bounds,
-                    root_name,
-                    cleanup_guard,
-                    root,
-                    current_placements,
-                    current_key_identities,
-                    &current_virtual_window_seeds,
-                )
-            },
-        )?;
+        let (lower_mount_costs, construction) = match measurements.as_deref_mut() {
+            Some(costs) => (
+                Some(&mut costs.full_rebuild_lower_mount),
+                Some(&mut costs.construction),
+            ),
+            None => (None, None),
+        };
+        let mut build = measurements::measure_result(lower_mount_costs, || {
+            build_detached_window_ui(
+                app,
+                &draft,
+                window,
+                window_scope,
+                bounds,
+                root_name,
+                cleanup_guard,
+                root,
+                current_placements,
+                current_key_identities,
+                &current_virtual_window_seeds,
+                construction,
+            )
+        })?;
         if let Some(costs) = measurements.as_mut() {
             costs.full_rebuild_frame_elements = costs.full_rebuild_frame_elements.saturating_add(
                 u64::try_from(build.product_mut().candidate.frame.instances.len())
@@ -7379,6 +7516,9 @@ where
             .build_mut()
             .take_product()
             .with_retention(retention);
+        if let Some(costs) = measurements.as_mut() {
+            costs.storage.candidate_before_commit = Some(product.storage_measurements());
+        }
         let replaced = publications.insert(publication, product);
         debug_assert!(
             replaced.is_none(),
@@ -7390,6 +7530,9 @@ where
         let runtime = prepared.take_runtime();
         drop(prepared);
         let post_commit = runtime.publish()?;
+        if let Some(costs) = measurements.as_mut() {
+            costs.storage.record_commit(current_publication.is_some());
+        }
         for placement in current_route_ids {
             if let Some(route) = placement_authoring_routes.remove(&placement) {
                 drop(route);
@@ -7429,6 +7572,9 @@ where
                         retired: retired_id,
                     });
                 }
+                if let Some(costs) = measurements.as_mut() {
+                    costs.storage.retired_before_destroy = Some(retired.storage_measurements());
+                }
                 let (retirement, elapsed) = fret_perf::measure(measurements.is_some(), || {
                     retire_ui_publication(retired, request)
                 });
@@ -7440,6 +7586,9 @@ where
                 }
                 match retirement {
                     WindowUiRetirementFinish::Retired(proof) => {
+                        if let Some(costs) = measurements.as_mut() {
+                            costs.storage.record_retirement_completed();
+                        }
                         match runtime.accept_retirement(proof) {
                             Ok(activation) => activation,
                             Err(error) => {
@@ -10684,6 +10833,24 @@ mod tests {
         assert_eq!(renders.get(), 1);
 
         for (pointer, expected) in [(PointerId(1), 1), (PointerId(2), 2)] {
+            let frame_sequence = expected as u64;
+            let (source_publication, source_records) = lifecycle
+                .with_window_target(window, |port, _| {
+                    let current = port
+                        .ui
+                        .publications
+                        .values()
+                        .find(|product| product.platform_window == window.platform_window())
+                        .expect("the admitted Window retains its current product");
+                    let source = (current.id, current.candidate.frame.instances.len() as u64);
+                    port.ui.begin_frame_measurements(
+                        window.platform_window(),
+                        frame_sequence,
+                        true,
+                    );
+                    source
+                })
+                .unwrap();
             let position = Point::new(Px(24.0), Px(24.0));
             assert_eq!(
                 lifecycle.dispatch_window_event(
@@ -10721,6 +10888,45 @@ mod tests {
             );
             assert_eq!(renders.get(), expected + 1);
             assert_eq!(suspended_outer_routes.get(), expected);
+            let (costs, current_publication) = lifecycle
+                .with_window_target(window, |port, _| {
+                    let current = port
+                        .ui
+                        .publications
+                        .values()
+                        .find(|product| product.platform_window == window.platform_window())
+                        .expect("a committed complete placement has one current UI product");
+                    (
+                        port.ui
+                            .frame_measurements(window.platform_window(), frame_sequence)
+                            .expect("the exact complete-placement frame retains its sample"),
+                        current.id,
+                    )
+                })
+                .unwrap();
+            assert!(source_records > 0);
+            assert_eq!(costs.construction.frame_record_writes, source_records);
+            assert_eq!(costs.construction.frame_record_replacements, 0);
+            assert_eq!(costs.construction.preserved_record_clones, 0);
+            assert_eq!(costs.construction.shell_probe_kind_clones, 0);
+            assert_eq!(costs.construction.shell_lower_kind_clones, 0);
+            assert_eq!(costs.full_rebuild_lower_mount.calls, 0);
+            assert_eq!(costs.full_rebuild_frame_elements, 0);
+            assert_eq!(
+                costs.storage.current_before.unwrap().publication,
+                source_publication
+            );
+            assert_eq!(
+                costs.storage.retired_before_destroy.unwrap().publication,
+                source_publication
+            );
+            let committed = costs.storage.current_at_commit.unwrap();
+            assert_eq!(committed.publication, current_publication);
+            assert_ne!(committed.publication, source_publication);
+            assert_eq!(costs.storage.candidate_before_commit.unwrap(), committed);
+            assert_eq!(committed.frame.records.records, source_records);
+            assert_eq!(costs.storage.retirements_completed, 1);
+            assert_eq!(costs.storage.pending_or_failed_retirements, 0);
         }
         assert_eq!(
             lifecycle.republish_invalidated_windows(),
@@ -10918,6 +11124,18 @@ mod tests {
             .unwrap();
         assert_eq!(failed_costs.publication.calls, 1);
         assert_eq!(failed_costs.publication.failures, 1);
+        assert!(failed_costs.construction.preserved_record_clones > 0);
+        assert_eq!(failed_costs.construction.frame_record_writes, 0);
+        let source_publication = failed_costs.storage.current_before.unwrap().publication;
+        assert!(failed_costs.storage.candidate_before_commit.is_none());
+        assert!(failed_costs.storage.current_at_commit.is_none());
+        assert!(failed_costs.storage.retired_before_destroy.is_none());
+        assert_eq!(failed_costs.storage.retirements_completed, 0);
+        assert_eq!(failed_costs.storage.pending_or_failed_retirements, 0);
+        assert_eq!(
+            failed_costs.store_after_publication.unwrap().publications,
+            1
+        );
 
         source_failure.set(false);
         assert_eq!(
@@ -10941,6 +11159,32 @@ mod tests {
             .unwrap();
         assert_eq!(retry_costs.publication.calls, 2);
         assert_eq!(retry_costs.publication.failures, 1);
+        assert!(
+            retry_costs.construction.preserved_record_clones
+                > failed_costs.construction.preserved_record_clones
+        );
+        assert!(retry_costs.construction.frame_record_writes > 0);
+        assert_eq!(
+            retry_costs.storage.current_before.unwrap().publication,
+            source_publication
+        );
+        assert_eq!(
+            retry_costs
+                .storage
+                .retired_before_destroy
+                .unwrap()
+                .publication,
+            source_publication
+        );
+        let committed = retry_costs.storage.current_at_commit.unwrap();
+        assert_ne!(committed.publication, source_publication);
+        assert_eq!(
+            retry_costs.storage.candidate_before_commit.unwrap(),
+            committed
+        );
+        assert_eq!(retry_costs.storage.retirements_completed, 1);
+        assert_eq!(retry_costs.storage.pending_or_failed_retirements, 0);
+        assert_eq!(retry_costs.store_after_publication.unwrap().publications, 1);
         lifecycle
             .with_window_target(window, |port, _| {
                 port.ui
@@ -14777,6 +15021,7 @@ mod tests {
             &HashMap::new(),
             &HashMap::new(),
             &HashMap::new(),
+            None,
         )
         .unwrap();
         let state_kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
@@ -15020,6 +15265,7 @@ mod tests {
             &HashMap::new(),
             &HashMap::new(),
             &HashMap::new(),
+            None,
         )
         .unwrap();
         let state_kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
@@ -15139,6 +15385,7 @@ mod tests {
             &HashMap::new(),
             &HashMap::new(),
             &HashMap::new(),
+            None,
         )
         .unwrap();
         let state_kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
@@ -15600,6 +15847,21 @@ mod tests {
             costs.full_rebuild_retirement.failures,
             u64::from(measurements_enabled)
         );
+        if measurements_enabled {
+            assert_eq!(costs.storage.current_before.unwrap().publication, retired);
+            assert_eq!(
+                costs.storage.current_at_commit.unwrap().publication,
+                publication
+            );
+            assert_eq!(
+                costs.storage.retired_before_destroy.unwrap().publication,
+                retired
+            );
+            assert_eq!(costs.storage.retirements_completed, 0);
+            assert_eq!(costs.storage.pending_or_failed_retirements, 1);
+        } else {
+            assert_eq!(costs.storage, super::WindowUiStorageObservations::default());
+        }
         assert_eq!(
             app.window_publication_head(window_scope).unwrap(),
             Some(publication)

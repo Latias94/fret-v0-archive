@@ -1,5 +1,6 @@
 use super::{ElementInstance, FrameElementRecord};
 use crate::elements::GlobalElementId;
+use crate::publication::WindowUiFrameRecordStorage;
 use fret_core::NodeId;
 use slotmap::SecondaryMap;
 use smallvec::SmallVec;
@@ -27,6 +28,16 @@ pub(crate) struct FrameElementRecordStore {
 }
 
 impl FrameElementRecordStore {
+    pub(crate) fn storage_measurements(&self) -> WindowUiFrameRecordStorage {
+        WindowUiFrameRecordStorage {
+            records: u64::try_from(self.by_node.len()).unwrap_or(u64::MAX),
+            record_slots_capacity: u64::try_from(self.by_node.capacity()).unwrap_or(u64::MAX),
+            element_identities: u64::try_from(self.by_element.len()).unwrap_or(u64::MAX),
+            element_identity_capacity: u64::try_from(self.by_element.capacity())
+                .unwrap_or(u64::MAX),
+        }
+    }
+
     pub(crate) fn retained_product_is_code_free(
         &self,
         mut record_visits: Option<&mut u64>,
@@ -162,6 +173,77 @@ mod tests {
             key_context: None,
             layout_direction: fret_core::LayoutDirection::default(),
         }
+    }
+
+    #[test]
+    fn storage_measurements_track_rebinding_and_retained_empty_capacity() {
+        let mut nodes: SlotMap<NodeId, ()> = SlotMap::with_key();
+        for _ in 0..32 {
+            nodes.insert(());
+        }
+        let first = nodes.insert(());
+        let second = nodes.insert(());
+        let shared_element = GlobalElementId(41);
+        let rebound_element = GlobalElementId(42);
+        let mut records = FrameElementRecordStore::default();
+
+        records.insert(first, test_element_record(shared_element));
+        records.insert(second, test_element_record(shared_element));
+
+        let shared = records.storage_measurements();
+        assert_eq!(shared.records, 2);
+        assert_eq!(shared.element_identities, 1);
+        assert_eq!(
+            shared.record_slots_capacity,
+            u64::try_from(records.by_node.capacity()).expect("test slot capacity fits in u64")
+        );
+        assert!(shared.record_slots_capacity >= 34);
+        assert_eq!(
+            shared.element_identity_capacity,
+            u64::try_from(records.by_element.capacity()).expect("test hash capacity fits in u64")
+        );
+
+        let replaced = records
+            .insert(first, test_element_record(rebound_element))
+            .expect("rebinding replaces the first record");
+        assert_eq!(replaced.element, shared_element);
+        assert_eq!(records.node_for_element(shared_element), Some(second));
+        assert_eq!(records.node_for_element(rebound_element), Some(first));
+
+        let rebound = records.storage_measurements();
+        assert_eq!(rebound.records, 2);
+        assert_eq!(rebound.element_identities, 2);
+        let retained_slot_capacity = records.by_node.capacity();
+        let retained_hash_capacity = records.by_element.capacity();
+
+        let removed = records
+            .remove(second)
+            .expect("the shared identity record can be removed");
+        assert_eq!(removed.element, shared_element);
+        let remaining = records.storage_measurements();
+        assert_eq!(remaining.records, 1);
+        assert_eq!(remaining.element_identities, 1);
+
+        let removed = records
+            .remove(first)
+            .expect("the rebound identity record can be removed");
+        assert_eq!(removed.element, rebound_element);
+        assert!(records.by_node.is_empty());
+        assert!(records.by_element.is_empty());
+
+        let empty = records.storage_measurements();
+        assert_eq!(empty.records, 0);
+        assert_eq!(empty.element_identities, 0);
+        assert!(empty.record_slots_capacity > 0);
+        assert!(empty.element_identity_capacity > 0);
+        assert_eq!(
+            empty.record_slots_capacity,
+            u64::try_from(retained_slot_capacity).expect("test slot capacity fits in u64")
+        );
+        assert_eq!(
+            empty.element_identity_capacity,
+            u64::try_from(retained_hash_capacity).expect("test hash capacity fits in u64")
+        );
     }
 
     #[test]

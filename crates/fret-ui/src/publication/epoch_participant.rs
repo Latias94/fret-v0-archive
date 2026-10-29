@@ -1143,6 +1143,7 @@ impl WindowUiRuntime {
             &empty_placements,
             &empty_key_identities,
             &empty_virtual_window_seeds,
+            None,
         )?;
         let (attempts, pending_handlers, pending_subscriptions, handler_advertisements) =
             build.take_runtime_parts();

@@ -2,6 +2,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::time::Duration;
 
 use fret_core::AppWindowId;
+use fret_runtime::window_publication::WindowPublicationId;
+
+mod frame_storage;
+pub use frame_storage::{WindowUiFrameRecordStorage, WindowUiFrameStorage};
 
 /// Inclusive owner-call costs. Failures include returned errors and propagated panics.
 #[doc(hidden)]
@@ -59,6 +63,85 @@ pub struct WindowUiNodeWork {
     pub paint_performed: u64,
 }
 
+/// Completed operations in detached publication mounting and preserved-shell construction.
+/// These count explicit source operations, not allocator calls or physical memory copies.
+/// Slice payload bytes exclude Arc headers, allocator overhead and all nested record payloads.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WindowUiConstructionWork {
+    pub frame_record_writes: u64,
+    pub frame_record_replacements: u64,
+    pub preserved_record_clones: u64,
+    pub shell_probe_kind_clones: u64,
+    pub shell_lower_kind_clones: u64,
+    pub child_slice_constructions: u64,
+    pub child_slice_elements: u64,
+    pub child_slice_payload_bytes: u64,
+}
+
+impl WindowUiConstructionWork {
+    pub(crate) fn record_frame_record_write(&mut self, replaced: bool) {
+        self.frame_record_writes = self.frame_record_writes.saturating_add(1);
+        self.frame_record_replacements = self
+            .frame_record_replacements
+            .saturating_add(u64::from(replaced));
+    }
+}
+
+/// Shallow O(1) observations for one publication, with its actual runtime identity.
+/// This excludes tree/element state, nested payloads and shared Window-store directories.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowUiPublicationStorage {
+    pub publication: WindowPublicationId,
+    pub frame: WindowUiFrameStorage,
+    pub placements: u64,
+    pub placement_capacity: u64,
+}
+
+/// Latest snapshots at named ownership boundaries, not a simultaneous live set or memory peak.
+/// Current-before includes a source held outside the map by a linear transfer guard.
+/// Pending/failed retirement counts are not bytes or a census of leaked allocations.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WindowUiStorageObservations {
+    pub current_before: Option<WindowUiPublicationStorage>,
+    pub candidate_before_commit: Option<WindowUiPublicationStorage>,
+    pub current_at_commit: Option<WindowUiPublicationStorage>,
+    pub retired_before_destroy: Option<WindowUiPublicationStorage>,
+    pub retirements_completed: u64,
+    pub pending_or_failed_retirements: u64,
+}
+
+impl WindowUiStorageObservations {
+    pub(super) fn record_commit(&mut self, replaced_current: bool) {
+        self.current_at_commit = self.candidate_before_commit;
+        self.pending_or_failed_retirements = self
+            .pending_or_failed_retirements
+            .saturating_add(u64::from(replaced_current));
+    }
+
+    pub(super) fn record_retirement_completed(&mut self) {
+        self.retirements_completed = self.retirements_completed.saturating_add(1);
+        self.pending_or_failed_retirements = self.pending_or_failed_retirements.saturating_sub(1);
+    }
+}
+
+/// One lifecycle store's shared top-level directory counts, sampled once per observation.
+/// These cover all Windows in that store and must not be summed once per publication.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WindowUiStoreStorage {
+    pub publications: u64,
+    pub publication_capacity: u64,
+    pub root_routes: u64,
+    pub root_route_capacity: u64,
+    pub placement_routes: u64,
+    pub placement_route_capacity: u64,
+    pub recovery_reporters: u64,
+    pub recovery_reporter_capacity: u64,
+}
+
 /// One explicitly admitted lifecycle frame's scalar UI observations, outside retained products.
 /// Publication is inclusive; full-rebuild stages below are subsets, not additional elapsed time.
 #[doc(hidden)]
@@ -66,6 +149,10 @@ pub struct WindowUiNodeWork {
 pub struct WindowUiFrameCosts {
     pub frame_sequence: u64,
     pub node_work: WindowUiNodeWork,
+    pub construction: WindowUiConstructionWork,
+    pub storage: WindowUiStorageObservations,
+    pub store_before_publication: Option<WindowUiStoreStorage>,
+    pub store_after_publication: Option<WindowUiStoreStorage>,
     pub dispatch: WindowUiOperationCosts,
     pub layout: WindowUiOperationCosts,
     pub paint: WindowUiOperationCosts,
