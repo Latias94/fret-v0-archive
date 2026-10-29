@@ -45,6 +45,9 @@ The existing Dialog test now exercises both a trigger with a stable ID and one w
 opening it observes the content's focused ID, and immediately after Escape/rebuild it observes
 the restored trigger ID or `None`, without an intervening input. Both downstream tests and the
 complete facade gate passed after those follow-ups; the original review findings remain retained.
+The gate also passed under a controlled local PATH with no `cargo-nextest`; a clean hosted runner
+was not executed. The [immutable validation bundle](evidence/u26-public-neutral-validation-2026-10-30/README.md)
+retains the raw checks, original findings, successful resolutions and committed source `3a9948f72e`.
 
 ## Remaining scope
 

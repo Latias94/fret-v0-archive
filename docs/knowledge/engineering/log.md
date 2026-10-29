@@ -5,6 +5,7 @@
 This file is a derived view of immutable shards. It is refreshed only during integration.
 
 ## 2026-10-29
+* **Session Handoff**: [U26 neutral composition GPU recovery and initial snapshot next](sessions/2026-10/2026-10-29T161905Z-u26-neutral-composition-gpu-recovery-and-initial-snapshot-next-1bbc35b5a5564d8b93c01bdf4b80cf0e.md) - Session Handoff for U26 neutral composition GPU recovery and initial snapshot next.
 * **Session Handoff**: [U26 keyboard completion and public composition next](sessions/2026-10/2026-10-29T151151Z-u26-keyboard-completion-and-public-composition-next-01988cbc8ca44a9eb928700d9d2dc75b.md) - Session Handoff for U26 keyboard completion and public composition next.
 * **Verification Evidence**: [U26 input accounting and steady scenarios](verification/2026-10/2026-10-29T143153Z-u26-input-accounting-and-steady-scenarios-e29372f33d4c44b49f30db63c9b15ac9.md) - Verification Evidence for U26 input accounting and steady scenarios.
 * **Verification Evidence**: [U26 construction and shallow ownership storage observations](verification/2026-10/2026-10-29-u26-construction-storage.md) - Verified borrowed construction counts and exact publication-role capacity snapshots; actual GPU and allocation-tool evidence remain unavailable.

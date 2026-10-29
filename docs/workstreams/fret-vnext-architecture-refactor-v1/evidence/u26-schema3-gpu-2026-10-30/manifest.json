@@ -1,0 +1,409 @@
+{
+  "schema_version": 1,
+  "kind": "U26-schema3-real-GPU-integration",
+  "recorded_utc": "2026-10-29T16:08:51.980601+00:00",
+  "source_head_during_execution": "1257ed8ddc523fd63718d7d49b840e1954d2357f",
+  "probe_source_commit": "74d04f290f",
+  "probe_unchanged_since_source_commit": true,
+  "binary_sha256": "bfdfb36c9de63867005c631aeb06076252328534e62c8aac54fec49da0c555e5",
+  "cargo_lock_sha256": "342181824947a2b422fbc33b7fa2d7dc3825bdc789a62d5e0b3e04bb7b647291",
+  "tracked_dirty_paths": [
+    "Cargo.lock",
+    "docs/adr/IMPLEMENTATION_ALIGNMENT.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/EVIDENCE_AND_GATES.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/TODO.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-29_PUBLIC_NEUTRAL.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json",
+    "ecosystem/fret/Cargo.toml",
+    "ecosystem/fret/src/lib.rs",
+    "ecosystem/fret/src/testing.rs",
+    "tools/fixtures/vnext-facade-authoring/Cargo.lock",
+    "tools/fixtures/vnext-facade-authoring/src/lib.rs",
+    "tools/test_vnext_facade_authoring.py"
+  ],
+  "tracked_diff_sha256": "94554eaf35a8390603c9284cfc8ba5d77ec38e3b8f14e9d6272f06f0a708f97b",
+  "result": "Six actual GPU journeys passed; each has 14 presented frames, 12 completed requests, 2 warmup and 8 measured requests, one extra redraw without input latency, resize and acknowledged close.",
+  "profile": "workspace dev profile; cargo build -j 1 -p fret-vnext-render-probe",
+  "admission": "Not an admitted release measurement campaign. Uncommitted neutral-facade/fixture/script/docs and facade-only lock edge recorded during execution. Probe and UI/host/renderer implementation sources were unchanged by that slice.",
+  "limits": [
+    "Only 2 warmup and 8 measured requests per run; no five alternating baseline/candidate pairs.",
+    "On/off are separate integration observations, not observer-overhead comparisons.",
+    "Timing includes present-call, callback polling and host scheduling; no GPU timestamps or physical scanout.",
+    "The resolved fonts and complete allocation/copy/live-set tuple were not frozen.",
+    "CPU source-operation counts and shallow capacities are not allocator totals or peak live sets.",
+    "All misses retained; source counters and successful journeys do not pass the cost budgets or decide U29.",
+    "Original locked-display failures remain immutable; no exclusive causal proof of lock state was inferred.",
+    "A hash of unrelated uncommitted source is retained; this bundle is not a clean checkout or full dirty-tree archive."
+  ],
+  "runs": [
+    {
+      "name": "local-edit-diag",
+      "frames": 14,
+      "requests": {
+        "admitted": 12,
+        "awaiting_completion": 0,
+        "awaiting_presentation": 0,
+        "completed": 12,
+        "completed_over_deadline": 12,
+        "dropped": 0,
+        "timed_out": 0
+      },
+      "measured": {
+        "admitted": 8,
+        "awaiting_completion": 0,
+        "awaiting_presentation": 0,
+        "completed": 8,
+        "completed_over_deadline": 8,
+        "dropped": 0,
+        "timed_out": 0
+      },
+      "roles": {
+        "startup": 1,
+        "requested": 12,
+        "extra_redraw": 1
+      },
+      "local_updates": 10,
+      "root_views_authored": 12,
+      "local_views_authored": 11
+    },
+    {
+      "name": "unchanged-present-diag",
+      "frames": 14,
+      "requests": {
+        "admitted": 12,
+        "awaiting_completion": 0,
+        "awaiting_presentation": 0,
+        "completed": 12,
+        "completed_over_deadline": 6,
+        "dropped": 0,
+        "timed_out": 0
+      },
+      "measured": {
+        "admitted": 8,
+        "awaiting_completion": 0,
+        "awaiting_presentation": 0,
+        "completed": 8,
+        "completed_over_deadline": 4,
+        "dropped": 0,
+        "timed_out": 0
+      },
+      "roles": {
+        "startup": 1,
+        "requested": 12,
+        "extra_redraw": 1
+      },
+      "local_updates": 0,
+      "root_views_authored": 2,
+      "local_views_authored": 1
+    },
+    {
+      "name": "pointer-only-diag",
+      "frames": 14,
+      "requests": {
+        "admitted": 12,
+        "awaiting_completion": 0,
+        "awaiting_presentation": 0,
+        "completed": 12,
+        "completed_over_deadline": 5,
+        "dropped": 0,
+        "timed_out": 0
+      },
+      "measured": {
+        "admitted": 8,
+        "awaiting_completion": 0,
+        "awaiting_presentation": 0,
+        "completed": 8,
+        "completed_over_deadline": 3,
+        "dropped": 0,
+        "timed_out": 0
+      },
+      "roles": {
+        "startup": 1,
+        "requested": 12,
+        "extra_redraw": 1
+      },
+      "local_updates": 0,
+      "root_views_authored": 2,
+      "local_views_authored": 1
+    },
+    {
+      "name": "local-edit-off",
+      "frames": 14,
+      "requests": {
+        "admitted": 12,
+        "awaiting_completion": 0,
+        "awaiting_presentation": 0,
+        "completed": 12,
+        "completed_over_deadline": 12,
+        "dropped": 0,
+        "timed_out": 0
+      },
+      "measured": {
+        "admitted": 8,
+        "awaiting_completion": 0,
+        "awaiting_presentation": 0,
+        "completed": 8,
+        "completed_over_deadline": 8,
+        "dropped": 0,
+        "timed_out": 0
+      },
+      "roles": {
+        "startup": 1,
+        "requested": 12,
+        "extra_redraw": 1
+      },
+      "local_updates": 10,
+      "root_views_authored": 12,
+      "local_views_authored": 11
+    },
+    {
+      "name": "unchanged-present-off",
+      "frames": 14,
+      "requests": {
+        "admitted": 12,
+        "awaiting_completion": 0,
+        "awaiting_presentation": 0,
+        "completed": 12,
+        "completed_over_deadline": 5,
+        "dropped": 0,
+        "timed_out": 0
+      },
+      "measured": {
+        "admitted": 8,
+        "awaiting_completion": 0,
+        "awaiting_presentation": 0,
+        "completed": 8,
+        "completed_over_deadline": 3,
+        "dropped": 0,
+        "timed_out": 0
+      },
+      "roles": {
+        "startup": 1,
+        "requested": 12,
+        "extra_redraw": 1
+      },
+      "local_updates": 0,
+      "root_views_authored": 2,
+      "local_views_authored": 1
+    },
+    {
+      "name": "pointer-only-off",
+      "frames": 14,
+      "requests": {
+        "admitted": 12,
+        "awaiting_completion": 0,
+        "awaiting_presentation": 0,
+        "completed": 12,
+        "completed_over_deadline": 6,
+        "dropped": 0,
+        "timed_out": 0
+      },
+      "measured": {
+        "admitted": 8,
+        "awaiting_completion": 0,
+        "awaiting_presentation": 0,
+        "completed": 8,
+        "completed_over_deadline": 4,
+        "dropped": 0,
+        "timed_out": 0
+      },
+      "roles": {
+        "startup": 1,
+        "requested": 12,
+        "extra_redraw": 1
+      },
+      "local_updates": 0,
+      "root_views_authored": 2,
+      "local_views_authored": 1
+    }
+  ],
+  "bundle": "raw-receipts.zip",
+  "bundle_sha256": "e6d3a7b681402bdefa4cefec44c787c6e59f0336ddbacdb8af9cdb9862807341",
+  "entries": [
+    {
+      "path": "raw/attempt.json",
+      "sha256": "4726d6d8c46da14d1979f13b1fde376b6485f55b8ae9f15eb9fdd20dc083d08c",
+      "bytes": 1972
+    },
+    {
+      "path": "raw/attribution-validation.json",
+      "sha256": "8c848345a6707a760eb8b210084b75518540b711397798ed6ea10ea12091a418",
+      "bytes": 488
+    },
+    {
+      "path": "raw/build.log",
+      "sha256": "f5fd2d937988bf01c05d3bbf0fbcf34fbe5c8b01f8d36f22111198a8db625345",
+      "bytes": 177
+    },
+    {
+      "path": "raw/local-edit-diag.json",
+      "sha256": "49430730514e0bf9c156cb9fa87590721f41d0a1dc82e521aa3e656ef4c7f849",
+      "bytes": 157556
+    },
+    {
+      "path": "raw/local-edit-diag.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "raw/local-edit-off-execution.json",
+      "sha256": "a77fa80873f9dfe72859744fc14241ad8f7c19e9f34bc0475d1b6a85af3e79ca",
+      "bytes": 703
+    },
+    {
+      "path": "raw/local-edit-off.json",
+      "sha256": "f3333a8dacaf6b707645530673f2b8a0ace910470ad5f122e6b50fe53adcbaa1",
+      "bytes": 15350
+    },
+    {
+      "path": "raw/local-edit-off.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "raw/pointer-only-diag-execution.json",
+      "sha256": "001a819c686c8726082dd4dd011e9c82f21b333a9f73e2e2b60e33adf70582a7",
+      "bytes": 730
+    },
+    {
+      "path": "raw/pointer-only-diag.json",
+      "sha256": "4cd0f5d34a0d83441f9f91dd78133fd82427a0d962032f2607f03ce57f37ccd3",
+      "bytes": 126896
+    },
+    {
+      "path": "raw/pointer-only-diag.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "raw/pointer-only-off-execution.json",
+      "sha256": "5c5bb86e7b3cda28bc2b09b55bc1b3003d549539f9def3ddca95372afbbc2131",
+      "bytes": 707
+    },
+    {
+      "path": "raw/pointer-only-off.json",
+      "sha256": "8ee2d804447b42f06f616f8f56195a7c2d5401fa1c339e8f59a8c080e8aa289d",
+      "bytes": 15406
+    },
+    {
+      "path": "raw/pointer-only-off.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "raw/series-summary.json",
+      "sha256": "4cf7d8c7480beeba9f20bfd7e820fdd6ad69ac13267d064c073167f7afeecdee",
+      "bytes": 4469
+    },
+    {
+      "path": "raw/unchanged-present-diag-execution.json",
+      "sha256": "641c5364906bdcf4c84f5eafcfe3562600f9a3899392e92ab7ccbec0929c1f73",
+      "bytes": 738
+    },
+    {
+      "path": "raw/unchanged-present-diag.json",
+      "sha256": "05b56b0734b372dca5235db532a4a753d335f6dd4f135fe1b5518f4f825c4744",
+      "bytes": 126942
+    },
+    {
+      "path": "raw/unchanged-present-diag.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "raw/unchanged-present-off-execution.json",
+      "sha256": "969ed790c9c0a29370cfc9f50d2ab204bb1a804c969d7f8a5e235caeb9583244",
+      "bytes": 718
+    },
+    {
+      "path": "raw/unchanged-present-off.json",
+      "sha256": "925dc7f8396b5c1e56f8341d67df85f2b56454811cd0f5580a09c364d2d3293e",
+      "bytes": 15472
+    },
+    {
+      "path": "raw/unchanged-present-off.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "provenance/display-state.json",
+      "sha256": "739c43f9c49cabc3b816775b7d48469df619c9c166b65db07c4b56ec28d8ecc0",
+      "bytes": 311
+    },
+    {
+      "path": "provenance/Cargo.lock",
+      "sha256": "342181824947a2b422fbc33b7fa2d7dc3825bdc789a62d5e0b3e04bb7b647291",
+      "bytes": 256905
+    },
+    {
+      "path": "provenance/rust-toolchain.toml",
+      "sha256": "9b2f1fb566d2d10e185a0fa911233f61cdebf2edd29ab6975a31ea65cc76b860",
+      "bytes": 49
+    },
+    {
+      "path": "probe-source/apps/fret-vnext-render-probe/Cargo.toml",
+      "sha256": "bf08edffbc6961f037e044909e510c0295f044c83b16fc432a0259f1c1823ced",
+      "bytes": 909
+    },
+    {
+      "path": "probe-source/apps/fret-vnext-render-probe/README.md",
+      "sha256": "ddcc2e60f4b38a93fadafa898b34de191af6d3a643cf0acb29ccc3ab49d82333",
+      "bytes": 7319
+    },
+    {
+      "path": "probe-source/apps/fret-vnext-render-probe/src/backend.rs",
+      "sha256": "1cdf795dfbe8d258b24a3c2d08ca87c1fd636809155d3f86a0ee43d9b00db20f",
+      "bytes": 8201
+    },
+    {
+      "path": "probe-source/apps/fret-vnext-render-probe/src/main.rs",
+      "sha256": "aba0e4606f0d3f4812a1a3c4a1a17ef4c6e86f9e4d25f6494b0f5d4612bfc734",
+      "bytes": 2163
+    },
+    {
+      "path": "probe-source/apps/fret-vnext-render-probe/src/native.rs",
+      "sha256": "e398c57bf79a100613a274ebc132c7c1331e6f95eea14d9d054d63997091a7b7",
+      "bytes": 21147
+    },
+    {
+      "path": "probe-source/apps/fret-vnext-render-probe/src/report.rs",
+      "sha256": "43775ee2022e1313e76bb583499900a2b5d566b01877877414341e10682fa278",
+      "bytes": 16322
+    },
+    {
+      "path": "probe-source/apps/fret-vnext-render-probe/src/report/inputs.rs",
+      "sha256": "5df8623f4febe2719c375d3c7337448b0eeb4025c92865cecf337a15a1975539",
+      "bytes": 11136
+    },
+    {
+      "path": "probe-source/apps/fret-vnext-render-probe/src/report/renderer.rs",
+      "sha256": "5320c120e516964ef2a7102c5dd0305ddd8d53aca5dd562fa133b3955324bd81",
+      "bytes": 20276
+    },
+    {
+      "path": "probe-source/apps/fret-vnext-render-probe/src/report/ui.rs",
+      "sha256": "f22dc12aefbaba50f4fc6de773efd914cb98dee41b2812fdd74b952b4516d6d1",
+      "bytes": 8730
+    },
+    {
+      "path": "probe-source/apps/fret-vnext-render-probe/src/workload.rs",
+      "sha256": "c7dd66c12deba13ed57f2660bb0ebfa0ee6c0f4d810d6a0e7aeb97d6f190b77d",
+      "bytes": 14857
+    },
+    {
+      "path": "provenance/rustc.txt",
+      "sha256": "58c12481ab6ca64f223a3d873e8d32b30fdf2c200be485065372adcd9ddf23d8",
+      "bytes": 192
+    },
+    {
+      "path": "provenance/cargo.txt",
+      "sha256": "eb24d517cda02ee331f0f23f3da8150456969a12bcd3f07b531c45a44f67d9aa",
+      "bytes": 36
+    },
+    {
+      "path": "derived/complete-series-summary.json",
+      "sha256": "7a2d7e2a232e18bdbb5fa0627378c8ce2718a301e7a5b37dd6c793a579892b36",
+      "bytes": 3956
+    }
+  ]
+}

@@ -1,0 +1,301 @@
+{
+  "schema_version": 1,
+  "kind": "U26-public-neutral-composition-validation",
+  "recorded_utc": "2026-10-29T16:15:01.643694+00:00",
+  "source_commit": "3a9948f72e3588a0b2b81b371c1ba72c35a81104",
+  "result": "Two public-only facade behavior tests passed (Dialog exercises both trigger-id cases), 73 owner library tests passed, strict all-target Clippy and format check passed. Complete positive/negative facade gate also passed without cargo-nextest on controlled local PATH.",
+  "review": "Six Codex lenses; P1 new tool prerequisite and P2 focus-None regression gap confirmed by independent validator, resolved by Cargo built-in test step and expanded existing Dialog proof.",
+  "collection": "First merge produced null/no artifacts; failure retained, fresh same-scope merge succeeded. Final report/cost artifacts completed before its still-running handle was closed; no in-band terminal return asserted.",
+  "source_limits": [
+    "Initial two-fixture and 73-library runs precede test-only focus-None case and nextest-to-cargo-test helper correction; follow-up two-fixture/gate logs cover final committed source.",
+    "Owner Rust production and public reexports did not change after initial lint/library checks.",
+    "Controlled PATH test demonstrates no cargo-nextest dependency locally; no clean hosted runner execution claimed.",
+    "Scratch initial-state characterization fails initial zero after Idle frame and remains next-slice work; it is not a failed cold-author trial or fixed by this commit.",
+    "Original S1/S2 evidence unchanged; new tests are maintainer-authored source fixtures, not independent cold authors or package isolation.",
+    "Actual GPU receipts are a separate integration bundle; no campaign or U29 verdict."
+  ],
+  "bundle": "raw-validation.zip",
+  "bundle_sha256": "e8151d11aa1662bbdef2ef0ff2b021f8a0ab1db25fe8807437ec035d06e1f4a7",
+  "entries": [
+    {
+      "path": "logs/fret-u26-public-neutral-red.log",
+      "sha256": "44b1da3961631a6aca6dcfaa9175c11165731b74bab1b11e46b7487c0bece99a",
+      "bytes": 1790
+    },
+    {
+      "path": "logs/fret-u26-public-neutral-first.log",
+      "sha256": "9f7d9721b081d0900ca732f59fe3984c10298af39efca3f05de2f5dc286900b2",
+      "bytes": 2041
+    },
+    {
+      "path": "logs/fret-u26-public-neutral-green.log",
+      "sha256": "c4abb132aaa2b3e50f26debb35c7eaf5630c202a09424fce6faf12af5f041b72",
+      "bytes": 849
+    },
+    {
+      "path": "logs/fret-u26-public-neutral-lib.log",
+      "sha256": "6ef07062478dcb0fca5b428fa6638e679ce472881b29e213822d00ec3a73f9fd",
+      "bytes": 9000
+    },
+    {
+      "path": "logs/fret-u26-public-neutral-clippy.log",
+      "sha256": "d4010cd64a5714869a94174ec3c7f7eac28d8da68ca7f2e0612729d70b44f531",
+      "bytes": 246
+    },
+    {
+      "path": "logs/fret-u26-public-neutral-facade-gate.log",
+      "sha256": "dd7e6440f46cee743f2c06c9995dfa0ab931b4a9c199f9abfa5c35856267e3e7",
+      "bytes": 55
+    },
+    {
+      "path": "logs/fret-u26-public-neutral-fmt.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "logs/fret-u26-public-neutral-review-followup.log",
+      "sha256": "63a08ed1c0adf9d47cae732d022e407fe253da1e1ef6371a79b0b80d5dacbfaa",
+      "bytes": 775
+    },
+    {
+      "path": "logs/fret-u26-public-neutral-review-followup-gate.log",
+      "sha256": "dd7e6440f46cee743f2c06c9995dfa0ab931b4a9c199f9abfa5c35856267e3e7",
+      "bytes": 55
+    },
+    {
+      "path": "logs/fret-u26-public-neutral-review-followup-fmt.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "logs/fret-u26-public-neutral-cargo-only-gate.json",
+      "sha256": "45c4badd3014bc16668903f1c98a516a87d62f663a2c0056e5475d5184a8e8a6",
+      "bytes": 607
+    },
+    {
+      "path": "logs/fret-u26-public-neutral-cargo-only-gate.log",
+      "sha256": "dd7e6440f46cee743f2c06c9995dfa0ab931b4a9c199f9abfa5c35856267e3e7",
+      "bytes": 55
+    },
+    {
+      "path": "review/adversarial.json",
+      "sha256": "c6a5e12ca21fd7bd840afe67309bfb5fb8c8bf076d9c3efdba0836c19455d5b2",
+      "bytes": 2771
+    },
+    {
+      "path": "review/api-contract.json",
+      "sha256": "b60783c599f138659c8bf92ccbc67e50b3a494c74c7f20d7f2a6fd1f80440094",
+      "bytes": 545
+    },
+    {
+      "path": "review/cargo-only-gate-resolution-context.json",
+      "sha256": "aa5ef3902fa7eaa60c802581fe47051099c8d812efc9a759f9cc5b4cc8b8106c",
+      "bytes": 1155
+    },
+    {
+      "path": "review/context.json",
+      "sha256": "741acefc3fec044d1fb88732ab7b5b7ae24976e8a17f3dfac70859661cb4d4f0",
+      "bytes": 1782
+    },
+    {
+      "path": "review/correctness.json",
+      "sha256": "dd69ad53324db3e91a30c1d57896c8c73095ddf34a2a884234d0db85cfd76f46",
+      "bytes": 96
+    },
+    {
+      "path": "review/criteria-map.json",
+      "sha256": "42c1249a57fc15627771fd4b2584023a98839de132a94380206469565361c7b8",
+      "bytes": 769
+    },
+    {
+      "path": "review/files.txt",
+      "sha256": "eaa10b73fbcc8b5b68c60b05f238d25e19af1796fb02d56521aba5db37bedceb",
+      "bytes": 565
+    },
+    {
+      "path": "review/finish-input.json",
+      "sha256": "725fdb1185d88f2155a2a16e016c73624d9699ff564cff7b4a39ceea736276f1",
+      "bytes": 7801
+    },
+    {
+      "path": "review/follow-up.diff",
+      "sha256": "b86f66091cbe5a98a67ab58a19a5ce56de1466df1efd5d17dd7af786847ffa39",
+      "bytes": 6683
+    },
+    {
+      "path": "review/full.diff",
+      "sha256": "346ddd61cd3323d0cd317022476af9ea945562b0b988f6500e8369714d9a7bb3",
+      "bytes": 48797
+    },
+    {
+      "path": "review/intent.md",
+      "sha256": "eff319775237af2f81f0c852c73ad36e300b7f84ebd8f0554111abfb6bc486cd",
+      "bytes": 493
+    },
+    {
+      "path": "review/mechanical-findings.json",
+      "sha256": "9ec4e86be503f582096fb531c44764f1f8d5c147932ab28c606764df9b592395",
+      "bytes": 8619
+    },
+    {
+      "path": "review/merge-attempt-1-failure.json",
+      "sha256": "d418664ab3ca6ce1bc51d5b75f592e5849a2a2b6f509a622de647e400c9f6f20",
+      "bytes": 434
+    },
+    {
+      "path": "review/metadata.json",
+      "sha256": "32cc0e75bf6a0e3d5797c04346f403fe22dd1775c342ea895cfdc90328ca56ff",
+      "bytes": 2971
+    },
+    {
+      "path": "review/post-dispatch-gpu-observation.json",
+      "sha256": "8752013b1380ffb0796356536152b265fe81c3f6c8dc849ce040be65efb4ddee",
+      "bytes": 770
+    },
+    {
+      "path": "review/project-standards.json",
+      "sha256": "345b9cc8abef03fc7859699a638120bee75a37a2888a2caef4e0ecf6ac9b42df",
+      "bytes": 102
+    },
+    {
+      "path": "review/raw-returns.json",
+      "sha256": "7c9f4b1bcfa5aea1dbb1fd57616335787d8ff2654226a4d13b6176bd28899310",
+      "bytes": 6390
+    },
+    {
+      "path": "review/reliability.json",
+      "sha256": "42a5acf194c69d27c722d72c8a18f75b845395ef23e0848ef56621b391d4e122",
+      "bytes": 96
+    },
+    {
+      "path": "review/resolutions.json",
+      "sha256": "85ad3f8fbb697f391846b79a18649c8e3dadd6a44f4adf580aeca97117737c92",
+      "bytes": 1684
+    },
+    {
+      "path": "review/review.json",
+      "sha256": "c72a883c41ace1fb44e6efde09c29bcbe18d7f39882de0a77877b757683350ef",
+      "bytes": 28329
+    },
+    {
+      "path": "review/scope-signals.json",
+      "sha256": "8384ae0abab959c02413a1715b8c81dd0574e54a380ba9fc87d3466f394056e7",
+      "bytes": 1139
+    },
+    {
+      "path": "review/simplify.json",
+      "sha256": "8c33ca848b151c3e87c0e682a6b7e06fc7f003f7e016cb9d473b449985f4df39",
+      "bytes": 502
+    },
+    {
+      "path": "review/source-detail-map.json",
+      "sha256": "e506503546def5bcc00b139a183f7ca88535409e5da6abae2cfdc486407619fd",
+      "bytes": 4438
+    },
+    {
+      "path": "review/stages.jsonl",
+      "sha256": "350b050d34ef59cb935e21c0e3bffec41a3409652e8fbc640c198602f4e723a3",
+      "bytes": 1647
+    },
+    {
+      "path": "review/synthesized-findings.json",
+      "sha256": "67dbef37dc3d1d970dcf0f881b6c56b406de06b13debb33d4c8748bbd1f3a1c9",
+      "bytes": 23150
+    },
+    {
+      "path": "review/testing.json",
+      "sha256": "8115698bbe161c762d75a9d74261239a4620f18d7495006f27b900eff53029d0",
+      "bytes": 3745
+    },
+    {
+      "path": "review/validation-input.json",
+      "sha256": "e91628b49d541dc941788610d57af1de32d69c7668bc3c69eafb9f848014d6fd",
+      "bytes": 1754
+    },
+    {
+      "path": "review/validator-input.json",
+      "sha256": "91765a1624a1ba55522ef7927bf6c9de76aa1b1ab8dcaf82415b69d9392177ad",
+      "bytes": 16807
+    },
+    {
+      "path": "review/validator-outcome.json",
+      "sha256": "2b422ae03f3ec3827f116e218f35c2fb7dbb473454aaf58f59227ff12ac99c25",
+      "bytes": 160
+    },
+    {
+      "path": "review/validator-verdicts.json",
+      "sha256": "686faede9a51da5f59dd8acb97a2091a3a9fe0ebb533ed7281efdcc95a832b22",
+      "bytes": 1335
+    },
+    {
+      "path": "initial-state-characterization/Cargo.toml",
+      "sha256": "af37c01dd5cc7730f53ea3e3ef02c5f4db4a65f24171855cbe63dc40c4bae7f3",
+      "bytes": 266
+    },
+    {
+      "path": "initial-state-characterization/Cargo.lock",
+      "sha256": "2d93c78ada7f3934e2cd329b76635ec91125f4f251de50156dd1f81b97e0e342",
+      "bytes": 18614
+    },
+    {
+      "path": "initial-state-characterization/src/lib.rs",
+      "sha256": "ed44f95a4280268b89f314439c9d7167bf264449bf03d5d238849861fe15391d",
+      "bytes": 27764
+    },
+    {
+      "path": "initial-state-characterization/execution.json",
+      "sha256": "07c009c27e671f61b3319599c6a1799de5221a3fcb8f7883586a09dfadc08e15",
+      "bytes": 837
+    },
+    {
+      "path": "initial-state-characterization/execution.log",
+      "sha256": "25d108695e3dad128f4ce6c9a95f402f6ac31f21a0bfcfc585226dc3ef519fa2",
+      "bytes": 1531
+    },
+    {
+      "path": "intake/initial-observation-design.md",
+      "sha256": "cde667016ae378031970863fd792df2a54fcb7d796905ccb3402a67bb20054e0",
+      "bytes": 2594
+    },
+    {
+      "path": "source/ecosystem/fret/Cargo.toml",
+      "sha256": "0d1b57a1664c9ba158888ebf91c75bd05846cf68d5ac928ecdbee6152907c91c",
+      "bytes": 6655
+    },
+    {
+      "path": "source/ecosystem/fret/src/lib.rs",
+      "sha256": "7fe70a17c7b20728e2f442efd6d54bf726d7a74f825da3972ca1f959b1c380e5",
+      "bytes": 44574
+    },
+    {
+      "path": "source/ecosystem/fret/src/testing.rs",
+      "sha256": "4686c8c3c64c42a2f159fac2c1090bde839ff91c4f30d7435e32492df87add44",
+      "bytes": 100637
+    },
+    {
+      "path": "source/tools/fixtures/vnext-facade-authoring/Cargo.toml",
+      "sha256": "e7a1cb24394fe7c16e3b459ed7275033916a84def9c50eb64ac4d64bdbc45a43",
+      "bytes": 4511
+    },
+    {
+      "path": "source/tools/fixtures/vnext-facade-authoring/Cargo.lock",
+      "sha256": "2d93c78ada7f3934e2cd329b76635ec91125f4f251de50156dd1f81b97e0e342",
+      "bytes": 18614
+    },
+    {
+      "path": "source/tools/fixtures/vnext-facade-authoring/src/lib.rs",
+      "sha256": "57cd241131f0b9373189db1f53978da687f6efb48454509542c6f82090efdfcf",
+      "bytes": 28102
+    },
+    {
+      "path": "source/tools/test_vnext_facade_authoring.py",
+      "sha256": "5fc4b4fe272f062eba7ff1156c7a0af92bacf0637f1bd9142c89e1e66e2649a4",
+      "bytes": 13756
+    },
+    {
+      "path": "source/Cargo.lock",
+      "sha256": "342181824947a2b422fbc33b7fa2d7dc3825bdc789a62d5e0b3e04bb7b647291",
+      "bytes": 256905
+    }
+  ]
+}

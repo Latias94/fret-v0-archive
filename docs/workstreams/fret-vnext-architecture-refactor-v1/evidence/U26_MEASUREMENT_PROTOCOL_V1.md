@@ -54,7 +54,9 @@ Use one fixed workload implementation and font/content set on each side of a com
 The initial integration app implemented startup, sparse child clicks, resize, and close. Its
 [schema 3 accounting slice](../U26_PROGRESS_2026-10-29_INPUT_ACCOUNTING.md) also implements explicit
 unchanged-present and pointer-only requests with report/lifecycle proofs; actual-GPU export for
-those scenarios remains unverified. The remaining rows require implementation and validation
+those scenarios was unverified at that slice. The [subsequent six actual schema 3 integrations](u26-schema3-gpu-2026-10-30/README.md)
+exercise all three scenarios in both diagnostic modes, but their development/dirty/short-sample
+tuple is not admitted under this protocol. The remaining rows require implementation and validation
 before this matrix is admitted. Injected
 backends prove lifecycle behavior separately; they cannot substitute for actual GPU rows.
 

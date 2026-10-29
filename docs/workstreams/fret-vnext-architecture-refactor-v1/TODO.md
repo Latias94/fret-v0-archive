@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-10-29
+Last updated: 2026-10-30
 
 Authority: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`.
 This file records current execution state; the plan owns requirements and dependency order.
@@ -23,6 +23,7 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 - [x] U26: compose the smallest actual-wgpu probe through the new host; keep injected-backend and real-GPU results distinct. See [integration receipt](U26_PROGRESS_2026-10-29_GPU_PROBE.md); this does not close U26.
 - [x] U26: add explicit phase/request outcome accounting and unchanged-present/pointer-only scenarios to the internal probe. [Behavior proofs](U26_PROGRESS_2026-10-29_INPUT_ACCOUNTING.md) remain separate from actual-GPU campaign admission.
+  [Six subsequent schema 3 GPU integration runs](evidence/u26-schema3-gpu-2026-10-30/README.md) completed all requests in local-edit/unchanged/pointer scenarios in both diagnostic modes; development-profile late observations remain recorded and the frozen release campaign is still open.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics. [Owner costs](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) cover inclusive UI phases, full-root subsets, actual frame records, and named renderer upload streams; complete visit/byte/live-set coverage remains open.
   [Borrowed tree-operation counters](U26_PROGRESS_2026-10-29_NODE_WORK.md) add actual layout/measure/prepaint/paint calls; this still does not count every inventory field or byte.
   [Short-circuit inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) cover four named predicate scans; earlier/nested fields and directory work remain outside those counts.

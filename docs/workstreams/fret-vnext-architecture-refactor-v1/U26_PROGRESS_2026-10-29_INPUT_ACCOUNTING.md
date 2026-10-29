@@ -63,3 +63,12 @@ attempt or successful GPU result is inferred from these tests. Actual schema 3 e
 diagnostics-on/off runs, all other workload rows, complete allocator/copy/live-set observations,
 font/source/profile tuple, frozen paired sampling and cold-author gates remain open. This slice
 does not close U26, implement ADR 0345's target products, or establish a U29 decision.
+
+## Subsequent actual-GPU observation — 2026-10-30
+
+After a fresh console observation reported the display unlocked and active, all three scenarios
+ran through actual wgpu in both diagnostic modes. The [six-run evidence](evidence/u26-schema3-gpu-2026-10-30/README.md)
+contains schema 3 exports, exact request/frame joins, extra redraws, resize and acknowledged close.
+This supplies the actual-export evidence for that recorded tuple without changing the earlier
+locked-display attempts. The development profile, short samples and dirty unrelated facade/lock
+state are explicit; full protocol admission and every other workload/memory gate remain open.
