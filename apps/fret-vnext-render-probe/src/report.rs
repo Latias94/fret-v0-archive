@@ -118,6 +118,12 @@ pub(crate) struct ProbeState {
 
 impl ProbeState {
     pub fn record_presented(&mut self, sample: FrameSample) {
+        if sample.input_started == self.pending_input
+            && sample.local_revision == self.pending_revision
+        {
+            self.pending_input = None;
+            self.pending_revision = None;
+        }
         self.frames.push(sample);
         self.pending_completions += 1;
     }
@@ -184,6 +190,83 @@ mod tests {
             observed_after_us: 7,
             observed_at: Instant::now(),
         }
+    }
+
+    #[test]
+    fn extra_redraw_does_not_repeat_a_presented_inputs_latency_sample() {
+        let started = Instant::now();
+        let mut state = ProbeState {
+            pending_input: Some(started),
+            pending_revision: Some(1),
+            ..Default::default()
+        };
+        let mut first = FrameSample::new(1, SurfaceMetrics::initial(960, 640), 0, None);
+        first.input_started = state.pending_input;
+        first.local_revision = state.pending_revision;
+        first.input_to_present_return_us = Some(5);
+        state.record_presented(first);
+
+        let mut extra = FrameSample::new(2, SurfaceMetrics::initial(960, 640), 0, None);
+        extra.input_started = state.pending_input;
+        extra.local_revision = state.pending_revision;
+        extra.input_to_present_return_us = extra.input_started.map(|_| 10);
+        state.record_presented(extra);
+        state
+            .accept_completion(GpuCompletion {
+                frame_id: 2,
+                observed_after_us: 7,
+                observed_at: started + Duration::from_micros(40),
+            })
+            .unwrap();
+        state
+            .accept_completion(GpuCompletion {
+                frame_id: 1,
+                observed_after_us: 7,
+                observed_at: started + Duration::from_micros(50),
+            })
+            .unwrap();
+
+        assert_eq!(state.frames[0].local_revision, Some(1));
+        assert_eq!(state.frames[0].input_to_present_return_us, Some(5));
+        assert_eq!(
+            state.frames[0].input_to_gpu_completion_observed_us,
+            Some(50)
+        );
+        assert!(state.frames[1].input_started.is_none());
+        assert!(state.frames[1].local_revision.is_none());
+        assert!(state.frames[1].input_to_present_return_us.is_none());
+        assert!(
+            state.frames[1]
+                .input_to_gpu_completion_observed_us
+                .is_none()
+        );
+        assert!(state.all_frames_complete());
+    }
+
+    #[test]
+    fn older_presentation_does_not_consume_a_newer_pending_input() {
+        let first_started = Instant::now();
+        let second_started = first_started + Duration::from_micros(1);
+        let mut state = ProbeState {
+            pending_input: Some(second_started),
+            pending_revision: Some(2),
+            ..Default::default()
+        };
+        let mut first = FrameSample::new(1, SurfaceMetrics::initial(960, 640), 0, None);
+        first.input_started = Some(first_started);
+        first.local_revision = Some(1);
+        state.record_presented(first);
+        assert_eq!(state.pending_input, Some(second_started));
+        assert_eq!(state.pending_revision, Some(2));
+
+        let mut second = FrameSample::new(2, SurfaceMetrics::initial(960, 640), 0, None);
+        second.input_started = state.pending_input;
+        second.local_revision = state.pending_revision;
+        state.record_presented(second);
+        assert!(state.pending_input.is_none());
+        assert!(state.pending_revision.is_none());
+        assert_eq!(state.frames[0].local_revision, Some(1));
+        assert_eq!(state.frames[1].local_revision, Some(2));
     }
 
     #[test]

@@ -102,6 +102,24 @@ identities. The implementation source is `e7b7224e4f`; hosted CI execution is no
 
 No performance threshold is inferred from these debug-profile integration runs.
 
+## Subsequent input-stamp correction
+
+The probe previously kept its pending input clock/revision until the next click or resize. An
+extra redraw could therefore inherit the same trigger and become a second latency observation.
+`ProbeState::record_presented` now consumes the matching pending clock/revision when its frame is
+successfully presented. The recorded frame keeps its clock for the later GPU callback; a later
+render reads no old trigger. A presentation carrying an older stamp leaves a newer pending input
+intact. Rendering/discarding alone does not consume a stamp, because those paths do not record a
+presentation. This changes only internal probe attribution, not UI dispatch or frame scheduling.
+
+The new extra-redraw regression first failed because its second frame still had an input clock.
+With the correction, host/probe passed 88 tests, including both new input-stamp proofs and all
+existing out-of-order completion/resize/recovery assertions. Strict all-target probe Clippy passed.
+The focused correctness and independent Codex adversarial review returned no findings; it did not
+run a new GPU campaign. Existing raw receipts remain unchanged. Successful actual-GPU
+export for this source, explicit phase/trigger outcome accounting and admitted release timing are
+still required; this fix alone does not complete the measurement protocol.
+
 ## Remaining U26 and later work
 
 - Freeze source/lock/toolchain/machine/build tuple, workload scales, deadlines and memory budgets before a campaign.
