@@ -1,7 +1,6 @@
 # U26 progress: borrowed tree-operation counters
 
-Status: Implemented; automated validation/review complete, committed-source GPU export pending.
-U26 remains open.
+Status: Implemented and verified as an observation slice. U26 remains open.
 
 Date: 2026-10-29
 
@@ -55,8 +54,13 @@ test. Focused formal review `u26-node-work-4ttkhhjk` completed with no findings;
 adversarial read used Codex only, with no external-provider route. This internal observation diff
 is below the full-review executable-size floor and does not alter an ordinary public contract.
 
-These are the affected owner/host checks, not all workspace or GPU pixel gates. Committed-source
-GPU observations will be archived separately; no new GPU timing or rendering claim is made here.
+These are the affected owner/host checks, not all workspace or GPU pixel gates. The
+[committed-source GPU archive](evidence/u26-node-work-2026-10-29/README.md) binds two successful
+14-frame Metal journeys to `ad29aaf572`. The diagnostic first local update reports 408 layout,
+1,712 measurement, 408 prepaint and 408 paint calls, with all layout/measure/paint calls entering
+their performed paths in that frame. The timing-only run has no detailed observations, and both
+modes retain the same 12/11 root/child authoring counts. No paired release timing comparison or
+performance improvement is claimed.
 
 ## Remaining coverage
 
