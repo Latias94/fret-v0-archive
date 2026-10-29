@@ -23,7 +23,7 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 - [x] U26: compose the smallest actual-wgpu probe through the new host; keep injected-backend and real-GPU results distinct. See [integration receipt](U26_PROGRESS_2026-10-29_GPU_PROBE.md); this does not close U26.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics.
-- [ ] U26: freeze workload, machine/build tuple, sampling, absolute display target, and memory budgets; run source-level cold-author TestApp feedback.
+- [ ] U26: freeze workload, machine/build tuple, sampling, absolute display target, and memory budgets; run source-level cold-author TestApp feedback. The [protocol v1 draft](evidence/U26_MEASUREMENT_PROTOCOL_V1.md) predeclares targets but is not yet admitted.
 - [ ] U27: characterize abort/stale-input/owner-close safety before replacing whole-Window shell reconstruction.
 - [ ] U27: land one versioned product representation and mutation-boundary validation; remove its replaced code and losing experiments.
 - [ ] U28: correct cache lookup ordering and artificial text batch boundaries; measure compact full assembly versus CPU-fragment reuse.

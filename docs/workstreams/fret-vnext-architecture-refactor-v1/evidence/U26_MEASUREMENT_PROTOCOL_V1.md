@@ -1,0 +1,124 @@
+# U26 measurement protocol v1
+
+Status: Draft; campaign admission is not complete. No baseline result is declared here.
+
+Date: 2026-10-29
+
+Authority: the [plan's cost protocol](../../../plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md#cost-protocol-and-decision-budgets)
+and [ADR 0345](../../../adr/0345-incremental-window-products-and-scene-execution.md).
+This protocol fixes proposed engineering targets before product optimization. Admission requires
+the exact instrumentation source commit, complete scenario implementations, and measurement tuple
+below; a draft cannot support U26 completion or a U29 decision.
+
+## Reference environment and admission
+
+The initial reference machine was inspected locally: Apple M4, Mac16,10, 10 CPU cores, 16 GiB
+physical memory, macOS 27.0, Metal, and an external 1920 × 1080 display at 120 Hz. Receipts record
+the rendered surface's physical size, scale factor, and metrics revision separately from display
+resolution. The display refresh rate is not a physical presentation timestamp.
+Integration source `e7b7224e4f` is the starting point, not the final instrumentation baseline.
+On macOS, use the same temporary `caffeinate -d -u` child-process assertion on both sides. Record
+drawable/occlusion failures as failures; display wake never waives an actual completed-frame check.
+
+Before the first admitted run, record all of:
+
+- Source commit, clean tracked state, Cargo.lock SHA-256, `rustc -Vv`, Cargo version, and target.
+- Release profile and effective build configuration; no dependency or toolchain upgrade inside a pair.
+- Adapter/backend, OS, display configuration, Window size/scale, fonts and resolved font sources.
+- Scenario version, actual mounted element count, logical data count, input sequence, and sample bounds.
+- Executable SHA-256, command line, diagnostics mode, clock boundaries, frame queue bound, and budgets.
+- CPU/GPU/RSS sampling method and any known omissions. An unavailable required counter prevents admission.
+
+Keep all raw receipts, including failure and invalidation receipts. CI integration runs and development
+debug runs remain separate from the release measurement campaign. The integration probe's `--rows`
+is a row count; it cannot be relabeled as a measured physical element count.
+
+## Workload matrix
+
+Use one fixed workload implementation and font/content set on each side of a comparison.
+
+| Scenario | Controlled input and scale | Evidence boundary |
+| --- | --- | --- |
+| Cold first frame | New process, fixed 960 × 640 physical surface | Startup, publication, render, present call, completion observation; excluded from steady percentiles |
+| Unchanged present | No state mutation, fixed content | Every requested/presented frame and work counters |
+| Sparse child edit | One independently owned panel changes; 100/1,000/10,000 untouched mounted elements | One logical revision to its corresponding presented/completed frame; fixed panel damage |
+| Pointer only | Fixed pointer movement sequence without state mutation | Input, routing, publication decision, and presentation work |
+| Typing/IME | Fixed text, selection, composition, commit, and cancellation sequence | Text/IME state, geometry, pixels, and corresponding frame |
+| Scroll/virtualization | Fixed visible rows; 100/1,000/10,000 logical rows; fixed scroll sequence | Visible count, realized products, reflow, cache/queue work, and frame |
+| Overlay | Open, nest, focus, dismiss using fixed controls | Focus/interaction outcomes, ordered pixels, and resource release |
+| Global change | Predetermined resize and theme transitions | New metrics/theme revision's corresponding frame and invalidation work |
+| Resource change | One unrelated image generation changes; fixed external render target | Resource generation, unchanged content work, pixels, upload bytes |
+| Lifecycle | Open second Window, move/rebind Entity scope, close, recover device | Exact owner/target generations, release acknowledgements, live-set envelope |
+| All dirty | Predetermined whole-scene mutation at each mounted scale | Full assembly reference, candidate cost, and ordered pixels |
+
+The initial integration app implements only startup, sparse child clicks, resize, and close. The
+remaining rows require implementation and validation before this matrix is admitted. Injected
+backends prove lifecycle behavior separately; they cannot substitute for actual GPU rows.
+
+## Predetermined sampling and accounting
+
+- Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured
+  logical updates or, for unchanged-present scenarios, 600 measured presentation requests.
+- Run five alternating pairs. Odd pairs run baseline then candidate; even pairs run candidate then
+  baseline. Finish both members of each pair before starting another scenario or scale.
+- Keep diagnostics-on work attribution and diagnostics-off release timing as separate paired series.
+  Also run the same source in both modes to characterize observer overhead; never compare unlike modes.
+- Retain startup/setup, warmup, measured, resize, close, and extra OS redraw observations with explicit
+  roles. Extra redraws do not create extra logical-update latency samples.
+- Every input revision ends as completed, explicitly coalesced into a named later revision/frame,
+  dropped, or timed out. An unexplained missing revision or timeout fails the run.
+- Report each run's distribution, p50/p95/p99/max, frame count, and missed-deadline denominator.
+  Compare all five pairs; never average percentiles or select the best run.
+- Invalidate an entire pair for an intervening sleep/display reconfiguration, device reset unrelated
+  to the recovery scenario, or an independently observed competing build/benchmark. Archive both
+  members and the reason, then rerun both. Poor Fret latency alone is not an invalidation reason.
+- Run measurement with no concurrent Cargo or other benchmark. Keep integration tests outside timing
+  runs. Do not silently subtract polling, callback dispatch, validation, or retirement time.
+
+## Clock and work attribution
+
+Record input admission to CPU submit/present-call return independently of input admission to the
+corresponding GPU-completion callback. The latter includes the probe's declared 1 ms polling cadence
+and host scheduling delay. Both must bind the same input revision, publication, frame, and metrics.
+Queue completion is a host observation bound, and present-call return is host submission
+acknowledgement. GPU timestamp queries and physical scanout remain separately named measurements;
+missing timestamps cannot be inferred from host clocks.
+
+The owner counters distinguish publication preparation and validation, physical payload copies and
+mounts, metadata/directory/reference work, retained inventory visits, layout/prepaint, paint/scene
+assembly, encoding, upload bytes, submission, and retirement. Count failed candidates and retirement
+work in total update cost. Do not estimate these counters from source searches or authoring calls.
+Use existing diagnostic facilities where possible; instrumentation must not change safety admission.
+
+## Proposed acceptance budgets
+
+These budgets are targets for the candidate, not claims about the current implementation. Freeze
+them with the admission tuple before collecting a baseline/candidate campaign. A later amendment
+starts a fresh campaign and preserves the failed results.
+
+| Budget | Initial target |
+| --- | --- |
+| Sparse CPU input-to-submit | All five pairs: p95 at least 20% below baseline, p99 no more than 10% above baseline |
+| Small/all-dirty CPU input-to-submit | p95 and p99 no more than 10% above the same-host direct compact reference |
+| Input-to-corresponding GPU callback | p95 ≤ 7 ms, p99 ≤ 8.333 ms on the named reference machine |
+| Interaction deadline | At most 1% of measured logical updates exceed 8.333 ms to the corresponding GPU callback; all updates accounted for |
+| Local directory/reference/retirement CPU p95 | ≤ 0.05/0.15/0.75 ms at 100/1,000/10,000 untouched mounted elements, included in total update time |
+| Local directory/reference/retirement bytes | ≤ 64/256/2,048 KiB allocated or copied per update at the three scales; no unchanged physical payload clone/remount |
+| Publication live storage | ≤ 2/16/160 MiB at the three mounted scales, excluding separately reported fonts/textures and executable/device memory |
+| Candidate/in-flight publication storage | At most one detached candidate plus two submitted frames per Window; combined publication storage ≤ 3× the applicable live budget |
+| Quiescent history growth | After release/drain and budgeted cache eviction, owner-reported live resources return to the predeclared live set; no growth with closed Window/candidate history |
+| Compatible text batch | 100 compatible visible text runs form one text batch with equivalent ordered pixels; real resource/clip/pipeline/barrier splits remain |
+
+RSS is a supporting process observation, not a substitute for owner live-set and byte accounting.
+Record allocator/cache high-water behavior separately from live resources. Cold-author budgets remain
+60 minutes for the starter, 90 minutes for dynamic child plus Dialog, and 120 minutes for the
+separately packaged Extension task, with the plan's assistance/build-wait accounting rules.
+
+## Decision and remaining admission work
+
+No Continue verdict is allowed from the current integration receipt. U26 needs complete counters,
+all applicable workload rows, exact source/lock/profile/font tuple, cold-author tasks and evaluators,
+and admitted raw runs. U27/U28/U18a/U24a must meet their own contracts before U29 Continue.
+If U26 demonstrates that another stage dominates, the baseline is within measurement noise, or
+cold-author cost fails the premise, record an early Simplify/Narrow decision and its unbuilt units.
+Do not implement an unsupported mechanism solely to populate a checklist.

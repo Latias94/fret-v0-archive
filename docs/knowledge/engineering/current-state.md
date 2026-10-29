@@ -3,7 +3,7 @@ type: "Current State"
 title: "Current Engineering State"
 description: "Derived summary of immutable engineering-memory shards."
 tags: ["engineering-memory", "derived"]
-source_fingerprint: "ff419500443e487027494319abb70c83f02ccb5df67f54dac37280ee73d4dec1"
+source_fingerprint: "9ae6f3de065abf8688426b962aa07478f5f7cd3794ed99e008d28a0e4c28d9a7"
 ---
 
 # Current State
@@ -12,8 +12,8 @@ source_fingerprint: "ff419500443e487027494319abb70c83f02ccb5df67f54dac37280ee73d
 
 This file is derived from immutable shards. Record new facts in shards, then render during integration.
 
-- Source fingerprint: `ff419500443e487027494319abb70c83f02ccb5df67f54dac37280ee73d4dec1`
-- Immutable records: 10
+- Source fingerprint: `9ae6f3de065abf8688426b962aa07478f5f7cd3794ed99e008d28a0e4c28d9a7`
+- Immutable records: 11
 - Active lane heads: 1
 
 # Active Registrations
@@ -22,6 +22,7 @@ This file is derived from immutable shards. Record new facts in shards, then ren
 
 # Recent Evidence
 
+- **Session Handoff**: [U26 actual GPU integration and recovered execution](sessions/2026-10/2026-10-29-u26-gpu-integration-recovery.md) - Verified native GPU integration, fixed evidence failure paths, and the open U26 measurement work after cross-session recovery.
 - **Memory Event**: [Verification: Commit b4f7e4a486 retired source-level Rust proof engines and 358 synthetic chec](logs/2026-07/2026-07-31T112110Z-verification-commit-b4f7e4a486-retired-source-level-rust-proof-engines-and-358-synthetic-chec-cb7700c6f61d466bb1c07760a9d367ec.md) - Commit b4f7e4a486 retired source-level Rust proof engines and 358 synthetic checker tests; rustc authoring fixtures, 65 runtime/executor lif
 - **Verification Evidence**: [Legacy scaffold teaching paths removed](verification/2026-07/2026-07-31T092350Z-legacy-scaffold-teaching-paths-removed-aa5325987ef741c28ae5934ff392b82a.md) - Records the verified removal of the 0.1 scaffolds and their default teaching paths.
 - **Verification Evidence**: [vNext publication freeze checkpoint](verification/2026-07/2026-07-30T195550Z-vnext-publication-freeze-checkpoint-e5e7897b8efe468a8cb37c91ec5cd8a5.md) - Verifies that transitional release automation and registry credentials remain absent until U17 introduces a coherent vNext wave.

@@ -25,6 +25,9 @@ git diff --check
 
 Implementation checks for U26-U28 will use focused serial Cargo/nextest commands in the owning crates and actual display/GPU modes.
 The [initial U26 integration probe](U26_PROGRESS_2026-10-29_GPU_PROBE.md) now exists with default-off host phase timings. Complete work/byte counters, frozen workload/budget artifacts, and diagnostics-off release measurement evidence remain required before tuning.
+The [measurement protocol v1 draft](evidence/U26_MEASUREMENT_PROTOCOL_V1.md) predeclares sampling,
+accounting, reference-device latency, directory/byte, and live-storage targets. Its admission tuple,
+complete counters/workloads, cold-author tasks, and actual comparison runs remain open.
 Existing commands below are historical evidence or reusable gates, never proof that the new probe has run.
 Full workspace checks remain a final integration/release requirement; do not run them merely for this documentation change.
 

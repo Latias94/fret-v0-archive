@@ -96,6 +96,9 @@ preserved, not relabeled as passing samples. The display was unlocked; temporary
 made the next runs pass, but the exact native occlusion/power cause was not independently observed.
 The macOS CI probe command now makes the same display assertion. This integration evidence is
 separate from any admitted comparison campaign.
+The [raw integration archive](evidence/u26-integration-2026-10-29/README.md) keeps both successful
+receipts, all three drawable failures, both invalid-backend failures, and their source/lock/binary
+identities. The implementation source is `e7b7224e4f`; hosted CI execution is not established here.
 
 No performance threshold is inferred from these debug-profile integration runs.
 
