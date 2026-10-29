@@ -1,0 +1,393 @@
+{
+  "schema_version": 1,
+  "implementation_commit": "2c51aa158c277bfb6ad7a7456ee10afa1dec8c3d",
+  "archived_at": "2026-10-29T17:23:49.521237+00:00",
+  "source_baseline": "e3db40391794f1d2ae7c5765edc9f773ded94005",
+  "archive": "raw-validation.zip",
+  "archive_sha256": "44dbbe2fd1a27096b14245c742ac2bc6882ae97fa00072e096f534db0bce1664",
+  "entries": [
+    {
+      "path": "checks/fret-u26-initial-ids-build-cache-clean.log",
+      "sha256": "26cb1959b0786509218342a65a208147ef1800148a09dc67b0e09fe84307153f",
+      "bytes": 39
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-check_adr_supersession.log",
+      "sha256": "e373f283e4e11bc5a82743ce3435a12c49883dc139971f601b2d1ac993d22b78",
+      "bytes": 104
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-check_layering.log",
+      "sha256": "7b2406fac67e8c91b252d8f7b5e0b7978b2a497f3f65270783d0bb79fdf026f8",
+      "bytes": 72
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-check_vnext_topology.log",
+      "sha256": "7864fb0e0a353dd75e5f7418e54b4d82ae62c815bad0443f73de53d1db8a689f",
+      "bytes": 93
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-check_workstream_state.log",
+      "sha256": "8a31dc1afe92cb31b98545d81b76a28b031c8a75e7d7435ab87b8ad818bdc006",
+      "bytes": 37
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-clippy-diagnostics-final.log",
+      "sha256": "9207de5aff35a3905c187b6f66f190e2817fbff76c12d2b9a25d713bd63d8986",
+      "bytes": 354
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-clippy-final.log",
+      "sha256": "06952beeb8d50ffded6ff9e4c1dfbf623a7e147aec1cc0b4b16c86c883de563c",
+      "bytes": 612
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-clippy.log",
+      "sha256": "649d3e114b0d8ce41496093ec7e1d89fe336a0d587112de380f5aab35df4ceee",
+      "bytes": 897
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-consumer-final.log",
+      "sha256": "d292152e10cb82bef03e86664840939fe81bb191895b0a36e039a1db986169f4",
+      "bytes": 1116
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-consumer-green.log",
+      "sha256": "d984bce7109e71c831cc8b72c26bb1bd42baf233ac6f1a29a9516cc311d1fa0a",
+      "bytes": 1117
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-consumer-red.log",
+      "sha256": "ed4b9e7c5f489087d6d7ef45ae0a5e23672e5724d7671e37b24e41ecdb5d35cb",
+      "bytes": 1671
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-diff-final.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-facade-gate-final.log",
+      "sha256": "dd7e6440f46cee743f2c06c9995dfa0ab931b4a9c199f9abfa5c35856267e3e7",
+      "bytes": 55
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-facade-gate.log",
+      "sha256": "dd7e6440f46cee743f2c06c9995dfa0ab931b4a9c199f9abfa5c35856267e3e7",
+      "bytes": 55
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-final-commands.json",
+      "sha256": "4b9d1e6897bff1e803300d5ae3a5c09065f192c0caa69d7dc29d0b5ebc6e63fe",
+      "bytes": 2958
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-first-green.log",
+      "sha256": "5facbc59e96e45756ce373495e8cb386624fe4274d7499839d0cf6c1d5997c31",
+      "bytes": 792
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-fmt-final.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-followup-review.md",
+      "sha256": "8b3b6ff27a9b547b572a6d002d1bbc836776a4209ea89598a4b23d0893d2185d",
+      "bytes": 5390
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-fret-lib-final.log",
+      "sha256": "8ac7cf9a9c56df284240898877e0d34e196bc2b847527a6ba8c4c8517b0c2af8",
+      "bytes": 9165
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-fret-lib.log",
+      "sha256": "93bc1689ce1b54be6a637d80dbb4d26d1c86d7b24bacfbb6d4e9ae614c06215b",
+      "bytes": 9165
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-implementation-commit.txt",
+      "sha256": "23afb2a675669dd06f95e7efba92abcc6feb2ca6b65c46d770c0f162cc7292e4",
+      "bytes": 290
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-owner-red.log",
+      "sha256": "46eba6b7100c3bb6e081de1f44fcdb7acdb6cc5eecc6c6b9452a6451c5b44ac2",
+      "bytes": 1400
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-proof-intake.json",
+      "sha256": "e54b58ff6947b91821513d5eac6794cdd7d12bdd16cbafabfc161bb77af20912",
+      "bytes": 2930
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-repository-checks.json",
+      "sha256": "85c7c26b09b5a2fb6e33f901e5f6b75ec39b1b1baa9df794843b5801af549214",
+      "bytes": 1132
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-review-dir.txt",
+      "sha256": "3e9bead593d746a62c329d8c1f1304dd31c163940eafb695ccdab9655dfc1ace",
+      "bytes": 70
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-review-followups.md",
+      "sha256": "e0367b115866c50beeecc0ba94031852215bc9d75d94d7b16158000e909aa080",
+      "bytes": 1646
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-review-resolution.json",
+      "sha256": "2f2a6506778c79dc552aa73d30ed06e5bd5d3ed57e5f9464912577c9b6411aba",
+      "bytes": 1448
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-review-scope.json",
+      "sha256": "65ac6c1469a8dca6a04d30ff59632446cd4a7ae579f5c47df1b16c561cc58741",
+      "bytes": 651
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-simplify-comments.md",
+      "sha256": "8ce3cd5157003b33d41ac7f3b35175ec8f7cddb9b563a5e04735a8d939a088bf",
+      "bytes": 2096
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-simplify-efficiency.md",
+      "sha256": "7b9aeb3b690bceeeae7a2dffa6d6855e81b4b422111b87cf0bd20460432f3d20",
+      "bytes": 1988
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-simplify-quality.md",
+      "sha256": "dc5711f8ec1aa12d73c84b5ee5494e8b4313306c19e3a428d4104c797b240fd3",
+      "bytes": 2263
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-simplify-reuse.md",
+      "sha256": "79f31a3ece6e9fe587d85b5cca7ce3b81c7da9bc20744c54c621c3efd0bc3a69",
+      "bytes": 2042
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-simplify-tests.md",
+      "sha256": "990fe574c913d3a5a5d4323565816760d968433ea82853faa25801e03e686eb0",
+      "bytes": 5608
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-ui-diagnostics-final-corrected.log",
+      "sha256": "0d4eadf2f4aa5233c65a73a9e84f239d6899e8a8aaf590439457265737b516a5",
+      "bytes": 227584
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-ui-diagnostics-final.log",
+      "sha256": "74eb55db282f516cf65d30747d5372df8e38f15fa124ab4c4cbfad3defa1997f",
+      "bytes": 1042
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-ui-diagnostics-retry.log",
+      "sha256": "575fc0e823f6ea1c5e5d97fc95552d47fe31b1fd32893c4576f8b652be88858a",
+      "bytes": 1140
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-ui-diagnostics.log",
+      "sha256": "cc514a91ef42d37b88724057559c03f08dc158d053b93beef94c46436f8a2717",
+      "bytes": 3610
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-ui-focused-corrected.log",
+      "sha256": "9c2e0f5bb1ee38cfd51462f5e7d21f3ac32dea79f44d6d458b66bcca99472fb8",
+      "bytes": 1140
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-ui-focused.log",
+      "sha256": "a88295b93586a3a841f54afddc673d7cf34c0dae834abe64d84683c0b20c7f8f",
+      "bytes": 2322
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-ui-no-diagnostics-final.log",
+      "sha256": "36c3b544ff20fcdd8d5db59c713170a086b389fa402bcf3b5b762b4976cbefbe",
+      "bytes": 1285
+    },
+    {
+      "path": "checks/fret-u26-initial-ids-unwind-followup.diff",
+      "sha256": "970ddd4afc9f77fbc8dce1db3f4ce74d479a2cff7bbab1f096604b446258ed14",
+      "bytes": 24795
+    },
+    {
+      "path": "committed-source/Cargo.lock",
+      "sha256": "342181824947a2b422fbc33b7fa2d7dc3825bdc789a62d5e0b3e04bb7b647291",
+      "bytes": 256905
+    },
+    {
+      "path": "committed-source/crates/fret-ui/src/publication.rs",
+      "sha256": "510c1a806cd1def320ed8918aa3e67f6faad6d3085bee520a2f9f1b36bf56c0a",
+      "bytes": 625544
+    },
+    {
+      "path": "committed-source/ecosystem/fret/src/application.rs",
+      "sha256": "673791ef8fa70a9df58115ee0c52a6764237080e7577bafd7ec56064f4c81149",
+      "bytes": 47562
+    },
+    {
+      "path": "committed-source/ecosystem/fret/src/testing.rs",
+      "sha256": "4404a47483c6fb32195ca7832f5bc9724dcc0650a470b2ee6b98503bcdde720f",
+      "bytes": 101395
+    },
+    {
+      "path": "committed-source/rust-toolchain.toml",
+      "sha256": "9b2f1fb566d2d10e185a0fa911233f61cdebf2edd29ab6975a31ea65cc76b860",
+      "bytes": 49
+    },
+    {
+      "path": "committed-source/tools/fixtures/vnext-facade-authoring/src/lib.rs",
+      "sha256": "9772cb511741fbba473ea123f7c0b62e7e83c0c000f235ba1aa33a7ea0f46df4",
+      "bytes": 28314
+    },
+    {
+      "path": "design/initial-observation-design.md",
+      "sha256": "cde667016ae378031970863fd792df2a54fcb7d796905ccb3402a67bb20054e0",
+      "bytes": 2594
+    },
+    {
+      "path": "review/adversarial.json",
+      "sha256": "62d357f68ce656acc017cf3955e40b12101a3aa6165df9da016b3113b4245f30",
+      "bytes": 2151
+    },
+    {
+      "path": "review/api-contract.json",
+      "sha256": "ee3876d1adb904dea23340121d82f853639cd7f1a66a4ea5c2e1e3622e3f0c86",
+      "bytes": 441
+    },
+    {
+      "path": "review/context.md",
+      "sha256": "69fb3a499ce4a7074f386608ade4330748fc2e36535d858634a88ed78c811b11",
+      "bytes": 1352
+    },
+    {
+      "path": "review/correctness.json",
+      "sha256": "09e37f8c2add23d2c61732ed3bd3bdc48802c27f84e570fa0495cae663f2012c",
+      "bytes": 1065
+    },
+    {
+      "path": "review/files.txt",
+      "sha256": "cf8d9437d98b71cb0ddb6ac934f6b9e19a79986e774df49ed15029f5e031a2b1",
+      "bytes": 147
+    },
+    {
+      "path": "review/finish-input.json",
+      "sha256": "e3d38d5c8a6ccc60eb76c3f7316619e7f45fa2d05407e5355bb759d90606784f",
+      "bytes": 4915
+    },
+    {
+      "path": "review/full.diff",
+      "sha256": "398129fd1e0e3e55fb57a9c7b838615db7d5122ae2d5e28879fd10b4a31c5a71",
+      "bytes": 35836
+    },
+    {
+      "path": "review/maintainability.json",
+      "sha256": "bfc2567a345e0116ae855ddd48fe04cb16b8a7a2a221b0fbf8bdee1ed7570a4f",
+      "bytes": 509
+    },
+    {
+      "path": "review/mechanical-findings-final.json",
+      "sha256": "01209d2be4dcebb3b738fe6c9f6b861f7fc872b8321ea0bb2443722bc780cad9",
+      "bytes": 2576
+    },
+    {
+      "path": "review/mechanical-findings.json",
+      "sha256": "3e2d451fce8f0fe565fe158bca92a69d4c8ee628aceaade522e052e0fbad823e",
+      "bytes": 13127
+    },
+    {
+      "path": "review/metadata.json",
+      "sha256": "c444a1ddc1fb3defc72f3c02ef8272cb7a8024fb9e9b10a3c8692a076bdca4b1",
+      "bytes": 2154
+    },
+    {
+      "path": "review/project-standards.json",
+      "sha256": "311944fe31a9a82b869eb52e584189fbd6b8ec97ed4d33eeebc4b36693855c7e",
+      "bytes": 3131
+    },
+    {
+      "path": "review/raw-returns.collected.json",
+      "sha256": "33562dc11ed8394593b221d4ac4b4cfae43dc4f447aabdb81dc22f9e5b702db2",
+      "bytes": 7230
+    },
+    {
+      "path": "review/raw-returns.json",
+      "sha256": "b20068a8226a7b91336186cf8962f3a9221a28f9669c0ef03d718fbb166256c1",
+      "bytes": 9467
+    },
+    {
+      "path": "review/reconciled-returns.json",
+      "sha256": "3591198340d27f604a8d3c7512966ef2f85a7a0092ba1b86cf5780d4e37415d4",
+      "bytes": 1962
+    },
+    {
+      "path": "review/report-collection.json",
+      "sha256": "54eb04a07cb274899633614536792483cf5b8db0a9a2bd00481b0642988cc0e2",
+      "bytes": 346
+    },
+    {
+      "path": "review/review.json",
+      "sha256": "289d443ff2c59cf9ead69bf89134da9163c8b6eb1497f2bf95c7a9a5ab321eec",
+      "bytes": 16672
+    },
+    {
+      "path": "review/roster.json",
+      "sha256": "f04e8d5942e644c09c14df1d7080539b962129114442c7972b2ff20ba5362c42",
+      "bytes": 930
+    },
+    {
+      "path": "review/scope.json",
+      "sha256": "65ac6c1469a8dca6a04d30ff59632446cd4a7ae579f5c47df1b16c561cc58741",
+      "bytes": 651
+    },
+    {
+      "path": "review/simplification.json",
+      "sha256": "e3b8da5ffa824614dd714b0511794d2204389d9d132c3c7d6eb8a24c15f59435",
+      "bytes": 618
+    },
+    {
+      "path": "review/source-detail-map.json",
+      "sha256": "79497d73560105ea152ee91ccab028d4b6b86515f5e69854454d66ca6b0862c1",
+      "bytes": 3901
+    },
+    {
+      "path": "review/stages.jsonl",
+      "sha256": "72e4d05b597a8d9b78307670ab81a7414fb56110d148124d601652ffc8983596",
+      "bytes": 1168
+    },
+    {
+      "path": "review/synthesized-findings.json",
+      "sha256": "9e95e9093725b64c141adfe1ba9d64b95dcafbcadd055da8ef21455f3fc3e357",
+      "bytes": 17546
+    },
+    {
+      "path": "review/testing.json",
+      "sha256": "f0bdf70e3738ab773cc1541a40216448ddcead8990604ab1038ff3d31491cc23",
+      "bytes": 2926
+    },
+    {
+      "path": "review/validator-input.json",
+      "sha256": "e5bf83d0c5b39db8319234c358cd3a521f871305e673bc5b409db00be021c521",
+      "bytes": 6358
+    },
+    {
+      "path": "review/validator-outcome.json",
+      "sha256": "e229a46a4b0eb4ff964e01acafd5c703612fb4815682dd14a120e2e2b2738c58",
+      "bytes": 157
+    },
+    {
+      "path": "review/validator-verdicts.json",
+      "sha256": "fb93421283db96e450c351b3b33f4f8f4d056ba97af5f6bbd713e2756bcf8f7d",
+      "bytes": 758
+    }
+  ],
+  "classification": "maintainer runtime/compiler/lint and review evidence; not cold-author, package isolation, GPU or release timing",
+  "limitations": [
+    "No per-command UTC/monotonic metadata was recorded for initial red and early Cargo commands; exact command/results are retained in available raw logs and session record. Final verification has explicit command/env/exit/elapsed records.",
+    "First diagnostics-enabled compile failed for lack of disk space; later successful retry is separate. Only rebuildable fret-ui Cargo cache was cleaned.",
+    "Incorrect pre-store-loss assertion and divergent-closure generic inference compile failure are retained; not production admission failures.",
+    "Review receipt covers the saved original four-source-file diff; independent follow-up reviews and final tests cover subsequent test-only corrections.",
+    "Report artifacts and complete cost metadata were collected before its running handle was closed; no terminal in-band response is claimed."
+  ]
+}

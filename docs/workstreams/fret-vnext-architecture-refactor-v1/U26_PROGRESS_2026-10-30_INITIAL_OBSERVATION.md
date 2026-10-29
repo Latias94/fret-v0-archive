@@ -62,6 +62,8 @@ uses distinct prefixes while retaining all original Resource/isolation and Idle 
 The requested accepted-path unwind evidence is covered by the additional bounded proof above.
 An independent finite follow-up review found no defect in either test correction.
 The original review remains distinct from these resolutions. No external provider was used.
+The [immutable validation bundle](evidence/u26-initial-observation-validation-2026-10-30/README.md)
+retains 75 hashed entries and implementation source `2c51aa158c`.
 
 ## Remaining evidence
 
