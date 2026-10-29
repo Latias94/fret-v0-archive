@@ -64,6 +64,10 @@ red characterization and failed disk-full diagnostics build; final diagnostics U
 non-diagnostics startup tests (6), facade owner tests (73), public behavior tests (2) and strict
 lint/facade gates pass. Review follow-ups are resolved; fresh independent authors remain a separate
 requirement, with no change to the original task budgets or failed S1 result.
+The fresh [S1 attempt two](evidence/u26-source-author-s1-2026-10-30-attempt2/README.md) then
+passed the executed public 0→1→2 counter, close and final-exit journey on a new source baseline.
+It remains source/path-dependency evidence: U24a repeats the applicable tasks with package
+artifacts, S2/S3 are separate tasks, and this does not close U26 measurement or U29.
 Existing commands below are historical evidence or reusable gates, never proof that the new probe has run.
 Full workspace checks remain a final integration/release requirement; do not run them merely for this documentation change.
 

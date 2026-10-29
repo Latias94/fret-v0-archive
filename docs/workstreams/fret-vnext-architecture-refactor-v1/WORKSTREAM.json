@@ -127,7 +127,8 @@
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-29_PUBLIC_NEUTRAL.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-30_INITIAL_OBSERVATION.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-schema3-gpu-2026-10-30/README.md",
-    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-source-author-s1-2026-10-29/README.md"
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-source-author-s1-2026-10-29/README.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-source-author-s1-2026-10-30-attempt2/README.md"
   ],
   "adr_refs": [
     "docs/adr/0334-public-authoring-and-element-lowering-v2.md",
