@@ -356,6 +356,34 @@ mod tests {
             assert_eq!(signals.local_updates.get(), expected_updates, "{action}");
         }
 
+        let authored_before = (signals.root_renders.get(), signals.local_renders.get());
+        for pointer in [false, true] {
+            if pointer {
+                frames.enqueue_window_event(
+                    window,
+                    Event::Pointer(PointerEvent::Move {
+                        pointer_id: PointerId(1),
+                        position: Point::new(Px(24.0), Px(100.0)),
+                        buttons: Default::default(),
+                        modifiers: Default::default(),
+                        pointer_type: PointerType::Mouse,
+                    }),
+                );
+            }
+            let frame = frames
+                .drive_window(&mut lifecycle, window)
+                .expect("unchanged and pointer-only frames must present");
+            assert!(frame.report().render_progress());
+            assert!(frame.report().present_progress());
+            assert_eq!(frame.report().input_progress(), pointer);
+            assert_eq!(frames.pending_input_count(window), 0);
+            assert_eq!(signals.local_updates.get(), 1);
+            assert_eq!(
+                (signals.root_renders.get(), signals.local_renders.get()),
+                authored_before
+            );
+        }
+
         assert!(matches!(
             lifecycle.close_window(window),
             LifecycleWindowCloseOutcome::Closed { .. }

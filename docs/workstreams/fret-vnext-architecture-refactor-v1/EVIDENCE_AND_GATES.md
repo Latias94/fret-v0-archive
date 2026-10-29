@@ -28,6 +28,8 @@ The [initial U26 integration probe](U26_PROGRESS_2026-10-29_GPU_PROBE.md) now ex
 The [UI-owner cost slice](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) adds exact-frame scalar costs
 outside retained products and existing renderer counters, including actual named upload streams.
 Its coverage limits remain explicit; it does not close the complete-frame-cost gate.
+The [input-accounting slice](U26_PROGRESS_2026-10-29_INPUT_ACCOUNTING.md) adds schema 3 phase/request
+outcomes and unchanged-present/pointer-only scenarios. Its lifecycle/report proofs are not new GPU evidence.
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four

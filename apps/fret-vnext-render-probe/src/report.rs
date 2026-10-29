@@ -5,8 +5,10 @@ use fret_render::SurfaceMetrics;
 use fret_render_wgpu::RenderPerfSnapshot;
 use serde::Serialize;
 
+mod inputs;
 mod renderer;
 mod ui;
+pub(crate) use inputs::{FrameRole, INPUT_DEADLINE_US, InputKind, InputLedger, SamplePhase};
 pub(crate) use renderer::RendererWork;
 pub(crate) use ui::UiWork;
 
@@ -50,6 +52,9 @@ impl From<NativeFrameTimings> for PhaseTimings {
 #[derive(Debug, Serialize)]
 pub(crate) struct FrameSample {
     pub frame_id: u64,
+    pub phase: SamplePhase,
+    pub role: FrameRole,
+    pub input_id: Option<u64>,
     pub metrics_revision: u64,
     pub physical_size: (u32, u32),
     pub scale_factor: f64,
@@ -79,6 +84,9 @@ impl FrameSample {
     ) -> Self {
         Self {
             frame_id,
+            phase: SamplePhase::Startup,
+            role: FrameRole::Startup,
+            input_id: None,
             metrics_revision: metrics.revision().get(),
             physical_size: metrics.physical_size(),
             scale_factor: metrics.scale_factor(),
@@ -110,19 +118,37 @@ pub(crate) struct ProbeState {
     pub releases_acknowledged: usize,
     pub frames: Vec<FrameSample>,
     pending_completions: usize,
-    pub pending_input: Option<Instant>,
-    pub pending_revision: Option<u64>,
+    pub phase: SamplePhase,
+    pub inputs: InputLedger,
     pub failure: Option<String>,
+    pub timed_out: bool,
     pub completed: bool,
 }
 
 impl ProbeState {
-    pub fn record_presented(&mut self, sample: FrameSample) {
-        if sample.input_started == self.pending_input
-            && sample.local_revision == self.pending_revision
+    pub fn stamp_frame(&self, sample: &mut FrameSample) {
+        sample.phase = self.phase;
+        if let Some(input) = self
+            .inputs
+            .stamp(sample.metrics_revision, sample.physical_size)
         {
-            self.pending_input = None;
-            self.pending_revision = None;
+            sample.role = FrameRole::Requested;
+            sample.input_id = Some(input.id);
+            sample.input_started = Some(input.started);
+            sample.local_revision = input.local_revision;
+        } else if !self.frames.is_empty() || self.phase != SamplePhase::Startup {
+            sample.role = FrameRole::ExtraRedraw;
+        }
+    }
+
+    pub fn record_presented(&mut self, sample: FrameSample) {
+        if let Some(id) = sample.input_id
+            && let Err(error) =
+                self.inputs
+                    .presented(id, sample.frame_id, sample.input_to_present_return_us)
+        {
+            self.failure
+                .get_or_insert_with(|| format!("input presentation accounting failed: {error:#}"));
         }
         self.frames.push(sample);
         self.pending_completions += 1;
@@ -143,6 +169,13 @@ impl ProbeState {
         frame.input_to_gpu_completion_observed_us = frame
             .input_started
             .map(|start| micros(completion.observed_at.duration_since(start)));
+        if let Some(id) = frame.input_id {
+            self.inputs.completed(
+                id,
+                frame.frame_id,
+                frame.input_to_gpu_completion_observed_us,
+            )?;
+        }
         self.pending_completions -= 1;
         Ok(())
     }
@@ -160,23 +193,15 @@ impl ProbeState {
             !recovery_requested,
             "native lifecycle requested recovery during close"
         );
-        if window_count == 0 && self.releases_acknowledged == 1 && self.all_frames_complete() {
+        let inputs = self.inputs.counts(None);
+        if window_count == 0
+            && self.releases_acknowledged == 1
+            && self.all_frames_complete()
+            && inputs.admitted == inputs.completed
+        {
             self.completed = true;
         }
         Ok(self.completed)
-    }
-
-    pub fn has_completed_frame_for_resize(
-        &self,
-        after: usize,
-        metrics_before: u64,
-        size: (u32, u32),
-    ) -> bool {
-        self.frames.iter().skip(after).any(|frame| {
-            frame.metrics_revision > metrics_before
-                && frame.physical_size == size
-                && frame.gpu_completion_observed_us.is_some()
-        })
     }
 }
 
@@ -193,22 +218,40 @@ mod tests {
     }
 
     #[test]
+    fn exported_first_frame_has_an_explicit_startup_role() {
+        let mut state = ProbeState::default();
+        state.record_presented(FrameSample::new(
+            1,
+            SurfaceMetrics::initial(960, 640),
+            0,
+            None,
+        ));
+        let exported = serde_json::to_value(&state.frames[0]).unwrap();
+        assert_eq!(exported["phase"], "startup");
+        assert_eq!(exported["role"], "startup");
+    }
+
+    #[test]
     fn extra_redraw_does_not_repeat_a_presented_inputs_latency_sample() {
+        let mut state = ProbeState::default();
         let started = Instant::now();
-        let mut state = ProbeState {
-            pending_input: Some(started),
-            pending_revision: Some(1),
-            ..Default::default()
-        };
+        state.phase = SamplePhase::Measured;
+        let input_id = state
+            .inputs
+            .begin(
+                SamplePhase::Measured,
+                InputKind::LocalEdit,
+                Some(1),
+                started,
+            )
+            .unwrap();
         let mut first = FrameSample::new(1, SurfaceMetrics::initial(960, 640), 0, None);
-        first.input_started = state.pending_input;
-        first.local_revision = state.pending_revision;
+        state.stamp_frame(&mut first);
         first.input_to_present_return_us = Some(5);
         state.record_presented(first);
 
         let mut extra = FrameSample::new(2, SurfaceMetrics::initial(960, 640), 0, None);
-        extra.input_started = state.pending_input;
-        extra.local_revision = state.pending_revision;
+        state.stamp_frame(&mut extra);
         extra.input_to_present_return_us = extra.input_started.map(|_| 10);
         state.record_presented(extra);
         state
@@ -226,6 +269,15 @@ mod tests {
             })
             .unwrap();
 
+        assert_eq!(state.frames[0].input_id, Some(input_id));
+        assert_eq!(state.frames[0].role, FrameRole::Requested);
+        assert_eq!(state.frames[1].role, FrameRole::ExtraRedraw);
+        assert!(state.frames[1].input_id.is_none());
+        assert!(state.inputs.is_complete(input_id));
+        assert_eq!(
+            state.inputs.counts(Some(SamplePhase::Measured)).completed,
+            1
+        );
         assert_eq!(state.frames[0].local_revision, Some(1));
         assert_eq!(state.frames[0].input_to_present_return_us, Some(5));
         assert_eq!(
@@ -245,26 +297,32 @@ mod tests {
 
     #[test]
     fn older_presentation_does_not_consume_a_newer_pending_input() {
+        let mut state = ProbeState::default();
         let first_started = Instant::now();
         let second_started = first_started + Duration::from_micros(1);
-        let mut state = ProbeState {
-            pending_input: Some(second_started),
-            pending_revision: Some(2),
-            ..Default::default()
-        };
+        let input_id = state
+            .inputs
+            .begin(
+                SamplePhase::Measured,
+                InputKind::LocalEdit,
+                Some(2),
+                second_started,
+            )
+            .unwrap();
         let mut first = FrameSample::new(1, SurfaceMetrics::initial(960, 640), 0, None);
         first.input_started = Some(first_started);
         first.local_revision = Some(1);
         state.record_presented(first);
-        assert_eq!(state.pending_input, Some(second_started));
-        assert_eq!(state.pending_revision, Some(2));
+        let pending = state.inputs.stamp(1, (960, 640)).unwrap();
+        assert_eq!(pending.started, second_started);
+        assert_eq!(pending.local_revision, Some(2));
 
         let mut second = FrameSample::new(2, SurfaceMetrics::initial(960, 640), 0, None);
-        second.input_started = state.pending_input;
-        second.local_revision = state.pending_revision;
+        state.stamp_frame(&mut second);
+        second.input_to_present_return_us = Some(5);
         state.record_presented(second);
-        assert!(state.pending_input.is_none());
-        assert!(state.pending_revision.is_none());
+        assert!(state.inputs.stamp(1, (960, 640)).is_none());
+        assert_eq!(state.frames[1].input_id, Some(input_id));
         assert_eq!(state.frames[0].local_revision, Some(1));
         assert_eq!(state.frames[1].local_revision, Some(2));
     }
@@ -332,13 +390,38 @@ mod tests {
         let target = (1000, 700);
         state.record_presented(FrameSample::new(1, old, 0, None));
         state.accept_completion(completion(1)).unwrap();
-        let after = state.frames.len();
         let metrics_before = old.revision().get();
+        state.phase = SamplePhase::Resize;
+        let input_id = state
+            .inputs
+            .begin(
+                SamplePhase::Resize,
+                InputKind::Resize {
+                    metrics_before,
+                    expected_size: target,
+                },
+                None,
+                Instant::now(),
+            )
+            .unwrap();
 
-        state.record_presented(FrameSample::new(2, old, 0, None));
+        let stale_metrics = SurfaceMetrics::new(
+            old.revision(),
+            target.0,
+            target.1,
+            1.0,
+            RenderTargetColorSpace::Srgb,
+            true,
+        )
+        .unwrap();
+        let mut old_frame = FrameSample::new(2, stale_metrics, 0, None);
+        state.stamp_frame(&mut old_frame);
+        assert!(old_frame.input_id.is_none());
+        assert_eq!(old_frame.role, FrameRole::ExtraRedraw);
+        state.record_presented(old_frame);
         state.accept_completion(completion(2)).unwrap();
         state.metrics_updates = 2;
-        assert!(!state.has_completed_frame_for_resize(after, metrics_before, target));
+        assert!(!state.inputs.is_complete(input_id));
 
         let wrong_size = SurfaceMetrics::new(
             SurfaceMetricsRevision::new(2).unwrap(),
@@ -349,9 +432,12 @@ mod tests {
             true,
         )
         .unwrap();
-        state.record_presented(FrameSample::new(3, wrong_size, 0, None));
+        let mut wrong_frame = FrameSample::new(3, wrong_size, 0, None);
+        state.stamp_frame(&mut wrong_frame);
+        assert!(wrong_frame.input_id.is_none());
+        state.record_presented(wrong_frame);
         state.accept_completion(completion(3)).unwrap();
-        assert!(!state.has_completed_frame_for_resize(after, metrics_before, target));
+        assert!(!state.inputs.is_complete(input_id));
 
         let new = SurfaceMetrics::new(
             SurfaceMetricsRevision::new(3).unwrap(),
@@ -362,12 +448,15 @@ mod tests {
             true,
         )
         .unwrap();
-        state.record_presented(FrameSample::new(4, new, 0, None));
-        assert!(!state.has_completed_frame_for_resize(after, metrics_before, target));
+        let mut resized_frame = FrameSample::new(4, new, 0, None);
+        state.stamp_frame(&mut resized_frame);
+        assert_eq!(resized_frame.input_id, Some(input_id));
+        resized_frame.input_to_present_return_us = Some(5);
+        state.record_presented(resized_frame);
+        assert!(!state.inputs.is_complete(input_id));
         state.accept_completion(completion(4)).unwrap();
-        assert!(state.has_completed_frame_for_resize(after, metrics_before, target));
-        assert!(!state.has_completed_frame_for_resize(4, metrics_before, target));
-        assert!(!state.has_completed_frame_for_resize(after, new.revision().get(), target));
+        assert!(state.inputs.is_complete(input_id));
+        assert!(state.inputs.stamp(new.revision().get(), target).is_none());
     }
 
     #[test]

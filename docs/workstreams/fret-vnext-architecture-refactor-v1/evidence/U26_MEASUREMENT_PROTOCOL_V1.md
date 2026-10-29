@@ -51,8 +51,11 @@ Use one fixed workload implementation and font/content set on each side of a com
 | Lifecycle | Open second Window, move/rebind Entity scope, close, recover device | Exact owner/target generations, release acknowledgements, live-set envelope |
 | All dirty | Predetermined whole-scene mutation at each mounted scale | Full assembly reference, candidate cost, and ordered pixels |
 
-The initial integration app implements only startup, sparse child clicks, resize, and close. The
-remaining rows require implementation and validation before this matrix is admitted. Injected
+The initial integration app implemented startup, sparse child clicks, resize, and close. Its
+[schema 3 accounting slice](../U26_PROGRESS_2026-10-29_INPUT_ACCOUNTING.md) also implements explicit
+unchanged-present and pointer-only requests with report/lifecycle proofs; actual-GPU export for
+those scenarios remains unverified. The remaining rows require implementation and validation
+before this matrix is admitted. Injected
 backends prove lifecycle behavior separately; they cannot substitute for actual GPU rows.
 
 ## Predetermined sampling and accounting

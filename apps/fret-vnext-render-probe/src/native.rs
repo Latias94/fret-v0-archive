@@ -22,10 +22,10 @@ use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{WindowAttributes, WindowId};
 
-use crate::Args;
 use crate::backend::ObservedBootstrap;
-use crate::report::{GpuCompletion, ProbeState, micros};
+use crate::report::{GpuCompletion, INPUT_DEADLINE_US, InputKind, ProbeState, SamplePhase, micros};
 use crate::workload::{Workbench, WorkloadSignals};
+use crate::{Args, Scenario};
 
 type Application = NativeLifecycleApplication<Workbench, ObservedBootstrap>;
 const RESIZED_SIZE: (u32, u32) = (1000, 700);
@@ -46,9 +46,9 @@ fn poll_gpu(
 #[derive(Debug, Clone, Copy)]
 enum Journey {
     Initial,
-    CreatePanel { after: usize },
-    LocalUpdate { revision: u64, after: usize },
-    Resize { after: usize, metrics_before: u64 },
+    CreatePanel { input_id: u64 },
+    Steady { sequence: u64, input_id: u64 },
+    Resize { input_id: u64 },
     Close,
 }
 
@@ -59,7 +59,9 @@ struct Probe {
     signals: Rc<WorkloadSignals>,
     completions: Receiver<GpuCompletion>,
     phase: Journey,
-    updates: u64,
+    requests: u64,
+    warmup: u64,
+    scenario: Scenario,
     deadline: Instant,
 }
 
@@ -67,22 +69,26 @@ impl Probe {
     fn begin_resize(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
-        after: usize,
         metrics_before: u64,
     ) -> Result<()> {
         let binding = self
             .owner
             .binding_for_application(self.application)
             .context("resize has no current native binding")?;
-        {
+        let input_id = {
             let mut state = self.state.borrow_mut();
-            state.pending_input = None;
-            state.pending_revision = None;
-        }
-        self.phase = Journey::Resize {
-            after,
-            metrics_before,
+            state.phase = SamplePhase::Resize;
+            state.inputs.begin(
+                SamplePhase::Resize,
+                InputKind::Resize {
+                    metrics_before,
+                    expected_size: RESIZED_SIZE,
+                },
+                None,
+                Instant::now(),
+            )?
         };
+        self.phase = Journey::Resize { input_id };
         if let NativeWindowSurfaceSizeRequestOutcome::AppliedImmediately { size } = self
             .owner
             .request_window_surface_size(binding, PhysicalSize::new(RESIZED_SIZE.0, RESIZED_SIZE.1))
@@ -97,19 +103,40 @@ impl Probe {
         Ok(())
     }
 
-    fn click(&mut self, y: f32, revision: Option<u64>) -> Result<usize> {
+    fn request_input(
+        &mut self,
+        phase: SamplePhase,
+        kind: InputKind,
+        revision: Option<u64>,
+        events: impl IntoIterator<Item = PointerEvent>,
+    ) -> Result<u64> {
         let binding = self
             .owner
             .binding_for_application(self.application)
-            .context("scripted click has no current native binding")?;
-        let after = {
+            .context("scripted request has no current native binding")?;
+        let id = {
             let mut state = self.state.borrow_mut();
-            state.pending_input = Some(Instant::now());
-            state.pending_revision = revision;
-            state.frames.len()
+            state.phase = phase;
+            state.inputs.begin(phase, kind, revision, Instant::now())?
         };
+        for event in events {
+            ensure!(
+                self.owner
+                    .application_mut()
+                    .enqueue_window_event(Event::Pointer(event)),
+                "native lifecycle rejected a portable scripted event"
+            );
+        }
+        ensure!(
+            self.owner.request_window_redraw(binding),
+            "redraw binding became stale"
+        );
+        Ok(id)
+    }
+
+    fn click(&mut self, y: f32, phase: SamplePhase, revision: Option<u64>) -> Result<u64> {
         let position = Point::new(Px(20.0), Px(y));
-        for event in [
+        let events = [
             PointerEvent::Down {
                 pointer_id: PointerId(1),
                 position,
@@ -127,27 +154,53 @@ impl Probe {
                 click_count: 1,
                 pointer_type: PointerType::Mouse,
             },
-        ] {
-            ensure!(
-                self.owner
-                    .application_mut()
-                    .enqueue_window_event(Event::Pointer(event)),
-                "native lifecycle rejected a portable scripted click"
-            );
+        ];
+        self.request_input(
+            phase,
+            if revision.is_some() {
+                InputKind::LocalEdit
+            } else {
+                InputKind::CreatePanel
+            },
+            revision,
+            events,
+        )
+    }
+
+    fn request_steady(&mut self, sequence: u64) -> Result<u64> {
+        let phase = if sequence <= self.warmup {
+            SamplePhase::Warmup
+        } else {
+            SamplePhase::Measured
+        };
+        match self.scenario {
+            Scenario::LocalEdit => self.click(60.0, phase, Some(sequence)),
+            Scenario::UnchangedPresent => {
+                self.request_input(phase, InputKind::PresentationRequest, None, [])
+            }
+            Scenario::PointerOnly => self.request_input(
+                phase,
+                InputKind::PointerMotion,
+                None,
+                [PointerEvent::Move {
+                    pointer_id: PointerId(1),
+                    position: Point::new(Px(20.0 + (sequence % 16) as f32), Px(100.0)),
+                    buttons: Default::default(),
+                    modifiers: Default::default(),
+                    pointer_type: PointerType::Mouse,
+                }],
+            ),
         }
-        ensure!(
-            self.owner.request_window_redraw(binding),
-            "redraw binding became stale"
-        );
-        Ok(after)
     }
 
     fn advance(&mut self, event_loop: &dyn ActiveEventLoop) -> Result<()> {
-        ensure!(
-            Instant::now() < self.deadline,
-            "probe timed out in {:?}",
-            self.phase
-        );
+        if Instant::now() >= self.deadline {
+            self.state.borrow_mut().timed_out = true;
+            anyhow::bail!("probe timed out in {:?}", self.phase);
+        }
+        if let Some(failure) = self.state.borrow().failure.as_ref() {
+            anyhow::bail!("{failure}");
+        }
         ensure!(
             !self.owner.application().recovery_requested(),
             "native lifecycle requested recovery in {:?}",
@@ -160,10 +213,9 @@ impl Probe {
         while let Ok(completion) = self.completions.try_recv() {
             self.state.borrow_mut().accept_completion(completion)?;
         }
-        let (frames, complete, metrics_revision) = {
+        let (complete, metrics_revision) = {
             let state = self.state.borrow();
             (
-                state.frames.len(),
                 state.all_frames_complete(),
                 state
                     .frames
@@ -174,44 +226,51 @@ impl Probe {
         if complete {
             match self.phase {
                 Journey::Initial => {
-                    let after = self.click(20.0, None)?;
-                    self.phase = Journey::CreatePanel { after };
+                    let input_id = self.click(20.0, SamplePhase::Setup, None)?;
+                    self.phase = Journey::CreatePanel { input_id };
                 }
-                Journey::CreatePanel { after } if frames > after => {
+                Journey::CreatePanel { input_id }
+                    if self.state.borrow().inputs.is_complete(input_id) =>
+                {
                     ensure!(
                         self.signals.panel_created.get(),
                         "setup click did not create a child Entity"
                     );
-                    let after = self.click(60.0, Some(1))?;
-                    self.phase = Journey::LocalUpdate { revision: 1, after };
+                    let input_id = self.request_steady(1)?;
+                    self.phase = Journey::Steady {
+                        sequence: 1,
+                        input_id,
+                    };
                 }
-                Journey::LocalUpdate { revision, after } if frames > after => {
-                    ensure!(
-                        self.signals.local_updates.get() == revision,
-                        "local click did not publish revision {revision}"
-                    );
-                    if revision < self.updates {
-                        let revision = revision + 1;
-                        let after = self.click(60.0, Some(revision))?;
-                        self.phase = Journey::LocalUpdate { revision, after };
+                Journey::Steady { sequence, input_id }
+                    if self.state.borrow().inputs.is_complete(input_id) =>
+                {
+                    let expected_updates = if self.scenario == Scenario::LocalEdit {
+                        sequence
                     } else {
-                        self.begin_resize(event_loop, frames, metrics_revision)?;
+                        0
+                    };
+                    ensure!(
+                        self.signals.local_updates.get() == expected_updates,
+                        "steady request {sequence} has unexpected local Entity revision"
+                    );
+                    if sequence < self.requests {
+                        let sequence = sequence + 1;
+                        let input_id = self.request_steady(sequence)?;
+                        self.phase = Journey::Steady { sequence, input_id };
+                    } else {
+                        self.begin_resize(event_loop, metrics_revision)?;
                     }
                 }
-                Journey::Resize {
-                    after,
-                    metrics_before,
-                } if self.state.borrow().has_completed_frame_for_resize(
-                    after,
-                    metrics_before,
-                    RESIZED_SIZE,
-                ) =>
+                Journey::Resize { input_id }
+                    if self.state.borrow().inputs.is_complete(input_id) =>
                 {
                     let binding = self
                         .owner
                         .binding_for_application(self.application)
                         .context("close has no current native binding")?;
                     self.phase = Journey::Close;
+                    self.state.borrow_mut().phase = SamplePhase::Close;
                     self.owner.window_event(
                         event_loop,
                         binding.native(),
@@ -385,6 +444,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
     let mut app = NativeLifecycleApplication::new(initial, bootstrap)
         .map_err(|failure| anyhow::anyhow!("native lifecycle startup rejected: {failure:?}"))?;
     app.set_frame_timings_enabled(args.diagnostics);
+    let deadline = Instant::now() + Duration::from_secs(args.timeout_secs);
     let probe = Probe {
         owner: NativeEventLoopOwner::new(app),
         application,
@@ -392,8 +452,10 @@ pub(crate) fn run(args: Args) -> Result<()> {
         signals: Rc::clone(&signals),
         completions: receiver,
         phase: Journey::Initial,
-        updates: u64::from(args.warmup) + u64::from(args.frames),
-        deadline: Instant::now() + Duration::from_secs(args.timeout_secs),
+        requests: u64::from(args.warmup) + u64::from(args.frames),
+        warmup: u64::from(args.warmup),
+        scenario: args.scenario,
+        deadline,
     };
     let event_result = EventLoop::new()
         .context("actual GPU probe requires a native display")?
@@ -410,21 +472,39 @@ pub(crate) fn run(args: Args) -> Result<()> {
             });
         }
     }
+    {
+        let mut state = state.borrow_mut();
+        let timed_out = state.timed_out;
+        state.inputs.finalize_unfinished(timed_out);
+    }
     let state = state.borrow();
+    let input_counts = state.inputs.counts(None);
+    let warmup_counts = state.inputs.counts(Some(SamplePhase::Warmup));
+    let measured_counts = state.inputs.counts(Some(SamplePhase::Measured));
     let success = event_result.is_ok()
         && state.failure.is_none()
         && state.completed
         && state.surface_creations == 1
         && state.releases_started == 1
         && state.releases_acknowledged == 1
-        && state.all_frames_complete();
+        && state.all_frames_complete()
+        && input_counts.admitted == input_counts.completed
+        && warmup_counts.completed == args.warmup as usize
+        && measured_counts.completed == args.frames as usize;
     let receipt = json!({
-        "schema_version": 2, "kind": "vnext-real-gpu-probe", "success": success,
+        "schema_version": 3, "kind": "vnext-real-gpu-probe", "success": success,
         "scope": "U26 integration receipt; not a frozen baseline or U29 performance verdict",
         "adapter": state.adapter, "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
-        "mounted_rows": args.rows, "warmup_updates": args.warmup,
-        "measured_updates": args.frames, "diagnostics": args.diagnostics,
-        "visible": !args.hidden, "input_source": "scripted portable pointer events",
+        "mounted_rows": args.rows, "warmup_requests": args.warmup,
+        "measured_requests": args.frames, "scenario": args.scenario, "diagnostics": args.diagnostics,
+        "visible": !args.hidden,
+        "input_source": "scripted portable pointer events and explicit redraw/resize requests; no physical input timing",
+        "input_clock": "host admission before enqueue/request; request IDs include unchanged-present and resize requests",
+        "input_policy": "one scripted request at a time, await its completed frame; no coalescing",
+        "input_deadline_us": INPUT_DEADLINE_US,
+        "deadline_comparison": "completed input-to-GPU observation in integer microseconds > input_deadline_us",
+        "input_counts": input_counts, "warmup_input_counts": warmup_counts,
+        "measured_input_counts": measured_counts, "inputs": state.inputs.records,
         "completion_clock": "host observation of queue.on_submitted_work_done; includes polling delay",
         "present_clock": "host submit/present call return; not physical scanout acknowledgement",
         "surface_creations": state.surface_creations, "metrics_updates": state.metrics_updates,
@@ -432,7 +512,8 @@ pub(crate) fn run(args: Args) -> Result<()> {
         "local_updates": signals.local_updates.get(), "presented_frames": state.frames.len(),
         "root_views_authored": signals.root_renders.get(),
         "local_views_authored": signals.local_renders.get(),
-        "failure": state.failure, "event_loop_error": event_result.err().map(|error| error.to_string()),
+        "failure": state.failure, "timed_out": state.timed_out,
+        "event_loop_error": event_result.err().map(|error| error.to_string()),
         "frames": state.frames,
     });
     let mut stdout = std::io::stdout().lock();

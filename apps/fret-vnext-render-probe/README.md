@@ -5,6 +5,8 @@ performance acceptance suite.
 
 ```text
 cargo run -j 1 -p fret-vnext-render-probe -- --diagnostics --output /tmp/fret-gpu-probe.json
+cargo run -j 1 -p fret-vnext-render-probe -- --scenario unchanged-present --output /tmp/fret-unchanged.json
+cargo run -j 1 -p fret-vnext-render-probe -- --scenario pointer-only --output /tmp/fret-pointer.json
 cargo nextest run -j 1 -p fret-vnext-render-probe
 ```
 
@@ -13,8 +15,13 @@ rows, creates a child Entity through a portable pointer action, applies child up
 and closes through acknowledged surface release. Resize succeeds only after a presented frame uses
 the requested physical size and a newer metrics revision and receives its GPU completion callback;
 each raw frame records that revision, physical size, and scale factor. `--rows` counts mounted rows, not elements or
-virtualized logical data. Extra OS redraws remain in the receipt. The first `--warmup` child
-revisions precede the requested `--frames` revisions; startup/setup/resize frames are also retained.
+virtualized logical data. Extra OS redraws remain in the receipt. The first `--warmup` steady
+requests precede `--frames` measured requests. Each request waits for its corresponding presented
+frame's GPU completion, so each completed warmup request also has a rendered frame. The default
+`local-edit` scenario changes the child Entity. `unchanged-present` explicitly requests presentation
+without a state mutation; `pointer-only` queues a fixed movement over the static rows. Every scenario
+retains startup, child creation, resize and close. These two additional scenarios verify no child
+revision changes; injected-lifecycle tests also preserve root/child authoring counts.
 
 The default visible Window needs a working native display/compositor. `--hidden` is an explicit
 experiment: Metal can reject drawable acquisition for an occluded Window, and the current host
@@ -30,7 +37,21 @@ after the event loop. Phase `render` includes UI layout/paint and backend work; 
 measures the backend call. `input_to_present_return_us` separately measures scripted input admission
 through the corresponding backend present-call return.
 
-Receipt schema 2 nests observations under `ui_work` and `renderer_work`. UI observations live outside
+Receipt schema 3 retains `ui_work` and `renderer_work` and adds explicit frame `phase`, `role`, and
+`input_id`. Phase distinguishes startup/setup/warmup/measured/resize/close; role distinguishes the
+first startup frame, a requested frame, and an extra redraw. The `inputs` ledger records every
+admitted request, its phase/trigger/local revision, monotonic admission offset, matching frame ID,
+and outcome. Request IDs include unchanged-present and resize requests, not only pointer inputs.
+Resize consumes its request only at a newer metrics revision and the requested physical size.
+Rendering/discard alone never consumes a request. Extra redraws have no input ID or input latency.
+Only matching GPU callbacks complete an input. Early failure finalizes outstanding requests as
+dropped; reaching the overall probe deadline finalizes them as timed out. Neither can pass the run.
+The serial script does not coalesce inputs. Global, warmup and measured counts retain their admitted
+denominators and completed observations over the declared 8,333 microsecond deadline. The comparison
+uses integer microseconds; polling and host scheduling remain included. Counts and serialization
+are computed after measurement, except the final close check. Prior schema 2 receipts are immutable.
+
+UI observations live outside
 retained Window products and do not enable pointer-bearing tree debug telemetry. `publication` is
 inclusive of preparation, validation, commit, retirement, and activation; full-rebuild lowering/mount,
 runtime-prepare, and retirement fields are subsets of that interval. Layout and paint include their

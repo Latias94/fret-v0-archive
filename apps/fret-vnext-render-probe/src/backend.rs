@@ -148,11 +148,7 @@ unsafe impl RenderBackend for ObservedBackend {
             }
             RenderFrameSource::ChunkManifest { .. } => None,
         };
-        {
-            let state = self.state.borrow();
-            sample.input_started = state.pending_input;
-            sample.local_revision = state.pending_revision;
-        }
+        self.state.borrow().stamp_frame(&mut sample);
         Ok(ObservedFrame { inner, sample })
     }
 
