@@ -704,7 +704,7 @@ impl UiTree {
     /// does not change this classification by itself. A tree that has actually enabled debug
     /// recording remains incomplete because its retained telemetry can contain unowned static
     /// callsite strings.
-    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+    pub(crate) fn retained_product_is_code_free(&self, mut node_visits: Option<&mut u64>) -> bool {
         let Self {
             nodes,
             element_node_index,
@@ -924,7 +924,12 @@ impl UiTree {
             && scroll_layout_kind_profile_stack
                 .iter()
                 .all(ScrollLayoutKindProfileScope::retained_product_is_code_free)
-            && nodes.values().all(Node::retained_product_is_code_free)
+            && nodes.values().all(|node| {
+                if let Some(visits) = node_visits.as_deref_mut() {
+                    *visits = visits.saturating_add(1);
+                }
+                node.retained_product_is_code_free()
+            })
             && deferred_cleanup
                 .iter()
                 .all(NodeKernel::retained_product_is_code_free)

@@ -1191,7 +1191,7 @@ impl WindowUiRuntime {
         if prepared
             .build_mut()
             .product_mut()
-            .retained_field_inventory()
+            .retained_field_inventory(None)
             == super::WindowUiProductInventory::Complete
         {
             // SAFETY: the same exhaustive detached-product inventory used by ordinary publication

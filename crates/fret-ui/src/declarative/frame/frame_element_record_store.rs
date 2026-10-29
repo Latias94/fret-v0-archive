@@ -27,7 +27,10 @@ pub(crate) struct FrameElementRecordStore {
 }
 
 impl FrameElementRecordStore {
-    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+    pub(crate) fn retained_product_is_code_free(
+        &self,
+        mut record_visits: Option<&mut u64>,
+    ) -> bool {
         let Self {
             by_node,
             by_element,
@@ -35,6 +38,9 @@ impl FrameElementRecordStore {
 
         by_node.iter().all(|(node, record)| {
             let _ = node;
+            if let Some(visits) = record_visits.as_deref_mut() {
+                *visits = visits.saturating_add(1);
+            }
             record.retained_product_is_code_free()
         }) && by_element.iter().all(|(element, candidates)| {
             let _ = element;

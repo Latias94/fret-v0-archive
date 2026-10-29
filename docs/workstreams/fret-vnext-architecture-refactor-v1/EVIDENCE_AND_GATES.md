@@ -30,6 +30,9 @@ outside retained products and existing renderer counters, including actual named
 Its coverage limits remain explicit; it does not close the complete-frame-cost gate.
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
+The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four
+named predicate scans in the existing post-phase audit, preserving short-circuit admission. They
+do not cover every earlier/nested field or directory, nor physical CPU memory traffic.
 The [measurement protocol v1 draft](evidence/U26_MEASUREMENT_PROTOCOL_V1.md) predeclares sampling,
 accounting, reference-device latency, directory/byte, and live-storage targets. Its admission tuple,
 complete counters/workloads and actual comparison runs remain open.

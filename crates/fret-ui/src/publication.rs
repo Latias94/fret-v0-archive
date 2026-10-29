@@ -57,7 +57,8 @@ mod epoch_participant;
 mod measurements;
 use measurements::FrameMeasurements;
 pub use measurements::{
-    WindowUiFrameCosts, WindowUiInventoryCosts, WindowUiNodeWork, WindowUiOperationCosts,
+    WindowUiFrameCosts, WindowUiInventoryCosts, WindowUiInventoryVisits, WindowUiNodeWork,
+    WindowUiOperationCosts,
 };
 
 /// One complete detached Window UI product addressed by the runtime publication head.
@@ -617,7 +618,8 @@ impl PreparedPreservedWindowUiShell {
             overlay_focus_restores,
             scroll_bindings,
         );
-        if build.product_mut().retained_field_inventory() != WindowUiProductInventory::Complete {
+        if build.product_mut().retained_field_inventory(None) != WindowUiProductInventory::Complete
+        {
             return Err(WindowPublicationError::PublicationRetentionFailed {
                 publication: target_publication,
             }
@@ -756,6 +758,7 @@ fn retained_product_inventory(
     overlay_focus_restores: &[OverlayFocusRestore],
     element_state: &WindowElementState,
     scroll_bindings: &[ScrollHandleBinding],
+    mut visits: Option<&mut WindowUiInventoryVisits>,
 ) -> WindowUiProductInventory {
     let DetachedWindowUiCandidate {
         tree,
@@ -763,18 +766,30 @@ fn retained_product_inventory(
         virtual_windows,
         view_placement_elements,
     } = candidate;
-    if !tree.retained_product_is_code_free() {
+    if !tree
+        .retained_product_is_code_free(visits.as_deref_mut().map(|visits| &mut visits.tree_nodes))
+    {
         return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField);
     }
-    if frame.contains_legacy_model_binding() {
+    if frame.contains_legacy_model_binding(
+        visits
+            .as_deref_mut()
+            .map(|visits| &mut visits.frame_legacy_binding_records),
+    ) {
         return WindowUiProductInventory::Incomplete(
             WindowUiProductInventoryGap::LegacyModelBinding,
         );
     }
-    if frame.contains_unattributed_static_pointer() {
+    if frame.contains_unattributed_static_pointer(
+        visits
+            .as_deref_mut()
+            .map(|visits| &mut visits.frame_static_pointer_records),
+    ) {
         return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::StaticPointer);
     }
-    if !frame.retained_product_is_code_free() {
+    if !frame
+        .retained_product_is_code_free(visits.map(|visits| &mut visits.frame_code_free_records))
+    {
         return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::FrameField);
     }
     if !element_state.retained_product_is_code_free() {
@@ -811,7 +826,10 @@ fn retained_product_inventory(
 }
 
 impl DetachedWindowUiPublication {
-    fn retained_field_inventory(&self) -> WindowUiProductInventory {
+    fn retained_field_inventory(
+        &self,
+        visits: Option<&mut WindowUiInventoryVisits>,
+    ) -> WindowUiProductInventory {
         let Self {
             id,
             platform_window,
@@ -839,6 +857,7 @@ impl DetachedWindowUiPublication {
             overlay_focus_restores,
             element_state,
             scroll_bindings,
+            visits,
         )
     }
 
@@ -1505,7 +1524,7 @@ impl WindowUiPublication {
             }
             .into());
         }
-        if self.retained_field_inventory() != WindowUiProductInventory::Complete {
+        if self.retained_field_inventory(None) != WindowUiProductInventory::Complete {
             return Ok(None);
         }
         if !self.overlay_focus_restores.is_empty()
@@ -1894,7 +1913,8 @@ impl WindowUiPublication {
             overlay_focus_restores,
             scroll_bindings,
         );
-        if build.product_mut().retained_field_inventory() != WindowUiProductInventory::Complete {
+        if build.product_mut().retained_field_inventory(None) != WindowUiProductInventory::Complete
+        {
             return Err(WindowPublicationError::PublicationRetentionFailed {
                 publication: target_publication,
             }
@@ -2023,7 +2043,10 @@ impl WindowUiPublication {
         Ok(seeds)
     }
 
-    fn retained_field_inventory(&self) -> WindowUiProductInventory {
+    fn retained_field_inventory(
+        &self,
+        visits: Option<&mut WindowUiInventoryVisits>,
+    ) -> WindowUiProductInventory {
         let Self {
             id,
             platform_window,
@@ -2053,6 +2076,7 @@ impl WindowUiPublication {
             overlay_focus_restores,
             element_state,
             scroll_bindings,
+            visits,
         )
     }
 
@@ -4705,7 +4729,7 @@ where
             if prepared
                 .build_mut()
                 .product_mut()
-                .retained_field_inventory()
+                .retained_field_inventory(None)
                 == WindowUiProductInventory::Complete
             {
                 // SAFETY: the inventory covers every field retained by this exact detached UI
@@ -6375,7 +6399,11 @@ fn run_current_product_phase<R>(
             .get_mut(&publication)
             .ok_or(AuthoringError::MissingWindowPublication { publication })?;
         let (inventory, elapsed) = fret_perf::measure(measurements.is_some(), || {
-            product.retained_field_inventory()
+            product.retained_field_inventory(
+                measurements
+                    .as_deref_mut()
+                    .map(|costs| &mut costs.phase_retained_inventory.visits),
+            )
         });
         if let (Some(costs), Some(elapsed)) = (measurements.as_mut(), elapsed) {
             costs.phase_retained_inventory.calls =
@@ -6559,7 +6587,7 @@ fn publish_complete_placement_patch_into(
     if prepared
         .build_mut()
         .product_mut()
-        .retained_field_inventory()
+        .retained_field_inventory(None)
         == WindowUiProductInventory::Complete
     {
         // SAFETY: the inventory exhaustively classifies every field in this detached product.
@@ -6905,7 +6933,7 @@ fn publish_partial_placement_patch_into(
     if prepared
         .build_mut()
         .product_mut()
-        .retained_field_inventory()
+        .retained_field_inventory(None)
         == WindowUiProductInventory::Complete
     {
         // SAFETY: the inventory exhaustively classifies every field in this detached product.
@@ -7311,7 +7339,7 @@ where
         if prepared
             .build_mut()
             .product_mut()
-            .retained_field_inventory()
+            .retained_field_inventory(None)
             == WindowUiProductInventory::Complete
         {
             // SAFETY: the inventory exhaustively classifies every field in this detached product.
@@ -8535,9 +8563,146 @@ mod tests {
             detached_inventory_product(&mut app, window_scope, WindowElementState::default());
 
         assert_eq!(
-            product.retained_field_inventory(),
+            product.retained_field_inventory(None),
             WindowUiProductInventory::Complete
         );
+    }
+
+    #[test]
+    fn retained_inventory_visits_follow_short_circuit_record_scans() {
+        let mut app = Application::new();
+        let window_scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_4f04),
+                "counted retained inventory",
+                None,
+            )
+            .unwrap();
+        let mut product =
+            detached_inventory_product(&mut app, window_scope, WindowElementState::default());
+        let mut nodes = Vec::new();
+        for raw in 1..=3 {
+            let element = GlobalElementId(raw);
+            let node = product
+                .candidate
+                .tree
+                .create_element_node(ElementRecord::new(element, KernelElementKind::Spacer));
+            product.candidate.frame.instances.insert(
+                node,
+                crate::declarative::frame::FrameElementRecord {
+                    element,
+                    instance: ElementInstance::Spacer(SpacerProps::default()),
+                    inherited_foreground: None,
+                    inherited_text_style: None,
+                    semantics_decoration: None,
+                    key_context: None,
+                    layout_direction: Default::default(),
+                },
+            );
+            nodes.push(node);
+        }
+        let mut visits = super::WindowUiInventoryVisits::default();
+        assert_eq!(
+            product.retained_field_inventory(Some(&mut visits)),
+            WindowUiProductInventory::Complete
+        );
+        assert_eq!(
+            visits,
+            super::WindowUiInventoryVisits {
+                tree_nodes: 3,
+                frame_legacy_binding_records: 3,
+                frame_static_pointer_records: 3,
+                frame_code_free_records: 3,
+            }
+        );
+        assert_eq!(
+            product.retained_field_inventory(None),
+            WindowUiProductInventory::Complete
+        );
+
+        *product
+            .candidate
+            .frame
+            .instances
+            .instance_mut(nodes[1])
+            .unwrap() = ElementInstance::SvgIcon(crate::element::SvgIconProps::new(
+            crate::SvgSource::Static(b"<svg/>"),
+        ));
+        let mut rejected_visits = super::WindowUiInventoryVisits::default();
+        let rejected = product.retained_field_inventory(Some(&mut rejected_visits));
+        assert_eq!(
+            rejected,
+            WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::StaticPointer)
+        );
+        assert_eq!(product.retained_field_inventory(None), rejected);
+        assert_eq!(rejected_visits.tree_nodes, 3);
+        assert_eq!(rejected_visits.frame_legacy_binding_records, 3);
+        assert_eq!(rejected_visits.frame_static_pointer_records, 2);
+        assert_eq!(rejected_visits.frame_code_free_records, 0);
+
+        product.candidate.tree.set_debug_enabled(true);
+        product.candidate.tree.set_debug_enabled(false);
+        let mut early_visits = super::WindowUiInventoryVisits::default();
+        let early = product.retained_field_inventory(Some(&mut early_visits));
+        assert_eq!(
+            early,
+            WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField)
+        );
+        assert_eq!(product.retained_field_inventory(None), early);
+        assert_eq!(early_visits, super::WindowUiInventoryVisits::default());
+    }
+
+    #[test]
+    fn phase_inventory_accumulates_visits_from_the_admitted_product() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "inventory-phase",
+                TextProps::new("safe"),
+            )
+            .unwrap();
+        let product = windows.current_product(&app, window).unwrap().unwrap();
+        assert_eq!(
+            product.retained_field_inventory(None),
+            WindowUiProductInventory::Complete
+        );
+        let records = product.candidate.frame.instances.len() as u64;
+        assert!(records > 0);
+        let mut costs = WindowUiFrameCosts::default();
+        for expected_calls in 1..=2 {
+            with_current_product_phase(
+                &mut windows.publications,
+                &mut app,
+                windows.authority.as_ref().unwrap(),
+                window,
+                UiWindowExecutionPhase::Dispatch,
+                Some(&mut costs),
+                |_tree, _app, _phase| (),
+            )
+            .unwrap();
+            let inventory = costs.phase_retained_inventory;
+            assert_eq!(inventory.calls, expected_calls);
+            assert_eq!(inventory.incomplete, 0);
+            assert!(inventory.visits.tree_nodes >= expected_calls);
+            assert_eq!(
+                inventory.visits.frame_legacy_binding_records,
+                records * expected_calls
+            );
+            assert_eq!(
+                inventory.visits.frame_static_pointer_records,
+                records * expected_calls
+            );
+            assert_eq!(
+                inventory.visits.frame_code_free_records,
+                records * expected_calls
+            );
+        }
+        let status = windows.shutdown(&mut app).unwrap();
+        assert_eq!(status.closed_windows(), 1);
+        assert_eq!(status.retired_publications(), 1);
     }
 
     #[test]
@@ -8556,7 +8721,7 @@ mod tests {
         product.candidate.tree.set_debug_enabled(false);
 
         assert_eq!(
-            product.retained_field_inventory(),
+            product.retained_field_inventory(None),
             WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField)
         );
     }
@@ -8577,7 +8742,7 @@ mod tests {
         let product = detached_inventory_product(&mut app, window_scope, element_state);
 
         assert_eq!(
-            product.retained_field_inventory(),
+            product.retained_field_inventory(None),
             WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::LegacyTypedState)
         );
     }

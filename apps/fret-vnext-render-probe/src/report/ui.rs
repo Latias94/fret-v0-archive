@@ -1,5 +1,6 @@
 use fret_ui::publication::{
-    WindowUiFrameCosts, WindowUiInventoryCosts, WindowUiNodeWork, WindowUiOperationCosts,
+    WindowUiFrameCosts, WindowUiInventoryCosts, WindowUiInventoryVisits, WindowUiNodeWork,
+    WindowUiOperationCosts,
 };
 use serde::Serialize;
 
@@ -27,6 +28,7 @@ struct InventoryWork {
     calls: u64,
     incomplete: u64,
     elapsed_us: u64,
+    visits: InventoryVisits,
 }
 
 impl From<WindowUiInventoryCosts> for InventoryWork {
@@ -35,6 +37,26 @@ impl From<WindowUiInventoryCosts> for InventoryWork {
             calls: costs.calls,
             incomplete: costs.incomplete,
             elapsed_us: micros(costs.elapsed),
+            visits: costs.visits.into(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct InventoryVisits {
+    tree_nodes: u64,
+    frame_legacy_binding_records: u64,
+    frame_static_pointer_records: u64,
+    frame_code_free_records: u64,
+}
+
+impl From<WindowUiInventoryVisits> for InventoryVisits {
+    fn from(visits: WindowUiInventoryVisits) -> Self {
+        Self {
+            tree_nodes: visits.tree_nodes,
+            frame_legacy_binding_records: visits.frame_legacy_binding_records,
+            frame_static_pointer_records: visits.frame_static_pointer_records,
+            frame_code_free_records: visits.frame_code_free_records,
         }
     }
 }

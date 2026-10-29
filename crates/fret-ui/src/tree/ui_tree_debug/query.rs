@@ -1108,7 +1108,7 @@ mod tests {
         assert!(tree.debug_command_availability_hotspots.is_empty());
         assert!(tree.debug_model_change_hotspots.is_empty());
         assert_eq!(tree.debug_stats.model_change_models, 7);
-        assert!(!tree.retained_product_is_code_free());
+        assert!(!tree.retained_product_is_code_free(None));
         assert_eq!(
             tree.debug_stats
                 .layout_clean_geometry_apply_fallback_layouts_top_kind,

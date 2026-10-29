@@ -21,13 +21,26 @@ impl WindowUiOperationCosts {
 }
 
 /// Retained inventories executed after dispatch/layout/paint, included in those operation costs.
-/// This counts inventory invocations, not the number of fields or nodes visited within them.
+/// Calls count inventory invocations; visits count only the named predicate iterations below.
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WindowUiInventoryCosts {
     pub calls: u64,
     pub incomplete: u64,
     pub elapsed: Duration,
+    pub visits: WindowUiInventoryVisits,
+}
+
+/// Actual predicate invocations reached in the selected retained-product scans, preserving
+/// short-circuit order. This excludes nested fields, reverse indexes, directories and bytes;
+/// an early tree-field rejection can prevent every named node/record scan from running.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WindowUiInventoryVisits {
+    pub tree_nodes: u64,
+    pub frame_legacy_binding_records: u64,
+    pub frame_static_pointer_records: u64,
+    pub frame_code_free_records: u64,
 }
 
 /// Actual tree operation invocations, including repeated/probe calls, not unique node counts.

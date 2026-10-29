@@ -129,7 +129,8 @@ fn node_work_observes_cached_measurement_without_changing_products() {
                 Fragment::new().children((TextProps::new("first"), TextProps::new("second"))),
             )
             .unwrap();
-        let before_inventory = current_product(&windows, &app, window).retained_field_inventory();
+        let before_inventory =
+            current_product(&windows, &app, window).retained_field_inventory(None);
         let root = current_product(&windows, &app, window).root;
         let mut costs = super::WindowUiFrameCosts::default();
         let authority = windows.authority.as_ref().unwrap();
@@ -194,7 +195,7 @@ fn node_work_observes_cached_measurement_without_changing_products() {
         assert!(!product.candidate.tree.debug_enabled());
         observed_products.push((
             before_inventory,
-            product.retained_field_inventory(),
+            product.retained_field_inventory(None),
             scene.ops().len(),
             scene.fingerprint(),
         ));
@@ -1089,7 +1090,7 @@ fn one_list_entity_has_independent_code_free_products_in_two_placements() {
         product.placements.len()
     );
     assert_eq!(
-        product.retained_field_inventory(),
+        product.retained_field_inventory(None),
         super::WindowUiProductInventory::Complete
     );
     let mut tampered_seeds = product.placement_authoring_seeds.clone();
@@ -1109,6 +1110,7 @@ fn one_list_entity_has_independent_code_free_products_in_two_placements() {
             &product.overlay_focus_restores,
             &product._element_state,
             &product.scroll_bindings,
+            None,
         ),
         super::WindowUiProductInventory::Incomplete(
             super::WindowUiProductInventoryGap::PublicationField
@@ -1393,7 +1395,7 @@ fn complete_root_placement_patch_composes_one_detached_window_candidate() {
         "the reused Window-root route remains outside the detached candidate"
     );
     assert_eq!(
-        product.retained_field_inventory(),
+        product.retained_field_inventory(None),
         WindowUiProductInventory::Complete
     );
     assert_eq!(
@@ -1548,7 +1550,7 @@ fn nested_placement_patch_composes_one_detached_window_with_preserved_siblings()
                 || candidate.preserved.contains(&product.binding.placement))
     }));
     assert_eq!(
-        product.retained_field_inventory(),
+        product.retained_field_inventory(None),
         WindowUiProductInventory::Complete
     );
     assert_eq!(

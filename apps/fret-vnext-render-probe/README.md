@@ -34,8 +34,14 @@ Receipt schema 2 nests observations under `ui_work` and `renderer_work`. UI obse
 retained Window products and do not enable pointer-bearing tree debug telemetry. `publication` is
 inclusive of preparation, validation, commit, retirement, and activation; full-rebuild lowering/mount,
 runtime-prepare, and retirement fields are subsets of that interval. Layout and paint include their
-post-phase inventory checks. `phase_retained_inventory` counts those checks and their wall time,
-not the fields/nodes visited. `mounted_frame_elements` counts actual current frame records; it is
+post-phase inventory checks. `phase_retained_inventory.calls` counts checks and `elapsed_us`
+their wall time. `visits` counts only the named tree-node, legacy-binding frame-record, static-pointer
+frame-record, and code-free frame-record predicate invocations reached before short-circuit return.
+It excludes earlier tree fields, nested fields, reverse indexes and publication directories. Zero
+named visits after an early tree-field rejection does not mean zero validation work. These are
+logical checks in the instrumented path, not CPU memory loads or heap bytes; compiler optimization
+and observer overhead remain separate measurement concerns.
+`mounted_frame_elements` counts actual current frame records; it is
 distinct from `--rows`. Full-rebuild counts exclude failed lowering before a complete candidate,
 clean-shell clones, detached-row paths, and tree-only nodes. Initial publication occurs before the
 first timed redraw and is not charged as a steady-frame publication.

@@ -37,7 +37,7 @@ impl WindowFrame {
     /// Every retained field is named here and nested retained products continue their own
     /// exhaustive audit. Adding a field to this product therefore fails compilation until its
     /// retention provenance is classified.
-    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+    pub(crate) fn retained_product_is_code_free(&self, record_visits: Option<&mut u64>) -> bool {
         let Self {
             frame_id,
             revision,
@@ -47,7 +47,7 @@ impl WindowFrame {
         } = self;
         let _ = (frame_id, revision);
 
-        instances.retained_product_is_code_free()
+        instances.retained_product_is_code_free(record_visits)
             && children.iter().all(|(parent, children)| {
                 let _ = parent;
                 children.iter().all(|child| {
@@ -61,16 +61,28 @@ impl WindowFrame {
             })
     }
 
-    pub(crate) fn contains_legacy_model_binding(&self) -> bool {
-        self.retained_instances()
-            .iter()
-            .any(|(_, record)| record.instance.contains_legacy_model_binding())
+    pub(crate) fn contains_legacy_model_binding(
+        &self,
+        mut record_visits: Option<&mut u64>,
+    ) -> bool {
+        self.retained_instances().iter().any(|(_, record)| {
+            if let Some(visits) = record_visits.as_deref_mut() {
+                *visits = visits.saturating_add(1);
+            }
+            record.instance.contains_legacy_model_binding()
+        })
     }
 
-    pub(crate) fn contains_unattributed_static_pointer(&self) -> bool {
-        self.retained_instances()
-            .iter()
-            .any(|(_, record)| record.instance.contains_unattributed_static_pointer())
+    pub(crate) fn contains_unattributed_static_pointer(
+        &self,
+        mut record_visits: Option<&mut u64>,
+    ) -> bool {
+        self.retained_instances().iter().any(|(_, record)| {
+            if let Some(visits) = record_visits.as_deref_mut() {
+                *visits = visits.saturating_add(1);
+            }
+            record.instance.contains_unattributed_static_pointer()
+        })
     }
 
     fn retained_instances(&self) -> &FrameElementRecordStore {
