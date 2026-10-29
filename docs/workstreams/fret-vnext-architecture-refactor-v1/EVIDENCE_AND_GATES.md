@@ -43,6 +43,10 @@ do not cover every earlier/nested field or directory, nor physical CPU memory tr
 The [construction/storage slice](U26_PROGRESS_2026-10-29_CONSTRUCTION_STORAGE.md) observes actual
 detached mount/shell operations and O(1) container capacities at named ownership boundaries.
 Capacity and logical slice payload bytes do not establish allocator totals or a complete live set.
+The [memory-tool follow-up](evidence/u26-memory-tools-2026-10-30/README.md) retains another failed
+external recorder attempt and a successful standalone pinned DHAT release experiment. The latter
+proves a standard allocation/free counter and profile path, without a Fret dependency or new
+owner/live-set measurement. It does not admit U26 or change the release-timing requirements.
 The [measurement protocol v1 draft](evidence/U26_MEASUREMENT_PROTOCOL_V1.md) predeclares sampling,
 accounting, reference-device latency, directory/byte, and live-storage targets. Its admission tuple,
 complete counters/workloads and actual comparison runs remain open.
@@ -68,6 +72,10 @@ The fresh [S1 attempt two](evidence/u26-source-author-s1-2026-10-30-attempt2/REA
 passed the executed public 0→1→2 counter, close and final-exit journey on a new source baseline.
 It remains source/path-dependency evidence: U24a repeats the applicable tasks with package
 artifacts, S2/S3 are separate tasks, and this does not close U26 measurement or U29.
+The first [fresh S2 source trial](evidence/u26-source-author-s2-2026-10-30/README.md) independently
+replays its final dynamic-child/nested-Dialog sequence successfully but fails protocol completion
+because the mandatory author report was not delivered. Its original Tab/compile failures and
+coverage limits remain explicit; the final green test does not pass S2 or waive a fresh trial.
 Existing commands below are historical evidence or reusable gates, never proof that the new probe has run.
 Full workspace checks remain a final integration/release requirement; do not run them merely for this documentation change.
 

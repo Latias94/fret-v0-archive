@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "archive_sha256": "7c8d9d179fcb94ace871e01a978c6f1392e9292a4723457b3449f22d84d5ebc1",
+  "entries": [
+    {
+      "path": "dhat-capability/Cargo.lock",
+      "sha256": "256f6dba1312333b524d166c03fb9fefd7b04370c2976bbe78119923d613163d",
+      "bytes": 7463
+    },
+    {
+      "path": "dhat-capability/Cargo.toml",
+      "sha256": "f495e030e360fb72221bf4621de70a65f498458255b4a9a41da0e1aeb3dd0d87",
+      "bytes": 178
+    },
+    {
+      "path": "dhat-capability/execution.log",
+      "sha256": "20412a5e81dc57df06f710aaac6d4e9e54ca55d8edec2d2f9bfa9a20cf3821b6",
+      "bytes": 2036
+    },
+    {
+      "path": "dhat-capability/heap.json",
+      "sha256": "5591c3588766e2bb4285c7d4702a8f151f06ff54585a375ee85c706d61ff1e2c",
+      "bytes": 1152
+    },
+    {
+      "path": "dhat-capability/input.json",
+      "sha256": "a851bab857c8ef0f39e3bb54116efd43cee91bad04f4e1f65c3486d03226a83c",
+      "bytes": 414
+    },
+    {
+      "path": "dhat-capability/src/main.rs",
+      "sha256": "aadea0229558257160d571c8ea725c81b661071868067935b6ea0372b2f8ab87",
+      "bytes": 850
+    },
+    {
+      "path": "external-retry/EVALUATION.json",
+      "sha256": "cc81e0469de10adadd5ad3f99d8d893c14408026e426a0e8c98014bce28747d8",
+      "bytes": 969
+    },
+    {
+      "path": "external-retry/allocations.trace/Trace1.run/RunIssues.storedata",
+      "sha256": "80ce0f00c46ae358ab483896fcdd8bfcfdd41b6015a930705919a10503eda5e0",
+      "bytes": 40960
+    },
+    {
+      "path": "external-retry/allocations.trace/Trace1.run/event_data_29862.oa",
+      "sha256": "06850d6c6f37d64d1dd9b155751c2b5630938b25ff098a6a167e49a3496a8413",
+      "bytes": 4096
+    },
+    {
+      "path": "external-retry/export-toc.json",
+      "sha256": "44691bf746db1a7f0dc42ffa971ed3e6c592f67a709bf41625db21260e66e028",
+      "bytes": 459
+    },
+    {
+      "path": "external-retry/export-toc.log",
+      "sha256": "28c3ee1d8e3698496c540c01ccbb9d79fed962accf4e675fd0f33a6af02fdef5",
+      "bytes": 47
+    },
+    {
+      "path": "external-retry/manifest.json",
+      "sha256": "49dae586caaaa6a771fa880858850817138439e8a59dc84cb45012393cff12e7",
+      "bytes": 470
+    },
+    {
+      "path": "external-retry/record.json",
+      "sha256": "8e1e3a43c9abc235e953948b0d509c2aab2e6183ca554691d802f5567b79ba6c",
+      "bytes": 844
+    },
+    {
+      "path": "external-retry/record.log",
+      "sha256": "c87c4cc7212361367190c5c2e8ae74cead9665229a55516d827eb7734d5982c9",
+      "bytes": 113
+    },
+    {
+      "path": "external-retry/target.stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "intake/fret-u26-bounded-allocation-retry.py",
+      "sha256": "63d00535d7fd478f4fd80129c220e2402d76f15b0f4eeb6ecf324df5e6ef7174",
+      "bytes": 2785
+    },
+    {
+      "path": "intake/fret-u26-memory-intake-20261030.md",
+      "sha256": "296877f48d12edc204fffef7f073850796c635cadf38edbd17ff642599f10b88",
+      "bytes": 5109
+    },
+    {
+      "path": "intake/fret-u26-xctrace-export-help-20261030.log",
+      "sha256": "953fc6079baaffd9d66b7d0f02aa3cfeed12c728425a9c1584120657cf4d8e9d",
+      "bytes": 1100
+    },
+    {
+      "path": "intake/fret-u26-xctrace-record-help-20261030.log",
+      "sha256": "bf49e4335bbf747b830f7a37d16e848385d3c865591833e0e77123dd29bf4525",
+      "bytes": 3113
+    }
+  ],
+  "source_baseline": "7ea2cf5918191fb97c15addf3849495dde42b812",
+  "external_retry": "failed recording timeout and TOC exit10, no target execution confirmation",
+  "dhat_capability": "standalone release passed exact allocation/free counters and produced standard v2 profile",
+  "no_Fret_measurement": true,
+  "archive_at": "2026-10-29T18:31:18.691983+00:00",
+  "sources": [
+    "https://docs.rs/dhat/0.3.3/dhat/",
+    "https://docs.rs/dhat/0.3.3/dhat/struct.HeapStats.html",
+    "https://docs.rs/dhat/0.3.3/dhat/struct.ProfilerBuilder.html"
+  ]
+}
