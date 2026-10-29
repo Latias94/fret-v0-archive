@@ -5,6 +5,7 @@
 This file is a derived view of immutable shards. It is refreshed only during integration.
 
 ## 2026-10-29
+* **Verification Evidence**: [U26 UI-owner costs and actual upload observations](verification/2026-10/2026-10-29-u26-owner-costs.md) - Committed opt-in frame costs, protected failure proofs, renderer correctness fix, and open U26 campaign gates.
 * **Session Handoff**: [U26 actual GPU integration and recovered execution](sessions/2026-10/2026-10-29-u26-gpu-integration-recovery.md) - Verified native GPU integration, fixed evidence failure paths, and the open U26 measurement work after cross-session recovery.
 
 ## 2026-07-31

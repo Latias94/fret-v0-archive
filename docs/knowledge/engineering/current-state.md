@@ -3,7 +3,7 @@ type: "Current State"
 title: "Current Engineering State"
 description: "Derived summary of immutable engineering-memory shards."
 tags: ["engineering-memory", "derived"]
-source_fingerprint: "9ae6f3de065abf8688426b962aa07478f5f7cd3794ed99e008d28a0e4c28d9a7"
+source_fingerprint: "4a3b7e850fcef7a3296ad08d40fc6f8ba2abfe454d99782b8a0224839f1886bb"
 ---
 
 # Current State
@@ -12,8 +12,8 @@ source_fingerprint: "9ae6f3de065abf8688426b962aa07478f5f7cd3794ed99e008d28a0e4c2
 
 This file is derived from immutable shards. Record new facts in shards, then render during integration.
 
-- Source fingerprint: `9ae6f3de065abf8688426b962aa07478f5f7cd3794ed99e008d28a0e4c28d9a7`
-- Immutable records: 11
+- Source fingerprint: `4a3b7e850fcef7a3296ad08d40fc6f8ba2abfe454d99782b8a0224839f1886bb`
+- Immutable records: 12
 - Active lane heads: 1
 
 # Active Registrations
@@ -22,6 +22,7 @@ This file is derived from immutable shards. Record new facts in shards, then ren
 
 # Recent Evidence
 
+- **Verification Evidence**: [U26 UI-owner costs and actual upload observations](verification/2026-10/2026-10-29-u26-owner-costs.md) - Committed opt-in frame costs, protected failure proofs, renderer correctness fix, and open U26 campaign gates.
 - **Session Handoff**: [U26 actual GPU integration and recovered execution](sessions/2026-10/2026-10-29-u26-gpu-integration-recovery.md) - Verified native GPU integration, fixed evidence failure paths, and the open U26 measurement work after cross-session recovery.
 - **Memory Event**: [Verification: Commit b4f7e4a486 retired source-level Rust proof engines and 358 synthetic chec](logs/2026-07/2026-07-31T112110Z-verification-commit-b4f7e4a486-retired-source-level-rust-proof-engines-and-358-synthetic-chec-cb7700c6f61d466bb1c07760a9d367ec.md) - Commit b4f7e4a486 retired source-level Rust proof engines and 358 synthetic checker tests; rustc authoring fixtures, 65 runtime/executor lif
 - **Verification Evidence**: [Legacy scaffold teaching paths removed](verification/2026-07/2026-07-31T092350Z-legacy-scaffold-teaching-paths-removed-aa5325987ef741c28ae5934ff392b82a.md) - Records the verified removal of the 0.1 scaffolds and their default teaching paths.

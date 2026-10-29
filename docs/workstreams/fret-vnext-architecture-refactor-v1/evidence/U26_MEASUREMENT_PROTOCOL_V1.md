@@ -113,6 +113,8 @@ RSS is a supporting process observation, not a substitute for owner live-set and
 Record allocator/cache high-water behavior separately from live resources. Cold-author budgets remain
 60 minutes for the starter, 90 minutes for dynamic child plus Dialog, and 120 minutes for the
 separately packaged Extension task, with the plan's assistance/build-wait accounting rules.
+The [source-level author protocol](U26_SOURCE_AUTHOR_PROTOCOL_V1.md) freezes the exact tasks and
+evaluator rules before its first trial; those source-level outcomes do not replace U24a artifacts.
 
 ## Decision and remaining admission work
 

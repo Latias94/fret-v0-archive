@@ -1,0 +1,309 @@
+{
+  "adapter": "Apple M4 (Metal)",
+  "arch": "aarch64",
+  "completion_clock": "host observation of queue.on_submitted_work_done; includes polling delay",
+  "diagnostics": false,
+  "event_loop_error": null,
+  "failure": null,
+  "frames": [
+    {
+      "frame_id": 1,
+      "gpu_completion_observed_us": 12446,
+      "input_to_gpu_completion_observed_us": null,
+      "local_revision": null,
+      "local_views_authored": 0,
+      "metrics_revision": 1,
+      "native_phases_us": null,
+      "physical_size": [
+        960,
+        640
+      ],
+      "present_cpu_us": 217,
+      "redraw_cpu_us": 109248,
+      "render_cpu_us": 42007,
+      "renderer_work": null,
+      "root_views_authored": 0,
+      "scale_factor": 1.0,
+      "ui_work": null
+    },
+    {
+      "frame_id": 2,
+      "gpu_completion_observed_us": 1306,
+      "input_to_gpu_completion_observed_us": 24884,
+      "local_revision": null,
+      "local_views_authored": 1,
+      "metrics_revision": 1,
+      "native_phases_us": null,
+      "physical_size": [
+        960,
+        640
+      ],
+      "present_cpu_us": 75,
+      "redraw_cpu_us": 23643,
+      "render_cpu_us": 2988,
+      "renderer_work": null,
+      "root_views_authored": 1,
+      "scale_factor": 1.0,
+      "ui_work": null
+    },
+    {
+      "frame_id": 3,
+      "gpu_completion_observed_us": 1284,
+      "input_to_gpu_completion_observed_us": 21262,
+      "local_revision": 1,
+      "local_views_authored": 1,
+      "metrics_revision": 1,
+      "native_phases_us": null,
+      "physical_size": [
+        960,
+        640
+      ],
+      "present_cpu_us": 72,
+      "redraw_cpu_us": 20043,
+      "render_cpu_us": 1474,
+      "renderer_work": null,
+      "root_views_authored": 1,
+      "scale_factor": 1.0,
+      "ui_work": null
+    },
+    {
+      "frame_id": 4,
+      "gpu_completion_observed_us": 1270,
+      "input_to_gpu_completion_observed_us": 20965,
+      "local_revision": 2,
+      "local_views_authored": 1,
+      "metrics_revision": 1,
+      "native_phases_us": null,
+      "physical_size": [
+        960,
+        640
+      ],
+      "present_cpu_us": 52,
+      "redraw_cpu_us": 19741,
+      "render_cpu_us": 1396,
+      "renderer_work": null,
+      "root_views_authored": 1,
+      "scale_factor": 1.0,
+      "ui_work": null
+    },
+    {
+      "frame_id": 5,
+      "gpu_completion_observed_us": 1332,
+      "input_to_gpu_completion_observed_us": 21218,
+      "local_revision": 3,
+      "local_views_authored": 1,
+      "metrics_revision": 1,
+      "native_phases_us": null,
+      "physical_size": [
+        960,
+        640
+      ],
+      "present_cpu_us": 73,
+      "redraw_cpu_us": 19957,
+      "render_cpu_us": 1362,
+      "renderer_work": null,
+      "root_views_authored": 1,
+      "scale_factor": 1.0,
+      "ui_work": null
+    },
+    {
+      "frame_id": 6,
+      "gpu_completion_observed_us": 990,
+      "input_to_gpu_completion_observed_us": 21294,
+      "local_revision": 4,
+      "local_views_authored": 1,
+      "metrics_revision": 1,
+      "native_phases_us": null,
+      "physical_size": [
+        960,
+        640
+      ],
+      "present_cpu_us": 55,
+      "redraw_cpu_us": 20352,
+      "render_cpu_us": 1489,
+      "renderer_work": null,
+      "root_views_authored": 1,
+      "scale_factor": 1.0,
+      "ui_work": null
+    },
+    {
+      "frame_id": 7,
+      "gpu_completion_observed_us": 1251,
+      "input_to_gpu_completion_observed_us": 20966,
+      "local_revision": 5,
+      "local_views_authored": 1,
+      "metrics_revision": 1,
+      "native_phases_us": null,
+      "physical_size": [
+        960,
+        640
+      ],
+      "present_cpu_us": 59,
+      "redraw_cpu_us": 19769,
+      "render_cpu_us": 1499,
+      "renderer_work": null,
+      "root_views_authored": 1,
+      "scale_factor": 1.0,
+      "ui_work": null
+    },
+    {
+      "frame_id": 8,
+      "gpu_completion_observed_us": 1389,
+      "input_to_gpu_completion_observed_us": 21469,
+      "local_revision": 6,
+      "local_views_authored": 1,
+      "metrics_revision": 1,
+      "native_phases_us": null,
+      "physical_size": [
+        960,
+        640
+      ],
+      "present_cpu_us": 59,
+      "redraw_cpu_us": 20132,
+      "render_cpu_us": 1476,
+      "renderer_work": null,
+      "root_views_authored": 1,
+      "scale_factor": 1.0,
+      "ui_work": null
+    },
+    {
+      "frame_id": 9,
+      "gpu_completion_observed_us": 1596,
+      "input_to_gpu_completion_observed_us": 21519,
+      "local_revision": 7,
+      "local_views_authored": 1,
+      "metrics_revision": 1,
+      "native_phases_us": null,
+      "physical_size": [
+        960,
+        640
+      ],
+      "present_cpu_us": 51,
+      "redraw_cpu_us": 19968,
+      "render_cpu_us": 1393,
+      "renderer_work": null,
+      "root_views_authored": 1,
+      "scale_factor": 1.0,
+      "ui_work": null
+    },
+    {
+      "frame_id": 10,
+      "gpu_completion_observed_us": 1453,
+      "input_to_gpu_completion_observed_us": 21401,
+      "local_revision": 8,
+      "local_views_authored": 1,
+      "metrics_revision": 1,
+      "native_phases_us": null,
+      "physical_size": [
+        960,
+        640
+      ],
+      "present_cpu_us": 63,
+      "redraw_cpu_us": 19998,
+      "render_cpu_us": 1507,
+      "renderer_work": null,
+      "root_views_authored": 1,
+      "scale_factor": 1.0,
+      "ui_work": null
+    },
+    {
+      "frame_id": 11,
+      "gpu_completion_observed_us": 1671,
+      "input_to_gpu_completion_observed_us": 21576,
+      "local_revision": 9,
+      "local_views_authored": 1,
+      "metrics_revision": 1,
+      "native_phases_us": null,
+      "physical_size": [
+        960,
+        640
+      ],
+      "present_cpu_us": 57,
+      "redraw_cpu_us": 19951,
+      "render_cpu_us": 1464,
+      "renderer_work": null,
+      "root_views_authored": 1,
+      "scale_factor": 1.0,
+      "ui_work": null
+    },
+    {
+      "frame_id": 12,
+      "gpu_completion_observed_us": 1051,
+      "input_to_gpu_completion_observed_us": 20793,
+      "local_revision": 10,
+      "local_views_authored": 1,
+      "metrics_revision": 1,
+      "native_phases_us": null,
+      "physical_size": [
+        960,
+        640
+      ],
+      "present_cpu_us": 67,
+      "redraw_cpu_us": 19805,
+      "render_cpu_us": 1266,
+      "renderer_work": null,
+      "root_views_authored": 1,
+      "scale_factor": 1.0,
+      "ui_work": null
+    },
+    {
+      "frame_id": 13,
+      "gpu_completion_observed_us": 1813,
+      "input_to_gpu_completion_observed_us": null,
+      "local_revision": null,
+      "local_views_authored": 0,
+      "metrics_revision": 1,
+      "native_phases_us": null,
+      "physical_size": [
+        960,
+        640
+      ],
+      "present_cpu_us": 50,
+      "redraw_cpu_us": 2072,
+      "render_cpu_us": 1536,
+      "renderer_work": null,
+      "root_views_authored": 0,
+      "scale_factor": 1.0,
+      "ui_work": null
+    },
+    {
+      "frame_id": 14,
+      "gpu_completion_observed_us": 1233,
+      "input_to_gpu_completion_observed_us": null,
+      "local_revision": null,
+      "local_views_authored": 0,
+      "metrics_revision": 2,
+      "native_phases_us": null,
+      "physical_size": [
+        1000,
+        700
+      ],
+      "present_cpu_us": 53,
+      "redraw_cpu_us": 6670,
+      "render_cpu_us": 1662,
+      "renderer_work": null,
+      "root_views_authored": 0,
+      "scale_factor": 1.0,
+      "ui_work": null
+    }
+  ],
+  "input_source": "scripted portable pointer events",
+  "kind": "vnext-real-gpu-probe",
+  "local_updates": 10,
+  "local_views_authored": 11,
+  "measured_updates": 8,
+  "metrics_updates": 1,
+  "mounted_rows": 100,
+  "os": "macos",
+  "present_clock": "host submit/present call return; not physical scanout acknowledgement",
+  "presented_frames": 14,
+  "releases_acknowledged": 1,
+  "releases_started": 1,
+  "root_views_authored": 12,
+  "schema_version": 2,
+  "scope": "U26 integration receipt; not a frozen baseline or U29 performance verdict",
+  "success": true,
+  "surface_creations": 1,
+  "visible": true,
+  "warmup_updates": 2
+}

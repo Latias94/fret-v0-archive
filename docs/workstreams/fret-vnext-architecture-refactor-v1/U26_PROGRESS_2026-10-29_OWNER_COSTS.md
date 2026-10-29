@@ -75,6 +75,10 @@ The initial 100-row real-host sample reports 408 mounted frame elements after pa
 post-phase inventory calls on the clicked frame. These are observed counts for this workload;
 row count is not physical element count, and the inventory count is not node visits.
 
+The [committed-source raw archive](evidence/u26-owner-costs-2026-10-29/README.md) binds the two final
+Metal journeys to `1f9b4f1e05`, including source/lock/toolchain/profile/executable identity. Four
+preceding development receipts remain separately marked as uncommitted, unfrozen-source evidence.
+
 The full UI runs passed 1,575 non-diagnostic and 1,585 diagnostic library tests. The later helper
 test also passed without diagnostics, and six current-head/retirement proof tests passed in that
 mode after adding the enabled variants; seven targeted tests also passed with diagnostics enabled.
