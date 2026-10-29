@@ -54,6 +54,9 @@ use crate::{Theme, UiTree, View};
 mod authoring_composition_tests;
 #[cfg_attr(not(test), allow(dead_code))]
 mod epoch_participant;
+mod measurements;
+use measurements::FrameMeasurements;
+pub use measurements::{WindowUiFrameCosts, WindowUiInventoryCosts, WindowUiOperationCosts};
 
 /// One complete detached Window UI product addressed by the runtime publication head.
 struct WindowUiPublication {
@@ -2810,6 +2813,7 @@ pub struct LifecycleWindowUiStore {
     recovery_reporters: Vec<(WindowPublicationId, WindowPublicationSiblingCleanupReporter)>,
     root_authoring_routes: HashMap<AppWindowId, CountedWindowRootAuthoringRoute>,
     placement_authoring_routes: HashMap<ViewPlacementId, CountedViewPlacementAuthoringRoute>,
+    frame_measurements: Option<FrameMeasurements>,
 }
 
 type CountedWindowRootAuthoringRoute =
@@ -2833,6 +2837,7 @@ trait LifecycleWindowRootAuthoring {
         window: AppWindowId,
         bounds: Rect,
         root_name: &str,
+        measurements: Option<&mut WindowUiFrameCosts>,
     ) -> Result<WindowPublicationId, AuthoringError>;
 }
 
@@ -2877,6 +2882,7 @@ impl<V: View> LifecycleWindowRootAuthoring for TypedLifecycleWindowRootAuthoring
         window: AppWindowId,
         bounds: Rect,
         root_name: &str,
+        measurements: Option<&mut WindowUiFrameCosts>,
     ) -> Result<WindowPublicationId, AuthoringError> {
         publish_window_into(
             publications,
@@ -2887,6 +2893,7 @@ impl<V: View> LifecycleWindowRootAuthoring for TypedLifecycleWindowRootAuthoring
             window,
             bounds,
             root_name,
+            measurements,
             LifecycleWindowRootElement::<V> {
                 root: self.root,
                 _view: PhantomData,
@@ -4897,7 +4904,35 @@ impl LifecycleWindowUiStore {
             recovery_reporters: Vec::new(),
             root_authoring_routes: HashMap::new(),
             placement_authoring_routes: HashMap::new(),
+            frame_measurements: None,
         }
+    }
+
+    /// Start scalar cost observations for one host frame, without enabling tree debug telemetry.
+    /// A disabled frame discards the previous sample and never reads an observation clock.
+    #[doc(hidden)]
+    pub fn begin_frame_measurements(
+        &mut self,
+        window: AppWindowId,
+        frame_sequence: u64,
+        enabled: bool,
+    ) {
+        self.frame_measurements = enabled.then(|| FrameMeasurements::new(window, frame_sequence));
+    }
+
+    /// Return observations only for the exact Window and host frame that started them.
+    #[doc(hidden)]
+    pub fn frame_measurements(
+        &self,
+        window: AppWindowId,
+        frame_sequence: u64,
+    ) -> Option<WindowUiFrameCosts> {
+        self.frame_measurements
+            .as_ref()
+            .filter(|sample| {
+                sample.window == window && sample.costs.frame_sequence == frame_sequence
+            })
+            .map(|sample| sample.costs)
     }
 
     /// Layout the current lifecycle-owned Window publication through the exact shared authority.
@@ -4917,6 +4952,10 @@ impl LifecycleWindowUiStore {
             authority,
             window,
             UiWindowExecutionPhase::Layout,
+            self.frame_measurements
+                .as_mut()
+                .filter(|sample| sample.window == window)
+                .map(|sample| &mut sample.costs),
             |tree, app, phase| {
                 tree.layout_all_in_phase(app, services, phase, bounds, scale_factor);
             },
@@ -4948,6 +4987,10 @@ impl LifecycleWindowUiStore {
             authority,
             window,
             UiWindowExecutionPhase::Paint,
+            self.frame_measurements
+                .as_mut()
+                .filter(|sample| sample.window == window)
+                .map(|sample| &mut sample.costs),
             |tree, app, phase| {
                 tree.paint_all_in_phase(app, services, phase, bounds, scene, scale_factor);
             },
@@ -4971,6 +5014,10 @@ impl LifecycleWindowUiStore {
             authority,
             window,
             UiWindowExecutionPhase::Dispatch,
+            self.frame_measurements
+                .as_mut()
+                .filter(|sample| sample.window == window)
+                .map(|sample| &mut sample.costs),
             |tree, app, phase| {
                 tree.dispatch_event_in_phase(app, services, event, phase);
             },
@@ -5004,13 +5051,40 @@ impl LifecycleWindowUiStore {
         window: AppWindowId,
         invalidations: &LifecycleWindowInvalidationBatch,
     ) -> Result<WindowPublicationId, AuthoringError> {
-        self.republish_window_exact(
-            app,
-            authority,
-            window,
-            invalidations.publication_id(),
-            invalidations.placements(),
-        )
+        let measured = self
+            .frame_measurements
+            .as_ref()
+            .is_some_and(|sample| sample.window == window);
+        if !measured {
+            return self.republish_window_exact(
+                app,
+                authority,
+                window,
+                invalidations.publication_id(),
+                invalidations.placements(),
+            );
+        }
+        let started = fret_core::time::Instant::now();
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            self.republish_window_exact(
+                app,
+                authority,
+                window,
+                invalidations.publication_id(),
+                invalidations.placements(),
+            )
+        }));
+        let elapsed = started.elapsed();
+        if let Some(sample) = &mut self.frame_measurements {
+            sample
+                .costs
+                .publication
+                .record(elapsed, !matches!(&result, Ok(Ok(_))));
+        }
+        match result {
+            Ok(result) => result,
+            Err(panic) => resume_unwind(panic),
+        }
     }
 
     fn republish_window_exact(
@@ -5125,6 +5199,10 @@ impl LifecycleWindowUiStore {
                     window,
                     bounds,
                     root_name.as_ref(),
+                    self.frame_measurements
+                        .as_mut()
+                        .filter(|sample| sample.window == window)
+                        .map(|sample| &mut sample.costs),
                 )
             })
         }));
@@ -6183,6 +6261,58 @@ fn with_current_product_phase<R>(
     authority: &WindowUiAuthority,
     window: AppWindowId,
     execution_phase: UiWindowExecutionPhase,
+    measurements: Option<&mut WindowUiFrameCosts>,
+    run: impl FnOnce(&mut UiTree, &mut Application, &mut crate::window_phase::WindowUiPhase<'_>) -> R,
+) -> Result<Option<R>, AuthoringError> {
+    let Some(costs) = measurements else {
+        return run_current_product_phase(
+            publications,
+            app,
+            authority,
+            window,
+            execution_phase,
+            None,
+            run,
+        );
+    };
+    let started = fret_core::time::Instant::now();
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        run_current_product_phase(
+            publications,
+            app,
+            authority,
+            window,
+            execution_phase,
+            Some(&mut *costs),
+            run,
+        )
+    }));
+    let elapsed = started.elapsed();
+    let failed = !matches!(&result, Ok(Ok(_)));
+    match execution_phase {
+        UiWindowExecutionPhase::Dispatch | UiWindowExecutionPhase::PlatformTextInput => {
+            costs.dispatch.record(elapsed, failed);
+        }
+        UiWindowExecutionPhase::Layout => costs.layout.record(elapsed, failed),
+        UiWindowExecutionPhase::Paint => costs.paint.record(elapsed, failed),
+        UiWindowExecutionPhase::Publication
+        | UiWindowExecutionPhase::Render
+        | UiWindowExecutionPhase::Present => {}
+        _ => {}
+    }
+    match result {
+        Ok(result) => result,
+        Err(panic) => resume_unwind(panic),
+    }
+}
+
+fn run_current_product_phase<R>(
+    publications: &mut HashMap<WindowPublicationId, WindowUiPublication>,
+    app: &mut Application,
+    authority: &WindowUiAuthority,
+    window: AppWindowId,
+    execution_phase: UiWindowExecutionPhase,
+    mut measurements: Option<&mut WindowUiFrameCosts>,
     run: impl FnOnce(&mut UiTree, &mut Application, &mut crate::window_phase::WindowUiPhase<'_>) -> R,
 ) -> Result<Option<R>, AuthoringError> {
     let window_scope = app.window_scope_for_platform_window(window)?;
@@ -6239,7 +6369,25 @@ fn with_current_product_phase<R>(
         let product = publications
             .get_mut(&publication)
             .ok_or(AuthoringError::MissingWindowPublication { publication })?;
-        if product.retained_field_inventory() == WindowUiProductInventory::Complete {
+        let (inventory, elapsed) = fret_perf::measure(measurements.is_some(), || {
+            product.retained_field_inventory()
+        });
+        if let (Some(costs), Some(elapsed)) = (measurements.as_mut(), elapsed) {
+            costs.phase_retained_inventory.calls =
+                costs.phase_retained_inventory.calls.saturating_add(1);
+            costs.phase_retained_inventory.incomplete = costs
+                .phase_retained_inventory
+                .incomplete
+                .saturating_add(u64::from(inventory != WindowUiProductInventory::Complete));
+            costs.phase_retained_inventory.elapsed = costs
+                .phase_retained_inventory
+                .elapsed
+                .saturating_add(elapsed);
+            costs.mounted_frame_elements =
+                u64::try_from(product.candidate.frame.instances.len()).unwrap_or(u64::MAX);
+            costs.view_placements = u64::try_from(product.placements.len()).unwrap_or(u64::MAX);
+        }
+        if inventory == WindowUiProductInventory::Complete {
             Ok(())
         } else {
             product.retention.mark_incomplete()
@@ -6999,6 +7147,7 @@ fn publish_window_into<R>(
     window: AppWindowId,
     bounds: Rect,
     root_name: &str,
+    mut measurements: Option<&mut WindowUiFrameCosts>,
     root: R,
 ) -> Result<WindowPublicationId, AuthoringError>
 where
@@ -7062,19 +7211,32 @@ where
         app.bind_window_publication_frame_scope(authority, &draft, &mut frame_scope)?;
         let cleanup_guard = draft.sibling_cleanup_guard_from_publication_frame(&mut frame_scope)?;
         let publication = draft.id();
-        let mut build = build_detached_window_ui(
-            app,
-            &draft,
-            window,
-            window_scope,
-            bounds,
-            root_name,
-            cleanup_guard,
-            root,
-            current_placements,
-            current_key_identities,
-            &current_virtual_window_seeds,
+        let mut build = measurements::measure_result(
+            measurements
+                .as_mut()
+                .map(|costs| &mut costs.full_rebuild_lower_mount),
+            || {
+                build_detached_window_ui(
+                    app,
+                    &draft,
+                    window,
+                    window_scope,
+                    bounds,
+                    root_name,
+                    cleanup_guard,
+                    root,
+                    current_placements,
+                    current_key_identities,
+                    &current_virtual_window_seeds,
+                )
+            },
         )?;
+        if let Some(costs) = measurements.as_mut() {
+            costs.full_rebuild_frame_elements = costs.full_rebuild_frame_elements.saturating_add(
+                u64::try_from(build.product_mut().candidate.frame.instances.len())
+                    .unwrap_or(u64::MAX),
+            );
+        }
         publications
             .try_reserve(1)
             .map_err(|_| AuthoringError::PublicationCapacity)?;
@@ -7086,14 +7248,21 @@ where
         let (attempts, pending_handlers, pending_subscriptions, handler_advertisements) =
             build.take_runtime_parts();
         let cleanup_guard = build.take_cleanup_guard();
-        let (runtime, build, cleanup_guard) = app.prepare_window_publication_with_sibling_cleanup(
-            authority,
-            draft,
-            attempts,
-            pending_handlers,
-            pending_subscriptions,
-            build,
-            cleanup_guard,
+        let (runtime, build, cleanup_guard) = measurements::measure_result(
+            measurements
+                .as_mut()
+                .map(|costs| &mut costs.full_rebuild_runtime_prepare),
+            || {
+                app.prepare_window_publication_with_sibling_cleanup(
+                    authority,
+                    draft,
+                    attempts,
+                    pending_handlers,
+                    pending_subscriptions,
+                    build,
+                    cleanup_guard,
+                )
+            },
         )?;
         let mut prepared = PreparedDetachedWindowUiBuild::from_parts(build, runtime, cleanup_guard);
         prepared.flush_owner_reaping()?;
@@ -7227,7 +7396,16 @@ where
                         retired: retired_id,
                     });
                 }
-                match retire_ui_publication(retired, request) {
+                let (retirement, elapsed) = fret_perf::measure(measurements.is_some(), || {
+                    retire_ui_publication(retired, request)
+                });
+                if let (Some(costs), Some(elapsed)) = (measurements.as_mut(), elapsed) {
+                    costs.full_rebuild_retirement.record(
+                        elapsed,
+                        matches!(&retirement, WindowUiRetirementFinish::RestartRequired),
+                    );
+                }
+                match retirement {
                     WindowUiRetirementFinish::Retired(proof) => {
                         match runtime.accept_retirement(proof) {
                             Ok(activation) => activation,
@@ -7305,6 +7483,7 @@ impl WindowUiRuntime {
             window,
             bounds,
             root_name,
+            None,
             root,
         )
     }
@@ -7346,6 +7525,7 @@ impl WindowUiRuntime {
             authority,
             window,
             UiWindowExecutionPhase::Layout,
+            None,
             |tree, app, phase| {
                 tree.layout_all_in_phase(app, services, phase, bounds, scale_factor);
             },
@@ -7379,6 +7559,7 @@ impl WindowUiRuntime {
             authority,
             window,
             UiWindowExecutionPhase::Paint,
+            None,
             |tree, app, phase| {
                 tree.paint_all_in_phase(app, services, phase, bounds, scene, scale_factor);
             },
@@ -7405,6 +7586,7 @@ impl WindowUiRuntime {
             authority,
             window,
             UiWindowExecutionPhase::Dispatch,
+            None,
             |tree, app, phase| {
                 tree.dispatch_event_in_phase(app, services, event, phase);
             },
@@ -7432,6 +7614,7 @@ impl WindowUiRuntime {
             authority,
             window,
             UiWindowExecutionPhase::PlatformTextInput,
+            None,
             |tree, app, phase| {
                 tree.platform_text_input_query_in_phase(app, services, phase, scale_factor, query)
             },
@@ -7459,6 +7642,7 @@ impl WindowUiRuntime {
             authority,
             window,
             UiWindowExecutionPhase::PlatformTextInput,
+            None,
             |tree, app, phase| {
                 tree.platform_text_input_replace_text_in_range_utf16_in_phase(
                     app,
@@ -7496,6 +7680,7 @@ impl WindowUiRuntime {
             authority,
             window,
             UiWindowExecutionPhase::PlatformTextInput,
+            None,
             |tree, app, phase| {
                 tree.platform_text_input_replace_and_mark_text_in_range_utf16_in_phase(
                     app,
@@ -7529,6 +7714,7 @@ impl WindowUiRuntime {
             authority,
             window,
             UiWindowExecutionPhase::Dispatch,
+            None,
             |tree, app, phase| tree.dispatch_accessibility_action_in_phase(app, phase, request),
         )
     }
@@ -8257,9 +8443,10 @@ mod tests {
         DetachedWindowUiBuild, DetachedWindowUiCandidate, DetachedWindowUiPublication,
         InitialWindowUiBatchMember, InitialWindowUiBatchOutcome, LifecycleWindowUiStore,
         PreparedDetachedWindowUiBuild, PreparedLifecycleWindowUiRetirement,
-        SourceWindowUiProductTransfer, WindowUiProductInventory, WindowUiProductInventoryGap,
-        WindowUiPublication, WindowUiRetentionFinish, WindowUiRuntime, drop_ui_publication,
-        drop_ui_publication_field, publish_initial_window_batch_into, with_current_product_phase,
+        SourceWindowUiProductTransfer, WindowUiFrameCosts, WindowUiProductInventory,
+        WindowUiProductInventoryGap, WindowUiPublication, WindowUiRetentionFinish, WindowUiRuntime,
+        drop_ui_publication, drop_ui_publication_field, publish_initial_window_batch_into,
+        publish_window_into, with_current_product_phase,
     };
 
     fn handler_tree(
@@ -10531,6 +10718,12 @@ mod tests {
         let window = windows[0];
 
         source_failure.set(true);
+        lifecycle
+            .with_window_target(window, |port, _| {
+                port.ui
+                    .begin_frame_measurements(window.platform_window(), 17, true);
+            })
+            .unwrap();
         assert_eq!(
             lifecycle.dispatch_window_event(window, &Event::WindowFocusChanged(true)),
             LifecycleWindowEventOutcome::Dispatched
@@ -10547,6 +10740,15 @@ mod tests {
         assert_eq!(handler_renders.get(), 1);
         assert_eq!(list_renders.get(), 1);
 
+        let failed_costs = lifecycle
+            .with_window_target(window, |port, _| {
+                port.ui.frame_measurements(window.platform_window(), 17)
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(failed_costs.publication.calls, 1);
+        assert_eq!(failed_costs.publication.failures, 1);
+
         source_failure.set(false);
         assert_eq!(
             lifecycle.republish_invalidated_windows(),
@@ -10561,6 +10763,30 @@ mod tests {
             LifecycleWindowEventOutcome::Dispatched
         );
         assert_eq!(handler_activations.get(), 1);
+        let retry_costs = lifecycle
+            .with_window_target(window, |port, _| {
+                port.ui.frame_measurements(window.platform_window(), 17)
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(retry_costs.publication.calls, 2);
+        assert_eq!(retry_costs.publication.failures, 1);
+        lifecycle
+            .with_window_target(window, |port, _| {
+                port.ui
+                    .begin_frame_measurements(window.platform_window(), 18, false);
+                assert!(
+                    port.ui
+                        .frame_measurements(window.platform_window(), 17)
+                        .is_none()
+                );
+                assert!(
+                    port.ui
+                        .frame_measurements(window.platform_window(), 18)
+                        .is_none()
+                );
+            })
+            .unwrap();
 
         let mut exit = lifecycle.begin_final_exit();
         assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
@@ -13243,6 +13469,7 @@ mod tests {
             authority,
             window,
             UiWindowExecutionPhase::Dispatch,
+            None,
             |tree, app, phase| {
                 let node = phase
                     .current_published_node_for_element(window, element)
@@ -13579,6 +13806,17 @@ mod tests {
 
     #[test]
     fn current_head_primary_panic_wins_over_frame_carrier_cleanup_panic() {
+        assert_current_head_primary_panic_wins_over_frame_carrier_cleanup_panic(false);
+    }
+
+    #[test]
+    fn measured_current_head_primary_panic_wins_over_frame_carrier_cleanup_panic() {
+        assert_current_head_primary_panic_wins_over_frame_carrier_cleanup_panic(true);
+    }
+
+    fn assert_current_head_primary_panic_wins_over_frame_carrier_cleanup_panic(
+        measurements_enabled: bool,
+    ) {
         let mut app = Application::new();
         let window = AppWindowId::default();
         let scope = app
@@ -13613,6 +13851,7 @@ mod tests {
             )
             .unwrap();
 
+        let mut costs = WindowUiFrameCosts::default();
         let panic = catch_unwind(AssertUnwindSafe(|| {
             let authority = windows
                 .authority
@@ -13624,6 +13863,7 @@ mod tests {
                 authority,
                 window,
                 UiWindowExecutionPhase::Paint,
+                measurements_enabled.then_some(&mut costs),
                 move |_tree, _app, _phase| -> () {
                     let _carrier = carrier;
                     panic_any(PaintPanicMarker);
@@ -13635,6 +13875,8 @@ mod tests {
         assert!(panic.is::<PaintPanicMarker>());
         assert_eq!(drops.get(), 1);
         assert_eq!(app.census().count(origin, CodeCarrierKind::FrameLocal), 1);
+        assert_eq!(costs.paint.calls, u64::from(measurements_enabled));
+        assert_eq!(costs.paint.failures, u64::from(measurements_enabled));
         assert_eq!(
             app.restart_reason(),
             Some(RuntimeRestartReason::UiWindowExecutionPanicked {
@@ -13651,6 +13893,17 @@ mod tests {
 
     #[test]
     fn current_head_handler_primary_commits_before_captured_value_cleanup() {
+        assert_current_head_handler_primary_commits_before_captured_value_cleanup(false);
+    }
+
+    #[test]
+    fn measured_current_head_handler_primary_commits_before_captured_value_cleanup() {
+        assert_current_head_handler_primary_commits_before_captured_value_cleanup(true);
+    }
+
+    fn assert_current_head_handler_primary_commits_before_captured_value_cleanup(
+        measurements_enabled: bool,
+    ) {
         struct HandlerCallbackPanic;
         struct HandlerCaptureDropPanic;
 
@@ -13704,6 +13957,7 @@ mod tests {
             .unwrap();
         drop(entity);
 
+        let mut costs = WindowUiFrameCosts::default();
         let panic = catch_unwind(AssertUnwindSafe(|| {
             let authority = windows
                 .authority
@@ -13715,6 +13969,7 @@ mod tests {
                 authority,
                 window,
                 UiWindowExecutionPhase::Dispatch,
+                measurements_enabled.then_some(&mut costs),
                 |_tree, app, _phase| {
                     let _ = app.invoke_typed_handler::<(), ()>(handler, route, ());
                 },
@@ -13723,6 +13978,8 @@ mod tests {
         .expect_err("the handler callback panic must escape the current-head boundary");
 
         assert!(panic.is::<HandlerCallbackPanic>());
+        assert_eq!(costs.dispatch.calls, u64::from(measurements_enabled));
+        assert_eq!(costs.dispatch.failures, u64::from(measurements_enabled));
         assert_eq!(
             app.restart_reason(),
             Some(RuntimeRestartReason::UiWindowExecutionPanicked {
@@ -15064,6 +15321,21 @@ mod tests {
 
     #[test]
     fn retirement_failure_skips_new_source_activation_and_preserves_first_restart_reason() {
+        assert_retirement_failure_skips_new_source_activation_and_preserves_first_restart_reason(
+            false,
+        );
+    }
+
+    #[test]
+    fn measured_retirement_failure_skips_activation_and_preserves_first_restart_reason() {
+        assert_retirement_failure_skips_new_source_activation_and_preserves_first_restart_reason(
+            true,
+        );
+    }
+
+    fn assert_retirement_failure_skips_new_source_activation_and_preserves_first_restart_reason(
+        measurements_enabled: bool,
+    ) {
         let mut app = fret_runtime::execution::integration::new_application_with_execution_ports(
             Arc::new(InlineDispatcher),
             Arc::new(DropDriverSpawner),
@@ -15116,15 +15388,30 @@ mod tests {
             })
             .unwrap();
 
-        let error = windows
-            .publish_window(
+        let mut costs = WindowUiFrameCosts::default();
+        let error = if measurements_enabled {
+            publish_window_into(
+                &mut windows.publications,
+                None,
+                &mut windows.placement_authoring_routes,
+                &mut app,
+                windows.authority.as_ref(),
+                window,
+                bounds,
+                "replacement-root",
+                Some(&mut costs),
+                replacement.clone(),
+            )
+        } else {
+            windows.publish_window(
                 &mut app,
                 window,
                 bounds,
                 "replacement-root",
                 replacement.clone(),
             )
-            .unwrap_err();
+        }
+        .unwrap_err();
         let AuthoringError::WindowPublicationRetirementRestartRequired {
             publication,
             retired: failed_retirement,
@@ -15135,6 +15422,14 @@ mod tests {
 
         assert_eq!(failed_retirement, retired);
         assert_eq!(activations.get(), 0);
+        assert_eq!(
+            costs.full_rebuild_retirement.calls,
+            u64::from(measurements_enabled)
+        );
+        assert_eq!(
+            costs.full_rebuild_retirement.failures,
+            u64::from(measurements_enabled)
+        );
         assert_eq!(
             app.window_publication_head(window_scope).unwrap(),
             Some(publication)

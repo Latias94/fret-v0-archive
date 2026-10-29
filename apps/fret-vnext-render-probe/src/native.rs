@@ -297,11 +297,15 @@ impl ApplicationHandler for Probe {
         if let Some((started, before, roots_before, locals_before)) = observation {
             let elapsed = micros(started.elapsed());
             let timings = self.owner.application().last_frame_timings();
+            let ui_costs = self.owner.application().last_ui_frame_costs();
             for frame in &mut self.state.borrow_mut().frames[before..] {
                 frame.redraw_cpu_us = elapsed;
                 frame.root_views_authored = self.signals.root_renders.get() - roots_before;
                 frame.local_views_authored = self.signals.local_renders.get() - locals_before;
                 frame.native_phases_us = timings.map(Into::into);
+                frame.ui_work = ui_costs
+                    .filter(|costs| costs.frame_sequence == frame.frame_id)
+                    .map(Into::into);
             }
         }
         self.finish_callback(event_loop);
@@ -394,6 +398,18 @@ pub(crate) fn run(args: Args) -> Result<()> {
     let event_result = EventLoop::new()
         .context("actual GPU probe requires a native display")?
         .run_app(probe);
+    if args.diagnostics {
+        let mut state = state.borrow_mut();
+        if state
+            .frames
+            .iter()
+            .any(|frame| frame.ui_work.is_none() || frame.renderer_work.is_none())
+        {
+            state.failure.get_or_insert_with(|| {
+                "a presented diagnostic frame is missing owner observations".to_string()
+            });
+        }
+    }
     let state = state.borrow();
     let success = event_result.is_ok()
         && state.failure.is_none()
@@ -403,7 +419,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
         && state.releases_acknowledged == 1
         && state.all_frames_complete();
     let receipt = json!({
-        "schema_version": 1, "kind": "vnext-real-gpu-probe", "success": success,
+        "schema_version": 2, "kind": "vnext-real-gpu-probe", "success": success,
         "scope": "U26 integration receipt; not a frozen baseline or U29 performance verdict",
         "adapter": state.adapter, "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
         "mounted_rows": args.rows, "warmup_updates": args.warmup,

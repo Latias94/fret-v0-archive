@@ -425,6 +425,10 @@ pub struct GeometryUploadPerfSnapshot {
     pub text_paint_write_count: u64,
     pub viewport_vertex_bytes: u64,
     pub viewport_vertex_write_count: u64,
+    /// Actual vertex bytes written for render-plan path and premultiplied composite quads.
+    pub plan_quad_vertex_bytes: u64,
+    /// Actual buffer writes for render-plan quads, batched into one upload per nonempty frame.
+    pub plan_quad_vertex_write_count: u64,
     pub text_glyph_instance_bytes: u64,
     pub text_glyph_instance_write_count: u64,
     pub text_vertex_bytes: u64,
@@ -500,6 +504,12 @@ impl GeometryUploadPerfSnapshot {
         self.viewport_vertex_write_count = self
             .viewport_vertex_write_count
             .saturating_add(other.viewport_vertex_write_count);
+        self.plan_quad_vertex_bytes = self
+            .plan_quad_vertex_bytes
+            .saturating_add(other.plan_quad_vertex_bytes);
+        self.plan_quad_vertex_write_count = self
+            .plan_quad_vertex_write_count
+            .saturating_add(other.plan_quad_vertex_write_count);
         self.text_glyph_instance_bytes = self
             .text_glyph_instance_bytes
             .saturating_add(other.text_glyph_instance_bytes);

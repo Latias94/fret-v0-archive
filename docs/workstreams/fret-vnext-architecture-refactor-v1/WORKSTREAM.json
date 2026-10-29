@@ -117,7 +117,8 @@
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U13_PROGRESS_2026-09-03_LIFECYCLE_REBIND.md",
     "docs/adr/IMPLEMENTATION_ALIGNMENT.md",
     "docs/audits/rendering-architecture-reassessment-2026-10.md",
-    "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-29_GPU_PROBE.md"
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-29_GPU_PROBE.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-29_OWNER_COSTS.md"
   ],
   "adr_refs": [
     "docs/adr/0334-public-authoring-and-element-lowering-v2.md",

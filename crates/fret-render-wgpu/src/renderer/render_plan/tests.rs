@@ -776,6 +776,115 @@ fn compile_for_scene_composite_group_preserves_output_clear_guardrail() {
 }
 
 #[test]
+fn compile_for_scene_empty_composite_group_initializes_its_source() {
+    let viewport_size = (64, 64);
+    let mut encoding = SceneEncoding::default();
+    encoding.effect_markers = vec![
+        EffectMarker {
+            draw_ix: 0,
+            kind: EffectMarkerKind::CompositeGroupPush {
+                scissor: ScissorRect::full(64, 64),
+                uniform_index: 0,
+                mode: fret_core::BlendMode::Over,
+                quality: fret_core::EffectQuality::Auto,
+                opacity: 0.5,
+            },
+        },
+        EffectMarker {
+            draw_ix: 0,
+            kind: EffectMarkerKind::CompositeGroupPop,
+        },
+    ];
+    let plan = RenderPlan::compile_for_scene(
+        &encoding,
+        1.0,
+        viewport_size,
+        wgpu::TextureFormat::Bgra8UnormSrgb,
+        wgpu::Color::TRANSPARENT,
+        4,
+        DebugPostprocess::None,
+        u64::MAX,
+    );
+    #[cfg(debug_assertions)]
+    assert!(super::debug::validate_plan_target_lifetimes(&plan.passes).is_ok());
+    assert_first_output_write_is_clear(&plan.passes);
+}
+
+#[test]
+fn compile_for_scene_nested_composite_groups_merge_parent_initialization() {
+    let viewport_size = (64, 64);
+    let scissor = ScissorRect::full(64, 64);
+    for draw_count in [0, 1] {
+        let mut encoding = SceneEncoding::default();
+        let push = EffectMarker {
+            draw_ix: 0,
+            kind: EffectMarkerKind::CompositeGroupPush {
+                scissor,
+                uniform_index: 0,
+                mode: fret_core::BlendMode::Over,
+                quality: fret_core::EffectQuality::Auto,
+                opacity: 0.5,
+            },
+        };
+        let pop = EffectMarker {
+            draw_ix: draw_count,
+            kind: EffectMarkerKind::CompositeGroupPop,
+        };
+        encoding.effect_markers = vec![push, push, pop, pop];
+        if draw_count != 0 {
+            encoding.ordered_draws.push(OrderedDraw::Quad(QuadDraw {
+                scissor,
+                uniform_index: 0,
+                first_instance: 0,
+                instance_count: 1,
+                pipeline: QuadPipelineKey {
+                    fill_kind: 0,
+                    border_kind: 0,
+                    border_present: false,
+                    dash_enabled: false,
+                    fill_material_sampled: false,
+                    border_material_sampled: false,
+                    shadow_mode: false,
+                },
+            }));
+        }
+        let plan = RenderPlan::compile_for_scene(
+            &encoding,
+            1.0,
+            viewport_size,
+            wgpu::TextureFormat::Bgra8UnormSrgb,
+            wgpu::Color::TRANSPARENT,
+            1,
+            DebugPostprocess::None,
+            u64::MAX,
+        );
+        let passes = strip_releases(&plan.passes);
+        assert_eq!(
+            passes.len(),
+            4,
+            "nested groups must merge the parent clear into its first composite write"
+        );
+        assert!(matches!(
+            passes[1],
+            RenderPlanPass::SceneDrawRange(pass)
+                if pass.target == PlanTarget::Intermediate1
+                    && pass.draw_range == (0..draw_count)
+                    && matches!(pass.load, wgpu::LoadOp::Clear(_))
+        ));
+        assert!(matches!(
+            passes[2],
+            RenderPlanPass::CompositePremul(pass)
+                if pass.src == PlanTarget::Intermediate1
+                    && pass.dst == PlanTarget::Intermediate0
+                    && matches!(pass.load, wgpu::LoadOp::Clear(_))
+        ));
+        #[cfg(debug_assertions)]
+        assert!(super::debug::validate_plan_target_lifetimes(&plan.passes).is_ok());
+        assert_first_output_write_is_clear(&plan.passes);
+    }
+}
+
+#[test]
 fn compile_for_scene_clip_path_preserves_output_clear_guardrail() {
     let viewport_size = (64, 64);
     let scissor = ScissorRect::full(viewport_size.0, viewport_size.1);

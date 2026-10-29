@@ -285,6 +285,13 @@ mod tests {
         // Do not clear handlers or bypass the retained-product audit before publishing.
         for (y, action, expected_updates) in [(20.0, "create-panel", 0), (60.0, "local-update", 1)]
         {
+            let sequence = 10 + expected_updates;
+            lifecycle
+                .with_window_target(window, |port, _| {
+                    port.ui_mut()
+                        .begin_frame_measurements(platform_window, sequence, true);
+                })
+                .expect("cost observation uses the exact current Window");
             let position = Point::new(Px(20.0), Px(y));
             for event in [
                 PointerEvent::Down {
@@ -317,6 +324,26 @@ mod tests {
                 LifecycleWindowFrameOutcome::Published { windows: 1 },
                 "{action} must publish successfully after the preceding layout/paint",
             );
+            let costs = lifecycle
+                .with_window_target(window, |port, _| {
+                    let ui = port.ui_mut();
+                    assert!(
+                        ui.frame_measurements(platform_window, sequence + 1)
+                            .is_none()
+                    );
+                    ui.frame_measurements(platform_window, sequence)
+                })
+                .expect("the admitted Window remains current")
+                .expect("measured operations retain their exact frame sample");
+            assert_eq!(costs.dispatch.calls, 2);
+            assert_eq!(costs.publication.calls, 1);
+            assert_eq!(costs.phase_retained_inventory.calls, 2);
+            if action == "local-update" {
+                assert_eq!(costs.full_rebuild_lower_mount.calls, 1);
+                assert_eq!(costs.full_rebuild_runtime_prepare.calls, 1);
+                assert_eq!(costs.full_rebuild_retirement.calls, 1);
+                assert!(costs.full_rebuild_frame_elements > 0);
+            }
             let frame = frames
                 .drive_window(&mut lifecycle, window)
                 .unwrap_or_else(|error| panic!("{action} must layout and paint: {error:?}"));

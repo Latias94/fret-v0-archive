@@ -1,0 +1,73 @@
+use fret_ui::publication::{WindowUiFrameCosts, WindowUiInventoryCosts, WindowUiOperationCosts};
+use serde::Serialize;
+
+use super::micros;
+
+#[derive(Debug, Serialize)]
+pub(crate) struct UiOperationWork {
+    calls: u64,
+    failures: u64,
+    elapsed_us: u64,
+}
+
+impl From<WindowUiOperationCosts> for UiOperationWork {
+    fn from(costs: WindowUiOperationCosts) -> Self {
+        Self {
+            calls: costs.calls,
+            failures: costs.failures,
+            elapsed_us: micros(costs.elapsed),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct InventoryWork {
+    calls: u64,
+    incomplete: u64,
+    elapsed_us: u64,
+}
+
+impl From<WindowUiInventoryCosts> for InventoryWork {
+    fn from(costs: WindowUiInventoryCosts) -> Self {
+        Self {
+            calls: costs.calls,
+            incomplete: costs.incomplete,
+            elapsed_us: micros(costs.elapsed),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct UiWork {
+    frame_sequence: u64,
+    dispatch: UiOperationWork,
+    layout: UiOperationWork,
+    paint: UiOperationWork,
+    publication: UiOperationWork,
+    full_rebuild_lower_mount: UiOperationWork,
+    full_rebuild_runtime_prepare: UiOperationWork,
+    full_rebuild_retirement: UiOperationWork,
+    full_rebuild_frame_elements: u64,
+    phase_retained_inventory: InventoryWork,
+    mounted_frame_elements: u64,
+    view_placements: u64,
+}
+
+impl From<WindowUiFrameCosts> for UiWork {
+    fn from(costs: WindowUiFrameCosts) -> Self {
+        Self {
+            frame_sequence: costs.frame_sequence,
+            dispatch: costs.dispatch.into(),
+            layout: costs.layout.into(),
+            paint: costs.paint.into(),
+            publication: costs.publication.into(),
+            full_rebuild_lower_mount: costs.full_rebuild_lower_mount.into(),
+            full_rebuild_runtime_prepare: costs.full_rebuild_runtime_prepare.into(),
+            full_rebuild_retirement: costs.full_rebuild_retirement.into(),
+            full_rebuild_frame_elements: costs.full_rebuild_frame_elements,
+            phase_retained_inventory: costs.phase_retained_inventory.into(),
+            mounted_frame_elements: costs.mounted_frame_elements,
+            view_placements: costs.view_placements,
+        }
+    }
+}

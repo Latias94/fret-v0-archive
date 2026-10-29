@@ -164,6 +164,7 @@ pub(super) fn upload_plan_quad_vertices(
     queue: &wgpu::Queue,
     plan: &RenderPlan,
     viewport_size: (u32, u32),
+    frame_perf: &mut RenderPerfStats,
 ) -> Vec<Option<u32>> {
     let (mut vertices, mut bases) = renderer.frame_scratch_state.take_plan_quad_scratch();
     build_plan_quad_vertices_into(plan, viewport_size, &mut vertices, &mut bases);
@@ -174,6 +175,17 @@ pub(super) fn upload_plan_quad_vertices(
             renderer.path_composite_vertices_ref(),
             0,
             bytemuck::cast_slice(&vertices),
+        );
+        let bytes = std::mem::size_of_val(vertices.as_slice()) as u64;
+        geometry_upload::record_vertex_upload(
+            renderer.diagnostics_state.perf_enabled(),
+            frame_perf,
+            bytes,
+            |upload| {
+                upload.plan_quad_vertex_bytes = upload.plan_quad_vertex_bytes.saturating_add(bytes);
+                upload.plan_quad_vertex_write_count =
+                    upload.plan_quad_vertex_write_count.saturating_add(1);
+            },
         );
     }
 

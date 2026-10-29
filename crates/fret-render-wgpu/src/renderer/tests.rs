@@ -2105,7 +2105,6 @@ fn scene_chunk_payload_and_resident_upload_state_warm_without_perf() {
 fn perf_snapshot_counts_path_material_paint_degradation() {
     let ctx = pollster::block_on(crate::WgpuContext::new()).expect("wgpu context");
     let mut renderer = super::Renderer::new(&ctx.adapter, &ctx.device);
-    renderer.set_perf_enabled(true);
 
     let format = wgpu::TextureFormat::Bgra8UnormSrgb;
     let viewport_size = (64, 64);
@@ -2137,6 +2136,14 @@ fn perf_snapshot_counts_path_material_paint_degradation() {
         renderer.prepare(&cmds, PathStyle::Fill(FillStyle::default()), constraints);
 
     let mut scene = Scene::default();
+    scene.push(SceneOp::PushCompositeGroup {
+        desc: fret_core::CompositeGroupDesc::new(
+            Rect::new(Point::default(), Size::new(Px(64.0), Px(64.0))),
+            fret_core::BlendMode::Over,
+            fret_core::EffectQuality::Auto,
+        )
+        .with_opacity(0.5),
+    });
     scene.push(SceneOp::Path {
         order: DrawOrder(0),
         origin: Point::new(Px(0.0), Px(0.0)),
@@ -2149,22 +2156,102 @@ fn perf_snapshot_counts_path_material_paint_degradation() {
         })
         .into(),
     });
+    scene.push(SceneOp::Path {
+        order: DrawOrder(1),
+        origin: Point::new(Px(0.0), Px(0.0)),
+        path,
+        paint: fret_core::scene::Paint::Solid(Color::from_srgb_hex_rgb(0xff0000)).into(),
+    });
+    scene.push(SceneOp::PopCompositeGroup);
 
-    let _ = renderer.render_scene(
+    let params = |source| super::RenderSceneParams {
+        format,
+        target_view: &target_view,
+        source,
+        clear: super::ClearColor::default(),
+        scale_factor: 1.0,
+        viewport_size,
+    };
+    let cb = renderer.render_scene(
         &ctx.device,
         &ctx.queue,
-        super::RenderSceneParams {
-            format,
-            target_view: &target_view,
-            source: super::RenderSceneSourceSelection::flat_compat(&scene),
-            clear: super::ClearColor::default(),
-            scale_factor: 1.0,
-            viewport_size,
-        },
+        params(super::RenderSceneSourceSelection::flat_compat(&scene)),
     );
+    ctx.queue.submit([cb]);
+    assert!(renderer.take_perf_snapshot().is_none());
+    assert!(renderer.take_last_frame_perf_snapshot().is_none());
+    let disabled = &renderer.diagnostics_state.perf;
+    assert_eq!(disabled.vertex_bytes, 0);
+    assert_eq!(disabled.geometry_upload.plan_quad_vertex_bytes, 0);
+    assert_eq!(disabled.geometry_upload.plan_quad_vertex_write_count, 0);
 
-    let snap = renderer
+    renderer.set_perf_enabled(true);
+    let mut frame_vertex_bytes = 0;
+    let mut plan_quad_vertex_bytes = 0;
+    let mut saturated = super::GeometryUploadPerfSnapshot {
+        plan_quad_vertex_bytes: u64::MAX - 1,
+        plan_quad_vertex_write_count: u64::MAX - 1,
+        ..Default::default()
+    };
+    for _ in 0..2 {
+        let cb = renderer.render_scene(
+            &ctx.device,
+            &ctx.queue,
+            params(super::RenderSceneSourceSelection::flat_compat(&scene)),
+        );
+        ctx.queue.submit([cb]);
+        let snap = renderer
+            .take_last_frame_perf_snapshot()
+            .expect("perf snapshot");
+        assert_eq!(snap.path_material_paints_degraded_to_solid_base, 1);
+
+        // The group always composites once; MSAA paths add their own six-vertex quad.
+        let quad_count = 1 + u64::from(snap.path_msaa_samples_effective > 1);
+        let expected_bytes = quad_count * 6 * std::mem::size_of::<super::ViewportVertex>() as u64;
+        assert_eq!(snap.pipeline_switches_composite, quad_count);
+        assert_eq!(snap.geometry_upload.plan_quad_vertex_bytes, expected_bytes);
+        assert_eq!(snap.geometry_upload.plan_quad_vertex_write_count, 1);
+        assert!(snap.geometry_upload.path_vertex_bytes > 0);
+        assert_eq!(snap.geometry_upload.path_vertex_write_count, 1);
+        assert_eq!(snap.geometry_upload.path_paint_write_count, 1);
+        assert_eq!(snap.geometry_upload.viewport_vertex_bytes, 0);
+        assert_eq!(snap.geometry_upload.viewport_vertex_write_count, 0);
+        assert_eq!(snap.geometry_upload.text_vertex_bytes, 0);
+        assert_eq!(snap.geometry_upload.text_vertex_write_count, 0);
+        assert_eq!(
+            snap.vertex_bytes,
+            snap.geometry_upload.path_vertex_bytes + expected_bytes
+        );
+        frame_vertex_bytes += snap.vertex_bytes;
+        plan_quad_vertex_bytes += expected_bytes;
+        saturated.saturating_add_assign(snap.geometry_upload);
+    }
+    assert_eq!(saturated.plan_quad_vertex_bytes, u64::MAX);
+    assert_eq!(saturated.plan_quad_vertex_write_count, u64::MAX);
+
+    // Retained scratch/buffer capacity and prior uploads must not count in an empty frame.
+    let empty_scene = Scene::default();
+    let cb = renderer.render_scene(
+        &ctx.device,
+        &ctx.queue,
+        params(super::RenderSceneSourceSelection::flat_compat(&empty_scene)),
+    );
+    ctx.queue.submit([cb]);
+    let empty = renderer
         .take_last_frame_perf_snapshot()
-        .expect("perf snapshot");
-    assert_eq!(snap.path_material_paints_degraded_to_solid_base, 1);
+        .expect("empty frame perf snapshot");
+    assert_eq!(empty.geometry_upload.plan_quad_vertex_bytes, 0);
+    assert_eq!(empty.geometry_upload.plan_quad_vertex_write_count, 0);
+    assert_eq!(empty.vertex_bytes, 0);
+
+    let total = renderer
+        .take_perf_snapshot()
+        .expect("accumulated perf snapshot");
+    assert_eq!(total.frames, 3);
+    assert_eq!(
+        total.geometry_upload.plan_quad_vertex_bytes,
+        plan_quad_vertex_bytes
+    );
+    assert_eq!(total.geometry_upload.plan_quad_vertex_write_count, 2);
+    assert_eq!(total.vertex_bytes, frame_vertex_bytes);
 }

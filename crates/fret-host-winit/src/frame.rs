@@ -201,6 +201,10 @@ impl NativeFrameDriver {
         self
     }
 
+    pub(crate) const fn timings_enabled(self) -> bool {
+        self.timings_enabled
+    }
+
     pub const fn runtime_turn_limit(self) -> usize {
         self.runtime_turn_limit
     }

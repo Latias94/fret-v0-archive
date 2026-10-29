@@ -5,6 +5,11 @@ use fret_render::SurfaceMetrics;
 use fret_render_wgpu::RenderPerfSnapshot;
 use serde::Serialize;
 
+mod renderer;
+mod ui;
+pub(crate) use renderer::RendererWork;
+pub(crate) use ui::UiWork;
+
 pub(crate) fn micros(value: Duration) -> u64 {
     u64::try_from(value.as_micros()).unwrap_or(u64::MAX)
 }
@@ -54,18 +59,15 @@ pub(crate) struct FrameSample {
     pub root_views_authored: u64,
     pub local_views_authored: u64,
     pub gpu_completion_observed_us: Option<u64>,
+    pub input_to_present_return_us: Option<u64>,
     pub input_to_gpu_completion_observed_us: Option<u64>,
     pub local_revision: Option<u64>,
     pub native_phases_us: Option<PhaseTimings>,
     #[serde(skip)]
     pub input_started: Option<Instant>,
-    pub draw_calls: Option<u64>,
-    pub text_draw_calls: Option<u64>,
-    pub quad_draw_calls: Option<u64>,
-    pub encode_scene_us: Option<u64>,
-    pub prepare_text_us: Option<u64>,
-    pub plan_compile_us: Option<u64>,
-    pub upload_us: Option<u64>,
+    pub renderer_work: Option<RendererWork>,
+    pub ui_work: Option<UiWork>,
+    pub flat_scene_ops: Option<u64>,
 }
 
 impl FrameSample {
@@ -86,17 +88,14 @@ impl FrameSample {
             root_views_authored: 0,
             local_views_authored: 0,
             gpu_completion_observed_us: None,
+            input_to_present_return_us: None,
             input_to_gpu_completion_observed_us: None,
             local_revision: None,
             native_phases_us: None,
             input_started: None,
-            draw_calls: perf.map(|value| value.draw_calls),
-            text_draw_calls: perf.map(|value| value.text_draw_calls),
-            quad_draw_calls: perf.map(|value| value.quad_draw_calls),
-            encode_scene_us: perf.map(|value| value.encode_scene_us),
-            prepare_text_us: perf.map(|value| value.prepare_text_us),
-            plan_compile_us: perf.map(|value| value.plan_compile_us),
-            upload_us: perf.map(|value| value.upload_us),
+            renderer_work: perf.map(RendererWork::from),
+            ui_work: None,
+            flat_scene_ops: None,
         }
     }
 }

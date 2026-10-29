@@ -148,6 +148,11 @@ where
         self.frame_driver.last_frame_timings()
     }
 
+    /// UI-owner costs for the latest successful timed frame, without retained UI access.
+    pub fn last_ui_frame_costs(&self) -> Option<fret_ui::publication::WindowUiFrameCosts> {
+        self.frame_driver.last_ui_frame_costs()
+    }
+
     /// Queue one already-translated portable event for the next exact frame.
     #[doc(hidden)]
     pub fn enqueue_window_event(&mut self, event: Event) -> bool {

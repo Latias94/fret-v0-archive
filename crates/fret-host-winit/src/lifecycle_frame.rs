@@ -20,6 +20,7 @@ use fret_runtime::lifecycle::{
 };
 use fret_runtime::platform_completion::{PlatformCompletionPayload, RejectedPlatformCompletion};
 use fret_runtime::recovery::{RecoveryMode, RecoveryTarget};
+use fret_ui::publication::WindowUiFrameCosts;
 
 use crate::frame::{
     NativeFrameDriver, NativeFrameError, NativeFramePhase, NativeFramePort, NativeFrameReport,
@@ -81,6 +82,7 @@ pub struct NativeLifecycleFrameDriver {
     pending_input: HashMap<LifecycleWindowId, VecDeque<Event>>,
     rejected_completions: VecDeque<RejectedPlatformCompletion>,
     last_frame_timings: Option<NativeFrameTimings>,
+    last_ui_frame_costs: Option<WindowUiFrameCosts>,
 }
 
 impl Default for NativeLifecycleFrameDriver {
@@ -99,6 +101,7 @@ impl NativeLifecycleFrameDriver {
             pending_input: HashMap::new(),
             rejected_completions: VecDeque::new(),
             last_frame_timings: None,
+            last_ui_frame_costs: None,
         }
     }
 
@@ -107,12 +110,18 @@ impl NativeLifecycleFrameDriver {
         self.driver = self.driver.with_timings_enabled(enabled);
         if !enabled {
             self.last_frame_timings = None;
+            self.last_ui_frame_costs = None;
         }
     }
 
     /// Timings of the latest attempted frame, or `None` after failure or while disabled.
     pub const fn last_frame_timings(&self) -> Option<NativeFrameTimings> {
         self.last_frame_timings
+    }
+
+    /// Scalar UI-owner observations from the latest successful frame, when timing is enabled.
+    pub const fn last_ui_frame_costs(&self) -> Option<WindowUiFrameCosts> {
+        self.last_ui_frame_costs
     }
 
     pub const fn with_input_budget(mut self, budget: usize) -> Self {
@@ -169,6 +178,7 @@ impl NativeLifecycleFrameDriver {
         window: LifecycleWindowId,
     ) -> Result<NativeLifecycleFrameOutcome, NativeFrameError<NativeLifecycleFrameFailure>> {
         self.last_frame_timings = None;
+        self.last_ui_frame_costs = None;
         let Some(frame_sequence) = self.next_frame_sequence else {
             let _ = catch_unwind(AssertUnwindSafe(|| {
                 lifecycle.request_recovery(
@@ -183,6 +193,13 @@ impl NativeLifecycleFrameDriver {
             ));
         };
         let frame_sequence = frame_sequence.get();
+        let _ = lifecycle.with_window_target(window, |port, _| {
+            port.ui_mut().begin_frame_measurements(
+                window.platform_window(),
+                frame_sequence,
+                self.driver.timings_enabled(),
+            );
+        });
         let mut turn = NativeLifecycleFrameTurn {
             lifecycle,
             window,
@@ -236,6 +253,16 @@ impl NativeLifecycleFrameDriver {
         self.last_frame_timings = report.timings();
         let needs_redraw = turn.pending_input.values().any(|events| !events.is_empty());
         let needs_poll = turn.runtime_needs_repoll || turn.completion_remaining != 0;
+        if self.driver.timings_enabled() {
+            self.last_ui_frame_costs = turn
+                .lifecycle
+                .with_window_target(window, |port, _| {
+                    port.ui_mut()
+                        .frame_measurements(window.platform_window(), frame_sequence)
+                })
+                .ok()
+                .flatten();
+        }
         Ok(NativeLifecycleFrameOutcome {
             report,
             frame_sequence,

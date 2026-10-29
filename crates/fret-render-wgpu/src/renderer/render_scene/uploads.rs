@@ -50,7 +50,8 @@ impl Renderer {
         // once per frame and reference it via slices, since multiple `queue.write_buffer()` calls
         // against the same buffer region in a single submission would make all passes observe the
         // final write.
-        let quad_vertex_bases = upload_plan_quad_vertices(self, device, queue, plan, viewport_size);
+        let quad_vertex_bases =
+            upload_plan_quad_vertices(self, device, queue, plan, viewport_size, frame_perf);
 
         FrameUploadResources {
             quad_instance_bind_group: uploads.quad_instance_bind_group,

@@ -45,7 +45,6 @@ impl FrameElementRecordStore {
         })
     }
 
-    #[cfg(feature = "diagnostics")]
     pub(crate) fn len(&self) -> usize {
         self.by_node.len()
     }

@@ -123,9 +123,19 @@ fn lifecycle_frame_orders_completion_before_the_next_turn_input() {
     assert_eq!(frames.pending_input_count(window), 1);
     assert!(frames.last_frame_timings().is_some());
     assert_eq!(frames.last_frame_timings(), first_report.timings());
+    let ui_costs = frames
+        .last_ui_frame_costs()
+        .expect("enabled native timing includes the actual UI-owner costs");
+    assert_eq!(ui_costs.frame_sequence, first.frame_sequence());
+    assert_eq!(ui_costs.layout.calls, 1);
+    assert_eq!(ui_costs.paint.calls, 1);
+    assert_eq!(ui_costs.dispatch.calls, 0);
+    assert_eq!(ui_costs.phase_retained_inventory.calls, 2);
+    assert!(ui_costs.mounted_frame_elements > 0);
 
     frames.set_frame_timings_enabled(false);
     assert!(frames.last_frame_timings().is_none());
+    assert!(frames.last_ui_frame_costs().is_none());
 
     let second = frames
         .drive_window(&mut lifecycle, window)
@@ -184,6 +194,7 @@ fn lifecycle_frame_rejects_retired_window_input_without_consuming_it() {
         .drive_window(&mut lifecycle, window)
         .expect("the live Window produces a timing sample before retirement");
     assert!(frames.last_frame_timings().is_some());
+    assert!(frames.last_ui_frame_costs().is_some());
     assert!(matches!(
         lifecycle.close_window(window),
         fret_runtime::lifecycle::LifecycleWindowCloseOutcome::Closed { .. }
@@ -200,6 +211,7 @@ fn lifecycle_frame_rejects_retired_window_input_without_consuming_it() {
     );
     assert_eq!(frames.pending_input_count(window), 1);
     assert!(frames.last_frame_timings().is_none());
+    assert!(frames.last_ui_frame_costs().is_none());
 }
 
 #[test]

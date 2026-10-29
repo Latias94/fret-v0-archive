@@ -8,6 +8,18 @@ const VIEWPORT_VERTEX_MAX_PARTIAL_WRITE_BYTES: u64 =
 const UNBOUNDED_PARTIAL_WRITE_COUNT: u64 = u64::MAX;
 const UNBOUNDED_PARTIAL_WRITE_BYTES: u64 = u64::MAX;
 
+pub(super) fn record_vertex_upload(
+    perf_enabled: bool,
+    frame_perf: &mut RenderPerfStats,
+    bytes: u64,
+    upload: impl FnOnce(&mut GeometryUploadPerfSnapshot),
+) {
+    if perf_enabled {
+        frame_perf.vertex_bytes = frame_perf.vertex_bytes.saturating_add(bytes);
+        upload(&mut frame_perf.geometry_upload);
+    }
+}
+
 pub(super) struct GeometryUploadState {
     quad_instances: buffers::StorageRingBuffer<QuadInstance>,
     path_paints: buffers::StorageRingBuffer<PaintGpu>,
@@ -980,18 +992,6 @@ impl GeometryUploadState {
         ) {
             if perf_enabled {
                 frame_perf.instance_bytes = frame_perf.instance_bytes.saturating_add(bytes);
-                upload(&mut frame_perf.geometry_upload);
-            }
-        }
-
-        fn record_vertex_upload(
-            perf_enabled: bool,
-            frame_perf: &mut RenderPerfStats,
-            bytes: u64,
-            upload: impl FnOnce(&mut GeometryUploadPerfSnapshot),
-        ) {
-            if perf_enabled {
-                frame_perf.vertex_bytes = frame_perf.vertex_bytes.saturating_add(bytes);
                 upload(&mut frame_perf.geometry_upload);
             }
         }

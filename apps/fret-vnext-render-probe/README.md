@@ -23,11 +23,28 @@ For an unattended macOS run, prefix the command with `caffeinate -d -u` to keep 
 for the child process, as the native CI job does. This does not make hidden or occluded Windows
 drawable; their failures still remain in the receipt.
 
-`--diagnostics` enables default-off native phase durations and renderer counters. Redraw, backend
+`--diagnostics` enables default-off native phase durations, UI-owner costs, and renderer counters. Redraw, backend
 render/present, and completion observations are always collected by this probe; timing-only means
 those coarse observations remain while detailed counters are disabled. JSON serialization happens
 after the event loop. Phase `render` includes UI layout/paint and backend work; `render_cpu_us`
-measures the backend call. These are not complete U26 cost attribution or allocator/byte counters.
+measures the backend call. `input_to_present_return_us` separately measures scripted input admission
+through the corresponding backend present-call return.
+
+Receipt schema 2 nests observations under `ui_work` and `renderer_work`. UI observations live outside
+retained Window products and do not enable pointer-bearing tree debug telemetry. `publication` is
+inclusive of preparation, validation, commit, retirement, and activation; full-rebuild lowering/mount,
+runtime-prepare, and retirement fields are subsets of that interval. Layout and paint include their
+post-phase inventory checks. `phase_retained_inventory` counts those checks and their wall time,
+not the fields/nodes visited. `mounted_frame_elements` counts actual current frame records; it is
+distinct from `--rows`. Full-rebuild counts exclude failed lowering before a complete candidate,
+clean-shell clones, detached-row paths, and tree-only nodes. Initial publication occurs before the
+first timed redraw and is not charged as a steady-frame publication.
+
+Renderer counters retain their existing profiling gates. The geometry byte total covers named
+instrumented writes only; texture counters retain their documented best-effort attribution. Zero
+encode-family timings without `FRET_DIAG_RENDERER_ENCODE_FAMILY_PROFILE` do not prove zero work.
+These observations do not yet cover complete U26 node visits, heap allocations/copies, live-set
+envelopes, or all publication paths. They cannot establish cost-protocol admission by themselves.
 
 `queue.on_submitted_work_done` provides a host completion observation including the explicit 1 ms
 polling cadence and event-loop delay. Present timing measures the submit/present call return.

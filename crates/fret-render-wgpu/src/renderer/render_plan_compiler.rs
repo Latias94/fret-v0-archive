@@ -95,9 +95,25 @@ fn compile_for_scene_inner(
                 encoding,
                 &mut scene_range_start,
             );
-
+            let marker_batch_start = marker_ix;
             while marker_ix < markers.len() && markers[marker_ix].draw_ix == cursor {
                 let marker = markers[marker_ix];
+                // Consecutive composite pushes only create targets. Keep their parent's clear
+                // pending so its first composite write can perform initialization in that pass.
+                if marker_ix != marker_batch_start
+                    && !matches!(
+                        marker.kind,
+                        super::EffectMarkerKind::CompositeGroupPush { .. }
+                    )
+                {
+                    ctx.flush_scene_range(
+                        cursor,
+                        &mut draw_scopes,
+                        draws,
+                        encoding,
+                        &mut scene_range_start,
+                    );
+                }
                 marker_dispatch_state.compile_marker(
                     &mut ctx,
                     &mut draw_scopes,
@@ -118,6 +134,13 @@ fn compile_for_scene_inner(
             }
 
             if cursor == draws.len() {
+                ctx.flush_scene_range(
+                    cursor,
+                    &mut draw_scopes,
+                    draws,
+                    encoding,
+                    &mut scene_range_start,
+                );
                 break;
             }
 

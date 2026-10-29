@@ -8,7 +8,8 @@ use std::time::Instant;
 
 use fret_render::{
     BackendFailure, BorrowedSurfaceTarget, RenderBackend, RenderBackendBootstrap,
-    RenderCapabilities, RenderFrame, RenderServicePort, SurfaceMetrics, SurfaceMetricsUpdate,
+    RenderCapabilities, RenderFrame, RenderFrameSource, RenderServicePort, SurfaceMetrics,
+    SurfaceMetricsUpdate,
 };
 use fret_render_wgpu::{
     RenderError, WgpuBackend, WgpuBackendBootstrap, WgpuBackendError, WgpuPreparedFrame,
@@ -141,6 +142,12 @@ unsafe impl RenderBackend for ObservedBackend {
         let perf = self.inner.renderer_mut().take_last_frame_perf_snapshot();
         let mut sample =
             FrameSample::new(frame.frame_id().get(), frame.metrics(), render_cpu_us, perf);
+        sample.flat_scene_ops = match frame.source() {
+            RenderFrameSource::FlatCompat { scene } => {
+                Some(u64::try_from(scene.ops().len()).unwrap_or(u64::MAX))
+            }
+            RenderFrameSource::ChunkManifest { .. } => None,
+        };
         {
             let state = self.state.borrow();
             sample.input_started = state.pending_input;
@@ -157,6 +164,10 @@ unsafe impl RenderBackend for ObservedBackend {
         let submitted = Instant::now();
         self.inner.present(surface, prepared.inner)?;
         prepared.sample.present_cpu_us = micros(submitted.elapsed());
+        prepared.sample.input_to_present_return_us = prepared
+            .sample
+            .input_started
+            .map(|started| micros(started.elapsed()));
         let frame_id = prepared.sample.frame_id;
         let completions = self.completions.clone();
         self.inner.context().queue.on_submitted_work_done(move || {
