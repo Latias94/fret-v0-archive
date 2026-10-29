@@ -89,12 +89,19 @@ clones and completed retirement. Original routing, activation and final-exit ass
 The original report preserves that finding; a separate bounded follow-up confirms the fix and
 the three final-borrow moves with no new finding. No actionable finding remains. All handles
 are closed and no external-provider review ran. Actual GPU export and overhead remain unverified.
+The [validation archive](evidence/u26-construction-storage-validation-2026-10-29/README.md)
+preserves raw failures/green runs, original review, the confirmed coverage finding and its fix.
 
 ## Remaining evidence
 
 The preceding [inventory GPU attempts](evidence/u26-inventory-visits-2026-10-29/README.md) all failed
 before first presentation with the desktop locked. They do not validate this source. Actual-GPU
 export will resume after a display-state change, preserving all failed receipts.
+
+An external [allocation-tool feasibility attempt](evidence/u26-allocation-tool-pilot-2026-10-29/README.md)
+against an existing UI test binary timed out and produced an incomplete trace that standard TOC
+export could not read. Target execution was not confirmed and no allocation metric was obtained.
+It retains its development source status and is not assigned to this implementation retrospectively.
 
 Actual allocation/copy bytes, deep live storage and complete resource ownership, every inventory
 field and directory/reference operation, the remaining workload matrix, diagnostics-off release

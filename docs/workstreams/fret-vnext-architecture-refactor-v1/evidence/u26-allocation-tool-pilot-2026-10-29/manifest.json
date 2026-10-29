@@ -1,0 +1,30 @@
+{
+  "kind": "allocation-tool-capability-pilot",
+  "U26_baseline": false,
+  "actual_GPU": false,
+  "scope": "Existing single UI owner test, recorder feasibility only. Not a live-set or performance gate.",
+  "started_utc": "2026-10-29T12:36:07.384397+00:00",
+  "source_head": "58ebf29f821f7ada78ec8a6d26986d7ad5bd7aa0",
+  "worktree_status": "M  apps/fret-vnext-render-probe/src/report/ui.rs\nM  crates/fret-ui/src/declarative/frame.rs\nM  crates/fret-ui/src/declarative/frame/frame_element_record_store.rs\nMM crates/fret-ui/src/declarative/mount.rs\nM  crates/fret-ui/src/publication.rs\nM  crates/fret-ui/src/publication/authoring_composition_tests.rs\nM  crates/fret-ui/src/publication/epoch_participant.rs\nM  crates/fret-ui/src/publication/measurements.rs\nA  crates/fret-ui/src/publication/measurements/frame_storage.rs\nM  docs/adr/IMPLEMENTATION_ALIGNMENT.md\nM  docs/workstreams/fret-vnext-architecture-refactor-v1/EVIDENCE_AND_GATES.md\nM  docs/workstreams/fret-vnext-architecture-refactor-v1/TODO.md\nA  docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-29_CONSTRUCTION_STORAGE.md\nM  docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json\n",
+  "executable": "/Users/frankorz/codes/rust/fret/target/debug/deps/fret_ui-c291f1e87cbd5b32",
+  "executable_sha256": "214325bc0e259e5e6c429e25f2b75fef96963f3e84ca1cd1092a2f40c7ece448",
+  "command": [
+    "/usr/bin/xcrun",
+    "xctrace",
+    "record",
+    "--template",
+    "Allocations",
+    "--output",
+    "/tmp/fret-u26-allocation-tool-pilot-q8xyxi0j/allocations.trace",
+    "--time-limit",
+    "20s",
+    "--launch",
+    "--",
+    "/Users/frankorz/codes/rust/fret/target/debug/deps/fret_ui-c291f1e87cbd5b32",
+    "declarative::frame::frame_element_record_store::tests::resolves_one_candidate_in_ten_thousand_records",
+    "--exact",
+    "--nocapture"
+  ],
+  "timeout_seconds": 55,
+  "finished_utc": "2026-10-29T12:37:02.537093+00:00"
+}

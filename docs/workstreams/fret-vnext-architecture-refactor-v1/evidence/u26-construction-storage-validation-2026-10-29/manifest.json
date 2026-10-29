@@ -1,0 +1,205 @@
+{
+  "schema_version": 1,
+  "kind": "U26-construction-storage-affected-chain-validation",
+  "benchmark": false,
+  "implementation_commit": "d96ff87e6aa1ebb5be70b67694a4700062e0b97b",
+  "captured_utc": "2026-10-29T13:05:49.773359+00:00",
+  "source_relation": "Final Rust files match the implementation commit byte-for-byte at archive time; final seven proof runs and strict Clippy cover them. Full UI and host runs precede the three last-use Option moves and the test-only coverage fix; they are not relabeled as identical final-source executions.",
+  "lock_sha256": "138b36d52331340dd06df85ba63090e49cf0211174aadebb0d072b42f6db133b",
+  "rustc_vv": "rustc 1.92.0 (ded5c06cf 2025-12-08)\nbinary: rustc\ncommit-hash: ded5c06cf21d2b93bffd5d884aa6e96934ee4234\ncommit-date: 2025-12-08\nhost: aarch64-apple-darwin\nrelease: 1.92.0\nLLVM version: 21.1.3\n",
+  "cargo_version": "cargo 1.92.0 (344c4567c 2025-10-21)",
+  "tests": [
+    {
+      "name": "full_ui_off",
+      "log": "/tmp/fret-u26-construction-final-ui-off.log",
+      "passed": 1585,
+      "sha256": "a31468e74de22072fa66d066e8ccf993da289767965928da9dc00fd873ee8e69"
+    },
+    {
+      "name": "full_ui_on",
+      "log": "/tmp/fret-u26-construction-final-ui-on.log",
+      "passed": 1594,
+      "sha256": "3d43ea8bd922cb10b09bbc5ce05d6fbf0bbb8708e2c7d218ac5a745d901586e8"
+    },
+    {
+      "name": "host_probe",
+      "log": "/tmp/fret-u26-construction-host-probe.log",
+      "passed": 86,
+      "sha256": "20f5f208f6e5491c81649ec7241a17bb19b3cc5c09897446b848631a59200937"
+    },
+    {
+      "name": "post_lint_proofs",
+      "log": "/tmp/fret-u26-construction-post-lint.log",
+      "passed": 6,
+      "sha256": "11c15f22779e5560e607da0e982b4e0283d5d57a6791c2c67f0c8183f61b730a"
+    },
+    {
+      "name": "review_fix_off",
+      "log": "/tmp/fret-u26-construction-review-fix-off.log",
+      "passed": 7,
+      "sha256": "47971c8a4c5052304d96a935f14716a9e16e7038be478fe936358e54640355c1"
+    },
+    {
+      "name": "review_fix_on",
+      "log": "/tmp/fret-u26-construction-review-fix-on.log",
+      "passed": 7,
+      "sha256": "0a605d12f0f82db6472d0ae3b6b2c3e54d860427fc774e9e4358c9de8447af9e"
+    }
+  ],
+  "strict_clippy": {
+    "log": "/tmp/fret-u26-construction-review-fix-clippy.log",
+    "passed": true,
+    "sha256": "b5216287b65eadd6a643aa3469473255c153fcf18b3556136ac341fedf674d3d"
+  },
+  "review": {
+    "run_id": "u26-construction-storage-7u16w6og",
+    "original_status": "complete",
+    "original_verdict": "Ready with fixes",
+    "original_confirmed_findings": 1,
+    "resolved_findings": [
+      1
+    ],
+    "remaining_actionable_findings": 0,
+    "follow_up": "bounded static check; test execution owned by caller",
+    "reviewer_count": 7,
+    "validator_count": 1,
+    "external_provider_jobs": 0,
+    "handles_closed": true
+  },
+  "failures_preserved": [
+    "expected child-directory red 0 versus 1; fail-fast skipped nested proof",
+    "separate expected preserved-shell red 0 versus 6",
+    "counter helper visibility compile failure",
+    "interrupted focused build with no test result",
+    "three strict Clippy needless_option_as_deref findings; fixed without allowances"
+  ],
+  "raw_members": [
+    {
+      "path": "logs/fret-u26-construction-final-ui-off.log",
+      "sha256": "a31468e74de22072fa66d066e8ccf993da289767965928da9dc00fd873ee8e69",
+      "bytes": 226150
+    },
+    {
+      "path": "logs/fret-u26-construction-final-ui-on.log",
+      "sha256": "3d43ea8bd922cb10b09bbc5ce05d6fbf0bbb8708e2c7d218ac5a745d901586e8",
+      "bytes": 227433
+    },
+    {
+      "path": "logs/fret-u26-construction-host-probe.log",
+      "sha256": "20f5f208f6e5491c81649ec7241a17bb19b3cc5c09897446b848631a59200937",
+      "bytes": 12078
+    },
+    {
+      "path": "logs/fret-u26-construction-post-lint.log",
+      "sha256": "11c15f22779e5560e607da0e982b4e0283d5d57a6791c2c67f0c8183f61b730a",
+      "bytes": 1305
+    },
+    {
+      "path": "logs/fret-u26-construction-review-fix-off.log",
+      "sha256": "47971c8a4c5052304d96a935f14716a9e16e7038be478fe936358e54640355c1",
+      "bytes": 1439
+    },
+    {
+      "path": "logs/fret-u26-construction-review-fix-on.log",
+      "sha256": "0a605d12f0f82db6472d0ae3b6b2c3e54d860427fc774e9e4358c9de8447af9e",
+      "bytes": 1439
+    },
+    {
+      "path": "logs/fret-u26-construction-review-fix-clippy.log",
+      "sha256": "b5216287b65eadd6a643aa3469473255c153fcf18b3556136ac341fedf674d3d",
+      "bytes": 450
+    },
+    {
+      "path": "logs/fret-u26-construction-red.log",
+      "sha256": "77e2dcfd0454e877344491c4fca83118c73ad26799babad1f1a29612e65b97eb",
+      "bytes": 2094
+    },
+    {
+      "path": "logs/fret-u26-construction-shell-red.log",
+      "sha256": "1cd1bcd7dc91f8bf0af267849d4c91764a0e528bf54663ec330e6ad4899b3b6c",
+      "bytes": 749
+    },
+    {
+      "path": "logs/fret-u26-construction-focused.log",
+      "sha256": "cd4b77d3efe1eedbfeac9a80a064dd70fdf9c4759d35ba916e57be356b750e63",
+      "bytes": 1953
+    },
+    {
+      "path": "logs/fret-u26-construction-focused-final.log",
+      "sha256": "7d277ce42a0ade28728d5201a3935dac396e659bf6dbecd943759440d9d01271",
+      "bytes": 77
+    },
+    {
+      "path": "logs/fret-u26-construction-clippy.log",
+      "sha256": "f50672e670a4d43e4db8594a03ddcf13517e1ac25eb180b1e31c4dfeb78309ec",
+      "bytes": 1372
+    },
+    {
+      "path": "logs/fret-u26-construction-clippy-final.log",
+      "sha256": "e98101ab1055fe23bddfe9005329dfab4061cb67133053ea3656ec99d49e0e39",
+      "bytes": 450
+    },
+    {
+      "path": "review/review.json",
+      "sha256": "5c7dcf0d69be9bf2d30addbd046a87a64939519f48abfc65a889643d7068201d",
+      "bytes": 23166
+    },
+    {
+      "path": "review/metadata.json",
+      "sha256": "026aa80dccee1c26ce80499e2a055018b850f694cbdedc4486f3827b16ba2cdc",
+      "bytes": 2876
+    },
+    {
+      "path": "review/validator-verdicts.json",
+      "sha256": "fd56bd069ee40bd083b49f259b00424404b2cd2c47d9558771c47ff28f16de48",
+      "bytes": 617
+    },
+    {
+      "path": "review/follow-up-review.json",
+      "sha256": "cce2669907bbfcec155c1093cbedd4b8b260ea118aac03876669cd198161915b",
+      "bytes": 8410
+    },
+    {
+      "path": "review/resolutions.json",
+      "sha256": "92a845264d69d8d5ff7237ab8d55f661d9acda631851c1e2afebd47fc07d7539",
+      "bytes": 1160
+    },
+    {
+      "path": "review/main-validation.json",
+      "sha256": "389ec382f61f10af08671d702829db39b5dac4630e250f266ba6abaa70807aa6",
+      "bytes": 2869
+    },
+    {
+      "path": "review/post-review-changes.json",
+      "sha256": "f63ae20b7e5826e3a374bf605f291f413565fc53c8926744bfb6ba84ca1d6bee",
+      "bytes": 751
+    },
+    {
+      "path": "review/caller-owned-fix.json",
+      "sha256": "f310e2c3ff00abad181c8c9754a8a4c2d624eb029ce226b21e1bcc907d0341bb",
+      "bytes": 572
+    }
+  ],
+  "raw_validation_zip_sha256": "aa18efe98cd50f40280ad688a38b267a8cfb41ee0cd4244c42f554c2c1505a9c",
+  "commands": [
+    "cargo nextest run -j 1 -p fret-ui --no-default-features --lib --no-fail-fast",
+    "cargo nextest run -j 1 -p fret-ui --no-default-features --features diagnostics --lib --no-fail-fast",
+    "cargo nextest run -j 1 -p fret-host-winit -p fret-vnext-render-probe --no-fail-fast",
+    "cargo nextest run -j 1 -p fret-ui --no-default-features [--features diagnostics] --lib -E <seven owner proofs> --no-fail-fast",
+    "cargo clippy -j 1 -p fret-ui -p fret-host-winit -p fret-vnext-render-probe --all-targets -- -D warnings"
+  ],
+  "seven_owner_proofs": [
+    "child_directory_construction_counts_changes_and_preserves_unchanged_slice",
+    "nested_placement_patch_composes_one_detached_window_with_preserved_siblings",
+    "construction_and_storage_observe_full_rebuild_without_changing_admission",
+    "storage_measurements_track_rebinding_and_retained_empty_capacity",
+    "lifecycle_nested_placement_rejection_preserves_the_head_and_exact_retry",
+    "lifecycle_complete_root_placement_republishes_without_outer_root_authoring",
+    "measured_retirement_failure_skips_activation_and_preserves_first_restart_reason"
+  ],
+  "limits": [
+    "Full UI/host runs preceded only three Clippy final-use borrow moves and added complete-placement assertions; final seven proofs passed in each feature mode, and final all-target Clippy passed.",
+    "No full workspace, differential GPU pixels, release baseline, allocator bytes or complete live-set claim.",
+    "New source actual GPU export blocked by locked desktop."
+  ]
+}

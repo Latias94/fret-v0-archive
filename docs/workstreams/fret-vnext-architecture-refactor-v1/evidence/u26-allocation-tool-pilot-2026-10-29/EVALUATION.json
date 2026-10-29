@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "kind": "allocation-tool-capability-pilot-evaluation",
+  "recorded_utc": "2026-10-29T12:41:24.714708+00:00",
+  "result": "failed-no-usable-allocation-evidence",
+  "recorder_requested_time_limit_seconds": 20,
+  "supervisor_timeout_seconds": 55,
+  "recorder_completed": false,
+  "target_test_execution_confirmed": false,
+  "raw_trace_complete": false,
+  "toc_export_exit_code": 10,
+  "toc_export_failure": "Document Missing Template Error",
+  "tool_version": "xctrace version 16.0 (17F113)",
+  "process_check": {
+    "matching_recorder_or_target_remaining": false,
+    "method": "pgrep -fl xctrace|fret_ui-c291f1e87cbd5b32; no matches after timeout",
+    "observed_after_recording": true
+  },
+  "source_mapping": "Development test binary from an uncommitted owned worktree at 58ebf29f82; executable digest retained. No final instrumentation commit or frozen benchmark tuple is assigned retrospectively.",
+  "limits": [
+    "Existing single UI owner test only; no actual GPU execution.",
+    "Recorder log does not establish that the target test began or completed.",
+    "No successful allocation/free count, byte, peak, thread or UI-owner measurement.",
+    "Raw trace is incomplete and preserved as failed tool evidence, not an admitted trace.",
+    "Cause of recorder timeout is unresolved; locked desktop is a context observation, not an established cause.",
+    "No automatic retry or private trace parser was introduced."
+  ],
+  "files": [
+    {
+      "path": "manifest.json",
+      "sha256": "ff32e86a38b898348b2164db0471879119a10d2a5b3d617e1e3e2ce590dd75c5",
+      "bytes": 1931
+    },
+    {
+      "path": "recorder.log",
+      "sha256": "003ac775b311692303870618863d4f518760040df31e420c7cdfd108234a799c",
+      "bytes": 114
+    },
+    {
+      "path": "export-result.json",
+      "sha256": "4583b37ab94091040789565610f2190a764290f586711dea74e711c533210193",
+      "bytes": 396
+    },
+    {
+      "path": "export.log",
+      "sha256": "28c3ee1d8e3698496c540c01ccbb9d79fed962accf4e675fd0f33a6af02fdef5",
+      "bytes": 47
+    },
+    {
+      "path": "raw-trace.zip",
+      "sha256": "862a1faee3700133bcf9ee3e61301b3b0ec573deb95ce0c622268c074b89168a",
+      "bytes": 4688
+    }
+  ]
+}

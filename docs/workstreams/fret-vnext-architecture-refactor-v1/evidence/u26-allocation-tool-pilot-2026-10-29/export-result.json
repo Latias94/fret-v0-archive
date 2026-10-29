@@ -1,0 +1,16 @@
+{
+  "command": [
+    "/usr/bin/xcrun",
+    "xctrace",
+    "export",
+    "--input",
+    "/tmp/fret-u26-allocation-tool-pilot-q8xyxi0j/allocations.trace",
+    "--toc",
+    "--output",
+    "/tmp/fret-u26-allocation-tool-pilot-q8xyxi0j/toc.xml"
+  ],
+  "started_utc": "2026-10-29T12:39:11.513321+00:00",
+  "exit_code": 10,
+  "finished_utc": "2026-10-29T12:39:12.654481+00:00",
+  "toc_exists": false
+}
