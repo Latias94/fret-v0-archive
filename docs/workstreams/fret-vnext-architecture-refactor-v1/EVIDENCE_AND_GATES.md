@@ -58,6 +58,12 @@ The [neutral public composition slice](U26_PROGRESS_2026-10-29_PUBLIC_NEUTRAL.md
 the existing target primitives and executes maintainer counter/Dialog fixtures. It also refreshes
 the public focus observation on republication. Initial zero-state observation and fresh cold authors
 remain separate open requirements; the original failed S1 receipt is unchanged.
+The subsequent [initial-observation slice](U26_PROGRESS_2026-10-30_INITIAL_OBSERVATION.md) obtains
+startup IDs from the same accepted atomic batch, with no extra render. It retains the original
+red characterization and failed disk-full diagnostics build; final diagnostics UI tests (1,595),
+non-diagnostics startup tests (6), facade owner tests (73), public behavior tests (2) and strict
+lint/facade gates pass. Review follow-ups are resolved; fresh independent authors remain a separate
+requirement, with no change to the original task budgets or failed S1 result.
 Existing commands below are historical evidence or reusable gates, never proof that the new probe has run.
 Full workspace checks remain a final integration/release requirement; do not run them merely for this documentation change.
 

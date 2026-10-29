@@ -679,6 +679,12 @@ mod neutral_public_composition {
         }))
         .unwrap_or_else(|error| panic!("counter startup failed: {error:?}"));
         let window = app.window(WindowKey::new("main")).unwrap();
+        assert!(
+            app.published_test_ids(window)
+                .iter()
+                .any(|id| id.as_ref() == "counter.count.0")
+        );
+        assert_eq!(app.frame(), TestFrameOutcome::Idle);
         for expected in [1, 2] {
             assert_eq!(app.press_at(window, 20.0, 60.0), TestPressOutcome::Pressed);
             assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 1 });

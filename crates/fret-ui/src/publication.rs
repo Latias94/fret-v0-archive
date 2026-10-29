@@ -3035,6 +3035,8 @@ trait InitialWindowUiStaticBatchImplementation: initial_window_ui_static_batch_s
         offset: usize,
     ) -> bool;
 
+    fn collect_windows(&self, windows: &mut Vec<AppWindowId>);
+
     fn into_roots(self) -> Self::Roots;
 
     fn prepare(
@@ -3108,6 +3110,7 @@ where
 {
     receipt: Option<LifecycleInitialWindowBatchPublishReceipt>,
     outcome: Option<InitialWindowUiStaticBatchOutcome<S::Roots>>,
+    published_test_ids: Option<Vec<(AppWindowId, Vec<Arc<str>>)>>,
 }
 
 struct FailClosedInitialWindowUiStaticRoots<S>
@@ -3154,6 +3157,11 @@ where
     S: InitialWindowUiStaticBatch,
     S::RuntimeBatch: LifecycleInitialWindowStaticBatch<Roots = S::Roots>,
 {
+    /// Take optional stable test identities captured from this exact accepted initial batch.
+    pub fn take_published_test_ids(&mut self) -> Option<Vec<(AppWindowId, Vec<Arc<str>>)>> {
+        self.published_test_ids.take()
+    }
+
     pub fn into_lifecycle_outcome(
         mut self,
         mut map_error: impl FnMut(AuthoringError) -> LifecyclePortError,
@@ -3558,6 +3566,10 @@ where
         authorization.matches_member(offset, self.window, self.root.id())
     }
 
+    fn collect_windows(&self, windows: &mut Vec<AppWindowId>) {
+        windows.push(self.window);
+    }
+
     fn into_roots(self) -> Self::Roots {
         self.root
     }
@@ -3618,6 +3630,11 @@ where
                 authorization,
                 offset + 1,
             )
+    }
+
+    fn collect_windows(&self, windows: &mut Vec<AppWindowId>) {
+        windows.push(self.0.window);
+        <T as InitialWindowUiStaticBatchImplementation>::collect_windows(&self.1, windows);
     }
 
     fn into_roots(self) -> Self::Roots {
@@ -5637,6 +5654,7 @@ impl LifecycleWindowUiStore {
         &mut self,
         authorization: LifecycleInitialWindowBatchPublishAuthorization<'_>,
         members: S,
+        capture_test_ids: bool,
     ) -> LifecycleInitialWindowUiStaticBatchOutcome<S>
     where
         S: InitialWindowUiStaticBatch<
@@ -5658,13 +5676,34 @@ impl LifecycleWindowUiStore {
                     roots: <S as InitialWindowUiStaticBatchImplementation>::into_roots(members),
                     error: WindowPublicationError::FreshWindowPublicationBatchMismatch.into(),
                 }),
+                published_test_ids: None,
             };
+        }
+        let mut observed_windows = Vec::new();
+        if capture_test_ids {
+            if observed_windows
+                .try_reserve_exact(<S as InitialWindowUiStaticBatchImplementation>::LEN)
+                .is_err()
+            {
+                return LifecycleInitialWindowUiStaticBatchOutcome {
+                    receipt: Some(authorization.into_receipt()),
+                    outcome: Some(InitialWindowUiStaticBatchOutcome::Rejected {
+                        roots: <S as InitialWindowUiStaticBatchImplementation>::into_roots(members),
+                        error: AuthoringError::PublicationCapacity,
+                    }),
+                    published_test_ids: None,
+                };
+            }
+            <S as InitialWindowUiStaticBatchImplementation>::collect_windows(
+                &members,
+                &mut observed_windows,
+            );
         }
         // SAFETY: the complete ordered static family was authenticated above. The raw runtime
         // parts remain inside this owner-crate call and feed the existing root-neutral kernel.
         let (app, authority, receipt) =
             unsafe { authorization.into_application_authority_and_receipt() };
-        LifecycleInitialWindowUiStaticBatchOutcome {
+        let mut outcome = LifecycleInitialWindowUiStaticBatchOutcome {
             receipt: Some(receipt),
             outcome: Some(publish_initial_window_static_batch_into::<S>(
                 &mut self.publications,
@@ -5675,7 +5714,24 @@ impl LifecycleWindowUiStore {
                 authority,
                 members,
             )),
+            published_test_ids: None,
+        };
+        if capture_test_ids
+            && matches!(
+                outcome.outcome.as_ref(),
+                Some(InitialWindowUiStaticBatchOutcome::Accepted(_))
+            )
+        {
+            let mut test_ids = Vec::with_capacity(observed_windows.len());
+            for window in observed_windows {
+                let product = current_product(&self.publications, app, authority, window)
+                    .expect("an accepted initial Window observation retains valid authority")
+                    .expect("an accepted initial Window observation retains its current product");
+                test_ids.push((window, published_test_ids(product)));
+            }
+            outcome.published_test_ids = Some(test_ids);
         }
+        outcome
     }
 
     /// Prepare the exact UI-product set before runtime retirement becomes irreversible.
@@ -11345,33 +11401,41 @@ mod tests {
                 let (port, authorization) = cx
                     .take_port_and_ui_authorization()
                     .expect("one static callback issues one UI authorization");
-                port.ui
-                    .publish_initial_window_static_batch(
-                        authorization,
+                let mut published = port.ui.publish_initial_window_static_batch(
+                    authorization,
+                    (
+                        InitialWindowUiBatchMember::new(
+                            first_window.platform_window(),
+                            bounds,
+                            "heterogeneous-first-root",
+                            first_root,
+                        ),
                         (
                             InitialWindowUiBatchMember::new(
-                                first_window.platform_window(),
+                                second_window.platform_window(),
                                 bounds,
-                                "heterogeneous-first-root",
-                                first_root,
+                                "heterogeneous-second-root",
+                                second_root,
                             ),
-                            (
-                                InitialWindowUiBatchMember::new(
-                                    second_window.platform_window(),
-                                    bounds,
-                                    "heterogeneous-second-root",
-                                    second_root,
-                                ),
-                                InitialWindowUiBatchMember::new(
-                                    third_window.platform_window(),
-                                    bounds,
-                                    "heterogeneous-third-root",
-                                    third_root,
-                                ),
+                            InitialWindowUiBatchMember::new(
+                                third_window.platform_window(),
+                                bounds,
+                                "heterogeneous-third-root",
+                                third_root,
                             ),
                         ),
-                    )
-                    .into_lifecycle_outcome(|error| port.record_authoring_error(error))
+                    ),
+                    true,
+                );
+                assert_eq!(
+                    published.take_published_test_ids(),
+                    Some(vec![
+                        (first_window.platform_window(), Vec::new()),
+                        (second_window.platform_window(), Vec::new()),
+                        (third_window.platform_window(), Vec::new()),
+                    ])
+                );
+                published.into_lifecycle_outcome(|error| port.record_authoring_error(error))
             },
         );
         let windows = match outcome {
@@ -11464,25 +11528,26 @@ mod tests {
                 let (port, authorization) = cx
                     .take_port_and_ui_authorization()
                     .expect("one static callback issues one UI authorization");
-                port.ui
-                    .publish_initial_window_static_batch(
-                        authorization,
-                        (
-                            InitialWindowUiBatchMember::new(
-                                second_window.platform_window(),
-                                bounds,
-                                "mismatch-first-root",
-                                first_root,
-                            ),
-                            InitialWindowUiBatchMember::new(
-                                first_window.platform_window(),
-                                bounds,
-                                "mismatch-second-root",
-                                second_root,
-                            ),
+                let mut published = port.ui.publish_initial_window_static_batch(
+                    authorization,
+                    (
+                        InitialWindowUiBatchMember::new(
+                            second_window.platform_window(),
+                            bounds,
+                            "mismatch-first-root",
+                            first_root,
                         ),
-                    )
-                    .into_lifecycle_outcome(|error| port.record_authoring_error(error))
+                        InitialWindowUiBatchMember::new(
+                            first_window.platform_window(),
+                            bounds,
+                            "mismatch-second-root",
+                            second_root,
+                        ),
+                    ),
+                    true,
+                );
+                assert!(published.take_published_test_ids().is_none());
+                published.into_lifecycle_outcome(|error| port.record_authoring_error(error))
             },
         );
         let (first, second, error) = match outcome {
@@ -11569,7 +11634,7 @@ mod tests {
                 let (port, authorization) = cx
                     .take_port_and_ui_authorization()
                     .expect("one static callback issues one UI authorization");
-                let published = port.ui.publish_initial_window_static_batch(
+                let mut published = port.ui.publish_initial_window_static_batch(
                     authorization,
                     (
                         InitialWindowUiBatchMember::new(
@@ -11585,6 +11650,14 @@ mod tests {
                             second_root,
                         ),
                     ),
+                    true,
+                );
+                assert_eq!(
+                    published.take_published_test_ids(),
+                    Some(vec![
+                        (first_window.platform_window(), Vec::new()),
+                        (second_window.platform_window(), Vec::new()),
+                    ])
                 );
                 observed.borrow_mut().replace(
                     port.ui
@@ -11691,40 +11764,41 @@ mod tests {
                 let (port, authorization) = cx
                     .take_port_and_ui_authorization()
                     .expect("one static callback issues one UI authorization");
-                port.ui
-                    .publish_initial_window_static_batch(
-                        authorization,
+                let mut published = port.ui.publish_initial_window_static_batch(
+                    authorization,
+                    (
+                        InitialWindowUiBatchMember::new(
+                            first_window.platform_window(),
+                            bounds,
+                            "rollback-first-root",
+                            first_root,
+                        ),
                         (
                             InitialWindowUiBatchMember::new(
-                                first_window.platform_window(),
+                                second_window.platform_window(),
                                 bounds,
-                                "rollback-first-root",
-                                first_root,
+                                "rollback-second-root",
+                                second_root,
                             ),
-                            (
-                                InitialWindowUiBatchMember::new(
-                                    second_window.platform_window(),
-                                    bounds,
-                                    "rollback-second-root",
-                                    second_root,
-                                ),
-                                InitialWindowUiBatchMember::new(
-                                    third_window.platform_window(),
-                                    bounds,
-                                    "rollback-third-root",
-                                    third_root,
-                                ),
+                            InitialWindowUiBatchMember::new(
+                                third_window.platform_window(),
+                                bounds,
+                                "rollback-third-root",
+                                third_root,
                             ),
                         ),
-                    )
-                    .into_lifecycle_outcome(|error| {
-                        assert!(matches!(
-                            &error,
-                            AuthoringError::MissingElementOutput { element }
-                                if *element == GlobalElementId(0x3444_73f4)
-                        ));
-                        port.record_authoring_error(error)
-                    })
+                    ),
+                    true,
+                );
+                assert!(published.take_published_test_ids().is_none());
+                published.into_lifecycle_outcome(|error| {
+                    assert!(matches!(
+                        &error,
+                        AuthoringError::MissingElementOutput { element }
+                            if *element == GlobalElementId(0x3444_73f4)
+                    ));
+                    port.record_authoring_error(error)
+                })
             },
         );
         let (first, (second, third)) = match outcome {
@@ -11754,6 +11828,112 @@ mod tests {
 
         let mut exit = lifecycle.begin_final_exit();
         assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    }
+
+    #[test]
+    fn lifecycle_initial_window_ui_static_batch_observation_unwind_retains_committed_custody() {
+        for after_lifecycle_conversion in [false, true] {
+            let prepared_targets = Rc::new(Cell::new(0));
+            let released_targets = Rc::new(Cell::new(0));
+            let retired_products = Rc::new(Cell::new(0));
+            let drops = Rc::new(Cell::new(0));
+            let reached_observation_boundary = Rc::new(Cell::new(false));
+            let port = LifecycleUiPort::new(
+                Rc::clone(&prepared_targets),
+                Rc::clone(&released_targets),
+                Rc::clone(&retired_products),
+            );
+            let mut lifecycle = ApplicationLifecycleBootstrap::new(port)
+                .attach_ui()
+                .unwrap_or_else(|_| panic!("the lifecycle must acquire its sole UI authority"));
+            let bounds = Rect::new(
+                Point::new(Px(0.0), Px(0.0)),
+                Size::new(Px(320.0), Px(180.0)),
+            );
+
+            type StaticBatch = (
+                LifecycleInitialWindowRequest<InitialPairFirstDropProbeView>,
+                LifecycleInitialWindowRequest<InitialBatchRootDropProbe>,
+            );
+            let outcome = lifecycle.open_initial_window_static_batch(
+                (
+                    LifecycleInitialWindowRequest::new(
+                        lifecycle_ui_request(0x3444_7331),
+                        InitialPairFirstDropProbeView {
+                            drops: Rc::clone(&drops),
+                        },
+                    ),
+                    LifecycleInitialWindowRequest::new(
+                        lifecycle_ui_request(0x3444_7332),
+                        InitialBatchRootDropProbe {
+                            drops: Rc::clone(&drops),
+                        },
+                    ),
+                ),
+                |cx| {
+                    let first_window = cx.window(0).expect("the first Window is staged");
+                    let second_window = cx.window(1).expect("the second Window is staged");
+                    let (first_root, second_root) = cx
+                        .take_static_roots::<StaticBatch>()
+                        .expect("the static family returns both exact typed roots once");
+                    let (port, authorization) = cx
+                        .take_port_and_ui_authorization()
+                        .expect("one static callback issues one UI authorization");
+                    let mut published = port.ui.publish_initial_window_static_batch(
+                        authorization,
+                        (
+                            InitialWindowUiBatchMember::<InitialPairFirstDropProbeView>::new(
+                                first_window.platform_window(),
+                                bounds,
+                                "observation-unwind-first",
+                                first_root,
+                            ),
+                            InitialWindowUiBatchMember::<InitialBatchRootDropProbe>::new(
+                                second_window.platform_window(),
+                                bounds,
+                                "observation-unwind-second",
+                                second_root,
+                            ),
+                        ),
+                        true,
+                    );
+                    assert_eq!(
+                        published.take_published_test_ids(),
+                        Some(vec![
+                            (first_window.platform_window(), Vec::new()),
+                            (second_window.platform_window(), Vec::new()),
+                        ])
+                    );
+                    if after_lifecycle_conversion {
+                        let _outcome = published
+                            .into_lifecycle_outcome(|error| port.record_authoring_error(error));
+                        reached_observation_boundary.set(true);
+                        panic!("initial observation panic with lifecycle custody");
+                    }
+                    reached_observation_boundary.set(true);
+                    panic!("initial observation panic with UI custody");
+                },
+            );
+
+            assert!(reached_observation_boundary.get());
+            assert!(matches!(
+                outcome,
+                LifecycleInitialWindowStaticOpenOutcome::RecoveryRequired {
+                    windows,
+                    values: (None, None),
+                    error,
+                } if windows.len() == 2
+                    && matches!(
+                        error.cause(),
+                        LifecycleWindowOpenError::PublicationPanicked { .. }
+                    )
+            ));
+            assert_eq!(drops.get(), 0);
+            assert_eq!(prepared_targets.get(), 2);
+            assert_eq!(released_targets.get(), 0);
+            assert_eq!(retired_products.get(), 0);
+            std::mem::forget(lifecycle);
+        }
     }
 
     #[test]
@@ -11820,6 +12000,7 @@ mod tests {
                                 second_root,
                             ),
                         ),
+                        false,
                     )
                     .into_lifecycle_outcome(|_| {
                         panic!("initial Window static batch error mapper panic")

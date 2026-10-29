@@ -5,6 +5,7 @@
 //! target, or publication authority.
 
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 use fret_core::{AppWindowId, Rect};
 use fret_runtime::Resource;
@@ -562,7 +563,11 @@ pub(crate) trait InitialWindowsAdapter {
         authorization: LifecycleInitialWindowBatchPublishAuthorization<'_>,
         members: Self::UiBatch,
         error: LifecyclePortError,
-    ) -> LifecycleInitialWindowStaticPublishOutcome<Self::RuntimeBatch>;
+        capture_test_ids: bool,
+    ) -> (
+        LifecycleInitialWindowStaticPublishOutcome<Self::RuntimeBatch>,
+        Option<Vec<(AppWindowId, Vec<Arc<str>>)>>,
+    );
 
     fn rebuild(
         metadata: Self::Metadata,
@@ -611,10 +616,15 @@ impl<V: View> InitialWindowsAdapter for Window<V> {
         authorization: LifecycleInitialWindowBatchPublishAuthorization<'_>,
         members: Self::UiBatch,
         error: LifecyclePortError,
-    ) -> LifecycleInitialWindowStaticPublishOutcome<Self::RuntimeBatch> {
-        store
-            .publish_initial_window_static_batch(authorization, members)
-            .into_lifecycle_outcome(|_| error)
+        capture_test_ids: bool,
+    ) -> (
+        LifecycleInitialWindowStaticPublishOutcome<Self::RuntimeBatch>,
+        Option<Vec<(AppWindowId, Vec<Arc<str>>)>>,
+    ) {
+        let mut published =
+            store.publish_initial_window_static_batch(authorization, members, capture_test_ids);
+        let test_ids = published.take_published_test_ids();
+        (published.into_lifecycle_outcome(|_| error), test_ids)
     }
 
     fn rebuild(
@@ -699,10 +709,14 @@ macro_rules! impl_initial_windows_adapter {
                 authorization: LifecycleInitialWindowBatchPublishAuthorization<'_>,
                 members: Self::UiBatch,
                 error: LifecyclePortError,
-            ) -> LifecycleInitialWindowStaticPublishOutcome<Self::RuntimeBatch> {
-                store
-                    .publish_initial_window_static_batch(authorization, members)
-                    .into_lifecycle_outcome(|_| error)
+                capture_test_ids: bool,
+            ) -> (
+                LifecycleInitialWindowStaticPublishOutcome<Self::RuntimeBatch>,
+                Option<Vec<(AppWindowId, Vec<Arc<str>>)>>,
+            ) {
+                let mut published = store.publish_initial_window_static_batch(authorization, members, capture_test_ids);
+                let test_ids = published.take_published_test_ids();
+                (published.into_lifecycle_outcome(|_| error), test_ids)
             }
 
             fn rebuild(
@@ -1192,7 +1206,7 @@ mod tests {
                 .take_port_and_ui_authorization()
                 .expect("one lifecycle authorization covers the complete tuple");
             port.ui
-                .publish_initial_window_static_batch(authorization, members)
+                .publish_initial_window_static_batch(authorization, members, false)
                 .into_lifecycle_outcome(|_| LifecyclePortError::new(0x8a08))
         });
         assert!(matches!(

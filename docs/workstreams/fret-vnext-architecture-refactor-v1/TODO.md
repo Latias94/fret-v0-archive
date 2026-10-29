@@ -32,7 +32,7 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   The [source-level author protocol](evidence/U26_SOURCE_AUTHOR_PROTOCOL_V1.md) fixes the three tasks and evaluator rules. [S1 attempt one failed](evidence/u26-source-author-s1-2026-10-29/README.md): the counter's public components/listeners do not compose; independent replay confirms exit 101. The 16.08-minute upper bound is within budget, not time-to-success evidence.
   Its S2 preflight records missing public keyboard ingress in `TestApp`; keep Escape coverage unverified until that capability is supplied.
   The subsequent [public keyboard slice](U26_PROGRESS_2026-10-29_PUBLIC_KEYBOARD.md) adds complete key presses with owner proofs; full public S2 composition and a fresh independent trial remain required.
-  [Public neutral builders and counter/Dialog fixtures](U26_PROGRESS_2026-10-29_PUBLIC_NEUTRAL.md) now use the target owner directly; initial-state observation and fresh S1/S2 outcomes remain open.
+  [Public neutral builders and counter/Dialog fixtures](U26_PROGRESS_2026-10-29_PUBLIC_NEUTRAL.md) now use the target owner directly. The validated [initial-observation slice](U26_PROGRESS_2026-10-30_INITIAL_OBSERVATION.md) supplies startup IDs without extra rendering; fresh S1/S2 outcomes remain open.
 - [ ] U27: characterize abort/stale-input/owner-close safety before replacing whole-Window shell reconstruction.
 - [ ] U27: land one versioned product representation and mutation-boundary validation; remove its replaced code and losing experiments.
 - [ ] U28: correct cache lookup ordering and artificial text batch boundaries; measure compact full assembly versus CPU-fragment reuse.

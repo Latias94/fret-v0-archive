@@ -977,12 +977,20 @@ impl TestApp {
                 let (port, authorization) = context
                     .take_port_and_ui_authorization()
                     .expect("one lifecycle authorization covers the startup family");
-                <W as InitialWindowsAdapter>::publish_ui_batch(
+                let (outcome, initial_test_ids) = <W as InitialWindowsAdapter>::publish_ui_batch(
                     &mut port.ui,
                     authorization,
                     members,
                     LifecyclePortError::new(0x5445_0100),
-                )
+                    true,
+                );
+                if let Some(initial_test_ids) = initial_test_ids {
+                    port.observations
+                        .borrow_mut()
+                        .published_test_ids
+                        .extend(initial_test_ids);
+                }
+                outcome
             },
         );
 
@@ -1218,9 +1226,9 @@ impl TestApp {
             .cloned()
     }
 
-    /// Return stable test identities captured by the latest successful [`Self::frame`] rebuild.
+    /// Return stable test identities from the initial publication or latest successful frame rebuild.
     ///
-    /// The list is empty until that Window has completed at least one frame rebuild.
+    /// Initial identities are available immediately after [`Self::start`] without extra rendering.
     pub fn published_test_ids(&self, window: TestWindow) -> Vec<Arc<str>> {
         if !self.windows.contains(&window) {
             return Vec::new();
@@ -2215,7 +2223,7 @@ mod tests {
                         WindowKey::new("main"),
                         RuntimeResourceView {
                             resource: WINDOW_COUNTER,
-                            test_id_prefix: "test.workspace.window-counter",
+                            test_id_prefix: "test.workspace.main-counter",
                             renders: main_renders,
                             presses: main_presses,
                         },
@@ -2225,7 +2233,7 @@ mod tests {
                         WindowKey::new("secondary"),
                         RuntimeResourceView {
                             resource: WINDOW_COUNTER,
-                            test_id_prefix: "test.workspace.window-counter",
+                            test_id_prefix: "test.workspace.secondary-counter",
                             renders: secondary_renders,
                             presses: secondary_presses,
                         },
@@ -2245,8 +2253,17 @@ mod tests {
 
         assert_eq!(&*main_renders.borrow(), &[10]);
         assert_eq!(&*secondary_renders.borrow(), &[10]);
-        assert!(app.published_test_ids(window).is_empty());
-        assert!(app.published_test_ids(secondary).is_empty());
+        assert_eq!(
+            app.published_test_ids(window),
+            [Arc::from("test.workspace.main-counter.10")]
+        );
+        assert_eq!(
+            app.published_test_ids(secondary),
+            [Arc::from("test.workspace.secondary-counter.10")]
+        );
+        assert_eq!(app.frame(), TestFrameOutcome::Idle);
+        assert_eq!(&*main_renders.borrow(), &[10]);
+        assert_eq!(&*secondary_renders.borrow(), &[10]);
 
         assert_eq!(app.press_at(window, 24.0, 24.0), TestPressOutcome::Pressed);
         assert_eq!(&*main_presses.borrow(), &[11]);
@@ -2256,9 +2273,12 @@ mod tests {
         assert_eq!(&*secondary_renders.borrow(), &[10]);
         assert_eq!(
             app.published_test_ids(window),
-            [Arc::from("test.workspace.window-counter.11")]
+            [Arc::from("test.workspace.main-counter.11")]
         );
-        assert!(app.published_test_ids(secondary).is_empty());
+        assert_eq!(
+            app.published_test_ids(secondary),
+            [Arc::from("test.workspace.secondary-counter.10")]
+        );
 
         assert_eq!(
             app.press_at(secondary, 24.0, 24.0),
@@ -2270,7 +2290,7 @@ mod tests {
         assert_eq!(&*secondary_renders.borrow(), &[10, 11]);
         assert_eq!(
             app.published_test_ids(secondary),
-            [Arc::from("test.workspace.window-counter.11")]
+            [Arc::from("test.workspace.secondary-counter.11")]
         );
 
         assert_clean_exit(app.begin_final_exit());
