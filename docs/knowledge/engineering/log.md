@@ -5,6 +5,7 @@
 This file is a derived view of immutable shards. It is refreshed only during integration.
 
 ## 2026-10-29
+* **Session Handoff**: [U26 keyboard completion and public composition next](sessions/2026-10/2026-10-29T151151Z-u26-keyboard-completion-and-public-composition-next-01988cbc8ca44a9eb928700d9d2dc75b.md) - Session Handoff for U26 keyboard completion and public composition next.
 * **Verification Evidence**: [U26 input accounting and steady scenarios](verification/2026-10/2026-10-29T143153Z-u26-input-accounting-and-steady-scenarios-e29372f33d4c44b49f30db63c9b15ac9.md) - Verification Evidence for U26 input accounting and steady scenarios.
 * **Verification Evidence**: [U26 construction and shallow ownership storage observations](verification/2026-10/2026-10-29-u26-construction-storage.md) - Verified borrowed construction counts and exact publication-role capacity snapshots; actual GPU and allocation-tool evidence remain unavailable.
 * **Verification Evidence**: [U26 retained-inventory visits and locked-display attempts](verification/2026-10/2026-10-29-u26-inventory-visits.md) - Short-circuit scan observations preserve admission; four source-pinned GPU attempts fail before presentation while the desktop is locked.

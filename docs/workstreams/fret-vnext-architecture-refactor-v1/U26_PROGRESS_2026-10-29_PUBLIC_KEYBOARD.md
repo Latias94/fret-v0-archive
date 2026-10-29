@@ -55,6 +55,10 @@ fixture's unchanged lockfile and package identity. Its locked/offline nextest ru
 for public key types, key admission, stale rejection after close, and final exit. This is API and
 runtime smoke evidence, not a cold author, an S1/S2 counter/Dialog solution, or package isolation.
 
+The [immutable validation bundle](evidence/u26-public-keyboard-validation-2026-10-29/README.md)
+retains these sources, failures, raw outputs and review/resolution records for implementation
+source `ef64c3d844`.
+
 ## Remaining scope
 
 This removes the specific source-level absence of a complete key-press operation. It does not

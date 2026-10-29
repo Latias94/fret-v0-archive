@@ -3,7 +3,7 @@ type: "Current State"
 title: "Current Engineering State"
 description: "Derived summary of immutable engineering-memory shards."
 tags: ["engineering-memory", "derived"]
-source_fingerprint: "cf1b8464de4f4f976d099856e033eee969cf866e0a9eaa24b8b75f1a201c721b"
+source_fingerprint: "2b1216b52c5d9da571567dadd42ebc0d8f1147ce0070ceca6e1f4a14fd17ee26"
 ---
 
 # Current State
@@ -12,8 +12,8 @@ source_fingerprint: "cf1b8464de4f4f976d099856e033eee969cf866e0a9eaa24b8b75f1a201
 
 This file is derived from immutable shards. Record new facts in shards, then render during integration.
 
-- Source fingerprint: `cf1b8464de4f4f976d099856e033eee969cf866e0a9eaa24b8b75f1a201c721b`
-- Immutable records: 17
+- Source fingerprint: `2b1216b52c5d9da571567dadd42ebc0d8f1147ce0070ceca6e1f4a14fd17ee26`
+- Immutable records: 18
 - Active lane heads: 1
 
 # Active Registrations
@@ -22,6 +22,7 @@ This file is derived from immutable shards. Record new facts in shards, then ren
 
 # Recent Evidence
 
+- **Session Handoff**: [U26 keyboard completion and public composition next](sessions/2026-10/2026-10-29T151151Z-u26-keyboard-completion-and-public-composition-next-01988cbc8ca44a9eb928700d9d2dc75b.md) - Session Handoff for U26 keyboard completion and public composition next.
 - **Verification Evidence**: [U26 input accounting and steady scenarios](verification/2026-10/2026-10-29T143153Z-u26-input-accounting-and-steady-scenarios-e29372f33d4c44b49f30db63c9b15ac9.md) - Verification Evidence for U26 input accounting and steady scenarios.
 - **Verification Evidence**: [U26 construction and shallow ownership storage observations](verification/2026-10/2026-10-29-u26-construction-storage.md) - Verified borrowed construction counts and exact publication-role capacity snapshots; actual GPU and allocation-tool evidence remain unavailable.
 - **Verification Evidence**: [U26 retained-inventory visits and locked-display attempts](verification/2026-10/2026-10-29-u26-inventory-visits.md) - Short-circuit scan observations preserve admission; four source-pinned GPU attempts fail before presentation while the desktop is locked.
@@ -33,7 +34,6 @@ This file is derived from immutable shards. Record new facts in shards, then ren
 - **Verification Evidence**: [Legacy scaffold teaching paths removed](verification/2026-07/2026-07-31T092350Z-legacy-scaffold-teaching-paths-removed-aa5325987ef741c28ae5934ff392b82a.md) - Records the verified removal of the 0.1 scaffolds and their default teaching paths.
 - **Verification Evidence**: [vNext publication freeze checkpoint](verification/2026-07/2026-07-30T195550Z-vnext-publication-freeze-checkpoint-e5e7897b8efe468a8cb37c91ec5cd8a5.md) - Verifies that transitional release automation and registry credentials remain absent until U17 introduces a coherent vNext wave.
 - **Verification Evidence**: [vNext U9 frame-local provider checkpoint](verification/2026-07/2026-07-30T184226Z-vnext-u9-frame-local-provider-checkpoint-51644ef5c36d4220bd47385efd732afe.md) - Verifies the bounded migration of legacy provider values from retained Window state to counted lexical frame carriers without closing U9.
-- **Verification Evidence**: [vNext U8-U9 governed refactor checkpoint](verification/2026-07/2026-07-30T121134Z-vnext-u8-u9-governed-refactor-checkpoint-ff23b785b0a94b078462ecaccbc5decd.md) - Verifies panic-isolated legacy typed-state teardown, bounded migration gates, external authoring fixtures, and the simplified vNext documentation graph without closing U8 or U9.
 
 # Integration Notes
 
