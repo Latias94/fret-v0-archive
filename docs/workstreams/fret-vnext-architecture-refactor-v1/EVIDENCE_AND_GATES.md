@@ -81,6 +81,10 @@ designation out of a debug assertion. A new release replay of the unchanged S1 c
 the original default-profile S1 evaluation is not reclassified. Owner tests also exercise release
 root rejection and static-batch custody. This is a startup correctness repair, with complete U26
 release workloads, allocation/live-set coverage and sampling still open.
+The [public Keymap supply](U26_PROGRESS_2026-10-30_PUBLIC_KEYMAP.md) exposes `Binding` and canonical
+App `KEYMAP` in the existing command module. A public-only consumer executes forward/reverse Tab,
+Enter/Space publication, close and exit; its command rustdoc also compiles. This closes one
+explicit-provision gap without adding defaults or passing a fresh S2 author/evaluator trial.
 Existing commands below are historical evidence or reusable gates, never proof that the new probe has run.
 Full workspace checks remain a final integration/release requirement; do not run them merely for this documentation change.
 

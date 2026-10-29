@@ -574,6 +574,28 @@ fn observe_extension_operation(
 
 fn hand_off_recovery(_recovery: RecoveryRequired) {}
 
+pub struct OwnedWorkState {
+    pub tasks: Vec<Task>,
+    pub subscription: Option<Subscription>,
+    pub sender: Option<ByteChannelSender>,
+    pub events: Vec<std::sync::Arc<[u8]>>,
+}
+
+pub fn start_owned_work(
+    state: &mut OwnedWorkState,
+    cx: &mut UpdateCx<'_, OwnedWorkState>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let task = cx.task("facade task", async { 42_u32 }, |_state, _value, _cx| {})?;
+    let (sender, source) = byte_channel();
+    let subscription = cx.subscribe("facade source", source, |state, event, _cx| {
+        state.events.push(event)
+    })?;
+    state.tasks.push(task);
+    state.subscription = Some(subscription);
+    state.sender = Some(sender);
+    Ok(())
+}
+
 #[cfg(test)]
 mod neutral_public_composition {
     use fret::application::{self, WindowKey};
@@ -625,6 +647,46 @@ mod neutral_public_composition {
                 .child(
                     text(format!("Clicks: {}", self.clicks))
                         .test_id(format!("counter.count.{}", self.clicks)),
+                )
+        }
+    }
+
+    struct PublishedControls {
+        first_count: u64,
+        second_count: u64,
+    }
+
+    impl View for PublishedControls {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            column()
+                .fill()
+                .child(
+                    pressable()
+                        .layout(fixed_height(40.0))
+                        .test_id("keymap.first")
+                        .on_activate(cx.listener(|view, _, _| {
+                            view.first_count += 1;
+                            Ok(ActivateOutcome::none())
+                        }))
+                        .child(text("First")),
+                )
+                .child(
+                    pressable()
+                        .layout(fixed_height(40.0))
+                        .test_id("keymap.second")
+                        .on_activate(cx.listener(|view, _, _| {
+                            view.second_count += 1;
+                            Ok(ActivateOutcome::none())
+                        }))
+                        .child(text("Second")),
+                )
+                .child(
+                    text(format!("First count: {}", self.first_count))
+                        .test_id(format!("keymap.first.count.{}", self.first_count)),
+                )
+                .child(
+                    text(format!("Second count: {}", self.second_count))
+                        .test_id(format!("keymap.second.count.{}", self.second_count)),
                 )
         }
     }
@@ -739,26 +801,101 @@ mod neutral_public_composition {
             close_and_exit(app, window);
         }
     }
-}
 
-pub struct OwnedWorkState {
-    pub tasks: Vec<Task>,
-    pub subscription: Option<Subscription>,
-    pub sender: Option<ByteChannelSender>,
-    pub events: Vec<std::sync::Arc<[u8]>>,
-}
+    #[test]
+    fn public_keymap_resource_routes_tab_and_shift_tab_to_published_controls() {
+        use fret::commands::{
+            Binding, KEYMAP, KeyChord, KeyCode, KeymapService, Modifiers, PlatformFilter,
+        };
 
-pub fn start_owned_work(
-    state: &mut OwnedWorkState,
-    cx: &mut UpdateCx<'_, OwnedWorkState>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let task = cx.task("facade task", async { 42_u32 }, |_state, _value, _cx| {})?;
-    let (sender, source) = byte_channel();
-    let subscription = cx.subscribe("facade source", source, |state, event, _cx| {
-        state.events.push(event)
-    })?;
-    state.tasks.push(task);
-    state.subscription = Some(subscription);
-    state.sender = Some(sender);
-    Ok(())
+        let mut service = KeymapService::default();
+        let shift = Modifiers {
+            shift: true,
+            ..Default::default()
+        };
+        for (modifiers, command) in [
+            (Modifiers::default(), "focus.next"),
+            (shift, "focus.previous"),
+        ] {
+            service.keymap.push_binding(Binding {
+                platform: PlatformFilter::All,
+                sequence: vec![KeyChord::new(KeyCode::Tab, modifiers)],
+                when: None,
+                command: Some(command.into()),
+            });
+        }
+
+        let spec = application::new(|cx| {
+            cx.window(
+                WindowKey::new("main"),
+                PublishedControls {
+                    first_count: 0,
+                    second_count: 0,
+                },
+            )
+        })
+        .resource(KEYMAP, service);
+        let mut app = TestApp::start(spec)
+            .unwrap_or_else(|error| panic!("keymap TestApp startup failed: {error:?}"));
+        let window = app.window(WindowKey::new("main")).unwrap();
+
+        let ids = app.published_test_ids(window);
+        assert!(ids.iter().any(|id| id.as_ref() == "keymap.first.count.0"));
+        assert!(ids.iter().any(|id| id.as_ref() == "keymap.second.count.0"));
+        assert_eq!(app.focused_test_id(window), None);
+
+        assert_eq!(
+            app.press_key(window, KeyCode::Tab, Modifiers::default()),
+            TestPressOutcome::Pressed
+        );
+        assert_eq!(app.focused_test_id(window).as_deref(), Some("keymap.first"));
+        assert_eq!(
+            app.press_key(window, KeyCode::Tab, Modifiers::default()),
+            TestPressOutcome::Pressed
+        );
+        assert_eq!(
+            app.focused_test_id(window).as_deref(),
+            Some("keymap.second")
+        );
+        assert_eq!(
+            app.press_key(window, KeyCode::Tab, shift),
+            TestPressOutcome::Pressed
+        );
+        assert_eq!(app.focused_test_id(window).as_deref(), Some("keymap.first"));
+
+        assert_eq!(
+            app.press_key(window, KeyCode::Enter, Modifiers::default()),
+            TestPressOutcome::Pressed
+        );
+        assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 1 });
+        let ids = app.published_test_ids(window);
+        assert!(ids.iter().any(|id| id.as_ref() == "keymap.first.count.1"));
+        assert!(ids.iter().any(|id| id.as_ref() == "keymap.second.count.0"));
+        assert_eq!(app.focused_test_id(window).as_deref(), Some("keymap.first"));
+
+        assert_eq!(
+            app.press_key(window, KeyCode::Space, Modifiers::default()),
+            TestPressOutcome::Pressed
+        );
+        assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 1 });
+        let ids = app.published_test_ids(window);
+        assert!(ids.iter().any(|id| id.as_ref() == "keymap.first.count.2"));
+        assert!(ids.iter().any(|id| id.as_ref() == "keymap.second.count.0"));
+        assert_eq!(app.focused_test_id(window).as_deref(), Some("keymap.first"));
+
+        assert_eq!(app.close_window(window), TestWindowCloseOutcome::Closed);
+        assert_eq!(
+            app.press_key(window, KeyCode::Tab, Modifiers::default()),
+            TestPressOutcome::Rejected
+        );
+        let mut exit = app.begin_final_exit();
+        for _ in 0..32 {
+            match exit.poll() {
+                TestExitOutcome::Pending { .. } => {}
+                TestExitOutcome::Exited => return,
+                other => panic!("final exit failed: {other:?}"),
+            }
+        }
+        panic!("final exit did not complete within the polling bound");
+    }
 }

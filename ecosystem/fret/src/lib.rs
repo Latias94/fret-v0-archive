@@ -583,6 +583,48 @@ pub mod workspace;
 /// Keep command registration, availability, key chords, and shortcut display on this named lane
 /// instead of importing `fret_app`, `fret_runtime`, `fret_core`, or `fret_ui` from cookbook/default
 /// app code.
+///
+/// Configure Tab navigation explicitly by providing the App-scoped [`KEYMAP`] resource on the
+/// application spec. [`KeymapService::default`] starts with an empty keymap; this example adds
+/// only forward and reverse focus navigation and does not install default bindings. `KEYMAP` is
+/// App-scoped, so provide it on the spec rather than on an individual Window.
+///
+/// ```no_run
+/// use fret::application::{self, WindowKey};
+/// use fret::commands::{
+///     Binding, KEYMAP, KeyChord, KeyCode, KeymapService, Modifiers, PlatformFilter,
+/// };
+/// # struct Root;
+/// # impl fret::View for Root {
+/// #     fn render(&self, _: &mut fret::ViewCx<Self>) -> impl fret::IntoElement + use<> {
+/// #         fret::authoring::column()
+/// #     }
+/// # }
+/// # let root = Root;
+///
+/// let mut service = KeymapService::default();
+/// let shift = Modifiers {
+///     shift: true,
+///     ..Default::default()
+/// };
+/// for (modifiers, command) in [
+///     (Modifiers::default(), "focus.next"),
+///     (shift, "focus.previous"),
+/// ] {
+///     service.keymap.push_binding(Binding {
+///         platform: PlatformFilter::All,
+///         sequence: vec![KeyChord::new(KeyCode::Tab, modifiers)],
+///         when: None,
+///         command: Some(command.into()),
+///     });
+/// }
+/// let spec = application::new(|cx| cx.window(WindowKey::new("main"), root))
+///     .resource(KEYMAP, service);
+/// ```
+///
+/// [`testing::TestApp`](crate::testing::TestApp) uses this same explicit keymap policy. A
+/// [`Pressed`](crate::testing::TestPressOutcome::Pressed) outcome confirms event admission; check
+/// focus or published state to verify the binding's effect.
 pub mod commands {
     pub use fret_app::{
         CommandId, CommandMeta, CommandRegistry, CommandScope, DefaultKeybinding, InputContext,
@@ -590,6 +632,8 @@ pub mod commands {
         install_command_default_keybindings_into_keymap,
     };
     pub use fret_core::{KeyCode, Modifiers};
+    pub use fret_runtime::keymap::Binding;
+    pub use fret_runtime::ui_resources::KEYMAP;
     pub use fret_ui::CommandAvailability;
 }
 

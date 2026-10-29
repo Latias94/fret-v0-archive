@@ -1,0 +1,409 @@
+{
+  "schema_version": 1,
+  "source_baseline": "3947a5aa25ecffc618ad1d5f2f689d8a12809951",
+  "archive": "raw-validation.zip",
+  "archive_sha256": "3b9093037f067ac9d7b95ee88e829946197e6a02c0536dcb3b4434ba55930b0d",
+  "archived_at": "2026-10-29T19:17:40.634442+00:00",
+  "classification": "Maintainer source-level facade and behavioral regression proof; not a cold-author S2 trial or U24a package proof",
+  "commands": {
+    "facade-gate": {
+      "argv": [
+        "python3.13",
+        "tools/test_vnext_facade_authoring.py"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "environment": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target",
+        "CARGO_BUILD_JOBS": "1",
+        "CARGO_TERM_COLOR": "never"
+      },
+      "started_at": "2026-10-29T19:12:31.850566+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 4.081225792,
+      "finished_at": "2026-10-29T19:12:35.931920+00:00"
+    },
+    "consumer-clippy-final": {
+      "argv": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "--manifest-path",
+        "tools/fixtures/vnext-facade-authoring/Cargo.toml",
+        "-j",
+        "1",
+        "--lib",
+        "--tests",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "environment": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target",
+        "CARGO_BUILD_JOBS": "1",
+        "CARGO_TERM_COLOR": "never"
+      },
+      "started_at": "2026-10-29T19:12:29.746102+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 0.259070917,
+      "finished_at": "2026-10-29T19:12:30.005392+00:00"
+    },
+    "rustdoc": {
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-j",
+        "1",
+        "-p",
+        "fret",
+        "--no-default-features",
+        "--doc",
+        "commands"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "environment": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target",
+        "CARGO_BUILD_JOBS": "1",
+        "CARGO_TERM_COLOR": "never"
+      },
+      "started_at": "2026-10-29T19:09:41.501501+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 80.24587687500001,
+      "finished_at": "2026-10-29T19:11:01.747771+00:00"
+    },
+    "consumer": {
+      "argv": [
+        "cargo",
+        "nextest",
+        "run",
+        "--locked",
+        "--manifest-path",
+        "tools/fixtures/vnext-facade-authoring/Cargo.toml",
+        "-j",
+        "1",
+        "--lib"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "environment": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target",
+        "CARGO_BUILD_JOBS": "1",
+        "CARGO_TERM_COLOR": "never"
+      },
+      "started_at": "2026-10-29T19:09:29.427128+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 12.073066665999999,
+      "finished_at": "2026-10-29T19:09:41.500442+00:00"
+    },
+    "facade-clippy": {
+      "argv": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "-j",
+        "1",
+        "-p",
+        "fret",
+        "--no-default-features",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "environment": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target",
+        "CARGO_BUILD_JOBS": "1",
+        "CARGO_TERM_COLOR": "never"
+      },
+      "started_at": "2026-10-29T19:11:01.748767+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 7.902353166999987,
+      "finished_at": "2026-10-29T19:11:09.651356+00:00"
+    },
+    "workspace-fmt": {
+      "argv": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--check"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "environment": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target",
+        "CARGO_BUILD_JOBS": "1",
+        "CARGO_TERM_COLOR": "never"
+      },
+      "started_at": "2026-10-29T19:12:35.932224+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 71.176504542,
+      "finished_at": "2026-10-29T19:13:47.108982+00:00"
+    },
+    "consumer-final": {
+      "argv": [
+        "cargo",
+        "nextest",
+        "run",
+        "--locked",
+        "--manifest-path",
+        "tools/fixtures/vnext-facade-authoring/Cargo.toml",
+        "-j",
+        "1",
+        "--lib"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "environment": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target",
+        "CARGO_BUILD_JOBS": "1",
+        "CARGO_TERM_COLOR": "never"
+      },
+      "started_at": "2026-10-29T19:12:30.005684+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 1.844316708,
+      "finished_at": "2026-10-29T19:12:31.850108+00:00"
+    },
+    "consumer-fmt": {
+      "argv": [
+        "cargo",
+        "fmt",
+        "--manifest-path",
+        "tools/fixtures/vnext-facade-authoring/Cargo.toml",
+        "--check"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "environment": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target",
+        "CARGO_BUILD_JOBS": "1",
+        "CARGO_TERM_COLOR": "never"
+      },
+      "started_at": "2026-10-29T19:13:47.109336+00:00",
+      "returncode": 1,
+      "elapsed_seconds": 0.05649379199999771,
+      "finished_at": "2026-10-29T19:13:47.165935+00:00"
+    },
+    "consumer-clippy": {
+      "argv": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "--manifest-path",
+        "tools/fixtures/vnext-facade-authoring/Cargo.toml",
+        "-j",
+        "1",
+        "--lib",
+        "--tests",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "environment": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target",
+        "CARGO_BUILD_JOBS": "1",
+        "CARGO_TERM_COLOR": "never"
+      },
+      "started_at": "2026-10-29T19:11:09.651701+00:00",
+      "returncode": 101,
+      "elapsed_seconds": 2.636870665999993,
+      "finished_at": "2026-10-29T19:11:12.288683+00:00"
+    }
+  },
+  "entries": [
+    {
+      "path": "checks/consumer-clippy-final.command.json",
+      "sha256": "c37e437e269ef0b4013897f22a38ffcab9967112d101ef2ef93caa7f6a493111",
+      "bytes": 471
+    },
+    {
+      "path": "checks/consumer-clippy-final.log",
+      "sha256": "4aa3b6a8a893e4cf83aa1da0fee88f92bcb5075d0d082284e5673d1cf536a56f",
+      "bytes": 203
+    },
+    {
+      "path": "checks/consumer-clippy-final.result.json",
+      "sha256": "3974c2e27b74ee98e413abb11d7e4e6bda94aa2b3c704d676722d9b950e65e02",
+      "bytes": 577
+    },
+    {
+      "path": "checks/consumer-clippy.command.json",
+      "sha256": "380411882321df7383a27013b9afe549a5db629377d9ddf3638e686bb6a663ba",
+      "bytes": 471
+    },
+    {
+      "path": "checks/consumer-clippy.log",
+      "sha256": "81aeb4d17282e85c7cc37e8c43975d18ef2d5a29dea808b427ef35748fa504d5",
+      "bytes": 1385
+    },
+    {
+      "path": "checks/consumer-clippy.result.json",
+      "sha256": "9ab0d4e38542c9a39a6b4b4bbdcc6ba37127e1a10ec21020b6390bcf17d03aa0",
+      "bytes": 585
+    },
+    {
+      "path": "checks/consumer-final.command.json",
+      "sha256": "7a860bd93daf66bb7e17cc6682777166a8cae49835213cd2b08f7b13516da1da",
+      "bytes": 432
+    },
+    {
+      "path": "checks/consumer-final.log",
+      "sha256": "1662890b3b969d60b2db1eb6c4599d1296e41fac2a3ed0f1cbf354a7b3eb30c4",
+      "bytes": 943
+    },
+    {
+      "path": "checks/consumer-final.result.json",
+      "sha256": "48228334c48eef2cb10ac2b4ab5aa7108d1a329cec0802bb269b73b099f20225",
+      "bytes": 538
+    },
+    {
+      "path": "checks/consumer-fmt.command.json",
+      "sha256": "bede32283ebf341ee4a840cf866b813967aafc87cd112d65770b25c54a58deee",
+      "bytes": 384
+    },
+    {
+      "path": "checks/consumer-fmt.log",
+      "sha256": "6de2a444fd26954652756e85d150425550483440831584232e36a79d936b445c",
+      "bytes": 4596
+    },
+    {
+      "path": "checks/consumer-fmt.result.json",
+      "sha256": "c1e061c8f7ad8e96bff8b91f64285da14f606a0c5c15547d76c25ad684d7bb54",
+      "bytes": 498
+    },
+    {
+      "path": "checks/consumer.command.json",
+      "sha256": "15e95d459f1dde39a1b45bc488a4ace33240d9815418ae27ef8aca8bd80128e7",
+      "bytes": 432
+    },
+    {
+      "path": "checks/consumer.log",
+      "sha256": "489af3fd285623c3f12204987ec45eee51fab7627ec21fb97ff620b5459d17ca",
+      "bytes": 1285
+    },
+    {
+      "path": "checks/consumer.result.json",
+      "sha256": "4ada65b7abc3ae84c96bb84ce5b03a777d63ef1c7c69ee39b685758714b94bf2",
+      "bytes": 545
+    },
+    {
+      "path": "checks/facade-clippy.command.json",
+      "sha256": "4df95a10e99e57645cfc5a402c056ec1cbeea73672ece284542c5dd7dbc2940f",
+      "bytes": 436
+    },
+    {
+      "path": "checks/facade-clippy.log",
+      "sha256": "ca1e1cfad1e8acdac8054f9426b35b9f52a0b112adc76abc4661b4c6230220c4",
+      "bytes": 411
+    },
+    {
+      "path": "checks/facade-clippy.result.json",
+      "sha256": "8577ea7b2423809e6e538239f49437c6cab8677ebc424abef4a07422e43a186c",
+      "bytes": 548
+    },
+    {
+      "path": "checks/facade-gate.command.json",
+      "sha256": "ba2c4cea3253ddd6e43b259745b950f4921edc3fa1f791d97a61b30a56f27df2",
+      "bytes": 328
+    },
+    {
+      "path": "checks/facade-gate.log",
+      "sha256": "dd7e6440f46cee743f2c06c9995dfa0ab931b4a9c199f9abfa5c35856267e3e7",
+      "bytes": 55
+    },
+    {
+      "path": "checks/facade-gate.result.json",
+      "sha256": "a195f2e5d5f78f5c39aff7ac39a73d452f959332a7d7648c99781230c4f9726e",
+      "bytes": 434
+    },
+    {
+      "path": "checks/rustdoc.command.json",
+      "sha256": "4e1a2636ef92e2f8bf7e9b0ad0dc13bd94e39dd4434926555d5b38c0cc6bf267",
+      "bytes": 406
+    },
+    {
+      "path": "checks/rustdoc.log",
+      "sha256": "28a704a2e459e9cc6639f3905892d299123edf2245f58e2da2974ad1b40b6169",
+      "bytes": 792
+    },
+    {
+      "path": "checks/rustdoc.result.json",
+      "sha256": "cf2b22afcbd5f58a0b3f8dd2cf75f3446a3cebb291513c86d24aeb9e163105d7",
+      "bytes": 518
+    },
+    {
+      "path": "checks/workspace-fmt.command.json",
+      "sha256": "bfc7655e3140834340a6aeec3cf80b9735bc30c71146936ea18a305b00ddfef2",
+      "bytes": 318
+    },
+    {
+      "path": "checks/workspace-fmt.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "checks/workspace-fmt.result.json",
+      "sha256": "6a72a2835e286b121992b942d967ee37310fd71800ca1b4f77d02f5b53a47803",
+      "bytes": 425
+    },
+    {
+      "path": "review/keymap-source.diff",
+      "sha256": "7296e50cd0e93afb01c32cd157d73845c6b9d7aaadeba569550c7fa3679618c6",
+      "bytes": 10230
+    },
+    {
+      "path": "review/source-commits.log",
+      "sha256": "9bd03b1a5598fbcac555ba68f70bdb906d5fa081e1e225c3782b2b3470c0262f",
+      "bytes": 757
+    },
+    {
+      "path": "review/source-review.json",
+      "sha256": "23f2f41007d8d9c805c7608a28dd4ae12438cd17ae8ff107faa406d7ab2d9eb3",
+      "bytes": 1453
+    },
+    {
+      "path": "source/docs/adr/0334-public-authoring-and-element-lowering-v2.md",
+      "sha256": "752f39775cd717256dd07d36403e97166379c0f740a9e1ddac6eddf24021c57f",
+      "bytes": 19812
+    },
+    {
+      "path": "source/docs/adr/0335-scoped-resources-and-transactional-extensions.md",
+      "sha256": "0332b5d467bfab6ac1a0c648c36667e4ea7fe32eca5e2f2eef1b45b6e78752c7",
+      "bytes": 44410
+    },
+    {
+      "path": "source/docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md",
+      "sha256": "c985bad3aa7207b827c775182a78b7cc3d673bad37e0b2264a093ab819b59253",
+      "bytes": 306269
+    },
+    {
+      "path": "source/ecosystem/fret/src/lib.rs",
+      "sha256": "51de9d0fdca1795a11a598a924ecc6ce20ba827657b1a253b76c6c6f276d966b",
+      "bytes": 46324
+    },
+    {
+      "path": "source/rust-toolchain.toml",
+      "sha256": "9b2f1fb566d2d10e185a0fa911233f61cdebf2edd29ab6975a31ea65cc76b860",
+      "bytes": 49
+    },
+    {
+      "path": "source/tools/fixtures/vnext-facade-authoring/Cargo.lock",
+      "sha256": "2d93c78ada7f3934e2cd329b76635ec91125f4f251de50156dd1f81b97e0e342",
+      "bytes": 18614
+    },
+    {
+      "path": "source/tools/fixtures/vnext-facade-authoring/Cargo.toml",
+      "sha256": "e7a1cb24394fe7c16e3b459ed7275033916a84def9c50eb64ac4d64bdbc45a43",
+      "bytes": 4511
+    },
+    {
+      "path": "source/tools/fixtures/vnext-facade-authoring/src/lib.rs",
+      "sha256": "221cd1af2242aa4737aadf7a7acf3effb90a77334f7baf08d0abd91290636d39",
+      "bytes": 33670
+    }
+  ],
+  "limitations": [
+    "Preserved strict-Clippy failure before moving two unchanged consumer items.",
+    "Preserved broad consumer-manifest fmt failure in untouched compile-fail fixtures; edited consumer library rustfmt passes.",
+    "No fresh source-author S2/evaluator, packaged U24a, GPU, or release performance claim.",
+    "Independent reviewer inspected source only; parent-collected compiler/runtime results are separate."
+  ]
+}
