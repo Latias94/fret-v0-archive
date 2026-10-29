@@ -2,6 +2,7 @@
 title: External Workbench Validation - Plan
 type: refactor
 date: 2026-07-12
+revised: 2026-10-29
 artifact_contract: ce-unified-plan/v1
 artifact_readiness: implementation-ready
 product_contract_source: ce-plan-bootstrap
@@ -58,6 +59,13 @@ independent repository against that immutable registry V1 and owns:
 
 Any reference below to 0.1 authoring, old aggregate crates, or publishing the initial validation V1
 is historical input superseded by ADRs 0334-0344 and vNext U17.
+
+### Pre-release feedback and relative decision window
+
+The vNext plan's U26/U29 source-level/actual-GPU workbench and U24a local-registry preflight run before U17.
+They may reuse the same product workload but do not start this plan's formal registry V1-to-V2 campaign or satisfy registry independence.
+R21 below owns the decision clock; expired 2026 calendar dates are not execution gates.
+At U17 handoff, record the actual activation date and named evaluator/platform access before consuming the window.
 
 ### Problem Frame
 
@@ -130,7 +138,7 @@ fails rather than normalizing any inherited closure defect.
 - R18. A second real registry release is consumed by upgrading the workbench from its first pinned Fret release; the migration records elapsed time, changed files, changed call sites, dependency delta, registry-fetch time, clean build time, no-op incremental check time, and fixed-leaf-edit incremental check time under a frozen measurement protocol.
 - R19. Runtime evidence covers macOS native, Windows 11 native, Linux X11, Linux Wayland, and Chromium WebGPU/wasm using named environments and archived diagnostics artifacts.
 - R20. Each reference environment passes its frozen script-level `frame_p95` and `top` thresholds and any stricter existing contract; 16.67 ms p95 and 33.33 ms non-startup maximum are outer loss-of-control limits, while V2 may regress at most 10% for raw measured p95 and 20% for raw measured maximum against the comparable V1 run.
-- R21. The 2026-10-10 decision is exactly one of Pass, Conditional Extension, or Narrow Positioning, using criteria fixed in this plan rather than a redefined success story.
+- R21. Record exactly one Pass, Conditional Extension, or Narrow Positioning decision within 60 calendar days of the verified U17 registry V1 handoff. Record the activation date and resulting due date in the consumer evidence ledger; one qualifying Conditional Extension may add at most 30 days. Fixed criteria below remain unchanged.
 - R22. Pass requires zero unresolved Blocker/High friction entries, zero advanced exceptions used to compensate for a missing ordinary API, a V1-to-V2 migration within eight engineer-hours and ten framework-caused non-test call-site edits with no feature redesign or consumer compatibility shim, and no more than 20% regression in same-environment clean-build median or fixed-leaf-edit p95; these budgets freeze before U6.
 - R23. A4 completes one cold V1 onboarding change and one clean-room V1-to-V2 upgrade using only released artifacts and public documentation, with elapsed time, first failures, blocked steps, and undocumented knowledge recorded before A1/A2 assist.
 
@@ -180,7 +188,7 @@ cold-upgrade, and governance gate is green.
 | Evidence at the deadline | Required decision effect |
 | --- | --- |
 | Every fixed gate passes | Pass; retain the Experimental warning and general-purpose hypothesis without claiming market adoption |
-| Exactly one result is unavailable for an external service, cold evaluator, or platform-access reason, and every other Pass gate is green | Conditional Extension for that result only, ending no later than 2026-11-09 |
+| Exactly one result is unavailable for an external service, cold evaluator, or platform-access reason, and every other Pass gate is green | Conditional Extension for that result only, ending within the single 30-day extension allowed by R21 |
 | One or more completed platform/runtime/performance gates fail while every core gate named above passes | Narrow supported platform or performance claims to the verified matrix; do not infer that the GPU/runtime core failed |
 | A capability claim outside the completed release-readiness job fails while every core gate named above passes | Narrow the taught capability/domain claim to the evidence actually closed |
 | Release/registry/scaffold, release-readiness job, ordinary-authoring, cold-upgrade, or governance gates fail with attributable evidence | Narrow to an internal GPU UI research platform until a later strategy supplies new external evidence |
@@ -576,7 +584,7 @@ stateDiagram-v2
   crate/scaffold docs; `docs/adr/0328-product-language-and-ecosystem-positioning.md`;
   `docs/adr/IMPLEMENTATION_ALIGNMENT.md`; release teaching-surface docs/config if positioning
   narrows.
-- **Approach:** Audit every fixed threshold and publish the evidence table; Pass continues the general-purpose hypothesis without claiming market adoption, Conditional Extension names exactly one unavailable external/platform result and a deadline no later than 2026-11-09, and Narrow Positioning applies the Decision Mapping so only falsified claims change while proven internals remain. Before a consumer failure forces internal-platform positioning, satisfy KTD11's public minimal-reproduction and independent root-cause review.
+- **Approach:** Audit every fixed threshold and publish the evidence table; Pass continues the general-purpose hypothesis without claiming market adoption, Conditional Extension names exactly one unavailable external/platform result and a deadline no later than 30 days after the initial R21 due date, and Narrow Positioning applies the Decision Mapping so only falsified claims change while proven internals remain. Before a consumer failure forces internal-platform positioning, satisfy KTD11's public minimal-reproduction and independent root-cause review.
 - **Execution note:** The decision document is outcome-first and links immutable registry releases, consumer tags, CI runs, and diagnostics bundles; no new capability work can be opened to avoid a failed gate.
 - **Patterns to follow:** ADR supersession/alignment workflow; closeout evidence tables; explicit known-gap language.
 - **Test scenarios:**
@@ -671,7 +679,7 @@ Every run records repository tag, Cargo.lock hash, Fret version, OS/windowing/ba
 
 ## Sources And Research
 
-- `STRATEGY.md` defines the product problem, guiding approach, metrics, tracks, and 2026-10-10 milestone.
+- `STRATEGY.md` defines the product problem, guiding approach, metrics, tracks, and the R21 activation-relative decision milestone.
 - `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md` R29 and U22/U24 own the
   first-contact, second-hour, Workspace, DataTable, editor-binding, and cold-author proof handed to
   this plan as V1.
@@ -694,7 +702,7 @@ Every run records repository tag, Cargo.lock hash, Fret version, OS/windowing/ba
 **Common closeout**
 
 - Every reachable implementation unit has a terminal verification result; a failed or unreachable unit carries immutable evidence and is never rewritten as passed.
-- U9 publishes exactly one decision by 2026-10-10, or records the one qualifying unavailable result and publishes the terminal Pass/Narrow decision no later than 2026-11-09.
+- U9 publishes exactly one decision by the R21 due date, or records the one qualifying unavailable result and publishes the terminal Pass/Narrow decision within its single 30-day extension.
 - The ADR owner/supersession graph, alignment evidence, strategy, docs index, release docs, and public positioning agree with that decision.
 - Temporary source overrides, consumer-only framework shims, obsolete aliases, dead ends, and experiments introduced or made obsolete by this plan or an accepted friction disposition are removed from both repositories.
 
@@ -705,7 +713,7 @@ Every run records repository tag, Cargo.lock hash, Fret version, OS/windowing/ba
 
 **Conditional Extension**
 
-- Exactly one external service, evaluator, or platform-access result is unavailable, every other Pass gate is green, no completed gate failed, and the decision names only that result plus a deadline no later than 2026-11-09.
+- Exactly one external service, evaluator, or platform-access result is unavailable, every other Pass gate is green, no completed gate failed, and the decision names only that result plus a deadline no later than 30 days after the initial R21 due date.
 - The extension terminates in Pass or Narrow Positioning; it cannot add capability scope or redefine a threshold.
 
 **Narrow Positioning**

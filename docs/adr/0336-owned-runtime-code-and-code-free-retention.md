@@ -35,7 +35,8 @@
     "0327"
   ],
   "amended_by": [
-    "0341"
+    "0341",
+    "0345"
   ]
 }
 -->
@@ -46,7 +47,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-08-10
+Last amended: 2026-10-29
 
 Decision owner: runtime code ownership, owner/epoch carrier accounting, code-free retained zones,
 origin rejection, safe points, quiescence, reverse teardown, and old-epoch census proof.
@@ -68,6 +69,13 @@ structural live-code patching. This ADR defines the engine-independent ownership
 quiescence, teardown, and census primitives consumed by ADRs 0335 and 0337.
 
 ## Decision
+
+### Incremental proof maintenance
+
+ADR [0345](0345-incremental-window-products-and-scene-execution.md) permits versioned validation established at sealed construction and audited mutation boundaries.
+The ownership, exhaustive field classification, runtime incomplete-state downgrade, exact generations, Extension-departure, and destructive safe-point census requirements below remain mandatory even when in-process patching is deferred.
+Replacing a per-phase inventory scan requires equivalent mutation coverage and adversarial tests; disabling scans or trusting an unversioned flag is not an implementation of this amendment.
+
 
 ### Register every code carrier before publication
 

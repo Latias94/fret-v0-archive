@@ -341,7 +341,7 @@ class AdrSupersessionTests(unittest.TestCase):
 
             self.assertIn("amended-is-superseded", {item.rule for item in violations})
 
-    def test_frozen_replacement_may_amend_an_active_domain_owner(self) -> None:
+    def test_frozen_replacement_may_amend_owner_and_previously_amended_contract(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             write_valid_fixture(root)
@@ -353,13 +353,14 @@ class AdrSupersessionTests(unittest.TestCase):
             )
             public_authoring["amended_by"] = ["0006"]
             write_adr(root, "0004", metadata=public_authoring)
+            write_adr(root, "0003", metadata=amended_metadata(["0004", "0006"]))
             write_adr(
                 root,
                 "0006",
                 metadata=replacement_metadata(
                     ["ui-handler-contexts"],
                     supersedes=[],
-                    amends=["0004"],
+                    amends=["0003", "0004"],
                 ),
             )
 
@@ -368,7 +369,7 @@ class AdrSupersessionTests(unittest.TestCase):
             supersessions = dict(EXPECTED_SUPERSESSIONS)
             supersessions["0006"] = ()
             amendments = dict(EXPECTED_AMENDMENTS)
-            amendments["0006"] = ("0004",)
+            amendments["0006"] = ("0003", "0004")
 
             self.assertEqual(
                 [],

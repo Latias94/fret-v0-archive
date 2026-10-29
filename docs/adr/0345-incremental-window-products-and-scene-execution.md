@@ -1,0 +1,159 @@
+# ADR 0345: Incremental Window Products and Measured Scene Execution
+
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "accepted-vnext-contract-freeze",
+  "alignment": "not-implemented",
+  "vnext_contract_domains": [],
+  "supersedes": [],
+  "amends": ["0009", "0088", "0116", "0327", "0336", "0344"]
+}
+-->
+
+Status: Accepted (vNext contract freeze)
+
+Alignment: Not implemented
+
+Date: 2026-10-29
+
+Decision owner: the incremental work boundary between Window publication, retained UI products, scene assembly, and backend execution.
+ADR 0344 continues to own visibility and placement identity; ADR 0336 owns code lifetime; ADR 0009 owns compositing order; ADR 0338 owns host/renderer target lifetime.
+This decision changes implementation obligations without weakening those correctness guarantees.
+
+## Context
+
+At Fret `38fe6397f542007dced10b84077baed46f4dc6c1`, partial placement authoring can still copy and remount the unchanged Window shell.
+Normal dispatch, layout, and paint repeat retained-field inventory checks, including placement ancestry traversal.
+The new native lifecycle does not ingest the previous paint recording and submits a fresh flat scene.
+The renderer has several caches, but authoritative chunk assembly only supports restricted resource-free streams.
+These are source observations, not measured latency results.
+See [the reassessment](../audits/rendering-architecture-reassessment-2026-10.md).
+
+The local GPUI reference at `7f9a39a9c08373dcc62599906f8dc335d358d7c4` reuses selected View products but still assembles a complete Scene and writes whole instance streams.
+Its overlap-aware batching demonstrates an alternative to adjacency-only batching, not a requirement for persistent GPU objects.
+Fret needs an explicit cost model instead of treating cache count, zero flat input, or complete GPU incrementality as evidence of quality.
+
+## Decision
+
+### One logical publication, reusable physical products
+
+The Window head remains the only visibility commit.
+A candidate must describe a complete, coherent tree, interaction state, semantics, accessibility mapping, handlers, dependencies, and scene ownership before it becomes visible.
+Logical completeness does not require copying, restamping, or remounting every unchanged physical element.
+
+The target representation is a Window manifest over versioned, code-free product blocks owned by placement or kernel boundaries.
+Unchanged blocks may be shared between old and candidate publications; changed blocks are prepared detached.
+The implementation may use persistent maps, copy-on-write pages, or indexed block handles, but must select one after a bounded prototype and avoid a new general-purpose storage framework.
+No new ordinary public noun is introduced.
+A whole directory may be traversed at seal only within the frozen time/byte budget; moving full-window copying into handle arrays or reference maintenance does not satisfy locality by itself.
+
+Sharing does not transfer executable authority:
+
+- Current-head membership and exact owner/target generations authorize every input and completion.
+- A block reused by a new publication cannot make an old queued event current.
+- Shared references never retain patch-domain callbacks, typed values, vtables, or drop glue.
+- Code-free block storage and backend resources remain alive until all candidate/current/in-flight uses retire; owning-code teardown still follows ADR 0336.
+- Current, candidate, retired, and in-flight products have explicit memory budgets and backpressure; reference release and resource accounting are attributable and bounded; a shared block cannot silently keep an Entity or Extension executable.
+
+Rejection before the head swap keeps the old head, interactions, dependencies, and invalidation retryable.
+Postcommit faults use the existing explicit recovery path; no implementation may claim rollback of a published generation.
+Unsupported sharing shapes initially use an explicit, counted full-Window rebuild, with a documented reason and cost budget.
+That correctness path consumes the same authoring and scene semantics and is not a second public API.
+
+### Safety checks at mutation boundaries
+
+The retained-code guarantee is unchanged.
+Sealed constructors and mutations establish field classification, exact membership, and ownership invariants before publication.
+Immutable reused blocks carry internal validation state bound to their version and relevant owner generations.
+Invalidating mutations must invalidate that state before exposing a product.
+Mutable kernel interaction state remains behind audited mutation APIs; validation cannot be a stale boolean on a mutable object.
+
+Normal input/layout/paint must not repeat a whole-Window inventory merely to re-prove an unchanged product.
+Before removing an existing scan, the owning change must enumerate every mutation/ingress route and prove the replacement rejects forged membership, cycles, stale owners, and postcommit corruption.
+Use compiler-enforced private construction plus focused runtime tests; do not implement a Rust parser or provenance inference engine in Python.
+Full audits remain available in debug/diagnostics and at destructive lifecycle boundaries where the census requires them.
+Extension teardown, Window close, recovery, and any future code patch retain their full proof obligations.
+
+### Separate invalidation from presentation
+
+State/dependency changes invalidate the affected authoring, layout, interaction, or scene products.
+An OS presentation request alone does not imply rerunning View authoring or painting.
+The host requests a frame/presentation through `fret-render`; it does not select a flat-versus-chunk policy.
+The UI/frame owner retains previous products, provides scene fragments and their dependencies, and retires them after the renderer contract permits it.
+
+Cache keys include the inputs actually baked into a product: layout constraints, transforms, effective clips, scale/text quality, output encoding, and referenced resource generations as applicable.
+Device/atlas replacement invalidates every affected reference before reuse.
+An unrelated image registration must not invalidate a resource-free fragment merely because a global registry generation changed.
+Window, surface binding, and device generations must prevent cross-window/cross-device aliasing.
+
+### One scene semantics, explicit composition boundaries
+
+The logical input is an ordered composition of immutable scene fragments and explicit clip, transform, opacity, and effect scopes.
+Text, images, quads, paths, and embedded viewports may coexist in one input.
+A complete ordered directory covers background, interleaved parent/child paint, overlays, cursors, and external viewports; View placements and scene fragments need not correspond one-to-one.
+A cache-ineligible operation is encoded normally through this same pipeline; only an unsupported rendering semantic is rejected.
+Closed fragments declare the resource and scope dependencies needed for independent reuse; inherited scopes are represented explicitly rather than rediscovered by scanning unrelated subtrees.
+Public `Scene` APIs and internal encodings may change without a compatibility facade.
+
+The renderer lowers that input to compact typed primitive streams and a batch schedule.
+Simple UI needs no generalized effect traversal beyond identifying its composition boundaries.
+Paths and effects may expand into ordered local passes using the existing RenderPlan/pool machinery where it remains useful.
+Do not introduce a general DAG scheduler until a measured workload requires it.
+
+Flat assembly is a legitimate internal strategy when measured to be cheaper.
+The migration-only `FlatCompat` API/policy must disappear, but renaming it is not success: the final host contract, resource lifetime, mixed-content correctness, and cost gates must pass.
+Likewise, demanding chunk-native GPU residency for every supported effect is not a release gate.
+
+### Preserve visible order, allow proven equivalent batching
+
+ADR 0009 is amended to permit non-adjacent scheduling only inside a region where equivalence is established.
+Ordinary source-over primitives with conservative device-space coverage may be grouped when crossing them cannot change any affected pixel.
+Bounds must include antialiasing, strokes, shadows, transforms, and sampling footprints; uncertain bounds preserve source order.
+All overlapping dependencies remain ordered, including translucent and equal-order cases.
+
+Backdrop reads, effect/composite scopes, non-source-over blending, unknown custom operations, and external producer synchronization are barriers unless a specific dependency proof permits otherwise.
+Clips and masks are part of effective state and resource dependencies.
+No material sort may cross an unproven dependency, and GPUI's special non-overlapping paint-layer contract is not assumed for Fret layers.
+
+The batch key describes actual GPU binding state.
+Per-instance paint/color/geometry differences should not split draws where the shader already supports them.
+Coverage culling and effective clipping are distinct: reducing overdraw with a tight per-label scissor is a measured tradeoff, not a semantic requirement to split every label.
+Fallback ordering stays available as a differential pixel oracle during migration, not as a shipped parallel authoring model.
+
+### Measure total work before adding GPU residency
+
+CPU product reuse and GPU resource residency are separate decisions.
+The first implementation may upload complete compact instance streams on an actual rendered frame.
+Persistent geometry allocation, partial uploads, and more elaborate cache layers require evidence that their net CPU, GPU, memory, and maintenance costs improve the agreed workloads.
+Whole-stream upload is reported explicitly; it is never mislabeled as incremental.
+
+Measurements separate authoring, publication preparation, validation, layout/prepaint, scene assembly, resource preparation, batch/plan construction, upload, submission, and presentation.
+Counters record visited/cloned/remounted elements, validated records, replayed/encoded primitives, allocated/copied/uploaded bytes, draw/bind changes, and live/retained resources.
+GPU execution and input-to-display claims require appropriate timestamps or external measurement; CPU submit duration is not GPU duration.
+The product checkpoint requires an observed GPU-completion/presentation boundary with frozen latency and missed-deadline limits; absent required measurements are unverified, not a pass.
+Physical scanout claims remain distinct from GPU completion and host presentation acknowledgement.
+
+## Alternatives and tradeoffs
+
+| Alternative | Decision |
+| --- | --- |
+| Preserve the existing physical publication and add caches around each full scan | Rejected: cannot establish local update cost and compounds invalidation machinery. |
+| Rebuild a compact full frame with GPUI-style batching | Keep as the simple benchmark and a valid assembly strategy; it does not justify whole-Window remounting or repeated safety scans. |
+| Reuse code-free CPU blocks, then assemble one measured batch stream | Selected target: retains atomic visibility while isolating expensive authoring/publication work. |
+| Persist every primitive and effect in GPU storage | Deferred until measured; relocation, eviction, device recovery, and mixed-resource ownership are substantial costs. |
+| Replace wgpu or copy GPUI wholesale | Not justified by the observed CPU/dataflow costs; retain a backend-neutral seam for future evidence. |
+
+## Acceptance and implementation boundary
+
+The active plan's U26 freezes the workload and measurement protocol before tuning.
+U27 proves publication/mutation locality and safe product reuse.
+U28 proves equivalent batching and common mixed-scene execution; U18 integrates scene/resource ownership and removes the legacy input policy.
+All are new obligations, not outcomes implied by older U9c/U12 completion audits.
+
+Required adversarial cases include stale events after shared-block reuse, candidate abort, nested modal/focus state, resource eviction, device replacement, two Windows sharing resources, overlapping translucent primitives, backdrop/effect barriers, transformed/antialiased edges, and text with distinct paints and clips.
+Scaling tests hold the changed visible region constant while increasing untouched mounted content; virtualization tests separately hold visible rows constant while increasing logical data.
+Neither suite demands sublinear work for genuinely global reflow, resize, theme changes, or an actual whole-scene GPU draw.
+
+This ADR accepts the target and contract amendments only.
+No implementation, latency improvement, or GPUI performance parity is claimed by its acceptance.

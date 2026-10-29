@@ -1,153 +1,99 @@
 ---
 name: Fret
-last_updated: 2026-07-30
+last_updated: 2026-10-29
 ---
 
 # Fret Strategy
 
 ## Target problem
 
-Rust teams building desktop-first productivity and editor-grade applications need GPU-native UI foundations that can scale from ordinary app screens to docking, multi-window workflows, rich text, and embedded viewports. Fret has substantial mechanisms, but its public release path, authoring contract, and separately maintained, independently versioned consumer evidence are not yet coherent enough for teams to adopt it as a general-purpose framework.
+Rust teams building desktop productivity tools and editor-grade workbenches need responsive text/input, dense data views, overlays, docking, multiple Windows, accessibility, and embedded GPU content without assembling those foundations themselves.
+Fret has useful mechanisms but has not yet proven a coherent independent framework product.
+General-purpose leadership is a hypothesis, not a claim supported by repository size or component count.
 
 ## Our approach
 
-Converge first on one small vNext authoring language and one owner for every hard lifecycle and
-platform contract, then prove that generation through separately maintained, published-crate-only
-consumers. Preserve Fret's characterized GPU, layout, input, focus, text, semantics, docking,
-renderer, and diagnostics mechanisms; replace the competing authoring, state, extension, host, and
-live-code doctrines around them instead of publishing another compatibility layer.
+Prove one real workbench through the new runtime, actual wgpu host, and ordinary authoring surface before broad migration.
+Preserve characterized behavior and lifecycle safety while replacing interfaces, physical publication storage, scene representations, and cache/batch algorithms when evidence supports the change.
+There is no pre-release compatibility obligation to the 0.1 generation.
 
-The active execution authority is
-`docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`. The existing external
-workbench plan remains the downstream authority for the real V1-to-V2 upgrade, platform and
-performance matrix, evaluator governance, and final product-positioning decision after one coherent
-vNext V1 exists.
+The target is a complete logical Window publication over reusable code-free products, followed by one ordered mixed-content scene pipeline with compact primitive batches and local effect passes.
+Full-frame assembly/upload is allowed when cheaper; fully persistent GPU geometry must earn its complexity through measurement.
+ADRs 0334-0344 retain their owning contracts; ADR 0345 owns the cross-layer incremental execution amendment.
 
-## Who it's for
+The active execution authority remains `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`.
+U26-U29 establish baseline, product reuse, batching, and a product-investment decision before broad consumer migration.
+The independent registry V1-to-V2 plan activates after U17; earlier source/package experiments provide design feedback without claiming registry independence.
 
-**Primary:** Rust application teams building desktop productivity tools and editor-grade workbenches - they are hiring Fret to ship GPU-native native/web interfaces without building text, focus, overlays, docking, rendering, and diagnostics foundations themselves.
+## Who it is for
+
+The initial audience is Rust application teams shipping editor-grade workbenches on native desktop and web.
+A second orthogonal external application is required before broadening the general-purpose claim.
 
 ## Key metrics
 
-- **Contract coherence** - Authoring, state, extension, code lifetime, patching, rendering, hosts,
-  and package topology each have exactly one active ADR owner; supersession is bidirectional and
-  implementation state is never inferred from plan text.
-- **Authoring density** - First-hour, stateful-child, workspace, table, and editor-binding probes
-  use the 12-name vNext control plane with no unexplained wrapper, derive, host generic, ID, raw
-  context, or conversion ceremony beyond pinned GPUI equivalents.
-- **Lifecycle safety** - Every code-bearing value is owner/epoch classified; Extension close,
-  Task/Subscription quiescence, retained code-free zones, mode-neutral recovery safe points,
-  stale-origin rejection, supervised restart, and the mandatory disposition for the optional
-  in-process patch transaction pass their independent deterministic failure-injection gates.
-- **Mechanism preservation** - Existing focus, input, layout, text, semantics, docking, renderer,
-  and diagnostics behavior remains green; warmed 10k identity operations perform no hidden
-  membership repair scan and supported renderer frames avoid normal `FlatCompat` fallback.
-- **Published-consumer closure** - A separate consumer repository builds from crates.io without path, Git, workspace, or patch dependencies; measured in that repository's CI.
-- **Public release health** - One exact-version vNext release wave has zero internal dependency or
-  mixed-generation issues, taught entry crates build on docs.rs, and every public scaffold builds
-  against the released versions; measured by release CI and registry records.
-- **Real-workbench completion** - The external workbench turns a versioned project snapshot and checklist into a persisted release-readiness report through editing, asynchronous validation, table triage, settings, docking, commands, and accessibility semantics; measured by its diagnostics suite.
-- **Upgrade and authoring cost** - One cold registry-version upgrade stays within the fixed time, call-site, build-regression, and unresolved-friction budgets in the active plan, with zero raw framework seams in ordinary application modules; measured in the consumer evidence ledger.
-- **Runtime evidence** - Native and browser platform runs publish p50, p95, maximum frame time, worst-frame attribution, and platform-specific failures; measured from diagnostics bundles on named reference environments.
+- **Local work:** hold a changed visible region fixed while increasing untouched mounted content; measure publication scanning, cloning, mounting, validation, and scene work separately.
+- **Interaction quality:** text/IME, focus, selection, scrolling, overlays, accessibility, and multi-Window behavior remain correct under the new implementation.
+- **Total frame cost:** the active plan's frozen U26 protocol measures stage timings, p50/p95/p99/max, copied/uploaded bytes, batch counts, resource lifetime, and diagnostics-off overhead. Cache-hit counts and zero FlatCompat alone are not success.
+- **Ordinary authoring:** dynamic Entity children, Resources, Task/Subscription work, and third-party Extensions require no raw owner/host/publication workaround. Cold-author friction is recorded before maintainer assistance.
+- **Lifecycle safety:** exact owner/generation admission, code-free retention, cancellation acknowledgement, Extension close, atomic publication, target release, and restart/reload pass deterministic failure cases.
+- **Independent consumption:** package archives and later registry-only releases build a separately maintained workbench; source, package, and registry evidence remain distinct.
+- **Maintenance cost:** one owner per hard contract, one public authoring model, bounded caches, no migration compatibility product, and fewer unproven mechanisms.
 
 ## Tracks
 
-### Contract and ownership convergence
+### Measured editor kernel
 
-Freeze Entity/View/RenderOnce/IntoElement, scoped Resources, transactional Extensions, code
-ownership, live-code transactions, and target-host/render boundaries in ADRs 0334-0344. Keep target
-contracts explicit about `Not implemented` state until code evidence exists.
+U26 composes a small actual-GPU workbench and freezes its workload before optimization.
+U27 removes unchanged physical-node reconstruction and repeated full-phase audits without weakening safety.
+U28 establishes compact primitive execution and equivalent batching; U18 closes complete scene coverage, resource ownership, and real-host integration.
+U29 must record Continue before U16/U21 broad migration; a failed checkpoint causes simplification or narrower scope.
 
-_Why it serves the approach:_ External evidence against an interface already selected for deletion
-would validate the wrong framework generation.
+### Coherent authoring and lifecycle
 
-### Runtime and authoring replacement
+Retain Entity/View/RenderOnce/IntoElement, capability-specific contexts, scoped Resources, attributable Extensions, and owned asynchronous work as the current authoring baseline.
+Accepted interfaces may change when a concrete consumer failure and revised owning ADR justify it.
+Private proof machinery must not become ordinary author ceremony or an unbounded per-event cost.
 
-Replace Model/LocalState/Global, Plugin/installers, UiHost propagation, app-driver assembly, and
-multiple child conversion paths with typed Entity identity, scoped Resource state, transactional
-Extension contribution graphs, capability-specific contexts, and one element lowering path.
+### Native and browser product paths
 
-_Why it serves the approach:_ A small vocabulary matters only when it is backed by complete identity,
-observation, lifetime, extension, and composition semantics rather than aliases over the old model.
+Finish actual native wgpu composition, public startup, input/services, multi-Window operations, and supervised rebuild/restart.
+Keep browser target isolation and shared semantics checked throughout; prove actual Canvas, input/IME, DOM/ARIA accessibility, and full reload before claiming browser completion.
+Native benchmarks do not substitute for browser runtime evidence.
 
-### Portable hosts, rendering, and live code
+### Migration and coherent release
 
-Keep hosts dependent on backend-neutral render ports, make target lifetime generational and
-acknowledged, isolate wgpu in renderer composition, own browser accessibility in the web host, and
-give supervised native restart plus web full reload a mode-neutral recovery coordinator that does
-not depend on patch manifests. Place Subsecond behind a separate runtime patch coordinator and the
-external supervisor. Never claim in-process code rollback or transactional wasm behavior that the
-engine cannot provide.
+Only after U24a and U29, migrate the journey-backed cohort, extract valuable behavior from deferred packages, and delete the superseded API/host/aggregate generation.
+U24b validates the final package graph before U17 publishes the exact-version cohort.
+The existing external plan then owns the real registry V1-to-V2 upgrade, platform matrix, evaluator independence, and final positioning decision.
 
-_Why it serves the approach:_ Target isolation and explicit points of no return are prerequisites for
-both renderer extensibility and a trustworthy edit-observe loop.
+### Deferred in-process patching
 
-### Migration, deletion, and coherent release
+V1 ships supervised native restart and web full reload.
+Patch-manifest production, conditional all-Window reconstruction, Subsecond integration, and comparative patch disposition are deferred post-V1 and are not publication dependencies.
+Record this as deferred/not evaluated; do not call it a completed disabled disposition.
+ADR 0337's stronger safety and performance requirements remain prerequisites for any future enablement.
+Ordinary Extension departure that intersects retained UI still requests restart before Closing.
+Owner/epoch accounting, code-free products, quiescence, migration-codec custody, and lifecycle census remain required without hotpatch.
 
-Migrate the workspace in dependency waves, preserve characterized behavior, shrink the old-surface
-allowance monotonically, delete the old API/crate generation, and publish every retained public
-crate as one exact-version vNext wave.
+## Milestones and release gates
 
-_Why it serves the approach:_ A permanent dual architecture or mixed release graph would erase the
-ergonomic and ownership gains of the refactor.
+The first investment checkpoint is U29's measured workbench and cold-author decision, not a calendar date or a completed crate checklist.
+Its cost protocol and decision budgets live in the active plan; strategy does not duplicate thresholds.
+The registry validation window starts only after the actual U17 V1 handoff and is bounded by the external plan.
 
-### External workbench validation
-
-Run packaged cold-author, real native startup/restart, and third-party Extension preflight before
-broad migration or in-process disposition work. Freeze journey-backed release roots, derive their closure
-from Cargo metadata, then publish the first coherent registry vNext release as external V1. Use the
-separate workbench for the later real V1-to-V2 upgrade and final platform, performance, governance,
-and positioning decision.
-
-_Why it serves the approach:_ Independent applications expose packaging, composition, upgrade, and
-maintenance costs that in-repo harnesses cannot prove.
-
-## Milestones
-
-- **Contract freeze** - ADRs 0334-0344, coherence proof, supersession graph, behavior baselines, and
-  package disposition agree before runtime mutation.
-- **Coherent vNext V1** - The old generation is deleted, all verification gates pass, and one exact
-  release wave is consumed independently from crates.io.
-- **External V1-to-V2 decision** - The external workbench determines whether the editor-grade claim
-  is supportable; a separate orthogonal consumer is still required before promoting the broader
-  general-purpose claim beyond experimental.
-
-## Release gates
-
-The first vNext release requires:
-
-- exactly one public Entity/View/Element authoring model;
-- no Window-retained arbitrary typed state or user callbacks outside owned registries;
-- complete atomic Window products with deterministic replacement and shutdown;
-- supervised restart, with Subsecond enabled only after the stronger transaction contract is proven;
-- real native and web hosts over backend-neutral render ownership;
-- no taught or published legacy facade, bootstrap, launch, framework, app, or UI-kit aggregate;
-- compile-checked public documentation and generated scaffolds;
-- an independent consumer covering stateful children, async work, overlay/dialog, large data,
-  docking, IME, and third-party Extension ownership;
-- worst-frame and incremental-upload evidence for the editor-grade path.
-
-Until these gates close, do not expand Plot/chart, Material, AI, node-editor, component-family, or
-other application-layer breadth except where compilation or behavior-preserving migration requires
-it. Existing mechanisms and tests remain evidence; they are not permission to reopen old roadmaps.
+V1 release requires one ordinary authoring model; exact lifecycle/target safety; complete mixed-content scene semantics; measured update/render costs; native and browser journeys; supervised restart/full reload; package-isolated cold authors; coherent docs/scaffolds; and deletion of the unsupported old generation.
+Unexecuted required platform gates remain missing evidence.
+No in-process patch profile or patch evaluation is required for V1.
 
 ## Not working on
 
-- Source or semantic compatibility with the 0.1 authoring, Model/Global, Plugin, installer, driver,
-  host-generic, or aggregate-crate surfaces.
-- Plot/chart, Material, AI, node-graph, editor, or component-family redesign beyond the minimum
-  compile and behavior-preserving vNext migration.
-- Replacing proven frame, layout, focus, input, text, paint, semantics, docking, or renderer
-  algorithms merely because their owner or call path changes.
-- Wider patch domains, body-only reuse, transactional wasm patching, or Subsecond unload/rollback
-  guarantees before separate evidence proves them.
-- Adding micro-ADRs for local implementation choices; new ADRs are reserved for hard-to-change cross-crate contracts.
+- Compatibility facades, aliases, or a second public authoring/prelude generation.
+- Broad chart, Material, AI, node-editor, or component-family redesign before the workbench checkpoint.
+- A general render-graph scheduler, universal persistent GPU allocator, or alternative backend without measured need.
+- Compiler-like scripts that infer Rust safety, ownership, receiver types, call graphs, or ABI provenance.
+- Market leadership claims based solely on tests, internal demonstrations, or comparison with unmatched GPUI workloads.
 
-## Marketing
+## Positioning
 
-**One-liner:** Fret is an experimental GPU-first Rust application UI framework converging on a
-small, typed, live-code-safe vNext architecture before independent registry validation.
-
-**Key message:** The mechanisms are real and worth preserving; framework value is not treated as
-proven until one coherent vNext generation closes authoring, lifecycle, release, external
-consumption, upgrade, platform, and performance gates.
+Fret is an experimental GPU-first Rust UI framework converging on a measured editor-workbench kernel, portable host boundaries, and independently verified application authoring.

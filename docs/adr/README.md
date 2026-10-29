@@ -12,7 +12,7 @@ Start with:
 
 ## Active vNext Owners
 
-ADRs 0334-0344 are the accepted vNext contract set. Later ADRs should be rare: amend one of these
+ADRs 0334-0345 are the accepted vNext contract set. Later ADRs should be rare: amend one of these
 owners unless the decision is genuinely independent and hard to reverse.
 
 | ADR | Decision owner |
@@ -28,6 +28,7 @@ owners unless the decision is genuinely independent and hard to reverse.
 | [0342](0342-frame-local-advanced-elements-and-sealed-node-dispatch.md) | Advanced Element lifetimes, sealed nodes, static dispatch, and resource release. |
 | [0343](0343-placement-owned-virtual-list-windowing.md) | View-owned row construction, placement-local virtualization, and bounded keep-alive. |
 | [0344](0344-view-placements-and-atomic-window-publication.md) | Placement identity, render attempts, and atomic Window publication. |
+| [0345](0345-incremental-window-products-and-scene-execution.md) | Incremental Window products, mutation-boundary proof, complete scene execution, and measured batching/residency choices. |
 
 Acceptance does not mean implementation. Read
 [IMPLEMENTATION_ALIGNMENT.md](IMPLEMENTATION_ALIGNMENT.md) before relying on a target API or crate.
@@ -58,7 +59,7 @@ remain useful. They are excluded from active navigation instead of copied into a
 
 ## Metadata
 
-vNext participants carry one machine-readable comment:
+vNext participants carry one machine-readable comment. Amendment edges may be many-to-many, must be bidirectional, and do not transfer the original semantic owner unless the decision explicitly supersedes it:
 
 ```text
 <!-- fret-adr-metadata

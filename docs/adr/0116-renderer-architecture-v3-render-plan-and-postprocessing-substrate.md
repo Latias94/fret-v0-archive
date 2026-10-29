@@ -1,5 +1,14 @@
 # ADR 0116: Renderer Architecture v3 - Render Plan and Post-Processing Substrate
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0345"
+  ]
+}
+-->
+
 
 ## Upstream references (non-normative)
 
@@ -39,13 +48,19 @@ it does not lock the public effect semantics yet. Those will be specified in fol
 Related contracts:
 
 - Display list contract (ordered `SceneOp` stream): `docs/adr/0002-display-list.md`
-- Ordering/batching invariants (no reordering across primitive kinds): `docs/adr/0009-renderer-ordering-and-batching.md`
+- Ordering/batching invariants (visible dependency order): `docs/adr/0009-renderer-ordering-and-batching.md`
 - `DrawOrder` non-semantic: `docs/adr/0081-draworder-is-non-semantic.md`
 - Engine submission coordinator and queue ownership: `docs/adr/0038-engine-render-hook-and-submission-coordinator.md`
 - Color management/compositing baseline: `docs/adr/0040-color-management-and-compositing-contracts.md`
 - Current renderer v2 "scene compiler" architecture: `docs/adr/0088-renderer-architecture-v2-scene-compiler.md`
 
 - Current implementation state: `docs/adr/IMPLEMENTATION_ALIGNMENT.md`
+
+## Current amendment
+
+ADR [0345](0345-incremental-window-products-and-scene-execution.md) permits equivalence-proven primitive scheduling inside explicit composition boundaries.
+The plan remains the local machinery for required multi-pass effects; ordinary primitive frames do not need to pay for a general graph scheduler.
+Scene representation and compiler internals may change; dependency order and effect read/write semantics remain authoritative.
 
 ## Decision
 

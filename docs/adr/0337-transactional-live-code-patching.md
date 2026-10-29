@@ -23,7 +23,7 @@ Alignment: Not implemented
 
 Date: 2026-07-12
 
-Last amended: 2026-08-08
+Last amended: 2026-10-29
 
 Decision owner: patch-candidate authenticity, the runtime live-code transaction, native patch
 policy, the conditional all-Window structural-reconstruction coordinator, irreversible engine
@@ -46,6 +46,16 @@ and mode-neutral recovery coordination. Subsecond is an injected native patch en
 point, quiescence, teardown, and old-epoch-zero capabilities; ADR 0335 supplies Resource and
 Extension migration; ADR 0338 supplies target hosts and supervision.
 
+## Delivery applicability
+
+The first vNext release records in-process patching as **deferred, not evaluated**.
+This is a scope decision, not `DisabledByDisposition` or a successful safety/latency result.
+U25, U10b, and U11b require a separately scheduled post-V1 follow-on; they are not dependencies of U24b/U17.
+All patch authenticity, static/TLS, census, irreversible-commit, and latency requirements in this ADR remain mandatory before future enablement.
+Owner/epoch accounting, code-free retention, quiescence, migration-codec custody, bounded pending Extension transactions, and recovery remain mandatory for ordinary lifecycle use under ADR 0336.
+Retained-UI Extension departure remains restart-before-Closing under ADR 0344 until the conditional all-Window coordinator is proven.
+Old direct-apply hooks must be removed with the old host generation; deferral never makes them a supported fallback.
+
 ## Decision
 
 ### Mandatory recovery is below the optional in-process capability
@@ -56,8 +66,8 @@ safe-point and checkpoint/shutdown boundary supplied by ADR 0336, and return typ
 outcomes. They do not require an artifact manifest, `PreparedPatch`, `PatchEngine`, root-ABI
 fingerprint, static/TLS classification, or Subsecond.
 
-The in-process patch coordinator composes on top of that recovery substrate. Its safety and latency
-disposition is mandatory work for this plan, while exposing an enabled profile is optional. It may escalate any
+The in-process patch coordinator, if separately scheduled, composes on top of that recovery substrate. Its implementation, safety campaign, and latency disposition are deferred beyond the first vNext V1 release.
+V1 ships supervised native restart and web full reload with no enabled in-process profile; it does not need to construct patch manifests, implement a fake patch engine, or run a Subsecond comparison to qualify for release. It may escalate any
 unsupported, timed-out, post-`Closing`, or ambiguous outcome to mode-neutral recovery, but the native
 host, web host, and public restart loop never depend on patch preparation. A failed native or web
 build leaves the current process or page running; only a successful replacement build may request

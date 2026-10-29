@@ -27,7 +27,7 @@ accepted control plane is limited to twelve public nouns:
 - `Resource`, `Extension`, `ExtensionPoint`
 - `Task`, `Subscription`
 
-The target contracts are owned by ADRs 0334-0344. Acceptance freezes a target; it does not imply
+The target contracts are owned by ADRs 0334-0345. Acceptance freezes a target; it does not imply
 that the implementation is complete. The current status is recorded in the
 [implementation alignment](./docs/adr/IMPLEMENTATION_ALIGNMENT.md).
 
@@ -78,8 +78,7 @@ compile-checked native/web onboarding path only after the facade, hosts, and sca
 - Supervised restart is the baseline live-code guarantee. Stronger Subsecond behavior remains
   conditional on explicit safe-point evidence.
 
-The project preserves characterized layout, input, focus, text, semantics, paint, rendering,
-docking, and diagnostics behavior while replacing the competing ownership models around them.
+The project preserves characterized layout, input, focus, text, semantics, compositing, and docking outcomes while permitting breaking changes to their implementation. The next work measures actual-host frame cost, replaces expensive Window publication/validation, and proves ordinary mixed-content rendering before broad migration. In-process patching is deferred beyond V1; supervised restart and browser full reload remain the supported target.
 
 ## Repository
 

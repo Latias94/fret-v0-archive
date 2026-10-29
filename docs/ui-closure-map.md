@@ -43,6 +43,10 @@ One publication generation must describe one coherent Window. A boundary-local c
 fragment can prove only its own closure; it cannot claim complete Window ordering, input,
 semantics, or renderer authority.
 
+ADR [0345](./adr/0345-incremental-window-products-and-scene-execution.md) allows physical sharing beneath this complete logical publication.
+The complete scene directory includes all non-boundary chrome and overlays; fragment reuse alone is not complete-frame authority.
+Mutation-boundary proof and actual-host work counters must accompany the incremental implementation.
+
 ## Identity and Retention
 
 | Identity or product | Owner and lifetime |

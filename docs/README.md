@@ -105,3 +105,7 @@ Run commands from the repository root. Prefer `cargo nextest run` for Rust tests
 formatting. `fretboard` currently exposes project utilities, while repository-only demos,
 diagnostics catalogs, and maintenance flows use `fretboard-dev`. Application scaffolding is
 intentionally unavailable until U22 ships one compile-checked vNext path.
+
+## Current architecture reassessment
+
+The [October rendering reassessment](./audits/rendering-architecture-reassessment-2026-10.md) grounds [ADR 0345](./adr/0345-incremental-window-products-and-scene-execution.md) and the active plan’s U26-U29. These are accepted targets; read implementation alignment for current code status.

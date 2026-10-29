@@ -60,7 +60,7 @@ As a baseline, the project tracks the following reference SHAs (local checkouts 
 - `repo-ref/ui` (shadcn/ui): `d07a7af8`
 - `repo-ref/vello`: `cc2dd70e`
 - `repo-ref/virtualizer`: `f9c72f7a`
-- `repo-ref/zed`: `97110fd5a119eb5fad49524dc04d7c042193e8ab` (captured 2026-07-18)
+- `repo-ref/zed`: `7f9a39a9c08373dcc62599906f8dc335d358d7c4` (observed 2026-10-29; older scorecards retain their explicitly recorded pins)
 - `repo-ref/dioxus`: `f717a8e184a522d078b70bb4b4d62a5f9a99ddfc` (captured 2026-07-12)
 - `repo-ref/makepad`: `b40b9af49`
 - `repo-ref/winit`: `da622006`

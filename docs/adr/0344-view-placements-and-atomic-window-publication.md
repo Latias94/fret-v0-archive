@@ -13,6 +13,9 @@
     "0341",
     "0342",
     "0343"
+  ],
+  "amended_by": [
+    "0345"
   ]
 }
 -->
@@ -23,7 +26,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-08-21
+Last amended: 2026-10-29
 
 Decision owner: View placement identity, render-attempt isolation, Window publication coordinates,
 single-head UI visibility, publication-scoped handler and dependency reachability, ordinary
@@ -50,6 +53,15 @@ This ADR makes placement and publication first-class internal identities and rep
 per-product visibility boundary with one runtime-owned Window head.
 
 ## Decision
+
+### Logical completeness and physical sharing
+
+ADR [0345](0345-incremental-window-products-and-scene-execution.md) permits a complete Window publication to reference immutable code-free blocks shared with its predecessor.
+A single head remains the visibility boundary; unchanged physical nodes need not be cloned, remounted, or individually restamped.
+The selective shell implementation described below is baseline evidence, not the required final representation.
+Candidate preparation cannot mutate shared old interaction state, and old queued events remain stale even when a physical block is reused.
+Ordinary V1 Extension replacement intersecting retained UI still requests restart before Closing; deferring the all-Window reconstruction coordinator does not remove that rule.
+
 
 ### Three independent identities
 

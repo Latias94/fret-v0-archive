@@ -90,8 +90,8 @@ ADRs [0335](./adr/0335-scoped-resources-and-transactional-extensions.md),
 
 ### Window publication and code lifetime
 
-Each Window exposes one current publication. A replacement is built detached, validated, and made
-visible by one head swap. Tree, semantics, accessibility bindings, focus, input, caches,
+Each Window exposes one current publication. A replacement is prepared detached, validated, and made
+visible by one head swap. ADR 0345 permits unchanged immutable code-free blocks to be shared; logical completeness does not require a full physical remount. Tree, semantics, accessibility bindings, focus, input, caches,
 virtualization, query observers, and interaction products must agree on that publication.
 
 Retained products contain sealed kernel data and generational IDs only. Patch-domain callbacks,
@@ -125,6 +125,18 @@ adapters translate host requests into the same host-neutral request contract def
 [0340](./adr/0340-host-neutral-accessibility-action-ingress.md).
 
 ADR [0338](./adr/0338-vnext-crate-topology-and-host-boundaries.md) owns package and host boundaries.
+
+### Incremental execution and cost
+
+ADR [0345](./adr/0345-incremental-window-products-and-scene-execution.md) defines reusable Window products and one complete ordered scene input.
+Sealed construction and audited mutations maintain retention proof; removing repeated full-phase checks requires equivalent safety evidence.
+The host distinguishes invalidation from presentation and never selects a flat/chunk caching policy.
+The renderer consumes compact primitive batches plus required local effect passes; conservative dependency-preserving reordering follows amended ADR 0009.
+CPU fragment reuse, flat assembly, and whole-stream uploads are measured strategies, not separate authoring contracts.
+Persistent GPU geometry and a general render DAG are optional optimizations requiring evidence.
+
+In-process patch machinery is deferred beyond V1 under ADR 0337.
+Ordinary owner/epoch safety, exact Extension departure, supervised restart, and browser full reload remain mandatory.
 
 ### Mechanism and policy
 
@@ -166,6 +178,7 @@ visual and domain policy belongs in recipe crates such as `fret-ui-shadcn` and `
 | Accessibility action ingress | ADR 0340 |
 | Capability-scoped handler contexts | ADR 0341 |
 | Frame-local advanced Elements and sealed dispatch | ADR 0342 |
+| Incremental Window products and scene execution | ADR 0345 |
 | Placement-owned virtual-list windowing | ADR 0343 |
 | View placements and atomic Window publication | ADR 0344 |
 

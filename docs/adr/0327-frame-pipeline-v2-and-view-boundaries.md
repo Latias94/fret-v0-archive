@@ -5,7 +5,8 @@
   "schema_version": 1,
   "alignment": "partially-aligned",
   "amended_by": [
-    "0336"
+    "0336",
+    "0345"
   ]
 }
 -->
@@ -29,13 +30,7 @@ dispatch, and cache product a facet of one `WindowPublicationId`. No phase or bo
 independent current truth. Entity state identity, View placement identity, boundary identity, and
 retained node identity remain distinct.
 
-Boundary-product authority amendment (2026-07-19): a `BoundarySceneFragmentProduct` proves only
-boundary-local replay closure. It cannot prove that its chunks cover every ordered contribution to
-one Window frame, so it is never an authoritative renderer input. The former
-`UiTree`/`UiFrameCx` scene-manifest projection and bootstrap UI manifest hook are deleted. Ordinary
-UI rendering therefore remains on explicit `FlatCompat` until U12/U18 provide a complete
-Window-level render product. This preserves pixel semantics while deferring chunk-native
-performance closure; a partial boundary product must never be promoted to complete-frame truth.
+Boundary-product authority amendment (2026-10-29): a boundary-local fragment cannot prove complete Window coverage. ADR [0345](0345-incremental-window-products-and-scene-execution.md) requires one complete ordered Window scene directory, including non-boundary chrome and overlays. CPU fragments and full-frame assembly are execution strategies under that one authority. The current FlatCompat path is migration evidence, not the final host policy or a prohibition on measured flat assembly.
 
 In particular, historical node/boundary "observation" below describes layout/paint mechanism
 subscribers only. Entity and Resource render dependencies belong exclusively to a
@@ -80,19 +75,8 @@ contract while applying these stricter rules:
   dispatch snapshots, command routing and availability, final semantics snapshots, hit-test path
   routing, focus/capture state, active layer roots, modal barrier state, and tree-wide paint
   recording.
-- Renderer migration bridges (`Scene` as the normal semantic render input, shaping-aware text
-  chunk closure gaps, and stream classes without chunk closure) must carry parity or
-  resource-closure gates before deletion. Production chunk payload replay through temporary flat
-  scenes is no longer a valid bridge for closure-supported payloads, and full-blob text resource
-  helpers are no longer valid on normal renderer chunk/resource paths; flat replay may remain only
-  as a parity oracle while chunk-native payload classes are proven. Renderer callers must declare
-  whether a manifest is diagnostic evidence beside a flat scene or an authoritative resource-free
-  quad chunk source; the old ambiguous `scene_chunks: Option<_>` input is not a valid contract.
-- Dirty GPU uploads expand by stream class only after chunk closure and payload-plan evidence. The
-  current non-quad support is limited to `VertexColor`-only `viewport_vertices` whose payload shape,
-  stream fingerprint, and complete stream coverage match the render plan. `Image`,
-  `ViewportSurface`, text, path, mask, material, clip, and effect-dependent streams remain full
-  upload until their resource and side-table closure gates are proven.
+- Scene coverage and resource lifetime must be complete before the old input policy is deleted. A normal operation without reusable chunk encoding may be encoded afresh in the same scene pipeline; cache eligibility is not rendering capability. ADR 0345 permits measured full-frame assembly without a second authoring or host contract.
+- GPU partial uploads are optional per-stream optimizations. Full compact uploads remain valid when measured; atlas eviction, device loss, source ordering, and in-flight lifetime must be correct under either strategy.
 - Public/source-policy compatibility exceptions are not frame products. They may be referenced by
   this plan because they protect adoption during the same breaking window, but they belong to the
   app facade/source-policy contract and must carry owner, reason, and retirement criteria there.
@@ -146,7 +130,7 @@ clearer execution model before more broad optimizations are attempted.
 
 - Replacing the Fret architecture with GPUI/Zed code.
 - Moving shadcn/Radix/Base UI interaction policy into `crates/fret-ui`.
-- Rewriting the renderer contract or abandoning the `Scene` display-list boundary.
+- This historical frame-pipeline lane does not own renderer redesign; ADR 0345 and the active vNext plan now explicitly authorize it.
 - Keeping private runtime compatibility shims after the v2 migration has gates and evidence.
 - Optimizing Linux-specific behavior in this workstream.
 

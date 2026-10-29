@@ -3,9 +3,9 @@
   "slug": "fret-vnext-architecture-refactor-v1",
   "title": "Fret vNext Architecture Refactor v1",
   "status": "active",
-  "updated": "2026-09-03",
+  "updated": "2026-10-29",
   "scope_kind": "execution",
-  "problem": "Fret's proven UI mechanisms are split across competing authoring, state, extension, host, and live-code models. This lane converges them on one vNext contract and deletes the superseded generation without a compatibility product.",
+  "problem": "Prove a coherent editor-workbench kernel by measuring and replacing expensive Window publication, validation, and scene execution while preserving lifecycle and visible correctness; gate broad migration on actual-GPU and cold-author evidence.",
   "authoritative_docs": [
     {
       "role": "positioning",
@@ -111,7 +111,8 @@
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U13_PROGRESS_2026-09-03_FAILURE_CUSTODY.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U13_PROGRESS_2026-09-03_REBIND.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U13_PROGRESS_2026-09-03_LIFECYCLE_REBIND.md",
-    "docs/adr/IMPLEMENTATION_ALIGNMENT.md"
+    "docs/adr/IMPLEMENTATION_ALIGNMENT.md",
+    "docs/audits/rendering-architecture-reassessment-2026-10.md"
   ],
   "adr_refs": [
     "docs/adr/0334-public-authoring-and-element-lowering-v2.md",
@@ -124,10 +125,11 @@
     "docs/adr/0341-capability-scoped-ui-handler-contexts.md",
     "docs/adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md",
     "docs/adr/0343-placement-owned-virtual-list-windowing.md",
-    "docs/adr/0344-view-placements-and-atomic-window-publication.md"
+    "docs/adr/0344-view-placements-and-atomic-window-publication.md",
+    "docs/adr/0345-incremental-window-products-and-scene-execution.md"
   ],
   "continue_policy": {
     "default_action": "continue",
-    "notes": "Continue in the plan's dependency order. Keep older architecture and ecosystem lanes closed unless the active plan explicitly reopens them."
+    "notes": "Start U26 and the minimum native actual-GPU slice; use U27/U28/U18/U29 before broad migration. U25/U10b/U11b are deferred post-V1, not release prerequisites. Keep historical lanes closed."
   }
 }

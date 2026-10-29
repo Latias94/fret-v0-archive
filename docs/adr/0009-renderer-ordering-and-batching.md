@@ -1,5 +1,14 @@
 # ADR 0009: Scene Ordering and Renderer Batching
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0345"
+  ]
+}
+-->
+
 
 ## Upstream references (non-normative)
 
@@ -40,44 +49,35 @@ References:
 
 ## Decision
 
-### 1) Scene operation order is authoritative
+### 1) Source order defines the compositing result
 
-`fret-core::Scene` is an **ordered** list of `SceneOp`. The renderer must interpret the list as
-the authoritative compositing order.
+`Scene` source order defines the reference visible result, including transparency and embedded viewport overlays.
+ADRs 0009 and [0345](0345-incremental-window-products-and-scene-execution.md) permit a backend to choose a different execution order only when equivalent output is established.
+The public source representation and internal batch structures may be replaced during vNext; visible dependency order remains the contract.
 
-The renderer **must not reorder** operations across different primitive kinds (e.g. draw all
-`ViewportSurface` first and all `Quad` later).
+### 2) Batching follows dependencies
 
-### 2) Batching is allowed only when order is preserved
+Adjacent compatible operations may merge.
+Non-adjacent ordinary source-over primitives may merge or reorder only when conservative device-space coverage proves that crossing intervening operations cannot change pixels.
+Coverage includes antialiasing, strokes, shadows, transforms, and sampling footprints; unknown coverage preserves source order.
+Overlapping translucent primitives retain their ordering.
+A material/type sort across the whole scene is not allowed.
 
-The renderer may batch **adjacent** operations when doing so does not change visible results.
+Backdrop reads, effect/composite groups, non-source-over blends, unknown custom operations, and external producer synchronization form barriers unless their dependencies are explicitly proven.
+Chunk boundaries alone are not barriers; a fragment cache may not silently reorder parent/child paint, overlays, or cursors.
+The renderer retains an ordered reference execution for differential testing while the replacement is developed.
 
-Examples of allowed batching:
+### 3) Clip and resource state participate in correctness
 
-- consecutive `Quad` ops combined into one instanced draw, as long as they remain in-order,
-- consecutive `Text` ops combined, as long as state changes are applied in-order,
-- scissor/clip changes cause batch boundaries.
-
-Examples of disallowed batching:
-
-- collecting all quads into a single list and drawing them after viewports,
-- sorting by a secondary key (e.g. `DrawOrder`) across non-adjacent ops,
-- any cross-op reordering that changes the relative order between primitives.
-
-### 3) Clip stack participates in ordering
-
-`PushClipRect/PopClip` define a clip stack that affects subsequent operations.
-Batch boundaries must be inserted when the effective clip changes.
-
-Initial implementations may map clip rects to scissor rectangles; future implementations may
-add soft clip, but the ordering semantics remain the same.
+The effective clip/mask, render target, resource generations, and sampling/blend state must remain correct for every primitive.
+Different tight coverage bounds do not necessarily imply different semantic clips; removing an optimization-only scissor requires equivalent pixels under the effective clip.
+Changing a batch key is allowed when shader instance data already represents the varying values.
 
 ## Consequences
 
 - Correct overlay composition (viewport + UI overlay, popups, drag hints) is guaranteed by the core contract.
-- Renderer performance remains viable via adjacency-preserving batching and instancing.
-- `DrawOrder` is not a general-purpose sorting key; it may be used only within a single op kind
-  or as an internal tie-breaker that does not violate operation order.
+- Renderer scheduling can improve through instancing and equivalence-proven batching; actual benefit requires workload evidence.
+- `DrawOrder` is not a general-purpose sorting key; any internal scheduling key must preserve the dependency contract above.
 
 ## Future Work
 
@@ -92,7 +92,7 @@ Vello is a 2D renderer with a strong internal layering:
 `Scene` → `Encoding` → `Recording` → backend execution.
 That separation is a useful reference for **how to structure renderer internals** (caching, replay, tests).
 
-However, Fret’s public contract requires strict in-order compositing across multiple primitive kinds
+However, Fret’s public contract requires equivalent compositing across multiple primitive kinds
 and embedded engine viewports (ADR 0007 / ADR 0015). A “single-scene consume-and-render” backend
 is not directly compatible without treating it as an offscreen producer and then compositing its output
 as an image/viewport surface within the ordered `SceneOp` stream.

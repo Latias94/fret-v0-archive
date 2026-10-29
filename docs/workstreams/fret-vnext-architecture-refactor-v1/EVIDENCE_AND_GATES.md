@@ -2,11 +2,68 @@
 
 Status: Active evidence
 
-Last updated: 2026-09-03
+Last updated: 2026-10-29
 
-This file records only the current reproducible checkpoint. It is not an append-only build log.
-The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
-memory lives under `docs/knowledge/engineering/`.
+## Current planning checkpoint — 2026-10-29
+
+Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.
+The source reassessment is `docs/audits/rendering-architecture-reassessment-2026-10.md`.
+ADR 0345 and U26-U29 are accepted targets, not new runtime evidence.
+No GPU benchmark or Cargo test was run for the planning checkpoint.
+The source contains supervised restart implementation in `crates/fretboard/src/dev/native/supervisor.rs` and `crates/fretboard/tests/native_restart_supervision.rs` from `ce3f5b9989`; the latency fixture was repaired in `38fe6397f5`.
+These source facts do not close the packaged public native restart journey.
+
+Planning-document checks:
+
+```text
+python3 tools/check_adr_supersession.py
+python3 tools/check_workstream_state.py
+python3 tools/check_vnext_topology.py
+python3 tools/check_layering.py
+git diff --check
+```
+
+Implementation checks for U26-U28 will use focused serial Cargo/nextest commands in the owning crates and actual display/GPU modes.
+The new probe and work counters do not exist yet; U26 must publish exact executable commands, workload/budget artifacts, and diagnostics-off measurement evidence before tuning.
+Existing commands below are historical evidence or reusable gates, never proof that the new probe has run.
+Full workspace checks remain a final integration/release requirement; do not run them merely for this documentation change.
+
+### Planning review and checks
+
+Six native Codex review lenses covered coherence, feasibility, scope, product value, interaction design, and adversarial cost assumptions.
+Cross-provider review was not used under the repository's Codex-only instruction.
+The review resulted in these corrections:
+
+- Removed remaining V1 patch-execution/publication branches; future patch enablement has its own package gate.
+- Split U18a native and U18b browser receipts, preserving mandatory browser proof before final deletion/release.
+- Kept full docking in U21/final validation instead of making it a circular early U29 prerequisite.
+- Limited U22 and facade consumer retargeting to retained journey-backed roots after disposition, rather than porting the whole old catalog.
+- Made U26 cold-author feedback a prerequisite for U15a's final freeze, while allowing API implementation to proceed first.
+- Added directory/reference/retirement budgets, all-update accounting, predetermined paired sampling, and measured GPU-completion/host-presentation gates.
+- Allowed negative U26 evidence to trigger early Simplify/Narrow, and made cold-author time budgets veto Continue.
+
+All retained findings were resolved within the authorized planning scope; planned U26 measurement and U27 representation selection remain implementation work, not claims of completed evidence.
+The alternative of implementing docking early was not selected because it would enlarge the pre-investment scope; the final V1 docking requirement remains.
+
+Validation for this documentation/ADR-graph change used Python 3.13 where tomllib is needed:
+
+- ADR supersession/amendment graph: passed.
+- Existing ADR checker suite: 19 tests passed, including multiple explicit amenders.
+- Workstream state: 5 manifests validated.
+- Layering: 104 package roles checked.
+- vNext topology: 105 packages classified, 22 app-only CI profiles checked.
+- Skill anchors/symbols: 19 skills checked.
+- Changed Markdown local links: no missing file targets.
+- `git diff --check`: passed.
+
+The system `python3` resolves to 3.9.6 and cannot import tomllib; rerunning the two affected graph checks with the installed `python3.13` succeeded without changing project dependencies.
+No Rust production implementation, Cargo test, GPU benchmark, or public performance claim is part of this checkpoint.
+
+## Historical implementation receipts
+
+The dated entries below report their own source baselines and original acceptance scopes.
+Current TODO/MILESTONES and implementation alignment determine what remains open today.
+They must not be read as claims of measured whole-frame incrementality or final host completion.
 
 ### U13 native lifecycle rebind progress — 2026-09-03
 

@@ -1,5 +1,14 @@
 # ADR 0088: Renderer Architecture v2 - Scene Compiler, Atlases, and Default Performance
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0345"
+  ]
+}
+-->
+
 
 ## Upstream references (non-normative)
 
@@ -12,6 +21,12 @@ Upstream sources:
 See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
 Status: Accepted (scene compiler + caching landed; ongoing perf expansion)
 
+## Current amendment
+
+ADR [0345](0345-incremental-window-products-and-scene-execution.md) replaces the adjacency-only and fixed-display-list implementation assumptions below.
+Typed streams, CPU-fragment reuse, and a measured flat assembly strategy share one scene semantics; full GPU residency is optional.
+The original implementation notes are historical evidence, not a freeze on Scene APIs or encoder design.
+
 ## Context
 
 Fret's goal is a general-purpose application UI framework that also scales to Unity-class editor UIs
@@ -20,7 +35,7 @@ Fret's goal is a general-purpose application UI framework that also scales to Un
 Fret already has several "hard-to-change" contracts that bias toward correctness and portability:
 
 - The public display list (`fret-core::Scene`) is an ordered stream of `SceneOp` (ADR 0002).
-- The renderer must preserve operation order across primitive kinds; batching is adjacency-preserving only (ADR 0009).
+- The renderer must preserve operation order across primitive kinds; batching preserves visible compositing dependencies (ADRs 0009 and 0345).
 - Viewport surfaces (embedded engine render targets) and overlays require strict layering correctness (ADR 0007 / ADR 0011 / ADR 0015).
 - The UI runtime is retained-mode and supports frame recording + subtree replay caching (ADR 0005 / ADR 0055).
 - Text is atlas-backed with explicit quality targets (ADR 0006 / ADR 0029).

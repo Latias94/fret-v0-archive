@@ -28,7 +28,7 @@ owners:
     }
     -->
 
-An amended ADR keeps its existing human-readable status and declares only its primary amender:
+An amended ADR keeps its existing human-readable status and declares its explicit amenders:
 
     <!-- fret-adr-metadata
     {
@@ -182,6 +182,7 @@ EXPECTED_AMENDMENT_EDGES: dict[str, tuple[str, ...]] = {
     "0339": (),
     "0340": ("0033", "0288"),
     "0341": ("0334", "0336", "0338"),
+    "0345": ("0009", "0088", "0116", "0327", "0336", "0344"),
 }
 
 
@@ -469,22 +470,8 @@ def _validate_expected_graph(
                     )
                 )
 
-    amendment_counts = Counter(
-        target for targets in amendment_edges.values() for target in targets
-    )
-    non_primary = sorted(target for target, count in amendment_counts.items() if count != 1)
-    if non_primary:
-        violations.append(
-            _violation(
-                "checker-config",
-                adr_dir,
-                "amendment targets must form a primary partition; repeated IDs: "
-                + ", ".join(non_primary),
-            )
-        )
-
     superseded = {target for targets in supersession_edges.values() for target in targets}
-    amended = set(amendment_counts)
+    amended = {target for targets in amendment_edges.values() for target in targets}
     overlap = sorted(superseded & amended)
     if overlap:
         violations.append(
