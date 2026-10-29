@@ -85,6 +85,10 @@ The [public Keymap supply](U26_PROGRESS_2026-10-30_PUBLIC_KEYMAP.md) exposes `Bi
 App `KEYMAP` in the existing command module. A public-only consumer executes forward/reverse Tab,
 Enter/Space publication, close and exit; its command rustdoc also compiles. This closes one
 explicit-provision gap without adding defaults or passing a fresh S2 author/evaluator trial.
+The [second S2 source trial](U26_PROGRESS_2026-10-30_S2_ATTEMPT2.md) independently replays the
+explicit keymap, dynamic children and Dialog, but fails the required surviving-nonzero-state proof
+and has incomplete final raw/monotonic records. Preserve it as failed evidence; a new trial is
+required rather than repairing or reclassifying this one.
 Existing commands below are historical evidence or reusable gates, never proof that the new probe has run.
 Full workspace checks remain a final integration/release requirement; do not run them merely for this documentation change.
 
