@@ -30,7 +30,12 @@ outside retained products and existing renderer counters, including actual named
 Its coverage limits remain explicit; it does not close the complete-frame-cost gate.
 The [measurement protocol v1 draft](evidence/U26_MEASUREMENT_PROTOCOL_V1.md) predeclares sampling,
 accounting, reference-device latency, directory/byte, and live-storage targets. Its admission tuple,
-complete counters/workloads, cold-author tasks, and actual comparison runs remain open.
+complete counters/workloads and actual comparison runs remain open.
+The [source-author protocol](evidence/U26_SOURCE_AUTHOR_PROTOCOL_V1.md) fixes tasks and evaluator
+rules before trials. [S1 attempt one](evidence/u26-source-author-s1-2026-10-29/README.md) failed public
+component/listener composition on independent replay; its 16.08-minute upper bound did not exceed
+the budget. A separate lifecycle-only test passed and is not S1 completion. S2's required public
+keyboard ingress remains unavailable. These are source-level feedback, not U24a or U29 passage.
 Existing commands below are historical evidence or reusable gates, never proof that the new probe has run.
 Full workspace checks remain a final integration/release requirement; do not run them merely for this documentation change.
 

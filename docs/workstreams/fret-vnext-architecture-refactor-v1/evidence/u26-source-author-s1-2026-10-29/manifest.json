@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "kind": "U26-source-author-proxy-trial",
+  "trial_id": "fret-u26-source-author-s1-20261029-k9jnqfxy",
+  "task": "S1",
+  "verdict": "fail",
+  "recorded_utc": "2026-10-29T10:00:23.819178+00:00",
+  "api_source_commit": "1f9b4f1e050347f09acdad3fd1664e8ed74afea0",
+  "actual_checkout_commit": "438bf870fa8052eb20db283011a73a8fcd52c4a8",
+  "protocol_commit": "438bf870fa8052eb20db283011a73a8fcd52c4a8",
+  "source_equivalence": "git diff between API baseline and actual checkout contains exactly 15 docs/ paths and no implementation changes",
+  "author_agent_id": "01a18704-b972-72a3-a40d-6222c329f96e",
+  "evaluator_agent_id": "01a18714-536c-7bd0-aa65-c558aec3e96a",
+  "identity_note": "Parent-recorded Codex handles; fresh contexts, same provider; no served-model identity or human-time claim. The original start metadata mislabeled the author proxy identity under evaluator; original metadata is preserved.",
+  "authoring_upper_bound_seconds": 964.959969375,
+  "excluded_build_wait_seconds": 0,
+  "budget_minutes": 60,
+  "within_budget": true,
+  "counter_evaluator_exit_status": 101,
+  "lifecycle_evaluator_exit_status": 0,
+  "result": "Counter composition fails to compile; no 0-to-1-to-2 click journey executed. Separate text-root lifecycle passes.",
+  "assistance": [],
+  "admission_limits": [
+    "Automated source-level authoring proxy, not human onboarding time or U24a package isolation.",
+    "The author disclosed accidental rg matches from internal test sections; evaluator found no adoption of an existing solution.",
+    "Initial frame/coordinate convenience questions are unproven limitations, not independently confirmed counter runtime defects.",
+    "Consumer manifest retains its original machine-local public fret path. The raw archive is evidence, not a portable starter or passing workspace target.",
+    "Full U26 runtime campaign and U29 decision remain open."
+  ],
+  "raw_bundle": "raw-trial.zip",
+  "files": [
+    {
+      "file": "AUTHOR_REPORT.json",
+      "sha256": "37e76795337fe393e18d35550dfa1f49cc24964fdb3f73e8b261b64dd32f87c5",
+      "bytes": 23645
+    },
+    {
+      "file": "EVALUATION.json",
+      "sha256": "28570b428bf25bb9df8399dfae7ec2f5bad2327711bb3461e5cf6bc27aff4721",
+      "bytes": 23229
+    },
+    {
+      "file": "evaluator-command-001.json",
+      "sha256": "81e586052f98187e107d81a71e06a25ddcdffbc420961efa41878b96c85c0784",
+      "bytes": 1189
+    },
+    {
+      "file": "evaluator-command-001.log",
+      "sha256": "9891f2e85e3c792326acbc1b02cde92f2a47e51fdd9f44907c45068c01e34f29",
+      "bytes": 6462
+    },
+    {
+      "file": "evaluator-command-002.json",
+      "sha256": "1283510889a67ec1417adb8dee2aee5f071d7c4b6010469c9c4e41adeaee5aa8",
+      "bytes": 1193
+    },
+    {
+      "file": "evaluator-command-002.log",
+      "sha256": "f9218b1238cdd3fc1cc89e73c8ba9c491861e63f7022330447aaddaa114a7574",
+      "bytes": 927
+    },
+    {
+      "file": "evaluator-command-003.json",
+      "sha256": "337ca60dd789b740dd0976d78e1535f94588c8b8624da1c8626c39e0265dc861",
+      "bytes": 40431
+    },
+    {
+      "file": "evaluator-command-004.json",
+      "sha256": "ac89f4e3497d9a7323597319de80dc773c42c0e96a699b680cc86e7a9206a67f",
+      "bytes": 1400
+    },
+    {
+      "file": "evaluator-command-004.log",
+      "sha256": "9a4acc51c6604a36631f2c5b80f794829f85abb91571a7156c93570dc42b018a",
+      "bytes": 24673
+    },
+    {
+      "file": "original-prompt.txt",
+      "sha256": "87db281b03235635511c9ff71c8b95337e445d4ff3a492566d27c20af275918f",
+      "bytes": 3317
+    },
+    {
+      "file": "raw-trial.zip",
+      "sha256": "ff48fa01f4be41d8a7edb235beadd64cc96fcc24a16de5d47e86ff05a6429bb3",
+      "bytes": 196007
+    },
+    {
+      "file": "start.json",
+      "sha256": "d14e647bdbc3a4f60a20c6fd7b43c27e532e69a96e7fa66946198ddfe615d2a7",
+      "bytes": 802
+    }
+  ]
+}

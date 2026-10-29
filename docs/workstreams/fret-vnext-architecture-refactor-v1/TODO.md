@@ -24,7 +24,7 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 - [x] U26: compose the smallest actual-wgpu probe through the new host; keep injected-backend and real-GPU results distinct. See [integration receipt](U26_PROGRESS_2026-10-29_GPU_PROBE.md); this does not close U26.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics. [Owner costs](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) cover inclusive UI phases, full-root subsets, actual frame records, and named renderer upload streams; complete visit/byte/live-set coverage remains open.
 - [ ] U26: freeze workload, machine/build tuple, sampling, absolute display target, and memory budgets; run source-level cold-author TestApp feedback. The [protocol v1 draft](evidence/U26_MEASUREMENT_PROTOCOL_V1.md) predeclares targets but is not yet admitted.
-  The [source-level author protocol](evidence/U26_SOURCE_AUTHOR_PROTOCOL_V1.md) fixes the three tasks and evaluator rules before the first trial; outcomes remain open.
+  The [source-level author protocol](evidence/U26_SOURCE_AUTHOR_PROTOCOL_V1.md) fixes the three tasks and evaluator rules. [S1 attempt one failed](evidence/u26-source-author-s1-2026-10-29/README.md): the counter's public components/listeners do not compose; independent replay confirms exit 101. The 16.08-minute upper bound is within budget, not time-to-success evidence.
   Its S2 preflight records missing public keyboard ingress in `TestApp`; keep Escape coverage unverified until that capability is supplied.
 - [ ] U27: characterize abort/stale-input/owner-close safety before replacing whole-Window shell reconstruction.
 - [ ] U27: land one versioned product representation and mutation-boundary validation; remove its replaced code and losing experiments.
@@ -36,6 +36,7 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 - [ ] U13/U11a: finish real backend composition/recreation, input/IME/services, dynamic Windows, and actual first-frame restart acknowledgement.
 - [ ] U15a/U15b: close facade/defaults/diagnostics and public native startup without raw seams.
+  U26 S1 provides pre-freeze feedback: ordinary public shadcn components remain on the old element/callback contract and cannot compose with the vNext root/listener path. Repair through the target owners and repeat a fresh public trial; do not add a compatibility facade or mark the separate lifecycle-only success as S1 completion.
 - [ ] U24a: package-isolated native cold-author and third-party Extension proof; source probes do not count as this gate.
 - [ ] U19/U14b/U15c: actual browser Canvas/input/IME/accessibility and full reload with shared interaction semantics.
 - [ ] U29: record Continue/Simplify/Narrow from the frozen costs and cold-author evidence before U16/U21 expansion.

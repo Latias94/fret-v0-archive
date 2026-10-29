@@ -1,0 +1,560 @@
+FILE ecosystem/fret/src/lib.rs sha256=f73bd68b78f21656fba3d9312977f9a2a94464679bf05a2528a33d9668826e76
+18: pub use fret_runtime::{Entity, Extension, ExtensionPoint, Resource, Subscription, Task, UpdateCx};
+19: /// Canonical UI authoring vocabulary for vNext views and stateless components.
+20: pub use fret_ui::{ComponentCx, IntoElement, RenderOnce, View, ViewCx};
+21: 
+22: pub mod application;
+23: 
+24: /// Deterministic test adapter over the host-neutral lifecycle that native and web adapters must
+25: /// also consume.
+26: pub mod testing;
+27: 
+28: /// Focused composition helpers for vNext declarative authoring.
+29: pub mod authoring {
+30:     pub use fret_ui::{
+31:         ActionFailure, ActivateOutcome, AuthoringError, EitherElement, ElementKey, Fragment,
+32:         ParentElement,
+33:     };
+34: }
+35: 
+109: /// Re-export the curated default shadcn/ui surface as `shadcn`.
+110: #[cfg(feature = "shadcn")]
+111: pub use fret_ui_shadcn::facade as shadcn;
+112: 
+113: /// Explicit icon helpers and identifiers for app and component code that opt into icon-specific
+114: /// authoring.
+115: pub mod icons {
+116:     pub use fret_icons::IconId;
+117:     #[cfg(feature = "icons")]
+FILE crates/fret-ui/src/view.rs sha256=9e8578e5449c7aa3e1e680ba8495c62829c171a708be59f8f83a4c64893a3fdd
+26: /// may propagate with `?` and return `Ok(element)`; `Result<T, AuthoringError>` lowers through the
+27: /// same [`IntoElement`] path.
+28: pub trait View: 'static {
+29:     fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<Self>;
+30: }
+31: 
+32: pub(crate) struct ViewRenderCore {
+33:     attempt: ViewRenderAttempt,
+34:     pending_subscriptions: Vec<PendingWindowSubscription>,
+27: /// same [`IntoElement`] path.
+28: pub trait View: 'static {
+29:     fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<Self>;
+30: }
+31: 
+32: pub(crate) struct ViewRenderCore {
+33:     attempt: ViewRenderAttempt,
+34:     pending_subscriptions: Vec<PendingWindowSubscription>,
+35: }
+58:         &self,
+59:         listener: impl for<'a> FnMut(&mut V, P, &mut UpdateCx<'a, V>) -> R + 'static,
+60:     ) -> Listener<P, R> {
+61:         Listener::new(self.attempt.listener(listener))
+62:     }
+63: 
+64:     pub(crate) fn stateless_handler<P: 'static, R: 'static>(
+65:         &self,
+66:         draft: &WindowPublicationDraft,
+302: 
+303: impl<V: 'static> ViewCx<V> {
+304:     pub fn listener<P: 'static, R: 'static>(
+305:         &mut self,
+306:         listener: impl for<'a> FnMut(&mut V, P, &mut UpdateCx<'a, V>) -> R + 'static,
+307:     ) -> Listener<P, R> {
+308:         self.core.listener(listener)
+309:     }
+310: 
+305:         &mut self,
+306:         listener: impl for<'a> FnMut(&mut V, P, &mut UpdateCx<'a, V>) -> R + 'static,
+307:     ) -> Listener<P, R> {
+308:         self.core.listener(listener)
+309:     }
+310: 
+311:     /// Declare the placement-local external source desired by this View generation.
+312:     ///
+313:     /// Rendering records intent only. The source is installed after the complete Window candidate
+FILE crates/fret-ui/src/authoring.rs sha256=e3d03fd42670bb3c8092e41a20d1b5edbf0e8e1a433a4cae46889020c6fcdabe
+994: 
+995: /// Converts an author-owned value into one typed, frame-local element carrier.
+996: pub trait IntoElement: Sized {
+997:     type Element: Element;
+998: 
+999:     fn into_element(self) -> Self::Element;
+1000: }
+1001: 
+1002: /// Advanced frame-local lowering contract.
+1784: 
+1785: /// Common child composition contract for typed parent elements.
+1786: pub trait ParentElement: IntoElement {
+1787:     /// The current frame-local child accumulator.
+1788:     type Children: children::Children;
+1789: 
+1790:     /// The same concrete parent family with a replacement child accumulator.
+1791:     type WithChildren<C>: ParentElement<Children = C>
+1792:     where
+1822:     /// parent structure. Runtime-sized or reorderable collections must use
+1823:     /// [`Self::keyed_children`] instead.
+1824:     fn children<I>(
+1825:         self,
+1826:         children: I,
+1827:     ) -> Self::WithChildren<children::Append<Self::Children, children::Static<I>>>
+1828:     where
+1829:         I: children::StaticChildren,
+1830:     {
+1827:     ) -> Self::WithChildren<children::Append<Self::Children, children::Static<I>>>
+1828:     where
+1829:         I: children::StaticChildren,
+1830:     {
+1831:         let callsite = Location::caller();
+1832:         self.map_children(|previous| children::Append {
+1833:             previous,
+1834:             entry: children::Static {
+1835:                 callsite,
+FILE ecosystem/fret-ui-shadcn/src/button.rs sha256=fcdcd3c00288511ad52129d6050a7dea89e4e349cc6b13a6cebaa03f15988eed
+8: use fret_icons::IconId;
+9: use fret_runtime::CommandId;
+10: use fret_ui::action::{OnActivate, OnHoverChange};
+11: use fret_ui::element::{AnyElement, PressableA11y, PressableKeyActivation, PressableProps};
+12: use fret_ui::{ElementContext, Theme, ThemeNamedColorKey, ThemeSnapshot};
+13: use fret_ui_kit::command::ElementCommandGatingExt as _;
+14: use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
+15: use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
+16: use fret_ui_kit::declarative::current_color;
+107:     target: Option<Arc<str>>,
+108:     rel: Option<Arc<str>>,
+109: ) -> OnActivate {
+110:     Arc::new(move |action_cx, _reason| {
+111:         action_cx.open_url(
+112:             url.to_string(),
+113:             target.as_ref().map(|v| v.to_string()),
+114:             rel.as_ref().map(|v| v.to_string()),
+115:         );
+508:     command: Option<CommandId>,
+509:     action_payload: Option<Arc<dyn Fn() -> Box<dyn Any + Send + Sync> + 'static>>,
+510:     on_activate: Option<OnActivate>,
+511:     on_hover_change: Option<OnHoverChange>,
+512:     toggle_model: Option<fret_runtime::Model<bool>>,
+513:     disabled: bool,
+514:     focusable: bool,
+515:     test_id: Option<Arc<str>>,
+516:     control_id: Option<ControlId>,
+772:     }
+773: 
+774:     pub fn on_activate(mut self, on_activate: OnActivate) -> Self {
+775:         self.on_activate = Some(on_activate);
+776:         self
+777:     }
+778: 
+779:     pub fn on_hover_change(mut self, on_hover_change: OnHoverChange) -> Self {
+780:         self.on_hover_change = Some(on_hover_change);
+FILE ecosystem/fret-ui-shadcn/src/label.rs sha256=dece300f4eea5ff94756c536e07cd353adc80c243c61f3b5cf3c6baa84f25c13
+16: 
+17: #[derive(Debug)]
+18: pub struct Label {
+19:     text: Arc<str>,
+20:     children: Vec<AnyElement>,
+21:     wrapped_children: Option<Vec<AnyElement>>,
+22:     for_control: Option<ControlId>,
+23:     test_id: Option<Arc<str>>,
+24:     chrome: ChromeRefinement,
+62:     }
+63: 
+64:     pub fn test_id(mut self, test_id: impl Into<Arc<str>>) -> Self {
+65:         self.test_id = Some(test_id.into());
+66:         self
+67:     }
+68: 
+69:     pub fn refine_style(mut self, chrome: ChromeRefinement) -> Self {
+70:         self.chrome = self.chrome.merge(chrome);
+109: impl UiSupportsLayout for Label {}
+110: 
+111: impl IntoUiElement for Label {
+112:     fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+113:         Label::into_element(self, cx)
+114:     }
+115: }
+116: 
+117: fn label_root(
+FILE ecosystem/fret-ui-shadcn/src/typography.rs sha256=2ee2188a57bda4c8dc6dbf93ffc95086f213c116bf48f35aa669270c0a840c47
+563: fret_ui_kit::ui_component_passthrough!(TypographyList);
+564: 
+565: pub fn h1<T>(text: T) -> impl IntoUiElement + use<T>
+566: where
+567:     T: Into<Arc<str>>,
+568: {
+569:     TypographyText::new(TypographyTextKind::H1, text)
+570: }
+571: 
+FILE ecosystem/fret/src/testing.rs sha256=c8a91d5f78bd997123d326f07a6906a4bf4174d4634ee235a31b360523519324
+1076:     /// A reversible authoring rejection remains retryable on the next call. A failed rebuild that
+1077:     /// crossed a head commit or runtime first fault is reported as recovery-required.
+1078:     pub fn frame(&mut self) -> TestFrameOutcome {
+1079:         match self.lifecycle.republish_invalidated_windows() {
+1080:             LifecycleWindowFrameOutcome::Idle => TestFrameOutcome::Idle,
+1081:             LifecycleWindowFrameOutcome::Published { windows } => {
+1082:                 TestFrameOutcome::Published { windows }
+1083:             }
+1084:             LifecycleWindowFrameOutcome::Rejected { window, published } => {
+1107:     /// Both pointer events traverse the current published UI product. The adapter performs the
+1108:     /// deterministic layout required for hit testing before the pointer-down event.
+1109:     pub fn press_at(&mut self, window: TestWindow, x: f32, y: f32) -> TestPressOutcome {
+1110:         if !x.is_finite() || !y.is_finite() {
+1111:             return TestPressOutcome::Rejected;
+1112:         }
+1113:         let pointer_id = PointerId(self.next_pointer_id);
+1114:         self.next_pointer_id = self.next_pointer_id.wrapping_add(1).max(1);
+1115:         let position = Point::new(Px(x), Px(y));
+1175:     ///
+1176:     /// The list is empty until that Window has completed at least one frame rebuild.
+1177:     pub fn published_test_ids(&self, window: TestWindow) -> Vec<Arc<str>> {
+1178:         if !self.windows.contains(&window) {
+1179:             return Vec::new();
+1180:         }
+1181:         self.observations
+1182:             .borrow()
+1183:             .published_test_ids
+1187:     }
+1188: 
+1189:     pub fn close_window(&mut self, window: TestWindow) -> TestWindowCloseOutcome {
+1190:         let outcome = self.lifecycle.close_window(window.id);
+1191:         self.map_window_close(window, outcome)
+1192:     }
+1193: 
+1194:     pub fn poll_window_close(&mut self, window: TestWindow) -> TestWindowCloseOutcome {
+1195:         let outcome = self.lifecycle.poll_window_close(window.id);
+1192:     }
+1193: 
+1194:     pub fn poll_window_close(&mut self, window: TestWindow) -> TestWindowCloseOutcome {
+1195:         let outcome = self.lifecycle.poll_window_close(window.id);
+1196:         self.map_window_close(window, outcome)
+1197:     }
+1198: 
+1199:     pub fn begin_final_exit(self) -> TestExit {
+1200:         TestExit::from_lifecycle(self.lifecycle, self.executor, self.windows)
+1197:     }
+1198: 
+1199:     pub fn begin_final_exit(self) -> TestExit {
+1200:         TestExit::from_lifecycle(self.lifecycle, self.executor, self.windows)
+1201:     }
+1202: 
+1203:     fn map_window_close(
+1204:         &mut self,
+1205:         window: TestWindow,
+AUTHOR RAW 021
+     Locking 89 packages to latest Rust 1.92 compatible versions
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling memchr v2.8.3
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.15
+   Compiling version_check v0.9.5
+   Compiling zmij v1.0.23
+   Compiling cc v1.10.0
+   Compiling serde_json v1.0.154
+   Compiling object v0.39.1
+   Compiling slotmap v1.1.1
+   Compiling thiserror v2.0.21
+   Compiling itoa v1.0.18
+   Compiling cfg-if v1.0.5
+   Compiling blake3 v1.8.7
+   Compiling arrayvec v0.7.8
+   Compiling constant_time_eq v0.4.2
+   Compiling libc v0.2.191
+   Compiling once_cell v1.21.4
+   Compiling stacker v0.1.25
+   Compiling tracing-core v0.1.36
+   Compiling pin-project-lite v0.2.17
+   Compiling grid v1.0.1
+   Compiling unicode-segmentation v1.13.3
+   Compiling taffy v0.9.2
+   Compiling syn v3.0.9
+   Compiling syn v2.0.119
+   Compiling time-core v0.1.9
+   Compiling rustc-hash v2.1.3
+   Compiling smallvec v1.16.4
+   Compiling powerfmt v0.2.1
+   Compiling num-conv v0.2.2
+   Compiling deranged v0.5.8
+   Compiling virtualizer v0.4.0
+   Compiling glam v0.30.10
+   Compiling fret-icons v0.1.0 (/Users/frankorz/codes/rust/fret/ecosystem/fret-icons)
+   Compiling bitflags v2.13.2
+   Compiling time v0.3.55
+   Compiling ar_archive_writer v0.5.3
+   Compiling serde_derive v1.0.229
+   Compiling displaydoc v0.2.7
+   Compiling thiserror-impl v2.0.21
+   Compiling stacksafe-macro v1.0.3
+   Compiling psm v0.1.32
+   Compiling tinystr v0.8.5
+   Compiling tracing-attributes v0.1.31
+   Compiling unic-langid-impl v0.9.6
+   Compiling tracing v0.1.44
+   Compiling unic-langid v0.9.6
+   Compiling fret-i18n v0.1.0 (/Users/frankorz/codes/rust/fret/crates/fret-i18n)
+   Compiling stacksafe v1.0.3
+   Compiling smol_str v0.2.2
+   Compiling keyboard-types v0.8.3
+   Compiling fret-assets v0.1.0 (/Users/frankorz/codes/rust/fret/crates/fret-assets)
+   Compiling fret-core v0.1.0 (/Users/frankorz/codes/rust/fret/crates/fret-core)
+   Compiling fret-fonts v0.1.0 (/Users/frankorz/codes/rust/fret/crates/fret-fonts)
+   Compiling fret-runtime v0.1.0 (/Users/frankorz/codes/rust/fret/crates/fret-runtime)
+   Compiling fret-perf v0.1.0 (/Users/frankorz/codes/rust/fret/crates/fret-perf)
+   Compiling fret-dnd v0.1.0 (/Users/frankorz/codes/rust/fret/ecosystem/fret-dnd)
+   Compiling fret-ui-headless v0.1.0 (/Users/frankorz/codes/rust/fret/ecosystem/fret-ui-headless)
+   Compiling fret-viewport-tooling v0.1.0 (/Users/frankorz/codes/rust/fret/ecosystem/fret-viewport-tooling)
+   Compiling fret-text-nav v0.1.0 (/Users/frankorz/codes/rust/fret/crates/fret-text-nav)
+   Compiling fret-app v0.1.0 (/Users/frankorz/codes/rust/fret/crates/fret-app)
+   Compiling fret-ui v0.1.0 (/Users/frankorz/codes/rust/fret/crates/fret-ui)
+   Compiling fret-ui-primitives v0.1.0 (/Users/frankorz/codes/rust/fret/ecosystem/fret-ui-primitives)
+   Compiling fret-ui-kit v0.1.0 (/Users/frankorz/codes/rust/fret/ecosystem/fret-ui-kit)
+   Compiling fret-ui-shadcn v0.1.0 (/Users/frankorz/codes/rust/fret/ecosystem/fret-ui-shadcn)
+   Compiling fret v0.1.0 (/Users/frankorz/codes/rust/fret/ecosystem/fret)
+   Compiling fret-u26-source-author-s1 v0.1.0 (/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer)
+error[E0799]: `Self` can't be captured in `use<...>` precise captures list, since it is an alias
+  --> tests/counter.rs:19:71
+   |
+18 | impl View for Counter {
+   | --------------------- `Self` is not a generic argument, but an alias to the type of the implementation
+19 |     fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<Self> {
+   |                                                                       ^^^^
+
+error[E0277]: the trait bound `impl IntoUiElement: IntoElement` is not satisfied
+    --> tests/counter.rs:25:20
+     |
+  25 |             .child(shadcn::typography::h1("Click counter"))
+     |              ----- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `RenderOnce` is not implemented for `impl IntoUiElement`
+     |              |
+     |              required by a bound introduced by this call
+     |
+     = help: the following other types implement trait `RenderOnce`:
+               fret_ui_primitives::aspect_ratio::AspectRatio<T>
+               fret_ui_primitives::visually_hidden::VisuallyHidden<T>
+     = note: required for `impl IntoUiElement` to implement `IntoElement`
+note: required by a bound in `child`
+    --> /Users/frankorz/codes/rust/fret/crates/fret-ui/src/authoring.rs:1806:12
+     |
+1801 |     fn child<T>(
+     |        ----- required by a bound in this associated function
+...
+1806 |         T: IntoElement,
+     |            ^^^^^^^^^^^ required by this bound in `ParentElement::child`
+
+error[E0599]: the method `child` exists for struct `Fragment<Append<Empty, Single<impl IntoUiElement>>>`, but its trait bounds were not satisfied
+    --> tests/counter.rs:26:14
+     |
+  24 | /         Fragment::new()
+  25 | |             .child(shadcn::typography::h1("Click counter"))
+  26 | |             .child(
+     | |             -^^^^^ method cannot be called due to unsatisfied trait bounds
+     | |_____________|
+     |
+     |
+    ::: /Users/frankorz/codes/rust/fret/crates/fret-ui/src/authoring.rs:1718:1
+     |
+1718 |   pub struct Fragment<C = children::Empty> {
+     |   ---------------------------------------- doesn't satisfy `_: ParentElement`
+...
+2422 |       pub struct Append<C, E> {
+     |       ----------------------- doesn't satisfy `_: Children`
+     |
+     = note: the following trait bounds were not satisfied:
+             `fret_ui::authoring::children::Append<fret_ui::authoring::children::Empty, fret_ui::authoring::children::Single<impl IntoUiElement>>: fret_ui::authoring::children::Children`
+             which is required by `Fragment<fret_ui::authoring::children::Append<fret_ui::authoring::children::Empty, fret_ui::authoring::children::Single<impl IntoUiElement>>>: ParentElement`
+     = note: the full name for the type has been written to '/Users/frankorz/codes/rust/fret/target/debug/deps/counter-bb54f2d12aa7d473.long-type-9802660877799813636.txt'
+     = note: consider using `--verbose` to print the full type name to the console
+
+error[E0308]: mismatched types
+   --> tests/counter.rs:29:34
+    |
+ 29 |                     .on_activate(increment),
+    |                      ----------- ^^^^^^^^^ expected `Arc<dyn Fn(&mut ActionCx<'b>, ...)>`, found `Listener<_, Result<ActivateOutcome, _>>`
+    |                      |
+    |                      arguments to this method are incorrect
+    |
+    = note: expected struct `Arc<(dyn for<'b, 'a> std::ops::Fn(&'b mut fret_ui::action::ActionCx<'a>, fret_ui::action::ActivateReason) + 'static)>`
+               found struct `fret_ui::authoring::handler::Listener<_, Result<ActivateOutcome, _>>`
+note: method defined here
+   --> /Users/frankorz/codes/rust/fret/ecosystem/fret-ui-shadcn/src/button.rs:774:12
+    |
+774 |     pub fn on_activate(mut self, on_activate: OnActivate) -> Self {
+    |            ^^^^^^^^^^^
+
+Some errors have detailed explanations: E0277, E0308, E0599, E0799.
+For more information about an error, try `rustc --explain E0277`.
+error: could not compile `fret-u26-source-author-s1` (test "counter") due to 4 previous errors
+error: command `/Users/frankorz/.rustup/toolchains/1.92-aarch64-apple-darwin/bin/cargo test --no-run --message-format json-render-diagnostics --test counter --offline` exited with code 101
+
+AUTHOR RAW 023
+   Compiling fret-u26-source-author-s1 v0.1.0 (/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer)
+error[E0277]: the trait bound `impl IntoUiElement: IntoElement` is not satisfied
+    --> tests/counter.rs:25:20
+     |
+  25 |             .child(shadcn::typography::h1("Click counter"))
+     |              ----- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `RenderOnce` is not implemented for `impl IntoUiElement`
+     |              |
+     |              required by a bound introduced by this call
+     |
+     = help: the following other types implement trait `RenderOnce`:
+               fret_ui_primitives::aspect_ratio::AspectRatio<T>
+               fret_ui_primitives::visually_hidden::VisuallyHidden<T>
+     = note: required for `impl IntoUiElement` to implement `IntoElement`
+note: required by a bound in `child`
+    --> /Users/frankorz/codes/rust/fret/crates/fret-ui/src/authoring.rs:1806:12
+     |
+1801 |     fn child<T>(
+     |        ----- required by a bound in this associated function
+...
+1806 |         T: IntoElement,
+     |            ^^^^^^^^^^^ required by this bound in `ParentElement::child`
+
+error[E0599]: the method `child` exists for struct `Fragment<Append<Empty, Single<impl IntoUiElement>>>`, but its trait bounds were not satisfied
+    --> tests/counter.rs:26:14
+     |
+  24 | /         Fragment::new()
+  25 | |             .child(shadcn::typography::h1("Click counter"))
+  26 | |             .child(
+     | |             -^^^^^ method cannot be called due to unsatisfied trait bounds
+     | |_____________|
+     |
+     |
+    ::: /Users/frankorz/codes/rust/fret/crates/fret-ui/src/authoring.rs:1718:1
+     |
+1718 |   pub struct Fragment<C = children::Empty> {
+     |   ---------------------------------------- doesn't satisfy `_: ParentElement`
+...
+2422 |       pub struct Append<C, E> {
+     |       ----------------------- doesn't satisfy `_: Children`
+     |
+     = note: the following trait bounds were not satisfied:
+             `fret_ui::authoring::children::Append<fret_ui::authoring::children::Empty, fret_ui::authoring::children::Single<impl IntoUiElement>>: fret_ui::authoring::children::Children`
+             which is required by `Fragment<fret_ui::authoring::children::Append<fret_ui::authoring::children::Empty, fret_ui::authoring::children::Single<impl IntoUiElement>>>: ParentElement`
+     = note: the full name for the type has been written to '/Users/frankorz/codes/rust/fret/target/debug/deps/counter-bb54f2d12aa7d473.long-type-9411164209225918200.txt'
+     = note: consider using `--verbose` to print the full type name to the console
+
+error[E0308]: mismatched types
+   --> tests/counter.rs:29:34
+    |
+ 29 |                     .on_activate(increment),
+    |                      ----------- ^^^^^^^^^ expected `Arc<dyn Fn(&mut ActionCx<'b>, ...)>`, found `Listener<_, Result<ActivateOutcome, _>>`
+    |                      |
+    |                      arguments to this method are incorrect
+    |
+    = note: expected struct `Arc<(dyn for<'b, 'a> std::ops::Fn(&'b mut fret_ui::action::ActionCx<'a>, fret_ui::action::ActivateReason) + 'static)>`
+               found struct `fret_ui::authoring::handler::Listener<_, Result<ActivateOutcome, _>>`
+note: method defined here
+   --> /Users/frankorz/codes/rust/fret/ecosystem/fret-ui-shadcn/src/button.rs:774:12
+    |
+774 |     pub fn on_activate(mut self, on_activate: OnActivate) -> Self {
+    |            ^^^^^^^^^^^
+
+Some errors have detailed explanations: E0277, E0308, E0599.
+For more information about an error, try `rustc --explain E0277`.
+error: could not compile `fret-u26-source-author-s1` (test "counter") due to 3 previous errors
+error: command `/Users/frankorz/.rustup/toolchains/1.92-aarch64-apple-darwin/bin/cargo test --no-run --message-format json-render-diagnostics --test counter --locked --offline` exited with code 101
+
+Files outside SHA256SUMS: ["SHA256SUMS"]
+Actual recorded consumer Cargo metadata:
+{
+  "packages": [
+    {
+      "name": "fret-u26-source-author-s1",
+      "version": "0.1.0",
+      "id": "path+file:///tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer#fret-u26-source-author-s1@0.1.0",
+      "license": null,
+      "license_file": null,
+      "description": null,
+      "source": null,
+      "dependencies": [
+        {
+          "name": "fret",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": false,
+          "features": [
+            "shadcn"
+          ],
+          "target": null,
+          "registry": null,
+          "path": "/Users/frankorz/codes/rust/fret/ecosystem/fret"
+        }
+      ],
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "crate_types": [
+            "lib"
+          ],
+          "name": "fret_u26_source_author_s1",
+          "src_path": "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/src/lib.rs",
+          "edition": "2024",
+          "doc": true,
+          "doctest": true,
+          "test": true
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "crate_types": [
+            "bin"
+          ],
+          "name": "counter",
+          "src_path": "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/tests/counter.rs",
+          "edition": "2024",
+          "doc": false,
+          "doctest": false,
+          "test": true
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "crate_types": [
+            "bin"
+          ],
+          "name": "lifecycle",
+          "src_path": "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/tests/lifecycle.rs",
+          "edition": "2024",
+          "doc": false,
+          "doctest": false,
+          "test": true
+        }
+      ],
+      "features": {},
+      "manifest_path": "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/Cargo.toml",
+      "metadata": null,
+      "publish": [],
+      "authors": [],
+      "categories": [],
+      "keywords": [],
+      "readme": null,
+      "repository": null,
+      "homepage": null,
+      "documentation": null,
+      "edition": "2024",
+      "links": null,
+      "default_run": null,
+      "rust_version": "1.92"
+    }
+  ],
+  "workspace_members": [
+    "path+file:///tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer#fret-u26-source-author-s1@0.1.0"
+  ],
+  "workspace_default_members": [
+    "path+file:///tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer#fret-u26-source-author-s1@0.1.0"
+  ],
+  "resolve": null,
+  "target_directory": "/Users/frankorz/codes/rust/fret/target",
+  "build_directory": "/Users/frankorz/codes/rust/fret/target",
+  "version": 1,
+  "workspace_root": "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer",
+  "metadata": null
+}

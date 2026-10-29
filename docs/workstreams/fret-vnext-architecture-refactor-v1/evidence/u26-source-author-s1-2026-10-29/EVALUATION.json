@@ -1,0 +1,443 @@
+{
+  "schema_version": 1,
+  "trial_id": "fret-u26-source-author-s1-20261029-k9jnqfxy",
+  "task": "S1",
+  "verdict": "fail",
+  "status": "terminal",
+  "summary": "Independent replay reproduces counter compilation failure (exit 101), so the required published count 0 -> real button -> 1 -> real button -> 2 -> close -> exit sequence never executed. The separate text-only lifecycle test passes (exit 0) and is only partial evidence. The 964.959969375-second authoring upper bound is within 60 minutes; this is an unsuccessful source-author attempt, not a measured time overrun.",
+  "decision_basis": {
+    "pass_requires_complete_executed_counter_flow": true,
+    "complete_counter_flow_executed": false,
+    "positive_failure_evidence": "The evaluator personally ran the final unchanged counter target; Cargo rejected it before any counter test binary executed, with E0308 and E0277. This supports fail for the delivered attempt rather than only unverified due to absent execution records.",
+    "lifecycle_success_satisfies_S1": false,
+    "budget_failure": false,
+    "missing_API_is_not_elapsed_overrun": true,
+    "scope_of_failure": "This consumer and this frozen source-level S1 attempt. No claim that every possible public implementation is impossible."
+  },
+  "evaluator": {
+    "identity": "Independent Codex evaluator in the current fresh evaluation session, separate from the author of this consumer",
+    "authored_consumer": false,
+    "spawned_agents": 0,
+    "external_models_called": 0,
+    "provided_author_patches_or_replacement_solution": false,
+    "scope": "Read-only framework and original consumer review; serial authorized Cargo replay; only EVALUATION.json and evaluator-command-*.json/.log written under the trial, plus authorized Cargo artifacts in the existing target directory.",
+    "model_or_provider_independence_claim": false,
+    "trial_metadata_identity_caveat": "start.json labels evaluator as fresh Codex subagent; automated source-author proxy. That label is ambiguous author/trial provenance, not independent proof of evaluator identity. This report records the actual current evaluator role separately.",
+    "completed_utc": "2026-10-29T09:59:03.998403+00:00"
+  },
+  "inputs_read_in_full": [
+    {
+      "path": "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/original-prompt.txt",
+      "archived_copy_identical": true
+    },
+    {
+      "path": "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/start.json",
+      "archived_copy_identical": true
+    },
+    {
+      "path": "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/AUTHOR_REPORT.json",
+      "sha256": "37e76795337fe393e18d35550dfa1f49cc24964fdb3f73e8b261b64dd32f87c5"
+    },
+    {
+      "path": "/Users/frankorz/codes/rust/fret/docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/U26_SOURCE_AUTHOR_PROTOCOL_V1.md",
+      "matches_frozen_commit_and_archived_copy": true
+    }
+  ],
+  "provenance": {
+    "protocol_commit": "438bf870fa8052eb20db283011a73a8fcd52c4a8",
+    "api_source_baseline": "1f9b4f1e050347f09acdad3fd1664e8ed74afea0",
+    "actual_author_and_evaluator_checkout": "438bf870fa8052eb20db283011a73a8fcd52c4a8",
+    "baseline_equivalence_verified": true,
+    "baseline_diff_result": "git diff --name-status lists exactly 15 changed paths, all under docs/. git diff --exit-code 1f9b4f1e05 438bf870fa -- . :(exclude)docs/** returns 0 with empty output. crates/ and ecosystem/ tree IDs are individually identical across commits. The API source and lock/configuration are unchanged between these commits; documentation differs.",
+    "crates_tree_id_both_commits": "da10da51f798af374d1ed1a15c198bd620ddd5e4",
+    "ecosystem_tree_id_both_commits": "b3a138b405826af581028e17101a3c3bc9065128",
+    "git_tracked_state_during_evaluation": "clean",
+    "framework_lock_sha256": "138b36d52331340dd06df85ba63090e49cf0211174aadebb0d072b42f6db133b",
+    "consumer_lock_sha256": "e96bd8231412c5db24d196b2242d787462806941dbce0b22745f404c27746ec3",
+    "consumer_lock_package_count": 90,
+    "author_report_source_and_manifest_digests": {
+      "Cargo.toml": {
+        "expected": "34836de0fa0195798002f2ea483b9841bc589fb932c65e1224234d3864a4112b",
+        "actual": "34836de0fa0195798002f2ea483b9841bc589fb932c65e1224234d3864a4112b",
+        "matches": true
+      },
+      "Cargo.lock": {
+        "expected": "e96bd8231412c5db24d196b2242d787462806941dbce0b22745f404c27746ec3",
+        "actual": "e96bd8231412c5db24d196b2242d787462806941dbce0b22745f404c27746ec3",
+        "matches": true
+      },
+      "src/lib.rs": {
+        "expected": "95ace99e70c823b350755ed1d8b545a36cf943be863a41fa73991ee4e316fc69",
+        "actual": "95ace99e70c823b350755ed1d8b545a36cf943be863a41fa73991ee4e316fc69",
+        "matches": true
+      },
+      "tests/counter.rs": {
+        "expected": "ed5e6388e64617bbf659e4e7e4d734bab672cec12771056f77f6bf4f8781014a",
+        "actual": "ed5e6388e64617bbf659e4e7e4d734bab672cec12771056f77f6bf4f8781014a",
+        "matches": true
+      },
+      "tests/lifecycle.rs": {
+        "expected": "e35217a65c80e11b65eea53c639e515b18c7ee48b56c645a41f2e643b1bb833a",
+        "actual": "e35217a65c80e11b65eea53c639e515b18c7ee48b56c645a41f2e643b1bb833a",
+        "matches": true
+      },
+      "record.py": {
+        "expected": "d445523225e2320a48660aa76f8a97a360ad20625f839db2e458db6f5bf2fea5",
+        "actual": "d445523225e2320a48660aa76f8a97a360ad20625f839db2e458db6f5bf2fea5",
+        "matches": true
+      },
+      "README.md": {
+        "expected": "be2a1f2ce15b6756c09853051b3374ead9d71f2dab616555b17da0a2f84c6740",
+        "actual": "be2a1f2ce15b6756c09853051b3374ead9d71f2dab616555b17da0a2f84c6740",
+        "matches": true
+      }
+    },
+    "archive_checksum_entries_checked": 89,
+    "archive_checksum_failures": [],
+    "archive_coverage": "SHA256SUMS covers every consumer file except SHA256SUMS itself, including AUTHOR_REPORT.json, inputs, raw records, sources, lockfile, and snapshots. All 89 entries matched, including after both evaluator Cargo replays.",
+    "evidence": [
+      "evaluator-command-003.json",
+      "evaluator-command-004.log",
+      "evaluator-command-005.json"
+    ]
+  },
+  "environment": {
+    "os": "macOS-27.0-arm64-arm-64bit-Mach-O",
+    "toolchain_verification": [
+      {
+        "argv": [
+          "rustc",
+          "+1.92",
+          "--version",
+          "--verbose"
+        ],
+        "exit_status": 0,
+        "stdout": "rustc 1.92.0 (ded5c06cf 2025-12-08)\nbinary: rustc\ncommit-hash: ded5c06cf21d2b93bffd5d884aa6e96934ee4234\ncommit-date: 2025-12-08\nhost: aarch64-apple-darwin\nrelease: 1.92.0\nLLVM version: 21.1.3\n",
+        "stderr": ""
+      },
+      {
+        "argv": [
+          "cargo",
+          "+1.92",
+          "--version"
+        ],
+        "exit_status": 0,
+        "stdout": "cargo 1.92.0 (344c4567c 2025-10-21)\n",
+        "stderr": ""
+      },
+      {
+        "argv": [
+          "cargo",
+          "+1.92",
+          "nextest",
+          "--version"
+        ],
+        "exit_status": 0,
+        "stdout": "cargo-nextest 0.9.115 (b8e0d5dcd 2025-12-15)\nrelease: 0.9.115\ncommit-hash: b8e0d5dcd489d42e7f0ea22580940ebaa585e03d\ncommit-date: 2025-12-15\nhost: aarch64-apple-darwin\n",
+        "stderr": ""
+      }
+    ],
+    "cargo_target_dir": "/Users/frankorz/codes/rust/fret/target",
+    "cargo_execution": "The two build/test commands ran sequentially with cargo +1.92 nextest run -j1 --offline --locked; the counter nonzero status was retained and did not suppress the lifecycle replay.",
+    "consumer_modified": false,
+    "framework_modified": false
+  },
+  "dependency_and_import_boundary": {
+    "status": "pass_on_inspected_sources_and_manifest",
+    "manifest": {
+      "package": {
+        "name": "fret-u26-source-author-s1",
+        "version": "0.1.0",
+        "edition": "2024",
+        "rust-version": "1.92",
+        "publish": false
+      },
+      "dependencies": {
+        "fret": {
+          "path": "/Users/frankorz/codes/rust/fret/ecosystem/fret",
+          "default-features": false,
+          "features": [
+            "shadcn"
+          ]
+        }
+      }
+    },
+    "only_direct_dependency": "fret, path=/Users/frankorz/codes/rust/fret/ecosystem/fret, default-features=false, features=[shadcn]",
+    "other_direct_or_dev_dependencies": [],
+    "source_imports": "All consumer imports use fret:: public paths; Rust standard library values/macros are also used. No raw owner dependency/import, advanced::raw escape, preconstructed owner Entity, external signal substitution, or direct listener invocation appears in the delivered consumer.",
+    "public_export_confirmation": [
+      "ecosystem/fret/src/lib.rs:20",
+      "ecosystem/fret/src/lib.rs:29",
+      "ecosystem/fret/src/lib.rs:111"
+    ],
+    "wrappers": [
+      {
+        "name": "Counter / Counter::render",
+        "purpose": "intended stateful View"
+      },
+      {
+        "name": "observe_count",
+        "purpose": "public frame and count-specific published test-ID assertions"
+      },
+      {
+        "name": "TextRoot",
+        "purpose": "separate text-only lifecycle probe"
+      },
+      {
+        "name": "record.py",
+        "purpose": "author command/timing recorder; not a runtime dependency or API adapter"
+      }
+    ],
+    "custom_framework_adapter_or_compatibility_shim": false,
+    "transitive_owner_crates": "The fret dependency naturally brings owner crates transitively. The protocol prohibits direct consumer dependencies/imports on those owners; their presence in the lockfile does not itself violate that rule.",
+    "evidence": [
+      "consumer/Cargo.toml",
+      "consumer/src/lib.rs",
+      "consumer/tests/counter.rs",
+      "consumer/tests/lifecycle.rs",
+      "consumer/records/command-030.log"
+    ]
+  },
+  "evaluator_executions": [
+    {
+      "evaluator": "Current independent Codex evaluator; not consumer author; no subagents or external models",
+      "argv": [
+        "cargo",
+        "+1.92",
+        "nextest",
+        "run",
+        "-j1",
+        "--offline",
+        "--locked",
+        "--manifest-path",
+        "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/Cargo.toml",
+        "--test",
+        "counter",
+        "--success-output",
+        "immediate",
+        "--failure-output",
+        "immediate"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "start_utc": "2026-10-29T09:54:36.346413+00:00",
+      "start_monotonic_ns": 2671011021995583,
+      "raw_output": "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/evaluator-command-001.log",
+      "consumer_lock_sha256_before": "e96bd8231412c5db24d196b2242d787462806941dbce0b22745f404c27746ec3",
+      "exit_status": 101,
+      "end_utc": "2026-10-29T09:54:36.904490+00:00",
+      "end_monotonic_ns": 2671011579735583,
+      "elapsed_seconds": 0.55774,
+      "consumer_lock_sha256_after": "e96bd8231412c5db24d196b2242d787462806941dbce0b22745f404c27746ec3",
+      "log_sha256": "9891f2e85e3c792326acbc1b02cde92f2a47e51fdd9f44907c45068c01e34f29"
+    },
+    {
+      "evaluator": "Current independent Codex evaluator; not consumer author; no subagents or external models",
+      "argv": [
+        "cargo",
+        "+1.92",
+        "nextest",
+        "run",
+        "-j1",
+        "--offline",
+        "--locked",
+        "--manifest-path",
+        "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/Cargo.toml",
+        "--test",
+        "lifecycle",
+        "--success-output",
+        "immediate",
+        "--failure-output",
+        "immediate"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "start_utc": "2026-10-29T09:54:36.905029+00:00",
+      "start_monotonic_ns": 2671011580256333,
+      "raw_output": "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/evaluator-command-002.log",
+      "consumer_lock_sha256_before": "e96bd8231412c5db24d196b2242d787462806941dbce0b22745f404c27746ec3",
+      "exit_status": 0,
+      "end_utc": "2026-10-29T09:54:38.091872+00:00",
+      "end_monotonic_ns": 2671012767116250,
+      "elapsed_seconds": 1.186859917,
+      "consumer_lock_sha256_after": "e96bd8231412c5db24d196b2242d787462806941dbce0b22745f404c27746ec3",
+      "log_sha256": "f9218b1238cdd3fc1cc89e73c8ba9c491861e63f7022330447aaddaa114a7574"
+    }
+  ],
+  "author_execution_crosscheck": {
+    "counter": [
+      {
+        "record": "consumer/records/command-021.json",
+        "raw_output": "consumer/records/command-021.log",
+        "exit_status": 101,
+        "result": "compiler failure, including author E0799 precise-capture syntax error and component/listener mismatch"
+      },
+      {
+        "record": "consumer/records/command-023.json",
+        "raw_output": "consumer/records/command-023.log",
+        "exit_status": 101,
+        "result": "compiler failure after author syntax correction"
+      },
+      {
+        "record": "consumer/records/command-028.json",
+        "raw_output": "consumer/records/command-028.log",
+        "exit_status": 101,
+        "result": "final authored counter compiler failure; independently reproduced"
+      }
+    ],
+    "lifecycle": [
+      {
+        "record": "consumer/records/command-025.json",
+        "raw_output": "consumer/records/command-025.log",
+        "exit_status": 100,
+        "result": "one test actually ran and failed: initial frame Idle did not satisfy author expectation Published"
+      },
+      {
+        "record": "consumer/records/command-027.json",
+        "raw_output": "consumer/records/command-027.log",
+        "exit_status": 0,
+        "result": "one corrected text-only lifecycle test passed"
+      }
+    ],
+    "counter_test_executions": 0,
+    "author_nonzero_results_preserved": true,
+    "formatting_after_author_tests": "cargo fmt ran after author tests. Evaluator replay used the final formatted source whose recorded digest matches; final-source execution gap is resolved for this evaluation.",
+    "other_nonzero_commands": [
+      {
+        "record": "consumer/records/command-003.json",
+        "exit_status": 2,
+        "cause": "assumed prelude path absent"
+      },
+      {
+        "record": "consumer/records/command-012.json",
+        "exit_status": 2,
+        "cause": "assumed ui directory absent"
+      }
+    ]
+  },
+  "behavior_assessment": [
+    {
+      "requirement": "ordinary stateful root; heading; increment button; visible Clicks: N label starting at zero; stable button ID and count-containing label ID",
+      "status": "authored_only_not_compiled_or_executed",
+      "evidence": "consumer/tests/counter.rs"
+    },
+    {
+      "requirement": "observe published zero, activate real button twice, observe published one and two",
+      "status": "fail_not_executed_due_to_compilation_failure",
+      "counter_test_binary_executed": false,
+      "evidence": "evaluator-command-001.log"
+    },
+    {
+      "requirement": "state mutation comes from admitted UI events",
+      "status": "unverified_at_runtime",
+      "note": "The source declares mutation inside a ViewCx listener and uses press_at, but compilation stops before any event. Coordinates (40,60) are unverified."
+    },
+    {
+      "requirement": "create root and Window through public TestApp/TestWindow",
+      "status": "pass_only_in_separate_text_root_subregression",
+      "evidence": "evaluator-command-002.log"
+    },
+    {
+      "requirement": "successful public Window close and final exit after counter behavior",
+      "status": "unverified_for_counter",
+      "partial_result": "The separate text root observes one Window, Idle, empty published IDs, Closed, absence from Window lookup, and Exited; that subregression passes."
+    }
+  ],
+  "confirmed_API_friction": [
+    {
+      "finding": "Button::on_activate expects legacy OnActivate (an Arc callback), but ViewCx::listener returns a typed Listener. The final attempted public composition is rejected with E0308.",
+      "evidence": [
+        "ecosystem/fret-ui-shadcn/src/button.rs:774",
+        "crates/fret-ui/src/view.rs:304",
+        "evaluator-command-001.log"
+      ]
+    },
+    {
+      "finding": "Public shadcn heading, Button, and Label do not meet the vNext IntoElement/RenderOnce requirements in this Fragment child tuple. E0277 is independently reproduced.",
+      "evidence": [
+        "ecosystem/fret-ui-shadcn/src/typography.rs:565",
+        "ecosystem/fret-ui-shadcn/src/label.rs:111",
+        "crates/fret-ui/src/authoring.rs:1824",
+        "evaluator-command-001.log"
+      ]
+    }
+  ],
+  "limitations_and_unverified_friction": [
+    "The initial text-only TestApp frame is Idle and published_test_ids returns []; source documentation says that list stays empty until a frame rebuild. This does not establish what a successfully composed counter would publish, and is not a separately proven universal S1 blocker.",
+    "No public press-by-test-ID/bounds convenience was found in the author searches. The counter pointer coordinates remain an assumption; no actual counter hit testing was validated.",
+    "Native startup convenience is recorded as unavailable in the author public-doc review. No native Window, GPU frame, or internal-host substitute was attempted or claimed.",
+    "The evaluation establishes rejection of the delivered composition and failure of this attempt. It does not exhaustively prove the absence of every possible public path, and offers no repair or replacement consumer."
+  ],
+  "time_accounting": {
+    "budget_authoring_minutes": 60,
+    "start_utc": "2026-10-29T09:36:22.410517+00:00",
+    "start_monotonic_ns": 2669917085245916,
+    "start_definition": "The original read-only trial start metadata predates the first author read. Its full elapsed interval, including handoff, is conservatively counted.",
+    "recording_initialized_utc": "2026-10-29T09:37:34.659725+00:00",
+    "end_utc": "2026-10-29T09:52:27.368928+00:00",
+    "end_monotonic_ns": 2670882045215291,
+    "total_wall_seconds": 964.959969375,
+    "elapsed_minutes": 16.08266615625,
+    "authoring_time_upper_bound_seconds": 964.959969375,
+    "excluded_download_build_cache_wait_seconds": 0,
+    "fine_build_wait_breakdown": "Unavailable; no waiting was subtracted. All dependency compilation, reading, searches, errors, debugging, test failures, corrections, and report preparation count.",
+    "recorded_cargo_command_wall_seconds": 41.054717876,
+    "first_cargo_wall_seconds_including_build_and_failure": 37.00927425,
+    "budget_not_exhausted": true,
+    "stop_reason": "Public component/listener composition remained blocked after actual compiler diagnostics. Preserve an incomplete S1 attempt for independent evaluation instead of bypassing the allowed API or claiming the separate lifecycle run satisfies the task.",
+    "evaluator_recalculated_monotonic_seconds": 964.959969375,
+    "evaluator_recalculated_utc_seconds": 964.958411,
+    "utc_monotonic_difference_seconds": 0.0015583750000587315,
+    "timing_gate": "pass_upper_bound_within_3600_seconds",
+    "interpretation": "All reading, searches, errors, debugging, compilation, lifecycle failure/correction, and report preparation remain charged. Zero build/cache/download wait was excluded because a precise wait split is unavailable. The 60-minute budget is an authoring upper bound, not time-to-success evidence. Evaluator replay time is separate from the author clock."
+  },
+  "assistance_assessment": {
+    "status": "pass_on_available_records",
+    "recorded_assistance": [],
+    "evidence": [
+      "consumer/records/assistance.json",
+      "consumer/records/bootstrap.json",
+      "consumer/records/author-notes.json",
+      "consumer/AUTHOR_REPORT.json"
+    ],
+    "finding": "No maintainer API answer, guided correction, code patch, external model call, or spawned author subagent is recorded; no such help was supplied during this evaluation.",
+    "limit": "Local artifacts and self-reported session identity cannot independently prove the absence of unrecorded communication."
+  },
+  "coldness_and_scope_caveats": {
+    "author_kind": "automated source-author proxy",
+    "human_onboarding_time_measurement": false,
+    "provider_or_serving_model_independence_verified": false,
+    "author_fresh_context": "Declared by trial metadata and author report; not externally attestable from local files alone.",
+    "source_exposure": "Author raw rg logs command-003 and command-007 include matching internal test lines in testing.rs/application.rs/authoring.rs, including View render signatures, TestApp::start expressions and some assertions. Broad public-source reads also exposed adapter implementation and some private/internal declarations. This limits pristine public-documentation-only coldness.",
+    "starting_solution_assessment": "No full internal counter solution, copied probe, or adopted compile fixture is evident in inspected records; the author reports no solution copying. Accidental matches are disclosed, not treated as proof of copied implementation or maintainer assistance.",
+    "evaluator_not_retroactively_coaching": true,
+    "U24a_package_isolation_established": false,
+    "source_path_dependency_allowed_for_this_U26_trial": true,
+    "S2_or_S3_evaluated": false,
+    "runtime_measurement_or_U29_continue_gate_closed": false
+  },
+  "record_quality": {
+    "status": "available_records_consistent_with_disclosed_limits",
+    "reviewed": "Original prompt, start metadata, author report, all consumer sources and manifest, recorded Cargo metadata, command index/records, raw build/test failures and success logs, source-search index and accidental test matches, assistance, bootstrap and end provenance, checksum manifest.",
+    "limitations": [
+      "The first two read commands predate the recorder. Their exact content is archived in inputs, exit statuses/tool durations are in records/bootstrap.json, and the whole interval remains counted; individual UTC start/end timestamps are unavailable.",
+      "The recorder preserves argv, cwd, environment override, UTC and monotonic timing, exit status, and raw combined stdout/stderr. Python stdin script bodies are not separate files; source/doc file paths, ranges, search patterns, and outputs are retained in the raw logs/search index and session transcript.",
+      "Some large tool-display outputs were truncated, but raw recorder log files retain the complete output.",
+      "Compiler output is not behavior execution. Only the separate lifecycle baseline ran; initial counter-label observation and real button state changes remain unexecuted.",
+      "No independent evaluator verdict has been produced by this author."
+    ],
+    "additional_notes": [
+      "UTC and monotonic author elapsed values differ by approximately 1.56 ms; both are within budget.",
+      "Author stdin Python script bodies are not separately archived. The raw outputs, argv, file ranges/search index and elapsed metadata are available; they are not a full independently attested session transcript."
+    ]
+  },
+  "terminal_state": {
+    "evaluation_complete": true,
+    "cargo_processes_started_by_evaluator_still_running": false,
+    "main_agent_may_resume_cargo_and_source_work": true
+  }
+}

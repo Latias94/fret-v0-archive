@@ -1,0 +1,16 @@
+{
+  "trial_id": "fret-u26-source-author-s1-20261029-k9jnqfxy",
+  "task": "S1",
+  "protocol_commit": "438bf870fa8052eb20db283011a73a8fcd52c4a8",
+  "api_source_commit": "1f9b4f1e050347f09acdad3fd1664e8ed74afea0",
+  "protocol": "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/U26_SOURCE_AUTHOR_PROTOCOL_V1.md",
+  "repo": "/Users/frankorz/codes/rust/fret",
+  "consumer_dir": "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer",
+  "shared_target": "/Users/frankorz/codes/rust/fret/target",
+  "evaluator": "fresh Codex subagent; automated source-author proxy; serving model identity not asserted",
+  "start_utc": "2026-10-29T09:36:22.410517+00:00",
+  "start_monotonic_ns": 2669917085245916,
+  "assistance": [],
+  "budget_authoring_minutes": 60,
+  "source_tracked_state_at_start": ""
+}

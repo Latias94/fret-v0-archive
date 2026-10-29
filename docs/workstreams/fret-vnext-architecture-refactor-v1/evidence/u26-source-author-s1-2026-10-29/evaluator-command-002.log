@@ -1,0 +1,22 @@
+   Compiling fret-u26-source-author-s1 v0.1.0 (/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.66s
+────────────
+ Nextest run ID 67cbfeda-1ba3-44b7-a8a7-511f4be00fb2 with nextest profile: default
+    Starting 1 test across 1 binary
+        PASS [   0.019s] (1/1) fret-u26-source-author-s1::lifecycle text_only_root_starts_then_closes_and_exits
+  stdout ───
+
+    running 1 test
+    startup: one public Window admitted
+    initial frame: Idle
+    published test IDs: []
+    close: Closed
+    closed Window is absent from public Window lookup
+    final exit: Exited
+    test text_only_root_starts_then_closes_and_exits ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+────────────
+     Summary [   0.020s] 1 test run: 1 passed, 0 skipped

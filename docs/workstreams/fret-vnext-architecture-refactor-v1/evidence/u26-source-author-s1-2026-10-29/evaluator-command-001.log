@@ -1,0 +1,111 @@
+   Compiling fret-u26-source-author-s1 v0.1.0 (/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer)
+error[E0308]: mismatched types
+   --> tests/counter.rs:28:30
+    |
+ 28 |                 .on_activate(increment),
+    |                  ----------- ^^^^^^^^^ expected `Arc<dyn Fn(&mut ActionCx<'b>, ...)>`, found `Listener<_, Result<ActivateOutcome, _>>`
+    |                  |
+    |                  arguments to this method are incorrect
+    |
+    = note: expected struct `Arc<(dyn for<'b, 'a> std::ops::Fn(&'b mut fret_ui::action::ActionCx<'a>, fret_ui::action::ActivateReason) + 'static)>`
+               found struct `fret_ui::authoring::handler::Listener<_, Result<ActivateOutcome, _>>`
+note: method defined here
+   --> /Users/frankorz/codes/rust/fret/ecosystem/fret-ui-shadcn/src/button.rs:774:12
+    |
+774 |     pub fn on_activate(mut self, on_activate: OnActivate) -> Self {
+    |            ^^^^^^^^^^^
+
+error[E0277]: the trait bound `impl IntoUiElement: RenderOnce` is not satisfied
+    --> tests/counter.rs:25:13
+     |
+  24 |         Fragment::new().children((
+     |                         -------- required by a bound introduced by this call
+  25 |             shadcn::typography::h1("Click counter"),
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `RenderOnce` is not implemented for `impl IntoUiElement`
+     |
+     = help: the following other types implement trait `RenderOnce`:
+               fret_ui_primitives::aspect_ratio::AspectRatio<T>
+               fret_ui_primitives::visually_hidden::VisuallyHidden<T>
+     = note: required for `impl IntoUiElement` to implement `IntoElement`
+     = note: required for `(impl IntoUiElement, fret::shadcn::Button, fret::shadcn::Label)` to implement `fret_ui::authoring::children::StaticChildren`
+note: required by a bound in `children`
+    --> /Users/frankorz/codes/rust/fret/crates/fret-ui/src/authoring.rs:1829:12
+     |
+1824 |     fn children<I>(
+     |        -------- required by a bound in this associated function
+...
+1829 |         I: children::StaticChildren,
+     |            ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ParentElement::children`
+
+error[E0277]: the trait bound `fret::shadcn::Button: RenderOnce` is not satisfied
+    --> tests/counter.rs:26:13
+     |
+  24 |           Fragment::new().children((
+     |                           -------- required by a bound introduced by this call
+  25 |               shadcn::typography::h1("Click counter"),
+  26 | /             Button::new("Increment")
+  27 | |                 .test_id(INCREMENT)
+  28 | |                 .on_activate(increment),
+     | |_______________________________________^ the trait `RenderOnce` is not implemented for `fret::shadcn::Button`
+     |
+     = help: the following other types implement trait `RenderOnce`:
+               fret_ui_primitives::aspect_ratio::AspectRatio<T>
+               fret_ui_primitives::visually_hidden::VisuallyHidden<T>
+     = note: required for `fret::shadcn::Button` to implement `IntoElement`
+     = note: required for `(impl IntoUiElement, fret::shadcn::Button, fret::shadcn::Label)` to implement `fret_ui::authoring::children::StaticChildren`
+note: required by a bound in `children`
+    --> /Users/frankorz/codes/rust/fret/crates/fret-ui/src/authoring.rs:1829:12
+     |
+1824 |     fn children<I>(
+     |        -------- required by a bound in this associated function
+...
+1829 |         I: children::StaticChildren,
+     |            ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ParentElement::children`
+
+error[E0277]: the trait bound `fret::shadcn::Label: RenderOnce` is not satisfied
+    --> tests/counter.rs:29:13
+     |
+  24 |           Fragment::new().children((
+     |                           -------- required by a bound introduced by this call
+...
+  29 | /             Label::new(format!("Clicks: {}", self.clicks))
+  30 | |                 .test_id(format!("counter.count.{}", self.clicks)),
+     | |__________________________________________________________________^ the trait `RenderOnce` is not implemented for `fret::shadcn::Label`
+     |
+     = help: the following other types implement trait `RenderOnce`:
+               fret_ui_primitives::aspect_ratio::AspectRatio<T>
+               fret_ui_primitives::visually_hidden::VisuallyHidden<T>
+     = note: required for `fret::shadcn::Label` to implement `IntoElement`
+     = note: required for `(impl IntoUiElement, fret::shadcn::Button, fret::shadcn::Label)` to implement `fret_ui::authoring::children::StaticChildren`
+note: required by a bound in `children`
+    --> /Users/frankorz/codes/rust/fret/crates/fret-ui/src/authoring.rs:1829:12
+     |
+1824 |     fn children<I>(
+     |        -------- required by a bound in this associated function
+...
+1829 |         I: children::StaticChildren,
+     |            ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ParentElement::children`
+
+error[E0277]: the trait bound `Fragment<Append<Empty, Static<(..., ..., ...)>>>: IntoElement` is not satisfied
+  --> tests/counter.rs:19:48
+   |
+19 |       fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^ the trait `IntoElement` is not implemented for `Fragment<Append<Empty, Static<(impl IntoUiElement, Button, Label)>>>`
+...
+24 | /         Fragment::new().children((
+25 | |             shadcn::typography::h1("Click counter"),
+26 | |             Button::new("Increment")
+27 | |                 .test_id(INCREMENT)
+...  |
+30 | |                 .test_id(format!("counter.count.{}", self.clicks)),
+31 | |         ))
+   | |__________- return type was inferred to be `Fragment<Append<Empty, Static<(impl IntoUiElement, Button, Label)>>>` here
+   |
+   = help: the trait `IntoElement` is implemented for `Fragment<C>`
+   = note: the full name for the type has been written to '/Users/frankorz/codes/rust/fret/target/debug/deps/counter-bb54f2d12aa7d473.long-type-12301168777982991009.txt'
+   = note: consider using `--verbose` to print the full type name to the console
+
+Some errors have detailed explanations: E0277, E0308.
+For more information about an error, try `rustc --explain E0277`.
+error: could not compile `fret-u26-source-author-s1` (test "counter") due to 5 previous errors
+error: command `/Users/frankorz/.rustup/toolchains/1.92-aarch64-apple-darwin/bin/cargo test --no-run --message-format json-render-diagnostics --test counter --locked --offline` exited with code 101

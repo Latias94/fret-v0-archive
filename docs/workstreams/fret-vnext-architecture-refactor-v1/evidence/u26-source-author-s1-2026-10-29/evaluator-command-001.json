@@ -1,0 +1,34 @@
+{
+  "evaluator": "Current independent Codex evaluator; not consumer author; no subagents or external models",
+  "argv": [
+    "cargo",
+    "+1.92",
+    "nextest",
+    "run",
+    "-j1",
+    "--offline",
+    "--locked",
+    "--manifest-path",
+    "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/Cargo.toml",
+    "--test",
+    "counter",
+    "--success-output",
+    "immediate",
+    "--failure-output",
+    "immediate"
+  ],
+  "cwd": "/Users/frankorz/codes/rust/fret",
+  "environment_overrides": {
+    "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+  },
+  "start_utc": "2026-10-29T09:54:36.346413+00:00",
+  "start_monotonic_ns": 2671011021995583,
+  "raw_output": "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/evaluator-command-001.log",
+  "consumer_lock_sha256_before": "e96bd8231412c5db24d196b2242d787462806941dbce0b22745f404c27746ec3",
+  "exit_status": 101,
+  "end_utc": "2026-10-29T09:54:36.904490+00:00",
+  "end_monotonic_ns": 2671011579735583,
+  "elapsed_seconds": 0.55774,
+  "consumer_lock_sha256_after": "e96bd8231412c5db24d196b2242d787462806941dbce0b22745f404c27746ec3",
+  "log_sha256": "9891f2e85e3c792326acbc1b02cde92f2a47e51fdd9f44907c45068c01e34f29"
+}

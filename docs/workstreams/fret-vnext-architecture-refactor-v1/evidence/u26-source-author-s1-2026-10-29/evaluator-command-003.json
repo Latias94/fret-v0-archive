@@ -1,0 +1,875 @@
+{
+  "recorded_utc": "2026-10-29T09:55:47.677568+00:00",
+  "source_and_manifest_digest_checks": {
+    "Cargo.toml": {
+      "expected": "34836de0fa0195798002f2ea483b9841bc589fb932c65e1224234d3864a4112b",
+      "actual": "34836de0fa0195798002f2ea483b9841bc589fb932c65e1224234d3864a4112b",
+      "matches": true
+    },
+    "Cargo.lock": {
+      "expected": "e96bd8231412c5db24d196b2242d787462806941dbce0b22745f404c27746ec3",
+      "actual": "e96bd8231412c5db24d196b2242d787462806941dbce0b22745f404c27746ec3",
+      "matches": true
+    },
+    "src/lib.rs": {
+      "expected": "95ace99e70c823b350755ed1d8b545a36cf943be863a41fa73991ee4e316fc69",
+      "actual": "95ace99e70c823b350755ed1d8b545a36cf943be863a41fa73991ee4e316fc69",
+      "matches": true
+    },
+    "tests/counter.rs": {
+      "expected": "ed5e6388e64617bbf659e4e7e4d734bab672cec12771056f77f6bf4f8781014a",
+      "actual": "ed5e6388e64617bbf659e4e7e4d734bab672cec12771056f77f6bf4f8781014a",
+      "matches": true
+    },
+    "tests/lifecycle.rs": {
+      "expected": "e35217a65c80e11b65eea53c639e515b18c7ee48b56c645a41f2e643b1bb833a",
+      "actual": "e35217a65c80e11b65eea53c639e515b18c7ee48b56c645a41f2e643b1bb833a",
+      "matches": true
+    },
+    "record.py": {
+      "expected": "d445523225e2320a48660aa76f8a97a360ad20625f839db2e458db6f5bf2fea5",
+      "actual": "d445523225e2320a48660aa76f8a97a360ad20625f839db2e458db6f5bf2fea5",
+      "matches": true
+    },
+    "README.md": {
+      "expected": "be2a1f2ce15b6756c09853051b3374ead9d71f2dab616555b17da0a2f84c6740",
+      "actual": "be2a1f2ce15b6756c09853051b3374ead9d71f2dab616555b17da0a2f84c6740",
+      "matches": true
+    }
+  },
+  "checksum_manifest_entries_checked": 89,
+  "checksum_manifest_failures": [],
+  "archived_input_comparisons": {
+    "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/original-prompt.txt": {
+      "archived": "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/inputs/original-prompt.txt",
+      "identical": true
+    },
+    "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/start.json": {
+      "archived": "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/inputs/start.json",
+      "identical": true
+    },
+    "protocol_at_frozen_commit": {
+      "archived_identical": true,
+      "current_identical": true
+    }
+  },
+  "git_commands": [
+    {
+      "argv": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "exit_status": 0,
+      "stdout": "438bf870fa8052eb20db283011a73a8fcd52c4a8\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "status",
+        "--short"
+      ],
+      "exit_status": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "diff",
+        "--name-status",
+        "1f9b4f1e05",
+        "438bf870fa"
+      ],
+      "exit_status": 0,
+      "stdout": "M\tdocs/knowledge/engineering/current-state.md\nM\tdocs/knowledge/engineering/log.md\nA\tdocs/knowledge/engineering/verification/2026-10/2026-10-29-u26-owner-costs.md\nM\tdocs/workstreams/fret-vnext-architecture-refactor-v1/TODO.md\nM\tdocs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-29_OWNER_COSTS.md\nM\tdocs/workstreams/fret-vnext-architecture-refactor-v1/evidence/U26_MEASUREMENT_PROTOCOL_V1.md\nA\tdocs/workstreams/fret-vnext-architecture-refactor-v1/evidence/U26_SOURCE_AUTHOR_PROTOCOL_V1.md\nA\tdocs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-owner-costs-2026-10-29/README.md\nA\tdocs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-owner-costs-2026-10-29/development-early-diagnostics.json\nA\tdocs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-owner-costs-2026-10-29/development-early-timing-only.json\nA\tdocs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-owner-costs-2026-10-29/development-pre-review-diagnostics.json\nA\tdocs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-owner-costs-2026-10-29/development-pre-review-timing-only.json\nA\tdocs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-owner-costs-2026-10-29/diagnostics.json\nA\tdocs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-owner-costs-2026-10-29/manifest.json\nA\tdocs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-owner-costs-2026-10-29/timing-only.json\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "diff",
+        "--exit-code",
+        "1f9b4f1e05",
+        "438bf870fa",
+        "--",
+        ".",
+        ":(exclude)docs/**"
+      ],
+      "exit_status": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "rev-parse",
+        "1f9b4f1e05:crates",
+        "438bf870fa:crates",
+        "1f9b4f1e05:ecosystem",
+        "438bf870fa:ecosystem"
+      ],
+      "exit_status": 0,
+      "stdout": "da10da51f798af374d1ed1a15c198bd620ddd5e4\nda10da51f798af374d1ed1a15c198bd620ddd5e4\nb3a138b405826af581028e17101a3c3bc9065128\nb3a138b405826af581028e17101a3c3bc9065128\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "show",
+        "438bf870fa:docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/U26_SOURCE_AUTHOR_PROTOCOL_V1.md"
+      ],
+      "exit_status": 0,
+      "stdout": "# U26 source-level cold-author protocol v1\n\nStatus: Tasks and evaluation rules frozen before the first source-level trial. No trial result is\ndeclared here; this does not admit the runtime measurement campaign or close U24a.\n\nDate: 2026-10-29\n\nAuthority: the [plan's cold-author decision budgets](../../../plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md#cold-author-decision-budgets).\nAPI source baseline: `1f9b4f1e050347f09acdad3fd1664e8ed74afea0`.\n\n## Environment and evaluator prerequisites\n\n- Use the pinned Rust 1.92 toolchain, Cargo, nextest, and the repository's existing dependency cache.\n  Record the actual compiler, lockfile, OS, source commit, and evaluator identity at trial start.\n  Work in a new standalone consumer directory; do not modify framework sources or existing examples.\n- For this U26 source-level exercise, a path dependency on the public `fret` package is allowed and\n  must be recorded. Only public authoring and testing surfaces may be used. Dependencies on raw\n  runtime/UI/host/renderer owner crates, private tooling, and internal escape hatches fail the task.\n  U24a must repeat the applicable tasks using package artifacts without path/Git overrides.\n- A cold author starts in a fresh context without this project's implementation/review history.\n  For an automated trial, record the agent/session and that it is an automated authoring proxy,\n  not a human onboarding-time measurement or a different-provider evaluation. Do not assert model\n  independence from a requested model name. No external model is required.\n- The author receives only the task, these constraints, the public repository documentation and\n  rustdoc/API surface, plus environment paths. Existing internal probes, tests, and compile fixtures\n  are not starting solutions. The author may inspect public declarations/documentation to learn an\n  API; importing an internal owner remains disallowed.\n- A separate evaluator checks the consumer, public-only dependency/import boundary, observable\n  behavior, raw command results, elapsed accounting, and assistance log. It has not authored the\n  consumer. A compile-only result or unexecuted assertion is insufficient.\n- Run Cargo commands serially with `-j 1`, reusing the normal target cache. Record build/cache wait\n  separately. Framework-caused compilation/API failures, searches, debugging, and detours count\n  toward authoring time; only actual dependency download/build waiting is excluded.\n\n### Baseline capability preflight\n\nPre-trial independent inspection found that baseline `TestApp` exposes pointer activation through\n`press_at` (`ecosystem/fret/src/testing.rs`) but no public keyboard/general-event ingress. S2's Escape\nassertion therefore cannot currently execute through the allowed surface. S2 is not admitted for a\ncomplete trial on this source. Record that specific public capability gap separately from elapsed\nauthoring time; do not label it a measured 90-minute overrun. Keep the Escape requirement: neither\ninternal event injection, a click substituted for Escape, nor a skipped assertion can pass S2.\nOnce the public capability exists, record a new API source baseline before beginning that trial.\nThis preflight is not a trial outcome or an excuse to claim the S2 gate passed. S1 may proceed.\n\n## Exact tasks and initial budgets\n\nEach task has its own fresh author context and clock. A preceding task is not a warmup solution.\n\n### S1. Starter through the public TestApp \u2014 60 authoring minutes\n\nCreate a standalone consumer package using only `fret` and the Rust standard library. Define an\nordinary stateful root using the public authoring vocabulary. Its UI has a heading, an increment\nbutton, and a visible `Clicks: N` label starting at zero. Give the button a stable test ID and give\nthe label a test ID containing the current count so its published state can be observed through\nthe public test harness.\n\nUse the public `TestApp`/`TestWindow` path to create the root and Window. Execute a regression that\nobserves zero, activates the real button twice, observes one then two from the published UI, and\ncloses/exits through the public lifecycle with successful outcomes. State mutation must come from\nadmitted UI events. Preconstructing an owner-crate Entity, mutating an external signal instead of\nthe View, or directly invoking the listener does not satisfy this task.\n\nDeliver the consumer manifest, source, executed test, exact commands/results, authored dependency\nand wrapper list, time accounting, and any unavailable conveniences. This is a TestApp starter;\nit does not claim a visible native Window or GPU frame. Record native startup convenience as\nunavailable when it is absent rather than substituting an internal host.\n\n### S2. Event-created child and Dialog \u2014 90 authoring minutes\n\nCreate a standalone public consumer with no child panels initially. An admitted Add action creates\ntwo independently owned stateful child panels through the public update context. Each panel has\nits own increment control and visible count. Reorder the keyed panels, close one, and add another;\nthe surviving panel keeps its state and the new one starts at zero.\n\nOpen a modal Dialog from a child control using the public composition path. Verify topmost modal\ninteraction, focus entering the Dialog, dismissal by its ordinary close action and Escape, and\nfocus restoration to the surviving trigger. Execute these outcomes through the public test\nharness. Include the actual event sequences and published-state/focus assertions. Extra author\nwrappers and any missing public operation remain visible friction.\n\n### S3. Separately authored Extension \u2014 120 authoring minutes\n\nCreate a consumer and a separate Extension package. Declare a typed contribution through the\npublic Extension/Resource/ExtensionPoint support surface, install it into the consumer, and make\nthe contributed panel observable. Exercise a managed Task or Subscription whose ownership ends\nwith the Extension. Install a conflicting contribution and observe the declared typed rejection;\nuninstall the original contribution and prove that its panel and managed work no longer act on\nthe consumer. Reinstall and prove one active contribution without duplicate callbacks.\n\nExecute install/conflict/uninstall/reinstall through the public testing/lifecycle surface. Deliver\nboth manifests and sources, the executed behavior regression, ownership outcomes, and assistance\nand timing records. This U26 source-level exercise cannot establish package-isolation success.\n\n## Clock, assistance, and result rules\n\nRecord start/finish in UTC and monotonic elapsed time. Keep each command, its exit status, and its\ndownload/build wait duration. Authoring time includes reading, implementation, searches, API\nerrors, debugging, and test correction. Do not relabel framework-caused errors as excluded setup.\nIf accounting cannot distinguish build waiting, retain total wall time as a conservative upper\nbound and mark the finer breakdown unavailable.\n\nNo maintainer API answers, code patches, or guided corrections are supplied during a trial. Any\nassistance is logged verbatim and fails that trial's no-assistance gate. The evaluator may reject\nan outcome but does not coach the author into a passing result. A subsequent attempt receives a\nnew trial ID and preserves the first attempt and its failure.\n\nPass requires correct executed behavior, public-only authoring, no maintainer assistance, complete\navailable records, and authoring time within the original task budget. Wrong behavior, an internal\nseam, assistance, or excess time fails. Missing execution evidence is unverified. Known safety\ncontracts may explain ceremony but do not waive the budget. No result changes these tasks or\nbudgets retroactively; an amendment begins a new campaign with the old result preserved.\n\nArchive the original task prompt, raw consumer files and lockfile, command/assistance log, digests,\nevaluation, and limits. Source-level and packaged outcomes stay separate. U29 Continue still\nrequires the applicable runtime cost gates and U24a packaged cold-author evidence.\n",
+      "stderr": ""
+    }
+  ],
+  "lock_digests": {
+    "/Users/frankorz/codes/rust/fret/Cargo.lock": "138b36d52331340dd06df85ba63090e49cf0211174aadebb0d072b42f6db133b",
+    "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/Cargo.lock": "e96bd8231412c5db24d196b2242d787462806941dbce0b22745f404c27746ec3"
+  },
+  "lock_package_count": 90,
+  "manifest": {
+    "package": {
+      "name": "fret-u26-source-author-s1",
+      "version": "0.1.0",
+      "edition": "2024",
+      "rust-version": "1.92",
+      "publish": false
+    },
+    "dependencies": {
+      "fret": {
+        "path": "/Users/frankorz/codes/rust/fret/ecosystem/fret",
+        "default-features": false,
+        "features": [
+          "shadcn"
+        ]
+      }
+    }
+  },
+  "timing_recalculation": {
+    "monotonic_seconds": 964.959969375,
+    "utc_seconds": 964.958411,
+    "within_3600_seconds": true
+  },
+  "author_command_records": [
+    {
+      "record": "records/command-001.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:37:42.577868+00:00",
+      "start_monotonic_ns": 2669997252084583,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-001.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:37:42.916640+00:00",
+      "end_monotonic_ns": 2669997590719041,
+      "exit_status": 0,
+      "elapsed_seconds": 0.338634458
+    },
+    {
+      "record": "records/command-002.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:37:49.406863+00:00",
+      "start_monotonic_ns": 2670004081078000,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-002.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:37:49.430201+00:00",
+      "end_monotonic_ns": 2670004104258500,
+      "exit_status": 0,
+      "elapsed_seconds": 0.0231805
+    },
+    {
+      "record": "records/command-003.json",
+      "argv": [
+        "rg",
+        "-n",
+        "(^pub |^pub\\(|^\\s*pub (struct|enum|trait|fn|type)|TestApp|TestWindow|ViewCx|Button|fn start|^\\[|testing|default =|shadcn|vnext|prelude)",
+        "ecosystem/fret/src/lib.rs",
+        "ecosystem/fret/src/testing.rs",
+        "ecosystem/fret/Cargo.toml",
+        "ecosystem/fret/src/application.rs",
+        "ecosystem/fret/src/prelude.rs",
+        "ecosystem/fret/README.md"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:38:00.132273+00:00",
+      "start_monotonic_ns": 2670014806447958,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-003.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:38:00.147136+00:00",
+      "end_monotonic_ns": 2670014821163041,
+      "exit_status": 2,
+      "elapsed_seconds": 0.014715083
+    },
+    {
+      "record": "records/command-004.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:38:10.326051+00:00",
+      "start_monotonic_ns": 2670025000228791,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-004.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:38:10.347805+00:00",
+      "end_monotonic_ns": 2670025021810500,
+      "exit_status": 0,
+      "elapsed_seconds": 0.021581709
+    },
+    {
+      "record": "records/command-005.json",
+      "argv": [
+        "rg",
+        "--files",
+        "crates/fret-ui/src",
+        "ecosystem/fret-ui-shadcn/src"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:38:21.333709+00:00",
+      "start_monotonic_ns": 2670036007840666,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-005.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:38:21.345892+00:00",
+      "end_monotonic_ns": 2670036019868125,
+      "exit_status": 0,
+      "elapsed_seconds": 0.012027459
+    },
+    {
+      "record": "records/command-006.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:38:31.454144+00:00",
+      "start_monotonic_ns": 2670046128243875,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-006.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:38:31.477963+00:00",
+      "end_monotonic_ns": 2670046151915500,
+      "exit_status": 0,
+      "elapsed_seconds": 0.023671625
+    },
+    {
+      "record": "records/command-007.json",
+      "argv": [
+        "rg",
+        "-n",
+        "pub mod facade|pub (use|mod)|vnext|authoring|View|ViewCx|fn listener|fn render",
+        "ecosystem/fret-ui-shadcn/src/lib.rs",
+        "crates/fret-ui/src/authoring.rs",
+        "crates/fret-ui/src/component.rs"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:38:43.416462+00:00",
+      "start_monotonic_ns": 2670058090542375,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-007.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:38:43.424187+00:00",
+      "end_monotonic_ns": 2670058098103041,
+      "exit_status": 0,
+      "elapsed_seconds": 0.007560666
+    },
+    {
+      "record": "records/command-008.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:38:57.451078+00:00",
+      "start_monotonic_ns": 2670072125097416,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-008.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:38:57.472584+00:00",
+      "end_monotonic_ns": 2670072146468625,
+      "exit_status": 0,
+      "elapsed_seconds": 0.021371209
+    },
+    {
+      "record": "records/command-009.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:39:08.810664+00:00",
+      "start_monotonic_ns": 2670083484719166,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-009.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:39:08.831897+00:00",
+      "end_monotonic_ns": 2670083505753333,
+      "exit_status": 0,
+      "elapsed_seconds": 0.021034167
+    },
+    {
+      "record": "records/command-010.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:39:19.351869+00:00",
+      "start_monotonic_ns": 2670094025883291,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-010.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:39:19.373308+00:00",
+      "end_monotonic_ns": 2670094047139625,
+      "exit_status": 0,
+      "elapsed_seconds": 0.021256334
+    },
+    {
+      "record": "records/command-011.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:39:27.935374+00:00",
+      "start_monotonic_ns": 2670102609339416,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-011.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:39:27.956290+00:00",
+      "end_monotonic_ns": 2670102630096458,
+      "exit_status": 0,
+      "elapsed_seconds": 0.020757042
+    },
+    {
+      "record": "records/command-012.json",
+      "argv": [
+        "rg",
+        "--files",
+        "ecosystem/fret-ui-kit/src/ui",
+        "ecosystem/fret-ui-kit/src"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:39:35.097145+00:00",
+      "start_monotonic_ns": 2670109771081666,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-012.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:39:35.111100+00:00",
+      "end_monotonic_ns": 2670109784891583,
+      "exit_status": 2,
+      "elapsed_seconds": 0.013809917
+    },
+    {
+      "record": "records/command-013.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:39:45.671405+00:00",
+      "start_monotonic_ns": 2670120345319375,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-013.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:39:45.691497+00:00",
+      "end_monotonic_ns": 2670120365259750,
+      "exit_status": 0,
+      "elapsed_seconds": 0.019940375
+    },
+    {
+      "record": "records/command-014.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:39:55.551740+00:00",
+      "start_monotonic_ns": 2670130225555458,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-014.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:39:55.572814+00:00",
+      "end_monotonic_ns": 2670130246548333,
+      "exit_status": 0,
+      "elapsed_seconds": 0.020992875
+    },
+    {
+      "record": "records/command-015.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:40:17.669060+00:00",
+      "start_monotonic_ns": 2670152343074291,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-015.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:40:17.690435+00:00",
+      "end_monotonic_ns": 2670152364118750,
+      "exit_status": 0,
+      "elapsed_seconds": 0.021044459
+    },
+    {
+      "record": "records/command-016.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:40:33.759317+00:00",
+      "start_monotonic_ns": 2670168433101708,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-016.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:40:33.781116+00:00",
+      "end_monotonic_ns": 2670168454756791,
+      "exit_status": 0,
+      "elapsed_seconds": 0.021655083
+    },
+    {
+      "record": "records/command-017.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:41:10.121100+00:00",
+      "start_monotonic_ns": 2670204794731250,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-017.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:41:10.144555+00:00",
+      "end_monotonic_ns": 2670204818101375,
+      "exit_status": 0,
+      "elapsed_seconds": 0.023370125
+    },
+    {
+      "record": "records/command-018.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:41:22.845256+00:00",
+      "start_monotonic_ns": 2670217520122166,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-018.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:41:22.863322+00:00",
+      "end_monotonic_ns": 2670217538110250,
+      "exit_status": 0,
+      "elapsed_seconds": 0.017988084
+    },
+    {
+      "record": "records/command-019.json",
+      "argv": [
+        "sed",
+        "-n",
+        "178,200p",
+        "ecosystem/fret/src/lib.rs"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:41:37.097700+00:00",
+      "start_monotonic_ns": 2670231773685833,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-019.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:41:37.100615+00:00",
+      "end_monotonic_ns": 2670231776527333,
+      "exit_status": 0,
+      "elapsed_seconds": 0.0028415
+    },
+    {
+      "record": "records/command-020.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/Users/frankorz/codes/rust/fret",
+      "start_utc": "2026-10-29T09:42:59.376370+00:00",
+      "start_monotonic_ns": 2670314052965041,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-020.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:42:59.394282+00:00",
+      "end_monotonic_ns": 2670314070804916,
+      "exit_status": 0,
+      "elapsed_seconds": 0.017839875
+    },
+    {
+      "record": "records/command-021.json",
+      "argv": [
+        "cargo",
+        "+1.92",
+        "nextest",
+        "run",
+        "-j",
+        "1",
+        "--offline",
+        "--manifest-path",
+        "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/Cargo.toml",
+        "--test",
+        "counter",
+        "--success-output",
+        "immediate",
+        "--failure-output",
+        "immediate"
+      ],
+      "cwd": "/private/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer",
+      "start_utc": "2026-10-29T09:43:08.746142+00:00",
+      "start_monotonic_ns": 2670323422722416,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-021.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:43:45.755508+00:00",
+      "end_monotonic_ns": 2670360431996666,
+      "exit_status": 101,
+      "elapsed_seconds": 37.00927425
+    },
+    {
+      "record": "records/command-022.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/private/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer",
+      "start_utc": "2026-10-29T09:44:25.911004+00:00",
+      "start_monotonic_ns": 2670400587451708,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-022.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:44:25.930248+00:00",
+      "end_monotonic_ns": 2670400606614750,
+      "exit_status": 0,
+      "elapsed_seconds": 0.019163042
+    },
+    {
+      "record": "records/command-023.json",
+      "argv": [
+        "cargo",
+        "+1.92",
+        "nextest",
+        "run",
+        "-j",
+        "1",
+        "--offline",
+        "--locked",
+        "--manifest-path",
+        "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/Cargo.toml",
+        "--test",
+        "counter",
+        "--success-output",
+        "immediate",
+        "--failure-output",
+        "immediate"
+      ],
+      "cwd": "/private/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer",
+      "start_utc": "2026-10-29T09:44:49.805043+00:00",
+      "start_monotonic_ns": 2670424481436333,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-023.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:44:50.072536+00:00",
+      "end_monotonic_ns": 2670424748860958,
+      "exit_status": 101,
+      "elapsed_seconds": 0.267424625
+    },
+    {
+      "record": "records/command-024.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/private/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer",
+      "start_utc": "2026-10-29T09:45:35.089515+00:00",
+      "start_monotonic_ns": 2670469765821083,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-024.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:45:35.106038+00:00",
+      "end_monotonic_ns": 2670469782278250,
+      "exit_status": 0,
+      "elapsed_seconds": 0.016457167
+    },
+    {
+      "record": "records/command-025.json",
+      "argv": [
+        "cargo",
+        "+1.92",
+        "nextest",
+        "run",
+        "-j",
+        "1",
+        "--offline",
+        "--locked",
+        "--manifest-path",
+        "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/Cargo.toml",
+        "--test",
+        "lifecycle",
+        "--success-output",
+        "immediate",
+        "--failure-output",
+        "immediate"
+      ],
+      "cwd": "/private/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer",
+      "start_utc": "2026-10-29T09:45:45.305001+00:00",
+      "start_monotonic_ns": 2670479981286791,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-025.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:45:47.489785+00:00",
+      "end_monotonic_ns": 2670482166017875,
+      "exit_status": 100,
+      "elapsed_seconds": 2.184731084
+    },
+    {
+      "record": "records/command-026.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/private/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer",
+      "start_utc": "2026-10-29T09:46:40.634181+00:00",
+      "start_monotonic_ns": 2670535310370208,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-026.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:46:40.652847+00:00",
+      "end_monotonic_ns": 2670535328965000,
+      "exit_status": 0,
+      "elapsed_seconds": 0.018594792
+    },
+    {
+      "record": "records/command-027.json",
+      "argv": [
+        "cargo",
+        "+1.92",
+        "nextest",
+        "run",
+        "-j",
+        "1",
+        "--offline",
+        "--locked",
+        "--manifest-path",
+        "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/Cargo.toml",
+        "--test",
+        "lifecycle",
+        "--success-output",
+        "immediate",
+        "--failure-output",
+        "immediate"
+      ],
+      "cwd": "/private/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer",
+      "start_utc": "2026-10-29T09:46:51.389663+00:00",
+      "start_monotonic_ns": 2670546065832916,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-027.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:46:52.707996+00:00",
+      "end_monotonic_ns": 2670547384108666,
+      "exit_status": 0,
+      "elapsed_seconds": 1.31827575
+    },
+    {
+      "record": "records/command-028.json",
+      "argv": [
+        "cargo",
+        "+1.92",
+        "nextest",
+        "run",
+        "-j",
+        "1",
+        "--offline",
+        "--locked",
+        "--manifest-path",
+        "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/Cargo.toml",
+        "--test",
+        "counter",
+        "--success-output",
+        "immediate",
+        "--failure-output",
+        "immediate"
+      ],
+      "cwd": "/private/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer",
+      "start_utc": "2026-10-29T09:47:05.493749+00:00",
+      "start_monotonic_ns": 2670560169896208,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-028.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:47:05.697198+00:00",
+      "end_monotonic_ns": 2670560373272083,
+      "exit_status": 101,
+      "elapsed_seconds": 0.203375875
+    },
+    {
+      "record": "records/command-029.json",
+      "argv": [
+        "cargo",
+        "+1.92",
+        "fmt",
+        "--manifest-path",
+        "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/Cargo.toml"
+      ],
+      "cwd": "/private/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer",
+      "start_utc": "2026-10-29T09:48:12.677258+00:00",
+      "start_monotonic_ns": 2670627353279250,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-029.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:48:12.733539+00:00",
+      "end_monotonic_ns": 2670627409490000,
+      "exit_status": 0,
+      "elapsed_seconds": 0.05621075
+    },
+    {
+      "record": "records/command-030.json",
+      "argv": [
+        "cargo",
+        "+1.92",
+        "metadata",
+        "--no-deps",
+        "--format-version",
+        "1",
+        "--offline",
+        "--locked",
+        "--manifest-path",
+        "/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer/Cargo.toml"
+      ],
+      "cwd": "/private/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer",
+      "start_utc": "2026-10-29T09:48:23.834925+00:00",
+      "start_monotonic_ns": 2670638510925708,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-030.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:48:23.850424+00:00",
+      "end_monotonic_ns": 2670638526351250,
+      "exit_status": 0,
+      "elapsed_seconds": 0.015425542
+    },
+    {
+      "record": "records/command-031.json",
+      "argv": [
+        "/opt/homebrew/bin/python3.13",
+        "-"
+      ],
+      "cwd": "/private/tmp/fret-u26-source-author-s1-20261029-k9jnqfxy/consumer",
+      "start_utc": "2026-10-29T09:49:38.053052+00:00",
+      "start_monotonic_ns": 2670712728913833,
+      "environment_overrides": {
+        "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+      },
+      "output": "records/command-031.log",
+      "excluded_wait_seconds": 0,
+      "wait_accounting": "Not separated; all command wall time counts toward conservative authoring upper bound.",
+      "end_utc": "2026-10-29T09:49:38.167041+00:00",
+      "end_monotonic_ns": 2670712842839250,
+      "exit_status": 0,
+      "elapsed_seconds": 0.113925417
+    }
+  ]
+}

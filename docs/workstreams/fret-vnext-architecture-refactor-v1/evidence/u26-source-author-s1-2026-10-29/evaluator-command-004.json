@@ -1,0 +1,42 @@
+{
+  "kind": "read_only_public_api_and_raw_log_review",
+  "start_utc": "2026-10-29T09:56:41.841096+00:00",
+  "end_utc": "2026-10-29T09:56:41.849359+00:00",
+  "source_patterns": [
+    [
+      "ecosystem/fret/src/lib.rs",
+      "pub use fret_ui::authoring|pub use fret_ui::view|pub mod authoring|pub mod shadcn|pub use fret_ui_shadcn|pub use fret_ui::component|pub use .*IntoElement"
+    ],
+    [
+      "crates/fret-ui/src/view.rs",
+      "pub trait View|pub fn listener|Listener<|fn render\\("
+    ],
+    [
+      "crates/fret-ui/src/authoring.rs",
+      "^pub trait IntoElement|^pub trait ParentElement|^pub use .*Fragment|^    fn children|I: children::StaticChildren"
+    ],
+    [
+      "ecosystem/fret-ui-shadcn/src/button.rs",
+      "pub fn on_activate|impl IntoUiElement for Button|OnActivate"
+    ],
+    [
+      "ecosystem/fret-ui-shadcn/src/label.rs",
+      "impl IntoUiElement for Label|pub fn test_id|pub struct Label"
+    ],
+    [
+      "ecosystem/fret-ui-shadcn/src/typography.rs",
+      "pub fn h1"
+    ],
+    [
+      "ecosystem/fret/src/testing.rs",
+      "^    pub fn (frame|press_at|published_test_ids|close_window|poll_window_close|begin_final_exit)"
+    ]
+  ],
+  "author_raw_logs": [
+    "records/command-021.log",
+    "records/command-023.log",
+    "records/command-030.log"
+  ],
+  "log_sha256": "9a4acc51c6604a36631f2c5b80f794829f85abb91571a7156c93570dc42b018a",
+  "exit_status": 0
+}
