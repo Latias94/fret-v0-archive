@@ -1,0 +1,311 @@
+{
+  "schema_version": 1,
+  "kind": "U26-input-accounting-validation",
+  "recorded_utc": "2026-10-29T14:31:16.065471+00:00",
+  "source_commit": "74d04f290f4bff6148d637b81ec7ce04d70cbfdb",
+  "input_stamp_commit": "4d275aa8abcd8a7bf832058dfdb28f5bd1d30a4a",
+  "cargo_lock_sha256": "138b36d52331340dd06df85ba63090e49cf0211174aadebb0d072b42f6db133b",
+  "toolchain_file_sha256": "9b2f1fb566d2d10e185a0fa911233f61cdebf2edd29ab6975a31ea65cc76b860",
+  "result": "91 host/probe tests and strict probe all-target Clippy passed after both advisory proof improvements. No actual GPU run.",
+  "raw_failures": [
+    "Input-stamp extra redraw regression failed before fix.",
+    "Phase startup export was null before ledger implementation.",
+    "Intermediate combined suite had 2 failed fixture observations; final suite and follow-up passed."
+  ],
+  "review_collection": "Focused stamp review and six-lens ledger review completed. Ledger report artifact/metadata were complete before its still-running handle was closed; no in-band terminal return asserted. No external provider.",
+  "source_limits": [
+    "First 91-test run predates two advisory proof improvements and one input_source string clarification. Follow-up logs cover final committed source.",
+    "CLI help was built before those follow-ups; it proves scenario option parsing/help, not a GPU journey.",
+    "Raw manual-test timestamps are host observation examples, not admitted release timing.",
+    "Public keyboard work is a separate uncommitted slice and excluded."
+  ],
+  "bundle": "raw-validation.zip",
+  "bundle_sha256": "45c63dfdfeb2cc8450ad4c0cc4051eef96d630e4112442ee2b0d2477e121bf04",
+  "entries": [
+    {
+      "path": "logs/fret-u26-input-stamp-red.log",
+      "sha256": "73bced9cdae256200b202d07e9ff6c6a12d2a3fe43646e5c823335123e9366ca",
+      "bytes": 1797
+    },
+    {
+      "path": "logs/fret-u26-input-stamp-green.log",
+      "sha256": "8ac665bd3f3cf0bb66e4934152d7d5eea713c16c35f76aabf42c508857c7d772",
+      "bytes": 12221
+    },
+    {
+      "path": "logs/fret-u26-input-stamp-clippy.log",
+      "sha256": "9a88b63528bf1d42502bc6ff5694c1649394698f6503b0cc88934e8d40187a61",
+      "bytes": 177
+    },
+    {
+      "path": "logs/fret-u26-input-ledger-red.log",
+      "sha256": "995c86aff2f952371354f81d5bd4571ccb199d1f7219f6f321a38c941d82a713",
+      "bytes": 1476
+    },
+    {
+      "path": "logs/fret-u26-input-ledger-first-green.log",
+      "sha256": "8d6417c394b8a70e73177988683df6ad3d973c0277320114316659899a645b2b",
+      "bytes": 2268
+    },
+    {
+      "path": "logs/fret-u26-input-ledger-green.log",
+      "sha256": "de3b4aecc6805f5cdb607941e33434d6ed2c876b47796d81a1d3c86383478251",
+      "bytes": 14399
+    },
+    {
+      "path": "logs/fret-u26-input-ledger-final-green.log",
+      "sha256": "0e4c5a3412a5357a75f3d606d378ed0d777ed278199b9804506c1881879eb9f5",
+      "bytes": 12642
+    },
+    {
+      "path": "logs/fret-u26-input-ledger-final-clippy.log",
+      "sha256": "5f7223598697ce68e5bc776493613d5e8df5be612ab64da7a49ed0183e64d34c",
+      "bytes": 177
+    },
+    {
+      "path": "logs/fret-u26-input-ledger-review-followup.log",
+      "sha256": "215c6ce12c72fb1e1dce2c3eaa2a9a075a7cd12e55f0fe9d777baf7d943b5da2",
+      "bytes": 12642
+    },
+    {
+      "path": "logs/fret-u26-input-ledger-review-followup-clippy.log",
+      "sha256": "84cd122220feedc4153771ee0a8036facda6e59bd680f0c2d0ebaddd10062199",
+      "bytes": 177
+    },
+    {
+      "path": "logs/fret-u26-input-ledger-cli-help.log",
+      "sha256": "228ea2a456edbb9778a6d03efa15b1669ed38a8123275fc8359c38a08d470828",
+      "bytes": 1300
+    },
+    {
+      "path": "reviews/u26-input-stamp-z7kw6jz9/adversarial.json",
+      "sha256": "da9989923b3d79abc2f8fb8dec1eff46ae11b489011d9e0fc822c95636214d8c",
+      "bytes": 636
+    },
+    {
+      "path": "reviews/u26-input-stamp-z7kw6jz9/context.json",
+      "sha256": "9168f0bf9262f059d7ac1bde552f31fd62f9559559d85f91ef8b6380effc47a8",
+      "bytes": 1070
+    },
+    {
+      "path": "reviews/u26-input-stamp-z7kw6jz9/correctness.json",
+      "sha256": "baa4ed384fa4a0e2709a4ff52102ea17c217d939c225746b7df3affa1f1f6816",
+      "bytes": 2058
+    },
+    {
+      "path": "reviews/u26-input-stamp-z7kw6jz9/criteria-map.json",
+      "sha256": "79b0f4b256537807319d59304e7d42c9718d44906e516ce24b877854cecfedf4",
+      "bytes": 192
+    },
+    {
+      "path": "reviews/u26-input-stamp-z7kw6jz9/files.txt",
+      "sha256": "61f8b5a356336005f0ed7141b7649fa68982f26e14f31de28b736ce4dd7caf30",
+      "bytes": 133
+    },
+    {
+      "path": "reviews/u26-input-stamp-z7kw6jz9/full.diff",
+      "sha256": "63181300d2b3b30bd745d13a98c41c299beeda322396ea1017aea2297bbc94ef",
+      "bytes": 8409
+    },
+    {
+      "path": "reviews/u26-input-stamp-z7kw6jz9/intent.md",
+      "sha256": "0d4d2bd76f60670446d69b01af4b1c991a6b195e47fa8e9280a96cd01b4cfef7",
+      "bytes": 371
+    },
+    {
+      "path": "reviews/u26-input-stamp-z7kw6jz9/metadata.json",
+      "sha256": "d3ff27721be05600d1294d99254b388432c8733263ede17210cff461119d113f",
+      "bytes": 1562
+    },
+    {
+      "path": "reviews/u26-input-stamp-z7kw6jz9/review.json",
+      "sha256": "a1a51136ef6fcaf6b0d951ace3d5bb5de619dadb32736bc671a313a7dfa4f3d3",
+      "bytes": 2968
+    },
+    {
+      "path": "reviews/u26-input-stamp-z7kw6jz9/scope-signals.json",
+      "sha256": "6e38219df10041ef1509f55d664b33fd92dd993732c7b8231f58dcff17675b7d",
+      "bytes": 704
+    },
+    {
+      "path": "reviews/u26-input-stamp-z7kw6jz9/stages.jsonl",
+      "sha256": "1b4f48c51912a72e75c11b9b34503849cc1a338ea6e51e2e27ad5dab73301b22",
+      "bytes": 651
+    },
+    {
+      "path": "reviews/u26-input-stamp-z7kw6jz9/validation-input.json",
+      "sha256": "87829a41a71da6a79a77fdd25e08e3b3bb7b49d2a0cdc29273a9cebec64f4663",
+      "bytes": 722
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/adversarial.json",
+      "sha256": "b6aa297f2b4a9cc57d4e5595a94882ea18715fe346ff40dc5e2a59d85789f23a",
+      "bytes": 96
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/context.json",
+      "sha256": "8222a25fc17fcce0817bc3519f0aa440a52e8f8f0e5a4a57c161c5e298aaabb7",
+      "bytes": 1905
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/correctness.json",
+      "sha256": "fa95d26b37cdd891fd75676a034c5036e8a0ce19d04c352ba6bc301081a1e402",
+      "bytes": 636
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/criteria-map.json",
+      "sha256": "879f208b70e13a7cd317530eba74a49482a83dbcdb09f79ea9ad9610bbf35177",
+      "bytes": 908
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/files.txt",
+      "sha256": "6ba2133ef77eca40df86be6c56493d2f9767b0ba730fa63f5cde5cf05276e582",
+      "bytes": 700
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/finish-input.json",
+      "sha256": "474183d710743dd6bcc7cd9ca09c52176b83dcbf77cba67d08585f2fd5d46594",
+      "bytes": 7885
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/follow-up.diff",
+      "sha256": "5e37d1a49824253aec313ff79df30670ffe11d27c5d8b374bcb99660f37e51d2",
+      "bytes": 4051
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/full.diff",
+      "sha256": "8e4814d8ab672afd9d253dce0d6ba968638fbf0489e64f25d2d5fd1a4d0013da",
+      "bytes": 72717
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/intent.md",
+      "sha256": "d7cc9566f90d8748612f4f55dc1a96bb8008e15e8397ae020b17396619b4f0b8",
+      "bytes": 442
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/maintainability.json",
+      "sha256": "7e9d4631b9fdbb04127f2cafa682c8a78f66e5c15754a99356331f15a5a93bdc",
+      "bytes": 83
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/metadata.json",
+      "sha256": "7b04bff247797d255d6161f5f765d57736d79e9f063ce50200f9e553c6ff8dbd",
+      "bytes": 2168
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/project-standards.json",
+      "sha256": "345b9cc8abef03fc7859699a638120bee75a37a2888a2caef4e0ecf6ac9b42df",
+      "bytes": 102
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/raw-returns.json",
+      "sha256": "158d716bb710fca33101f0896272a9d3433718834770e34f43540865023181c7",
+      "bytes": 3261
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/reliability.json",
+      "sha256": "16d421ae7961733613b8c2a8d66f448a28f94f7afddfa9a44beb777871346dd5",
+      "bytes": 365
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/resolutions.json",
+      "sha256": "fb1694fa92deed16f3007bbc5a4d71206f4bc8b6878da7ae1a153e67822729f3",
+      "bytes": 1008
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/review.json",
+      "sha256": "d94a29f84bcfcbac7ba01f2cef6bb9f83483249e3a55cbe68a60cbf72847f51e",
+      "bytes": 23968
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/scope-signals.json",
+      "sha256": "4d848c493d0926a76474a6771baaac2341b80550ceecf79640fdb9c9578537d2",
+      "bytes": 1250
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/simplify.json",
+      "sha256": "04c00256193936866d602fac857845641ece3d144d248a64bc99ca8dcd47bcfd",
+      "bytes": 1226
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/stages.jsonl",
+      "sha256": "f73f7998a540448cb5d0b2eaadd953360b089da025edef47f373f5ced617b4e8",
+      "bytes": 1027
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/synthesized-findings.json",
+      "sha256": "924d40645a0b738e08a683fa70dd3d5a7600cbb60b8c13876adaa7224c219ea9",
+      "bytes": 13192
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/testing.json",
+      "sha256": "0ba3aba28c0849918269c5c33a4d657604cad46583e360015b056f43cc25f3dd",
+      "bytes": 4600
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/validation-input.json",
+      "sha256": "19d7dec5461f14155901eecccaa27fe8b31fcd95913677a17dccfd7c06b63e03",
+      "bytes": 1080
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/validator-input.json",
+      "sha256": "2ab59f59fa801a0c060613c4c610c92efe2dfafc372e6ce729bfd0cfbd4ff61c",
+      "bytes": 2370
+    },
+    {
+      "path": "reviews/u26-input-ledger-8qstwmce/validator-outcome.json",
+      "sha256": "39f76c26125ed054aecbbc714fc631d242e845bcc0d5546c77e5cbcabde38297",
+      "bytes": 141
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/Cargo.toml",
+      "sha256": "bf08edffbc6961f037e044909e510c0295f044c83b16fc432a0259f1c1823ced",
+      "bytes": 909
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/README.md",
+      "sha256": "ddcc2e60f4b38a93fadafa898b34de191af6d3a643cf0acb29ccc3ab49d82333",
+      "bytes": 7319
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/backend.rs",
+      "sha256": "1cdf795dfbe8d258b24a3c2d08ca87c1fd636809155d3f86a0ee43d9b00db20f",
+      "bytes": 8201
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/main.rs",
+      "sha256": "aba0e4606f0d3f4812a1a3c4a1a17ef4c6e86f9e4d25f6494b0f5d4612bfc734",
+      "bytes": 2163
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/native.rs",
+      "sha256": "e398c57bf79a100613a274ebc132c7c1331e6f95eea14d9d054d63997091a7b7",
+      "bytes": 21147
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/report.rs",
+      "sha256": "43775ee2022e1313e76bb583499900a2b5d566b01877877414341e10682fa278",
+      "bytes": 16322
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/report/inputs.rs",
+      "sha256": "5df8623f4febe2719c375d3c7337448b0eeb4025c92865cecf337a15a1975539",
+      "bytes": 11136
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/report/renderer.rs",
+      "sha256": "5320c120e516964ef2a7102c5dd0305ddd8d53aca5dd562fa133b3955324bd81",
+      "bytes": 20276
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/report/ui.rs",
+      "sha256": "f22dc12aefbaba50f4fc6de773efd914cb98dee41b2812fdd74b952b4516d6d1",
+      "bytes": 8730
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/workload.rs",
+      "sha256": "c7dd66c12deba13ed57f2660bb0ebfa0ee6c0f4d810d6a0e7aeb97d6f190b77d",
+      "bytes": 14857
+    }
+  ]
+}

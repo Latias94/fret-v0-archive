@@ -5,6 +5,7 @@
 This file is a derived view of immutable shards. It is refreshed only during integration.
 
 ## 2026-10-29
+* **Verification Evidence**: [U26 input accounting and steady scenarios](verification/2026-10/2026-10-29T143153Z-u26-input-accounting-and-steady-scenarios-e29372f33d4c44b49f30db63c9b15ac9.md) - Verification Evidence for U26 input accounting and steady scenarios.
 * **Verification Evidence**: [U26 construction and shallow ownership storage observations](verification/2026-10/2026-10-29-u26-construction-storage.md) - Verified borrowed construction counts and exact publication-role capacity snapshots; actual GPU and allocation-tool evidence remain unavailable.
 * **Verification Evidence**: [U26 retained-inventory visits and locked-display attempts](verification/2026-10/2026-10-29-u26-inventory-visits.md) - Short-circuit scan observations preserve admission; four source-pinned GPU attempts fail before presentation while the desktop is locked.
 * **Verification Evidence**: [U26 borrowed node-work counters](verification/2026-10/2026-10-29-u26-node-work.md) - Verified phase-borrowed operation counts, cache semantics, and source-pinned actual Metal export.

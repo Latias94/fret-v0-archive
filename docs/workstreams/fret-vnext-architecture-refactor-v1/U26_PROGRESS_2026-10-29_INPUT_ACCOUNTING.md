@@ -51,6 +51,11 @@ guard, and unchanged/pointer frames assert actual input dispatch progress. The f
 input-source description also names explicit redraw/resize requests. Subsequent validation and
 the immutable raw bundle retain the exact source and results; the review did not execute a GPU run.
 
+After those follow-ups, host/probe again passed 91 tests and strict all-target probe Clippy passed.
+The [immutable validation bundle](evidence/u26-input-accounting-validation-2026-10-29/README.md)
+archives the input-stamp fix, schema 3 proofs, failures, final checks and review receipts against
+implementation source `74d04f290f`.
+
 ## Remaining gates
 
 The display session was still locked during implementation. No repeated drawable-acquisition
