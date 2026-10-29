@@ -3,7 +3,7 @@ type: "Current State"
 title: "Current Engineering State"
 description: "Derived summary of immutable engineering-memory shards."
 tags: ["engineering-memory", "derived"]
-source_fingerprint: "1f5c5f8431eb7586222d2c27da4831ac2d61af6fa666605303cbddca7de404b1"
+source_fingerprint: "b1c93d1312c5c2ceb9c84fb5ce4fbaa8e9426f8e3bf481b3a1af603f2ca327d7"
 ---
 
 # Current State
@@ -12,8 +12,8 @@ source_fingerprint: "1f5c5f8431eb7586222d2c27da4831ac2d61af6fa666605303cbddca7de
 
 This file is derived from immutable shards. Record new facts in shards, then render during integration.
 
-- Source fingerprint: `1f5c5f8431eb7586222d2c27da4831ac2d61af6fa666605303cbddca7de404b1`
-- Immutable records: 14
+- Source fingerprint: `b1c93d1312c5c2ceb9c84fb5ce4fbaa8e9426f8e3bf481b3a1af603f2ca327d7`
+- Immutable records: 15
 - Active lane heads: 1
 
 # Active Registrations
@@ -22,6 +22,7 @@ This file is derived from immutable shards. Record new facts in shards, then ren
 
 # Recent Evidence
 
+- **Verification Evidence**: [U26 retained-inventory visits and locked-display attempts](verification/2026-10/2026-10-29-u26-inventory-visits.md) - Short-circuit scan observations preserve admission; four source-pinned GPU attempts fail before presentation while the desktop is locked.
 - **Verification Evidence**: [U26 borrowed node-work counters](verification/2026-10/2026-10-29-u26-node-work.md) - Verified phase-borrowed operation counts, cache semantics, and source-pinned actual Metal export.
 - **Session Handoff**: [U26 source-author S1 failure and next measurement work](sessions/2026-10/2026-10-29-u26-source-author-s1.md) - Independent public-facade trial failed within budget; preserve raw evidence and continue U26 without a U29 verdict.
 - **Verification Evidence**: [U26 UI-owner costs and actual upload observations](verification/2026-10/2026-10-29-u26-owner-costs.md) - Committed opt-in frame costs, protected failure proofs, renderer correctness fix, and open U26 campaign gates.
@@ -33,7 +34,6 @@ This file is derived from immutable shards. Record new facts in shards, then ren
 - **Verification Evidence**: [vNext U8-U9 governed refactor checkpoint](verification/2026-07/2026-07-30T121134Z-vnext-u8-u9-governed-refactor-checkpoint-ff23b785b0a94b078462ecaccbc5decd.md) - Verifies panic-isolated legacy typed-state teardown, bounded migration gates, external authoring fixtures, and the simplified vNext documentation graph without closing U8 or U9.
 - **Verification Evidence**: [Correction: vNext documentation governance checkpoint](verification/2026-07/2026-07-30T104649Z-correction-vnext-documentation-governance-checkpoint-80b4b79f7ac9435e8d1190d1ab0d6251.md) - Narrows the retained-workstream claim from the prior checkpoint and records the actual documentation-governance boundary.
 - **Verification Evidence**: [vNext U8-U9 and documentation governance checkpoint](verification/2026-07/2026-07-30T095953Z-vnext-u8-u9-and-documentation-governance-checkpoint-cb2ed61747e14bdc91dc1293c6b31539.md) - Verified Window publication teardown, sealed retained virtual-list host state, bounded migration gates, and a vNext-only public documentation graph after deleting redundant historical execution material.
-- **Legacy Rollup Snapshot**: [Legacy rollup log.md before derived adoption](legacy/2026-07/2026-07-29T154949Z-legacy-rollup-log-md-before-derived-adoption-44dc2b67437f4e6c8681de415f4cd926.md) - Preserved log.md before derived rollup adoption.
 
 # Integration Notes
 

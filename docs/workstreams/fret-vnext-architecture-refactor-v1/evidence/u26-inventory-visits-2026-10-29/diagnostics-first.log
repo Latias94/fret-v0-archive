@@ -1,0 +1,7 @@
+   Compiling fret-ui v0.1.0 (/Users/frankorz/codes/rust/fret/crates/fret-ui)
+   Compiling fret-host-winit v0.1.0 (/Users/frankorz/codes/rust/fret/crates/fret-host-winit)
+   Compiling fret-ui-primitives v0.1.0 (/Users/frankorz/codes/rust/fret/ecosystem/fret-ui-primitives)
+   Compiling fret-vnext-render-probe v0.1.0 (/Users/frankorz/codes/rust/fret/apps/fret-vnext-render-probe)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 1m 20s
+     Running `target/debug/fret-vnext-render-probe --diagnostics --rows 100 --frames 8 --warmup 2 --output /tmp/fret-u26-inventory-visits-8c959cd472-diag.json`
+Error: actual GPU probe failed; inspect its evidence receipt

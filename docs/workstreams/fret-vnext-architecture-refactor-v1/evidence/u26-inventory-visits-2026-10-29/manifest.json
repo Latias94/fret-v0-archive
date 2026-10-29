@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "kind": "U26-retained-inventory-integration-attempts",
+  "benchmark": false,
+  "source_commit": "8c959cd472be0fbe42ef759473fbe566b2f2f848",
+  "clean_state_at_run_start": "",
+  "source_state_recorded_utc": "2026-10-29T11:20:27.552434+00:00",
+  "captured_utc": "2026-10-29T11:27:06.221468+00:00",
+  "lock_sha256": "138b36d52331340dd06df85ba63090e49cf0211174aadebb0d072b42f6db133b",
+  "executable_sha256": "676c8d4f944d2d872620b9ded0326e9aea500ecec4e9353e00e7bbc0143b3f8a",
+  "rustc_vv": "rustc 1.92.0 (ded5c06cf 2025-12-08)\nbinary: rustc\ncommit-hash: ded5c06cf21d2b93bffd5d884aa6e96934ee4234\ncommit-date: 2025-12-08\nhost: aarch64-apple-darwin\nrelease: 1.92.0\nLLVM version: 21.1.3\n",
+  "cargo_version": "cargo 1.92.0 (344c4567c 2025-10-21)",
+  "profile": "dev; workspace opt-level=1, debug=1; not an admitted release measurement",
+  "os_version": "27.0",
+  "model": "Mac16,10",
+  "memory_bytes": 17179869184,
+  "adapter": "Apple M4 / Metal",
+  "display": "1920x1080 @120Hz reference display; no frame was presented in these attempts",
+  "environment_observation": {
+    "IOConsoleLocked": true,
+    "CGSSessionScreenIsLocked": true,
+    "method": "ioreg console-session booleans; no unlock attempted",
+    "inference": "Locked display is a plausible cause of first-drawable failure, not a proven exclusive cause.",
+    "observation_order": "After the diagnostics retries, during timing-only control collection; exact inspection timestamp not retained."
+  },
+  "commands": [
+    {
+      "receipt": "diagnostics-first.json",
+      "command": "caffeinate -d -u cargo run -j 1 -p fret-vnext-render-probe -- --diagnostics --rows 100 --frames 8 --warmup 2 --output <new receipt>"
+    },
+    {
+      "receipt": "diagnostics-retry-1.json",
+      "command": "caffeinate -d -u target/debug/fret-vnext-render-probe --diagnostics --rows 100 --frames 8 --warmup 2 --output <new receipt>"
+    },
+    {
+      "receipt": "diagnostics-retry-2.json",
+      "command": "caffeinate -d -u <Python 3.13: wait 2 seconds, then run target/debug/fret-vnext-render-probe --diagnostics --rows 100 --frames 8 --warmup 2 --output <new receipt>>"
+    },
+    {
+      "receipt": "timing-only.json",
+      "command": "caffeinate -d -u <Python 3.13: wait 2 seconds, then run target/debug/fret-vnext-render-probe --rows 100 --frames 8 --warmup 2 --output <new receipt>>"
+    }
+  ],
+  "retry_policy": "Two diagnostics retries, the second after a two-second display-wake delay; one timing-only control. No further retries before an external display-state change.",
+  "receipts": [
+    {
+      "file": "diagnostics-first.json",
+      "sha256": "86e205a514cd59d47d85cc966b9bafc69e583eca7f802b3dc55dfe16c40fd3f6",
+      "success": false,
+      "diagnostics": true,
+      "presented_frames": 0,
+      "failure": "wgpu render failed: Render(SurfaceAcquireFailed { source: Other })"
+    },
+    {
+      "file": "diagnostics-retry-1.json",
+      "sha256": "86e205a514cd59d47d85cc966b9bafc69e583eca7f802b3dc55dfe16c40fd3f6",
+      "success": false,
+      "diagnostics": true,
+      "presented_frames": 0,
+      "failure": "wgpu render failed: Render(SurfaceAcquireFailed { source: Other })"
+    },
+    {
+      "file": "diagnostics-retry-2.json",
+      "sha256": "86e205a514cd59d47d85cc966b9bafc69e583eca7f802b3dc55dfe16c40fd3f6",
+      "success": false,
+      "diagnostics": true,
+      "presented_frames": 0,
+      "failure": "wgpu render failed: Render(SurfaceAcquireFailed { source: Other })"
+    },
+    {
+      "file": "timing-only.json",
+      "sha256": "f2cb215080b2835a05962719f1140351b3d7a4946ee48e72c3cf48a29438080e",
+      "success": false,
+      "diagnostics": false,
+      "presented_frames": 0,
+      "failure": "wgpu render failed: Render(SurfaceAcquireFailed { source: Other })"
+    }
+  ],
+  "limits": [
+    "All attempts failed before first presentation; no runtime counter, timing, resize, GPU completion or close-ack success is established.",
+    "Automated Rust tests cover the four named scan counters and measured/unmeasured admission. They do not replace actual GPU integration.",
+    "Earlier successful node-work/owner receipts remain immutable; they do not prove the new source executed successfully.",
+    "U26 and U29 remain open; display failure does not establish an architectural performance verdict."
+  ]
+}

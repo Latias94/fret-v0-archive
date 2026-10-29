@@ -1,6 +1,7 @@
 # U26 progress: short-circuit retained-inventory observations
 
-Status: Implemented; automated validation/review complete, source-pinned GPU export pending.
+Status: Implemented; automated validation/review complete. Source-pinned GPU attempts failed before
+the first frame with the desktop locked; successful export remains pending.
 U26 remains open.
 
 Date: 2026-10-29
@@ -57,8 +58,12 @@ collected seven Codex results and completed merge/report with no findings. No va
 because the merged batch was empty; no external-provider job ran. The subsequent removal of the
 newly introduced test-only tree wrapper retained one exhaustive predicate with an optional counter;
 the adversarial reviewer inspected that current implementation and final checks covered it.
-Source-pinned GPU observations will follow the implementation commit; no runtime timing campaign
-or observer-overhead result is declared here.
+Four [source-pinned GPU attempts](evidence/u26-inventory-visits-2026-10-29/README.md) at `8c959cd472`
+all failed before the first frame with `SurfaceAcquireFailed { source: Other }`. Diagnostics retries
+and a timing-only control agree. Console inspection reported a locked desktop; a two-second
+display-wake delay did not resolve the failure. This supports an environmental hypothesis, not an
+exclusive root-cause claim. All failure receipts remain archived. No successful new-source GPU
+export, runtime timing campaign or observer-overhead result is declared here.
 
 ## Remaining coverage
 
