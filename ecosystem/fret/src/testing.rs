@@ -13,9 +13,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Wake, Waker};
 
 use fret_core::{
-    AppWindowId, Event, MaterialDescriptor, MaterialId, MaterialRegistrationError, MouseButton,
-    PathCommand, PathConstraints, PathId, PathMetrics, PathStyle, Point, PointerEvent, PointerId,
-    PointerType, Px, Rect, Size, SvgId, TextBlobId, TextConstraints, TextInput, TextMetrics,
+    AppWindowId, Event, KeyCode, MaterialDescriptor, MaterialId, MaterialRegistrationError,
+    Modifiers, MouseButton, PathCommand, PathConstraints, PathId, PathMetrics, PathStyle, Point,
+    PointerEvent, PointerId, PointerType, Px, Rect, Size, SvgId, TextBlobId, TextConstraints,
+    TextInput, TextMetrics,
 };
 use fret_runtime::execution::{
     DispatchPriority, Dispatcher, DispatcherHandle, FutureDrain, FutureDrainClaimed,
@@ -172,7 +173,7 @@ pub enum TestFrameOutcome {
     },
 }
 
-/// Compact result of one complete pointer press routed through the current Window publication.
+/// Compact result of one complete pointer or key press routed through the current Window publication.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TestPressOutcome {
@@ -460,7 +461,10 @@ impl ApplicationLifecycleInputPort for TestPort {
         {
             return Err(LifecyclePortError::new(0x5445_000c));
         }
-        if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
+        if matches!(
+            event,
+            Event::Pointer(PointerEvent::Down { .. }) | Event::KeyDown { .. }
+        ) {
             self.ui
                 .layout_window(
                     app,
@@ -1144,6 +1148,36 @@ impl TestApp {
         }
     }
 
+    /// Dispatch one non-repeating key-down followed by key-up through the current publication.
+    ///
+    /// Use [`crate::commands::KeyCode`] and [`crate::commands::Modifiers`] without importing an
+    /// internal owner crate. Layout precedes key-down so first-input focus and modal routing use
+    /// current geometry. `Pressed` means both events were admitted; it does not imply activation.
+    pub fn press_key(
+        &mut self,
+        window: TestWindow,
+        key: KeyCode,
+        modifiers: Modifiers,
+    ) -> TestPressOutcome {
+        for event in [
+            Event::KeyDown {
+                key,
+                modifiers,
+                repeat: false,
+            },
+            Event::KeyUp { key, modifiers },
+        ] {
+            match self.lifecycle.dispatch_window_event(window.id, &event) {
+                LifecycleWindowEventOutcome::Dispatched => {}
+                LifecycleWindowEventOutcome::Rejected => return TestPressOutcome::Rejected,
+                LifecycleWindowEventOutcome::RecoveryRequired => {
+                    return TestPressOutcome::RecoveryRequired;
+                }
+            }
+        }
+        TestPressOutcome::Pressed
+    }
+
     /// Drain commands observed while routing input for one live Window since the previous call.
     pub fn take_commands(&mut self, window: TestWindow) -> Vec<CommandId> {
         if !self.windows.contains(&window) {
@@ -1558,12 +1592,63 @@ mod tests {
         }
     }
 
-    struct PanickingPressView;
+    struct PanickingPressView {
+        activations: Rc<Cell<usize>>,
+    }
+
+    struct KeyboardActivationView {
+        activations: Rc<Cell<usize>>,
+    }
+
+    struct KeyboardDismissView {
+        open: bool,
+        dismissals: Rc<Cell<usize>>,
+        panic_on_dismiss: bool,
+    }
+
+    impl View for KeyboardDismissView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            let mut trigger = test_pressable_props();
+            trigger.a11y.test_id = Some(Arc::from("test.keyboard.trigger"));
+            let mut content = test_pressable_props();
+            content.a11y.test_id = Some(Arc::from("test.keyboard.modal"));
+            fret_ui::authoring::overlay::publication_overlay(
+                self.open,
+                pressable(trigger).child("trigger"),
+                ElementNode::new(ElementKind::Spacer(Default::default())),
+                pressable(content).child("modal action"),
+            )
+            .on_dismiss(cx.listener(|view, reason, _| {
+                assert_eq!(reason, fret_ui::authoring::OverlayDismissReason::Escape);
+                view.dismissals.set(view.dismissals.get() + 1);
+                if view.panic_on_dismiss {
+                    panic!("test dismiss handler panicked");
+                }
+                view.open = false;
+                Ok(ActivateOutcome::none())
+            }))
+        }
+    }
+
+    impl View for KeyboardActivationView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            let mut props = test_pressable_props();
+            props.a11y.test_id = Some(Arc::from("test.keyboard.receiver"));
+            pressable(props)
+                .on_activate(cx.listener(|view, reason, _| {
+                    assert_eq!(reason, ActivateReason::Keyboard);
+                    view.activations.set(view.activations.get() + 1);
+                    Ok(ActivateOutcome::none())
+                }))
+                .child(TextProps::new("keyboard activation"))
+        }
+    }
 
     impl View for PanickingPressView {
         fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
             pressable(test_pressable_props())
-                .on_activate(cx.listener(|_, _, _| -> Result<ActivateOutcome, _> {
+                .on_activate(cx.listener(|view, _, _| -> Result<ActivateOutcome, _> {
+                    view.activations.set(view.activations.get() + 1);
                     panic!("test press handler panicked")
                 }))
                 .child(TextProps::new("panic"))
@@ -1881,6 +1966,105 @@ mod tests {
     }
 
     #[test]
+    fn public_key_press_focuses_and_activates_the_current_publication() {
+        use crate::commands::{KeyCode, Modifiers};
+        use fret_runtime::keymap::Binding;
+        use fret_runtime::{KeyChord, Keymap, KeymapService, PlatformFilter};
+
+        let activations = Rc::new(Cell::new(0));
+        let mut keymap = Keymap::empty();
+        keymap.push_binding(Binding {
+            platform: PlatformFilter::All,
+            sequence: vec![KeyChord::new(KeyCode::Tab, Modifiers::default())],
+            when: None,
+            command: Some("focus.next".into()),
+        });
+        let spec = new({
+            let activations = Rc::clone(&activations);
+            move |cx| {
+                cx.window(
+                    WindowKey::new("main"),
+                    KeyboardActivationView { activations },
+                )
+            }
+        })
+        .resource(fret_runtime::ui_resources::KEYMAP, KeymapService { keymap });
+        let mut app = TestApp::start(spec)
+            .unwrap_or_else(|failure| panic!("keyboard startup failed: {failure:?}"));
+        let window = app.window(WindowKey::new("main")).unwrap();
+        assert_eq!(app.focused_test_id(window), None);
+        assert_eq!(
+            app.press_key(window, KeyCode::Tab, Modifiers::default()),
+            TestPressOutcome::Pressed
+        );
+        assert_eq!(
+            app.focused_test_id(window).as_deref(),
+            Some("test.keyboard.receiver")
+        );
+        assert_eq!(activations.get(), 0);
+        for (key, expected) in [(KeyCode::Enter, 1), (KeyCode::Space, 2)] {
+            assert_eq!(
+                app.press_key(window, key, Modifiers::default()),
+                TestPressOutcome::Pressed
+            );
+            assert_eq!(activations.get(), expected);
+            assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 1 });
+        }
+        assert_eq!(app.close_window(window), TestWindowCloseOutcome::Closed);
+        assert_eq!(
+            app.press_key(window, KeyCode::Enter, Modifiers::default()),
+            TestPressOutcome::Rejected
+        );
+        assert_eq!(activations.get(), 2);
+        assert_clean_exit(app.begin_final_exit());
+    }
+
+    #[test]
+    fn public_escape_dismisses_an_overlay_without_a_keymap() {
+        use crate::commands::{KeyCode, Modifiers};
+
+        let dismissals = Rc::new(Cell::new(0));
+        let spec = new({
+            let dismissals = Rc::clone(&dismissals);
+            move |cx| {
+                cx.window(
+                    WindowKey::new("main"),
+                    KeyboardDismissView {
+                        open: true,
+                        dismissals,
+                        panic_on_dismiss: false,
+                    },
+                )
+            }
+        });
+        let mut app = TestApp::start(spec)
+            .unwrap_or_else(|failure| panic!("modal startup failed: {failure:?}"));
+        let window = app.window(WindowKey::new("main")).unwrap();
+        assert_eq!(
+            app.press_key(window, KeyCode::Escape, Modifiers::default()),
+            TestPressOutcome::Pressed
+        );
+        assert_eq!(dismissals.get(), 1);
+        assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 1 });
+        assert!(
+            !app.published_test_ids(window)
+                .iter()
+                .any(|id| id.as_ref() == "test.keyboard.modal")
+        );
+        assert_eq!(
+            app.press_key(window, KeyCode::Escape, Modifiers::default()),
+            TestPressOutcome::Pressed
+        );
+        assert_eq!(dismissals.get(), 1);
+        assert_eq!(
+            app.focused_test_id(window).as_deref(),
+            Some("test.keyboard.trigger")
+        );
+        assert_eq!(app.frame(), TestFrameOutcome::Idle);
+        assert_clean_exit(app.begin_final_exit());
+    }
+
+    #[test]
     fn typed_outcome_conflict_preserves_mutation_without_command_or_focus() {
         let activations = Rc::new(Cell::new(0));
         let spec = new({
@@ -1912,19 +2096,83 @@ mod tests {
 
     #[test]
     fn press_handler_panic_enters_recovery_without_escaping_test_app() {
-        let spec = new(|cx| cx.window(WindowKey::new("main"), PanickingPressView));
+        use crate::commands::{KeyCode, Modifiers};
+        use fret_runtime::keymap::Binding;
+        use fret_runtime::{KeyChord, Keymap, KeymapService, PlatformFilter};
+
+        for keyboard in [false, true] {
+            let activations = Rc::new(Cell::new(0));
+            let spec = new({
+                let activations = Rc::clone(&activations);
+                move |cx| cx.window(WindowKey::new("main"), PanickingPressView { activations })
+            });
+            let spec = if keyboard {
+                let mut keymap = Keymap::empty();
+                keymap.push_binding(Binding {
+                    platform: PlatformFilter::All,
+                    sequence: vec![KeyChord::new(KeyCode::Tab, Modifiers::default())],
+                    when: None,
+                    command: Some("focus.next".into()),
+                });
+                spec.resource(fret_runtime::ui_resources::KEYMAP, KeymapService { keymap })
+            } else {
+                spec
+            };
+            let mut app = TestApp::start(spec)
+                .unwrap_or_else(|failure| panic!("panicking TestApp startup failed: {failure:?}"));
+            let window = app.window(WindowKey::new("main")).unwrap();
+            let outcome = if keyboard {
+                assert_eq!(
+                    app.press_key(window, KeyCode::Tab, Modifiers::default()),
+                    TestPressOutcome::Pressed
+                );
+                app.press_key(window, KeyCode::Enter, Modifiers::default())
+            } else {
+                app.press_at(window, 24.0, 24.0)
+            };
+            assert_eq!(outcome, TestPressOutcome::RecoveryRequired);
+            assert_eq!(activations.get(), 1);
+            assert_eq!(
+                app.press_key(window, KeyCode::Enter, Modifiers::default()),
+                TestPressOutcome::RecoveryRequired
+            );
+            assert_eq!(activations.get(), 1);
+            assert_recovery_exit(app.begin_final_exit());
+        }
+    }
+
+    #[test]
+    fn public_escape_callback_panic_reports_recovery_without_reentry() {
+        use crate::commands::{KeyCode, Modifiers};
+
+        let dismissals = Rc::new(Cell::new(0));
+        let spec = new({
+            let dismissals = Rc::clone(&dismissals);
+            move |cx| {
+                cx.window(
+                    WindowKey::new("main"),
+                    KeyboardDismissView {
+                        open: true,
+                        dismissals,
+                        panic_on_dismiss: true,
+                    },
+                )
+            }
+        });
         let mut app = TestApp::start(spec)
-            .unwrap_or_else(|failure| panic!("panicking TestApp startup failed: {failure:?}"));
-        let window = app
-            .window(WindowKey::new("main"))
-            .expect("the panicking Window is lifecycle-owned");
+            .unwrap_or_else(|failure| panic!("panicking modal startup failed: {failure:?}"));
+        let window = app.window(WindowKey::new("main")).unwrap();
+        for _ in 0..2 {
+            assert_eq!(
+                app.press_key(window, KeyCode::Escape, Modifiers::default()),
+                TestPressOutcome::RecoveryRequired
+            );
+            assert_eq!(dismissals.get(), 1);
+        }
+        assert_recovery_exit(app.begin_final_exit());
+    }
 
-        assert_eq!(
-            app.press_at(window, 24.0, 24.0),
-            TestPressOutcome::RecoveryRequired
-        );
-
-        let mut exit = app.begin_final_exit();
+    fn assert_recovery_exit(mut exit: TestExit) {
         for _ in 0..32 {
             match exit.poll() {
                 TestExitOutcome::Pending { .. } => {}

@@ -46,6 +46,9 @@ rules before trials. [S1 attempt one](evidence/u26-source-author-s1-2026-10-29/R
 component/listener composition on independent replay; its 16.08-minute upper bound did not exceed
 the budget. A separate lifecycle-only test passed and is not S1 completion. S2's required public
 keyboard ingress remains unavailable. These are source-level feedback, not U24a or U29 passage.
+The subsequent [public key-press implementation](U26_PROGRESS_2026-10-29_PUBLIC_KEYBOARD.md) supplies
+that specific TestApp operation with owner proofs. It preserves the original preflight and does not
+declare S2 admitted before a fresh public composition/evaluation confirms the complete task.
 Existing commands below are historical evidence or reusable gates, never proof that the new probe has run.
 Full workspace checks remain a final integration/release requirement; do not run them merely for this documentation change.
 
