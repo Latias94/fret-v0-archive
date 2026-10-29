@@ -76,6 +76,11 @@ The first [fresh S2 source trial](evidence/u26-source-author-s2-2026-10-30/READM
 replays its final dynamic-child/nested-Dialog sequence successfully but fails protocol completion
 because the mandatory author report was not delivered. Its original Tab/compile failures and
 coverage limits remain explicit; the final green test does not pass S2 or waive a fresh trial.
+The [release startup correction](U26_PROGRESS_2026-10-30_RELEASE_STARTUP.md) moves initial-root
+designation out of a debug assertion. A new release replay of the unchanged S1 consumer passes;
+the original default-profile S1 evaluation is not reclassified. Owner tests also exercise release
+root rejection and static-batch custody. This is a startup correctness repair, with complete U26
+release workloads, allocation/live-set coverage and sampling still open.
 Existing commands below are historical evidence or reusable gates, never proof that the new probe has run.
 Full workspace checks remain a final integration/release requirement; do not run them merely for this documentation change.
 

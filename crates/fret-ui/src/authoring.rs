@@ -847,8 +847,9 @@ impl InitialWindowRootLowering {
     }
 
     fn designate(&mut self, element: GlobalElementId) {
+        let previous = self.element.replace(element);
         debug_assert!(
-            self.element.replace(element).is_none(),
+            previous.is_none(),
             "an initial Window root lowering has exactly one designated occurrence"
         );
     }
