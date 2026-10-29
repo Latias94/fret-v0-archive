@@ -13,6 +13,9 @@ impl UiTree {
         pass_kind: LayoutPassKind,
         overflow_ctx: crate::layout::overflow::LayoutOverflowContext,
     ) -> Size {
+        if let Some(work) = phase.node_work() {
+            work.layout_calls = work.layout_calls.saturating_add(1);
+        }
         let is_probe = pass_kind == LayoutPassKind::Probe;
         if self.debug_enabled {
             self.debug_stats.layout_nodes_visited =
@@ -203,6 +206,9 @@ impl UiTree {
             });
         }
         let size = self.with_node_kernel_mut(node, |widget, tree| {
+            if let Some(work) = phase.node_work() {
+                work.layout_performed = work.layout_performed.saturating_add(1);
+            }
             struct LayoutCallDepthGuard(*mut u32);
 
             impl Drop for LayoutCallDepthGuard {
@@ -472,6 +478,9 @@ impl UiTree {
         constraints: LayoutConstraints,
         scale_factor: f32,
     ) -> Size {
+        if let Some(work) = phase.node_work() {
+            work.measure_calls = work.measure_calls.saturating_add(1);
+        }
         let avail_w = available_space_key(constraints.available.width);
         let avail_h = available_space_key(constraints.available.height);
         let inherited_text_style_fingerprint = self.window.and_then(|window| {
@@ -589,6 +598,9 @@ impl UiTree {
                 });
         }
         let size = self.with_node_kernel_mut(node, |widget, tree| {
+            if let Some(work) = phase.node_work() {
+                work.measure_performed = work.measure_performed.saturating_add(1);
+            }
             if tree.debug_enabled {
                 widget_type = widget.debug_type_name();
             }

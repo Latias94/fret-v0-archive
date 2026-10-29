@@ -1,4 +1,6 @@
-use fret_ui::publication::{WindowUiFrameCosts, WindowUiInventoryCosts, WindowUiOperationCosts};
+use fret_ui::publication::{
+    WindowUiFrameCosts, WindowUiInventoryCosts, WindowUiNodeWork, WindowUiOperationCosts,
+};
 use serde::Serialize;
 
 use super::micros;
@@ -38,8 +40,34 @@ impl From<WindowUiInventoryCosts> for InventoryWork {
 }
 
 #[derive(Debug, Serialize)]
+struct NodeWork {
+    layout_calls: u64,
+    layout_performed: u64,
+    measure_calls: u64,
+    measure_performed: u64,
+    prepaint_calls: u64,
+    paint_calls: u64,
+    paint_performed: u64,
+}
+
+impl From<WindowUiNodeWork> for NodeWork {
+    fn from(work: WindowUiNodeWork) -> Self {
+        Self {
+            layout_calls: work.layout_calls,
+            layout_performed: work.layout_performed,
+            measure_calls: work.measure_calls,
+            measure_performed: work.measure_performed,
+            prepaint_calls: work.prepaint_calls,
+            paint_calls: work.paint_calls,
+            paint_performed: work.paint_performed,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
 pub(crate) struct UiWork {
     frame_sequence: u64,
+    node_work: NodeWork,
     dispatch: UiOperationWork,
     layout: UiOperationWork,
     paint: UiOperationWork,
@@ -57,6 +85,7 @@ impl From<WindowUiFrameCosts> for UiWork {
     fn from(costs: WindowUiFrameCosts) -> Self {
         Self {
             frame_sequence: costs.frame_sequence,
+            node_work: costs.node_work.into(),
             dispatch: costs.dispatch.into(),
             layout: costs.layout.into(),
             paint: costs.paint.into(),

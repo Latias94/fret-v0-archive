@@ -28,6 +28,8 @@ The [initial U26 integration probe](U26_PROGRESS_2026-10-29_GPU_PROBE.md) now ex
 The [UI-owner cost slice](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) adds exact-frame scalar costs
 outside retained products and existing renderer counters, including actual named upload streams.
 Its coverage limits remain explicit; it does not close the complete-frame-cost gate.
+The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
+invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [measurement protocol v1 draft](evidence/U26_MEASUREMENT_PROTOCOL_V1.md) predeclares sampling,
 accounting, reference-device latency, directory/byte, and live-storage targets. Its admission tuple,
 complete counters/workloads and actual comparison runs remain open.

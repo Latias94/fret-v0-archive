@@ -132,6 +132,11 @@ fn lifecycle_frame_orders_completion_before_the_next_turn_input() {
     assert_eq!(ui_costs.dispatch.calls, 0);
     assert_eq!(ui_costs.phase_retained_inventory.calls, 2);
     assert!(ui_costs.mounted_frame_elements > 0);
+    assert!(ui_costs.node_work.layout_calls > 0);
+    assert!(ui_costs.node_work.layout_performed > 0);
+    assert!(ui_costs.node_work.prepaint_calls > 0);
+    assert!(ui_costs.node_work.paint_calls > 0);
+    assert!(ui_costs.node_work.paint_performed > 0);
 
     frames.set_frame_timings_enabled(false);
     assert!(frames.last_frame_timings().is_none());

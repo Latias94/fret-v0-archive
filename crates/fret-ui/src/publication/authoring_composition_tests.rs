@@ -115,6 +115,97 @@ fn current_product<'a>(
     windows.current_product(app, window).unwrap().unwrap()
 }
 
+#[test]
+fn node_work_observes_cached_measurement_without_changing_products() {
+    let mut observed_products = Vec::new();
+    for enabled in [false, true] {
+        let (mut app, window, mut windows, bounds) = setup();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "node-work",
+                Fragment::new().children((TextProps::new("first"), TextProps::new("second"))),
+            )
+            .unwrap();
+        let before_inventory = current_product(&windows, &app, window).retained_field_inventory();
+        let root = current_product(&windows, &app, window).root;
+        let mut costs = super::WindowUiFrameCosts::default();
+        let authority = windows.authority.as_ref().unwrap();
+        super::with_current_product_phase(
+            &mut windows.publications,
+            &mut app,
+            authority,
+            window,
+            fret_runtime::restart::UiWindowExecutionPhase::Layout,
+            enabled.then_some(&mut costs),
+            |tree, app, phase| {
+                let constraints = crate::layout_constraints::LayoutConstraints::new(
+                    crate::layout_constraints::LayoutSize::new(None, None),
+                    crate::layout_constraints::LayoutSize::new(
+                        crate::layout_constraints::AvailableSpace::MinContent,
+                        crate::layout_constraints::AvailableSpace::MinContent,
+                    ),
+                );
+                let first =
+                    tree.measure_in_phase(app, &mut FakeUiServices, phase, root, constraints, 1.0);
+                let first_work = phase.node_work().copied();
+                let cached =
+                    tree.measure_in_phase(app, &mut FakeUiServices, phase, root, constraints, 1.0);
+                assert_eq!(first, cached);
+                if let Some(first_work) = first_work {
+                    let cached_work = phase.node_work().copied().unwrap();
+                    assert!(first_work.measure_performed > 0);
+                    assert!(first_work.measure_calls >= first_work.measure_performed);
+                    assert_eq!(cached_work.measure_calls, first_work.measure_calls + 1);
+                    assert_eq!(cached_work.measure_performed, first_work.measure_performed);
+                } else {
+                    assert!(!enabled);
+                    assert!(phase.node_work().is_none());
+                }
+                tree.layout_all_in_phase(app, &mut FakeUiServices, phase, bounds, 1.0);
+            },
+        )
+        .unwrap();
+        let mut scene = fret_core::Scene::default();
+        super::with_current_product_phase(
+            &mut windows.publications,
+            &mut app,
+            windows.authority.as_ref().unwrap(),
+            window,
+            fret_runtime::restart::UiWindowExecutionPhase::Paint,
+            enabled.then_some(&mut costs),
+            |tree, app, phase| {
+                tree.paint_all_in_phase(app, &mut FakeUiServices, phase, bounds, &mut scene, 1.0);
+            },
+        )
+        .unwrap();
+        if enabled {
+            assert!(costs.node_work.layout_calls >= 3);
+            assert!(costs.node_work.layout_performed >= 3);
+            assert!(costs.node_work.prepaint_calls >= 3);
+            assert!(costs.node_work.paint_calls >= 3);
+            assert!(costs.node_work.paint_performed >= 3);
+        } else {
+            assert_eq!(costs.node_work, super::WindowUiNodeWork::default());
+        }
+        let product = current_product(&windows, &app, window);
+        assert!(!product.candidate.tree.debug_enabled());
+        observed_products.push((
+            before_inventory,
+            product.retained_field_inventory(),
+            scene.ops().len(),
+            scene.fingerprint(),
+        ));
+        let status = windows.shutdown(&mut app).unwrap();
+        assert_eq!(status.closed_windows(), 1);
+        assert_eq!(status.retired_publications(), 1);
+    }
+    assert!(observed_products[0].2 > 0);
+    assert_eq!(observed_products[0], observed_products[1]);
+}
+
 fn coordinate_for_key(
     product: &WindowUiPublication,
     expected: impl IntoElementKey,

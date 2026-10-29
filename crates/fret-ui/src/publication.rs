@@ -56,7 +56,9 @@ mod authoring_composition_tests;
 mod epoch_participant;
 mod measurements;
 use measurements::FrameMeasurements;
-pub use measurements::{WindowUiFrameCosts, WindowUiInventoryCosts, WindowUiOperationCosts};
+pub use measurements::{
+    WindowUiFrameCosts, WindowUiInventoryCosts, WindowUiNodeWork, WindowUiOperationCosts,
+};
 
 /// One complete detached Window UI product addressed by the runtime publication head.
 struct WindowUiPublication {
@@ -6354,6 +6356,9 @@ fn run_current_product_phase<R>(
                 view_placement_elements,
                 elements,
                 &mut dispatch_error,
+                measurements
+                    .as_deref_mut()
+                    .map(|costs| &mut costs.node_work),
             );
             catch_unwind(AssertUnwindSafe(|| {
                 phase.prepare_for_execution(app.frame_id());

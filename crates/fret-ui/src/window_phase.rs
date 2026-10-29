@@ -31,6 +31,7 @@ pub(crate) enum WindowUiPhase<'a> {
         view_placement_elements: Option<&'a crate::interaction_snapshot::ViewPlacementElementIndex>,
         elements: &'a mut WindowElementState,
         dispatch_error: &'a mut Option<crate::AuthoringError>,
+        node_work: Option<&'a mut crate::publication::WindowUiNodeWork>,
     },
     Legacy {
         window: Option<AppWindowId>,
@@ -54,6 +55,7 @@ impl<'a> WindowUiPhase<'a> {
             view_placement_elements: None,
             elements,
             dispatch_error,
+            node_work: None,
         }
     }
 
@@ -68,6 +70,7 @@ impl<'a> WindowUiPhase<'a> {
         view_placement_elements: &'a crate::interaction_snapshot::ViewPlacementElementIndex,
         elements: &'a mut WindowElementState,
         dispatch_error: &'a mut Option<crate::AuthoringError>,
+        node_work: Option<&'a mut crate::publication::WindowUiNodeWork>,
     ) -> Self {
         Self::Published {
             window,
@@ -77,6 +80,7 @@ impl<'a> WindowUiPhase<'a> {
             view_placement_elements: Some(view_placement_elements),
             elements,
             dispatch_error,
+            node_work,
         }
     }
 
@@ -94,6 +98,7 @@ impl<'a> WindowUiPhase<'a> {
                 view_placement_elements,
                 elements,
                 dispatch_error,
+                node_work,
             } => WindowUiPhase::Published {
                 window: *window,
                 publication: *publication,
@@ -102,8 +107,16 @@ impl<'a> WindowUiPhase<'a> {
                 view_placement_elements: *view_placement_elements,
                 elements,
                 dispatch_error,
+                node_work: node_work.as_deref_mut(),
             },
             Self::Legacy { window } => WindowUiPhase::Legacy { window: *window },
+        }
+    }
+
+    pub(crate) fn node_work(&mut self) -> Option<&mut crate::publication::WindowUiNodeWork> {
+        match self {
+            Self::Published { node_work, .. } => node_work.as_deref_mut(),
+            Self::Legacy { .. } => None,
         }
     }
 

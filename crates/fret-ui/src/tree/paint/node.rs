@@ -15,6 +15,9 @@ impl UiTree {
         paint_style: crate::tree::paint_style::PaintStyleState,
         accumulated_transform: Transform2D,
     ) {
+        if let Some(work) = phase.node_work() {
+            work.paint_calls = work.paint_calls.saturating_add(1);
+        }
         if self.debug_enabled {
             self.debug_stats.paint_nodes = self.debug_stats.paint_nodes.saturating_add(1);
         }
@@ -455,6 +458,9 @@ impl UiTree {
             global_observations.push((id, inv));
         };
 
+        if let Some(work) = phase.node_work() {
+            work.paint_performed = work.paint_performed.saturating_add(1);
+        }
         if self.debug_enabled {
             self.debug_stats.paint_nodes_performed =
                 self.debug_stats.paint_nodes_performed.saturating_add(1);

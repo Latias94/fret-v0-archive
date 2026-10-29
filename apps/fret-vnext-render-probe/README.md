@@ -40,6 +40,14 @@ distinct from `--rows`. Full-rebuild counts exclude failed lowering before a com
 clean-shell clones, detached-row paths, and tree-only nodes. Initial publication occurs before the
 first timed redraw and is not charged as a steady-frame publication.
 
+`ui_work.node_work` counts actual layout, measure, prepaint, and paint operation calls, including
+repeated/probe calls rather than unique nodes. Layout/measure `*_performed` counts enter the node
+kernel; paint `paint_performed` counts the non-replay path, including passthrough. Early cache/clean
+returns do not increment performed counts. Missing/reentrant returns can also separate calls from
+performed work, so their difference is not a cache-hit count. The optional observation is borrowed
+through the current phase and its reborrows; it is not retained in the tree or enabled via debug
+telemetry. It does not count every cache replay record, retained inventory field, allocation, or byte.
+
 Renderer counters retain their existing profiling gates. The geometry byte total covers named
 instrumented writes only; texture counters retain their documented best-effort attribution. Zero
 encode-family timings without `FRET_DIAG_RENDERER_ENCODE_FAMILY_PROFILE` do not prove zero work.

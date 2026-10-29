@@ -53,6 +53,9 @@ impl UiTree {
         parent: Option<NodeId>,
         inputs: &mut PrepaintInteractionInputs<'_>,
     ) {
+        if let Some(work) = phase.node_work() {
+            work.prepaint_calls = work.prepaint_calls.saturating_add(1);
+        }
         if self.debug_enabled {
             self.debug_stats.prepaint_nodes_visited =
                 self.debug_stats.prepaint_nodes_visited.saturating_add(1);

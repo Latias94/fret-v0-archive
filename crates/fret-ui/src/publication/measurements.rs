@@ -30,12 +30,29 @@ pub struct WindowUiInventoryCosts {
     pub elapsed: Duration,
 }
 
+/// Actual tree operation invocations, including repeated/probe calls, not unique node counts.
+/// Layout/measure performed counts enter the node kernel; paint performed counts enter the
+/// non-replay path, including passthrough. Call/performed differences are not all cache hits.
+/// These are not inventory visits, replayed records, heap allocations, or bytes.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WindowUiNodeWork {
+    pub layout_calls: u64,
+    pub layout_performed: u64,
+    pub measure_calls: u64,
+    pub measure_performed: u64,
+    pub prepaint_calls: u64,
+    pub paint_calls: u64,
+    pub paint_performed: u64,
+}
+
 /// One explicitly admitted lifecycle frame's scalar UI observations, outside retained products.
 /// Publication is inclusive; full-rebuild stages below are subsets, not additional elapsed time.
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WindowUiFrameCosts {
     pub frame_sequence: u64,
+    pub node_work: WindowUiNodeWork,
     pub dispatch: WindowUiOperationCosts,
     pub layout: WindowUiOperationCosts,
     pub paint: WindowUiOperationCosts,
