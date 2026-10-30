@@ -152,6 +152,26 @@ required rather than repairing or reclassifying this one.
 Existing commands below are historical evidence or reusable gates, never proof that the new probe has run.
 Full workspace checks remain a final integration/release requirement; do not run them merely for this documentation change.
 
+### U27 initial custody and description experiment
+
+The [test-only U27 receipt](U27_PROGRESS_2026-10-30_STORAGE_EXPERIMENT.md) distinguishes current
+partial-candidate failure safety from two offline description layouts. The actual selective source
+still clones and remounts the preserved shell. The experiment reports explicit payload/reference/
+directory operations with capture, mutable kernel and total-frame costs excluded; it selects no
+production representation and removes no audit.
+
+```text
+CARGO_BUILD_JOBS=1 cargo nextest run -j 1 -p fret-ui --no-default-features --lib \
+  --config profile.test.package.fret-ui.opt-level=0 --locked --offline --no-fail-fast
+CARGO_BUILD_JOBS=1 cargo nextest run -j 1 -p fret-ui --no-default-features --lib \
+  --config profile.test.package.fret-ui.opt-level=0 --locked --offline --run-ignored only \
+  -E 'test(u27_description_storage_scaling_experiment)' --no-capture
+```
+
+The [raw bundle](evidence/u27-storage-experiment-2026-10-30/README.md) retains final ordinary and
+diagnostic checks, the three-scale manual output, earlier fixture failures and independent review.
+These test-profile observations establish neither U26 release campaign admission nor U27 completion.
+
 ### Planning review and checks
 
 Six native Codex review lenses covered coherence, feasibility, scope, product value, interaction design, and adversarial cost assumptions.

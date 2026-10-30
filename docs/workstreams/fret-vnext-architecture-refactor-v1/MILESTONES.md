@@ -30,6 +30,10 @@ the owner/live-set and diagnostics-off memory campaign remain part of M1.
 
 Units: U27, U28, U18a; U18b completes with M4 before final deletion.
 
+The first U27 [test-only storage experiment](U27_PROGRESS_2026-10-30_STORAGE_EXPERIMENT.md) records
+current candidate-failure custody and description-copy amplification in two fixed layouts. It does
+not install sharing, transfer mutable kernels or select the final representation.
+
 Exit requires safe physical product reuse, mutation-boundary proof maintenance, complete mixed scene coverage, equivalent batching, and measured costs through the actual host.
 No clean physical-node remount or repeated stable-phase inventory is allowed in the covered local-update workload.
 Compact full-frame assembly/upload remains valid under ADR 0345 and the cost budgets.

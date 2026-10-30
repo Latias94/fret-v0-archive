@@ -1,0 +1,309 @@
+{
+  "schema_version": 1,
+  "source_baseline": "17ade814157cedfe26acb9da5aca9505b2feec89",
+  "archived_at": "2026-10-30T10:30:13.229884+00:00",
+  "classification": "Current custody tests and fixed-shape description-copy experiment; no production representation or release timing claim",
+  "archive": "raw-validation.zip",
+  "archive_sha256": "ed68af3aa5556da519bedc3db2ef31523fb66aa010a01bec2616aa0d492f8695",
+  "entries": [
+    {
+      "path": "adr.log",
+      "sha256": "e373f283e4e11bc5a82743ce3435a12c49883dc139971f601b2d1ac993d22b78",
+      "bytes": 104
+    },
+    {
+      "path": "adr.result.json",
+      "sha256": "ff506ed327bd80fa75d8b7960396aa7532e64ff45e2a3b2e5475940db58b6b39",
+      "bytes": 242
+    },
+    {
+      "path": "clippy-diagnostics.command.json",
+      "sha256": "42144112e0996bf04301644891731700a734165c9a544b4ea48d1b72d576694a",
+      "bytes": 342
+    },
+    {
+      "path": "clippy-diagnostics.log",
+      "sha256": "4b71bfd032373d77d8027189d72bef68878c0340907cd67312ef44c837d1b811",
+      "bytes": 148
+    },
+    {
+      "path": "clippy-diagnostics.result.json",
+      "sha256": "22ab10eba92451a3245fba38ddbfb5821588e1e25bd92c8a88c0e6b51d1a5d70",
+      "bytes": 455
+    },
+    {
+      "path": "clippy.command.json",
+      "sha256": "ef7d8514db2b98cce8fb18db70aa337dadad3cf7fa935e74ce16ba67c7e1a244",
+      "bytes": 305
+    },
+    {
+      "path": "clippy.log",
+      "sha256": "804cad8af314a0ae7b88c585fbe45bf65675be04d6a8f0caef90eee7afc4b30c",
+      "bytes": 1945
+    },
+    {
+      "path": "clippy.result.json",
+      "sha256": "2336438a4df9b1d1df0efb2192fedecd6474bf5f54a96b9e169220996f7871f6",
+      "bytes": 417
+    },
+    {
+      "path": "continuation-intent.md",
+      "sha256": "43f58e0023a054ee32a16ed7bbb9972803afd890b66a9fafec65a85699c2b925",
+      "bytes": 1493
+    },
+    {
+      "path": "description-scaling.command.json",
+      "sha256": "03c831882c7dff585c1fae0974871b3b9158a4d50bbd67fded9ab2725874e93e",
+      "bytes": 456
+    },
+    {
+      "path": "description-scaling.log",
+      "sha256": "5eb0d1bbe9fd8731c4cb1f0ef8459819590089f8f309109901e72582c6b838ec",
+      "bytes": 4162
+    },
+    {
+      "path": "description-scaling.result.json",
+      "sha256": "307d5b9515e9c2b76242248bfa0c914e5f7f7e1ecf0f0f334d9d8e4c5c6cdd02",
+      "bytes": 569
+    },
+    {
+      "path": "description-summary.json",
+      "sha256": "c582136651d7f9416a47351379dafdcf9b51a4ead4304a974562a96bf1b430e0",
+      "bytes": 4278
+    },
+    {
+      "path": "diff-check.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "diff-check.result.json",
+      "sha256": "c46f84cf12ddbcf438cd690b28a4d5d7960fbb00ad0ffc597d74388615ffa0dc",
+      "bytes": 223
+    },
+    {
+      "path": "final-source/Cargo.lock",
+      "sha256": "59821bedeba60ee0b34f488c0dd3f7e118add6505766a0051773069aafff418f",
+      "bytes": 259052
+    },
+    {
+      "path": "final-source/crates/fret-ui/src/publication/storage_experiment_tests.rs",
+      "sha256": "68ef27e9606328a9d98af9d75f458c525b6c8f573957079a310b8baac35b90a7",
+      "bytes": 18312
+    },
+    {
+      "path": "final-source/crates/fret-ui/src/publication/storage_safety_tests.rs",
+      "sha256": "9569d1154d84396b2f620eee077832a4007a602700c5e5dbe6e4ec8ac8a14d48",
+      "bytes": 19853
+    },
+    {
+      "path": "final-source/crates/fret-ui/src/publication.rs",
+      "sha256": "f1d9d8f598c76dad3748613fd9bfc0077a4f5af45c647a78cfb2e9517791c79b",
+      "bytes": 632557
+    },
+    {
+      "path": "final-source/rust-toolchain.toml",
+      "sha256": "9b2f1fb566d2d10e185a0fa911233f61cdebf2edd29ab6975a31ea65cc76b860",
+      "bytes": 49
+    },
+    {
+      "path": "fmt-check.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "fmt-check.result.json",
+      "sha256": "c95c5e063503d1b0b651c3393426ed39a8b879a91dc6c45b8a92ac2d2b4ef8f9",
+      "bytes": 247
+    },
+    {
+      "path": "fmt-final.command.json",
+      "sha256": "72b45e13577bc13eac44b644576bffedb5f8b8a4f0af0c1ee54ec04301986e9a",
+      "bytes": 164
+    },
+    {
+      "path": "fmt-final.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "fmt-final.result.json",
+      "sha256": "9798d5c22cc402e380f668fb46e037789a543da05b9c61a5a39f31f2547fa82e",
+      "bytes": 276
+    },
+    {
+      "path": "fmt-verified.command.json",
+      "sha256": "ee8814c442bba997930a172e11e9c844a55d72cc04a1bb44286af6b4d6e794b9",
+      "bytes": 164
+    },
+    {
+      "path": "fmt-verified.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "fmt-verified.result.json",
+      "sha256": "7c8ffb39534860501a079e7b988e9d82af7c44622b3814aeb5ffa3c0fad48b68",
+      "bytes": 276
+    },
+    {
+      "path": "fmt.command.json",
+      "sha256": "dfd52391c2da50e5fda848c47806826f209520bbbd2e8b7f7474ca81b13f880a",
+      "bytes": 164
+    },
+    {
+      "path": "fmt.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "fmt.result.json",
+      "sha256": "6a9d9d7733994804c466b5527b61ad0c7d587a83d3743eeba18ee0d80886dc0d",
+      "bytes": 276
+    },
+    {
+      "path": "focused-final.command.json",
+      "sha256": "5c77d0d2adf20aed1385ab0ae1ac8f2a0bafb0a3f21c33c1db5b1f09b4e2897a",
+      "bytes": 437
+    },
+    {
+      "path": "focused-final.log",
+      "sha256": "f8e809220d6c49d0a7faf005de6d297068194ee6143edc1e0d99fc421adcdcf1",
+      "bytes": 2977
+    },
+    {
+      "path": "focused-final.result.json",
+      "sha256": "e6a27dd040293e641c4fdd06e851c0e3fd325f55b10e109cf3ed44d701dbdeff",
+      "bytes": 546
+    },
+    {
+      "path": "focused-retry.command.json",
+      "sha256": "ab9db686350898832416be38bacc6ba9a50b4ad56f3f2a231c2f31d024930d27",
+      "bytes": 437
+    },
+    {
+      "path": "focused-retry.log",
+      "sha256": "d66e69742beb9e42da632905f4b48e62e391e35b2ba6e4718e20be9bc8d61c62",
+      "bytes": 2963
+    },
+    {
+      "path": "focused-retry.result.json",
+      "sha256": "2e35d29605db22131104848edffe1f66f7b0d38d92f5d7bd71703d35045a799b",
+      "bytes": 546
+    },
+    {
+      "path": "focused.command.json",
+      "sha256": "d5aa6415b8b4b80846014e83dcf616acf9ff02f00c2cff85f78629c62a93b28d",
+      "bytes": 680
+    },
+    {
+      "path": "focused.log",
+      "sha256": "56d6708aa9349915126fd15abf5bcb5e34d8e60236c89ba573ac600887bd5646",
+      "bytes": 2428
+    },
+    {
+      "path": "focused.result.json",
+      "sha256": "098b4a65cb3dc3fbe9ed9c981484db7426cbeda2a2da1a23ae66c9c5e945efdb",
+      "bytes": 789
+    },
+    {
+      "path": "independent-source-review.json",
+      "sha256": "881954e1604a2430cf61c42ff04722f527c511b2e4150df7681b5d6f03e924e7",
+      "bytes": 1618
+    },
+    {
+      "path": "layering.log",
+      "sha256": "7b2406fac67e8c91b252d8f7b5e0b7978b2a497f3f65270783d0bb79fdf026f8",
+      "bytes": 72
+    },
+    {
+      "path": "layering.result.json",
+      "sha256": "54bffafdba6e949362bbc88ab9e35a1325457e0ed620049c6d47239b6693a877",
+      "bytes": 234
+    },
+    {
+      "path": "production-seam-review.md",
+      "sha256": "3c4429a06441543d8c92eb43f8dcca2953d2536020295b8c31e9c8d7d680a7c1",
+      "bytes": 1942
+    },
+    {
+      "path": "received-source/crates/fret-ui/src/publication/storage_experiment_tests.rs",
+      "sha256": "2e12372c7033758009b466aee4e6e9dab02652528d2a112675aa6a4137777ba5",
+      "bytes": 16995
+    },
+    {
+      "path": "received-source/crates/fret-ui/src/publication/storage_safety_tests.rs",
+      "sha256": "c654cf93f9b591ff00312f21dc73945b6f9a1b79e4ba15aa77723778d56760c7",
+      "bytes": 17480
+    },
+    {
+      "path": "received-source/crates/fret-ui/src/publication.rs",
+      "sha256": "e473f10e97deb7e47c317a9f7c024cbcb89e8d45db2146d475ae278c0a996672",
+      "bytes": 632557
+    },
+    {
+      "path": "test-source.diff",
+      "sha256": "0e1c5522e5d4fe5d23f67514c317e2d19f219b56190849fa23c45a92c9a03b2e",
+      "bytes": 576
+    },
+    {
+      "path": "ui-all-diagnostics.command.json",
+      "sha256": "c46cedbd487ab062bc154168ad80f7acbe61d187f61b9e233a8b41acd7e75aa1",
+      "bytes": 396
+    },
+    {
+      "path": "ui-all-diagnostics.log",
+      "sha256": "2bc78cecd376640cf079c6902214a5c28f4f0ed05a992b5af42bf4c5eb9c7de1",
+      "bytes": 231795
+    },
+    {
+      "path": "ui-all-diagnostics.result.json",
+      "sha256": "228904a4e2af076596d280a9cdfe404cd907af89e88f860dda76053fedce8125",
+      "bytes": 504
+    },
+    {
+      "path": "ui-all.command.json",
+      "sha256": "07ab86107f3d0a28a5a081f3a85d2d47b1a23956338365e042f4d659431d62ee",
+      "bytes": 359
+    },
+    {
+      "path": "ui-all.log",
+      "sha256": "8013e176b3807086a2b2c201b2f224d820e43cd0375f29dd35e525e708ac77ee",
+      "bytes": 230590
+    },
+    {
+      "path": "ui-all.result.json",
+      "sha256": "b51e620966dab4aaeeeccba8daba698109e31aef36c1af8be22b81977c2f8ca5",
+      "bytes": 467
+    },
+    {
+      "path": "validation-tuple.json",
+      "sha256": "0bc768642be2d1cbc3818461513934586795fe9c9e166c58694161a79ef5611f",
+      "bytes": 1066
+    },
+    {
+      "path": "workstream.log",
+      "sha256": "8a31dc1afe92cb31b98545d81b76a28b031c8a75e7d7435ab87b8ad818bdc006",
+      "bytes": 37
+    },
+    {
+      "path": "workstream.result.json",
+      "sha256": "88e433412ea426921866c963dbec12b026297998b989a4fc46031644902e7ca9",
+      "bytes": 242
+    }
+  ],
+  "results": {
+    "ui_no_diagnostics": 1612,
+    "ui_diagnostics": 1621,
+    "ignored_manual_tests_in_each_full_run": 2,
+    "description_scaling_test": 1,
+    "clippy_both_modes": "passed"
+  },
+  "limitations": [
+    "Input capture/initial construction/grouping/maps are excluded from local patch counters.",
+    "Shallow payload metrics are not actual allocator or physical copied bytes.",
+    "No production shared representation or mutable kernel/resource transfer was installed.",
+    "Both full UI suites use test-only fret-ui opt-level=0; no latency conclusion.",
+    "Independent review was source-only."
+  ]
+}

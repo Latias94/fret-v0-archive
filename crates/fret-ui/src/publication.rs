@@ -93,6 +93,10 @@ mod environment_tests;
 #[cfg_attr(not(test), allow(dead_code))]
 mod epoch_participant;
 mod measurements;
+#[cfg(test)]
+mod storage_experiment_tests;
+#[cfg(test)]
+mod storage_safety_tests;
 use measurements::FrameMeasurements;
 pub use measurements::{
     WindowUiConstructionWork, WindowUiFrameCosts, WindowUiFrameRecordStorage, WindowUiFrameStorage,
