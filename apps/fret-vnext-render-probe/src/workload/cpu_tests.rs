@@ -322,11 +322,21 @@ fn run_workload_cycle(requested_rows: usize) -> CycleEvidence {
         assert_eq!(costs.paint.calls, 1);
         // Two dispatch inventories plus the layout and paint inventories.
         assert_eq!(costs.phase_retained_inventory.calls, 4);
+        assert_eq!(costs.phase_retained_inventory.incomplete, 0);
         if action == "local-update" {
-            assert_eq!(costs.full_rebuild_lower_mount.calls, 1);
-            assert_eq!(costs.full_rebuild_runtime_prepare.calls, 1);
-            assert_eq!(costs.full_rebuild_retirement.calls, 1);
-            assert!(costs.full_rebuild_frame_elements > 0);
+            assert_eq!(costs.full_rebuild_lower_mount.calls, 0);
+            assert_eq!(costs.full_rebuild_runtime_prepare.calls, 0);
+            assert_eq!(costs.full_rebuild_retirement.calls, 0);
+            assert_eq!(costs.full_rebuild_frame_elements, 0);
+            assert_eq!(signals.root_renders.get(), authored_before.0);
+            assert_eq!(signals.local_renders.get(), authored_before.1 + 1);
+            // Admission now uses the nested placement, but physical shell reconstruction remains
+            // U27 work: the unchanged records are still cloned and every record is mounted.
+            assert!(costs.construction.preserved_record_clones > 0);
+            assert_eq!(
+                costs.construction.frame_record_writes,
+                costs.mounted_frame_elements
+            );
         }
         if expected_scene > 0 {
             assert!(costs.construction.frame_record_writes > 0);

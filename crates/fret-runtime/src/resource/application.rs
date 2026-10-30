@@ -1905,6 +1905,20 @@ impl RuntimeInner {
             .window_resolution_stamp(window)
     }
 
+    pub(crate) fn read_optional_kernel_resource_for_publication<T: 'static, R>(
+        &self,
+        scope: ScopeId,
+        resource: Resource<T>,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<(ResourceDependency, Option<R>), ResourceError> {
+        let state = self.resource_observation_state(scope, resource)?;
+        let value = state
+            .slot()
+            .map(|slot| self.read_validated_resource_slot(slot, resource, read))
+            .transpose()?;
+        Ok((ResourceDependency::new(scope, resource.id(), state), value))
+    }
+
     pub(crate) fn read_resource_for_view<T: 'static, R>(
         &self,
         admission: &WindowPublicationAdmission,

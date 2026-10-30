@@ -92,7 +92,7 @@ impl UiTree {
             tracing::enabled!(tracing::Level::TRACE),
             || tracing::trace_span!("fret.ui.paint_node.cache_key", node = ?node),
             || {
-                let theme_revision = Theme::global(&*app).revision();
+                let environment = phase.environment_cache_key(app);
                 let children_render_transform = self.node_children_render_transform(node);
                 let child_transform = children_render_transform.unwrap_or(Transform2D::IDENTITY);
                 let inherited_text_style_fingerprint = self
@@ -106,7 +106,7 @@ impl UiTree {
                         .map(|n| n.paint_geometry_fingerprint)
                         .unwrap_or_default(),
                     sf,
-                    theme_revision,
+                    environment,
                     paint_style,
                     inherited_text_style_fingerprint,
                     child_transform,

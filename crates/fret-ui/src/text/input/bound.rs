@@ -988,7 +988,14 @@ mod tests {
         let autoscroll = host.next_timer_token();
         input.input.caret_blink_timer = Some(blink);
         input.input.selection_autoscroll_timer = Some(autoscroll);
-        let frame = crate::declarative::frame::WindowFrame::default();
+        let mut frame = crate::declarative::frame::WindowFrame::default();
+        frame.environment = Some(
+            crate::environment::PublishedEnvironment::capture(
+                &host,
+                host.window_scope_for_platform_window(window).unwrap(),
+            )
+            .unwrap(),
+        );
         let mut element_state = crate::elements::WindowElementState::default();
         let mut dispatch_error = None;
         let mut phase = crate::window_phase::WindowUiPhase::published(

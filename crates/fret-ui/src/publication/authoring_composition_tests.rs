@@ -116,11 +116,8 @@ fn current_product<'a>(
 }
 
 #[test]
-fn default_layout_globals_block_local_shell_before_any_inventory_record_scan() {
-    use super::{
-        WindowUiFrameCosts, WindowUiInventoryVisits, WindowUiProductInventoryGap,
-        with_current_product_phase,
-    };
+fn default_published_environment_keeps_layout_and_paint_code_free() {
+    use super::{WindowUiFrameCosts, WindowUiInventoryVisits, with_current_product_phase};
     use fret_runtime::restart::UiWindowExecutionPhase;
 
     let (mut app, window, mut windows, bounds) = setup();
@@ -138,7 +135,7 @@ fn default_layout_globals_block_local_shell_before_any_inventory_record_scan() {
             &mut app,
             window,
             bounds,
-            "default-layout-globals",
+            "default-published-environment",
             root.clone(),
         )
         .unwrap();
@@ -152,17 +149,16 @@ fn default_layout_globals_block_local_shell_before_any_inventory_record_scan() {
         product.retained_field_inventory(Some(&mut before_visits)),
         WindowUiProductInventory::Complete
     );
-    assert!(before_visits.tree_nodes > 0);
     assert!(records > 0);
-    assert_eq!(before_visits.frame_legacy_binding_records, records);
-    assert_eq!(before_visits.frame_static_pointer_records, records);
+    assert!(before_visits.tree_nodes > 0);
     assert_eq!(before_visits.frame_code_free_records, records);
-    assert_eq!(
-        product
-            .candidate
-            .tree
-            .legacy_global_observation_ids_for_test(),
-        [HashSet::new(), HashSet::new()]
+    let environment = product.candidate.frame.environment.as_ref().unwrap();
+    assert_eq!(environment.scope(), window_scope);
+    assert!(
+        environment
+            .dependencies()
+            .iter()
+            .all(|dependency| dependency.resolved_slot().is_none())
     );
 
     let mut costs = WindowUiFrameCosts::default();
@@ -173,88 +169,44 @@ fn default_layout_globals_block_local_shell_before_any_inventory_record_scan() {
         window,
         UiWindowExecutionPhase::Layout,
         Some(&mut costs),
-        |tree, app, phase| {
-            tree.layout_all_in_phase(app, &mut FakeUiServices, phase, bounds, 1.0);
-        },
+        |tree, app, phase| tree.layout_all_in_phase(app, &mut FakeUiServices, phase, bounds, 1.0),
     )
     .unwrap()
-    .expect("the current typed View must complete its first layout");
+    .expect("the typed View completes its first layout");
     assert!(costs.node_work.layout_performed > 0);
     assert_eq!(costs.phase_retained_inventory.calls, 1);
-    assert_eq!(costs.phase_retained_inventory.incomplete, 1);
-    assert_eq!(
-        costs.phase_retained_inventory.visits,
-        WindowUiInventoryVisits::default()
-    );
-
-    let expected_globals = HashSet::from([
-        app.legacy_global_id::<crate::Theme>(),
-        app.legacy_global_id::<fret_runtime::TextFontStackKey>(),
-    ]);
-    let product = windows.current_product_mut(&app, window).unwrap().unwrap();
-    let observed_globals = product
-        .candidate
-        .tree
-        .legacy_global_observation_ids_for_test();
-    assert_eq!(observed_globals[0], expected_globals);
-    assert!(observed_globals[1].is_empty());
-    let incomplete = WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField);
-    let mut after_visits = WindowUiInventoryVisits::default();
-    assert_eq!(
-        product.retained_field_inventory(Some(&mut after_visits)),
-        incomplete
-    );
-    assert_eq!(after_visits, WindowUiInventoryVisits::default());
-
-    // Isolate the two whole legacy indexes only for a read-only inventory probe. Restore them
-    // even if the probe panics, before any assertion, phase execution, or shell admission.
-    let restore = product
-        .candidate
-        .tree
-        .take_legacy_global_observations_for_test();
-    let isolated = catch_unwind(AssertUnwindSafe(|| {
-        let mut visits = WindowUiInventoryVisits::default();
-        let inventory = product.retained_field_inventory(Some(&mut visits));
-        (inventory, visits)
-    }));
-    restore(&mut product.candidate.tree);
-    let (isolated_inventory, isolated_visits) =
-        isolated.expect("the inventory probe must not panic");
-    assert_eq!(
-        isolated_inventory,
-        WindowUiProductInventory::Complete,
-        "another retained field also blocks the default layout product"
-    );
-    assert_eq!(isolated_visits, before_visits);
+    assert_eq!(costs.phase_retained_inventory.incomplete, 0);
+    assert_eq!(costs.phase_retained_inventory.visits, before_visits);
+    let product = current_product(&windows, &app, window);
     assert_eq!(
         product
             .candidate
             .tree
             .legacy_global_observation_ids_for_test(),
-        observed_globals
+        [HashSet::new(), HashSet::new()]
     );
-    let mut restored_visits = WindowUiInventoryVisits::default();
     assert_eq!(
-        product.retained_field_inventory(Some(&mut restored_visits)),
-        incomplete
+        product.retained_field_inventory(None),
+        WindowUiProductInventory::Complete
     );
-    assert_eq!(restored_visits, WindowUiInventoryVisits::default());
 
-    // The intact product must request the verified full-root fallback before local authoring.
     let draft = app
         .begin_window_publication(windows.authority.as_ref().unwrap(), window_scope)
         .unwrap();
+    let shell = current_product(&windows, &app, window)
+        .prepare_preserved_window_ui_shell(
+            &app,
+            draft.id(),
+            child_binding,
+            vec![child_binding.placement],
+            None,
+        )
+        .unwrap();
     assert!(
-        current_product(&windows, &app, window)
-            .prepare_preserved_window_ui_shell(
-                draft.id(),
-                child_binding,
-                vec![child_binding.placement],
-                None,
-            )
-            .unwrap()
-            .is_none()
+        shell.is_some(),
+        "ordinary layout no longer forces a legacy-environment fallback"
     );
+    drop(shell);
     drop(draft);
 
     let mut scene = fret_core::Scene::default();
@@ -266,21 +218,27 @@ fn default_layout_globals_block_local_shell_before_any_inventory_record_scan() {
         UiWindowExecutionPhase::Paint,
         Some(&mut costs),
         |tree, app, phase| {
-            tree.paint_all_in_phase(app, &mut FakeUiServices, phase, bounds, &mut scene, 1.0);
+            tree.paint_all_in_phase(app, &mut FakeUiServices, phase, bounds, &mut scene, 1.0)
         },
     )
     .unwrap()
-    .expect("the incomplete inventory must still allow normal painting");
+    .expect("the current product paints through the same captured environment");
     assert!(!scene.ops().is_empty());
     assert_eq!(costs.phase_retained_inventory.calls, 2);
-    assert_eq!(costs.phase_retained_inventory.incomplete, 2);
-    assert_eq!(
-        costs.phase_retained_inventory.visits,
-        WindowUiInventoryVisits::default()
-    );
+    assert_eq!(costs.phase_retained_inventory.incomplete, 0);
     let product = current_product(&windows, &app, window);
     assert_eq!(product.id, publication);
-    assert_eq!(product.retained_field_inventory(None), incomplete);
+    assert_eq!(
+        product
+            .candidate
+            .tree
+            .legacy_global_observation_ids_for_test(),
+        [HashSet::new(), HashSet::new()]
+    );
+    assert_eq!(
+        product.retained_field_inventory(None),
+        WindowUiProductInventory::Complete
+    );
     assert_eq!(app.restart_reason(), None);
     let status = windows.shutdown(&mut app).unwrap();
     assert_eq!(status.closed_windows(), 1);
@@ -605,6 +563,121 @@ impl View for KeyedList {
             .collect::<Vec<_>>();
         Fragment::new().keyed_children(items)
     }
+}
+
+#[test]
+fn existing_legacy_pointer_hook_stays_executable_and_refuses_shell_sharing() {
+    use fret_core::{Event, MouseButton, PointerEvent, PointerId, PointerType};
+
+    let (mut app, window, mut windows, bounds) = setup();
+    let child = app
+        .new_entity(KeyedChild {
+            label: "legacy hook",
+            activations: 0,
+        })
+        .unwrap();
+    let root = app
+        .new_entity(KeyedList {
+            items: vec![KeyedItem {
+                key: "child",
+                child: child.clone(),
+            }],
+        })
+        .unwrap();
+    windows
+        .publish_window(&mut app, window, bounds, "existing-hook", root.clone())
+        .unwrap();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    let product = current_product(&windows, &app, window);
+    assert_eq!(
+        product.retained_field_inventory(None),
+        WindowUiProductInventory::Complete
+    );
+    let coordinate = coordinate_for_entity(product, &child).unwrap();
+    let binding = product.placements[&coordinate.element];
+    let (node, element) = product
+        .candidate
+        .frame
+        .instances
+        .iter()
+        .find_map(|(node, record)| {
+            matches!(
+                record.instance,
+                crate::declarative::frame::ElementInstance::Pressable(_)
+            )
+            .then_some((node, record.element))
+        })
+        .unwrap();
+    let rect = product.candidate.tree.node_bounds(node).unwrap();
+    assert!(rect.size.width.0 > 0.0 && rect.size.height.0 > 0.0);
+    let scope = product.window_scope;
+    let calls = Rc::new(Cell::new(0));
+    let hook_calls = Rc::clone(&calls);
+    let kind = app.legacy_element_state_kind_id::<crate::action::PressableActionHooks>();
+    windows
+        .current_product_mut(&app, window)
+        .unwrap()
+        .unwrap()
+        ._element_state
+        .with_state_mut(
+            element,
+            kind,
+            crate::action::PressableActionHooks::default,
+            |hooks| {
+                hooks.on_pointer_down = Some(Arc::new(move |_cx, _down| {
+                    hook_calls.set(hook_calls.get() + 1);
+                    crate::action::PressablePointerDownResult::Continue
+                }))
+            },
+        );
+    windows
+        .dispatch_window_event(
+            &mut app,
+            window,
+            &mut FakeUiServices,
+            &Event::Pointer(PointerEvent::Down {
+                pointer_id: PointerId(1),
+                position: Point::new(rect.origin.x + Px(1.0), rect.origin.y + Px(1.0)),
+                button: MouseButton::Left,
+                modifiers: Default::default(),
+                click_count: 1,
+                pointer_type: PointerType::Mouse,
+            }),
+        )
+        .unwrap();
+    assert_eq!(calls.get(), 1);
+    let product = windows.current_product_mut(&app, window).unwrap().unwrap();
+    assert_eq!(
+        product
+            ._element_state
+            .try_with_state_mut::<crate::action::PressableActionHooks, _>(element, kind, |hooks| {
+                hooks.on_pointer_down.is_some()
+            }),
+        Some(true)
+    );
+    assert_eq!(
+        product.retained_field_inventory(None),
+        WindowUiProductInventory::Incomplete(super::WindowUiProductInventoryGap::LegacyTypedState)
+    );
+    let draft = app
+        .begin_window_publication(windows.authority.as_ref().unwrap(), scope)
+        .unwrap();
+    assert!(
+        current_product(&windows, &app, window)
+            .prepare_preserved_window_ui_shell(
+                &app,
+                draft.id(),
+                binding,
+                vec![binding.placement],
+                None
+            )
+            .unwrap()
+            .is_none()
+    );
+    drop(draft);
+    windows.shutdown(&mut app).unwrap();
 }
 
 #[test]
@@ -1752,6 +1825,7 @@ fn nested_placement_patch_composes_one_detached_window_with_preserved_siblings()
     assert!(expected_preserved > 0);
     let shell = current
         .prepare_preserved_window_ui_shell(
+            &app,
             target_publication,
             nested_seed.binding,
             source_placements,
@@ -2252,6 +2326,155 @@ fn pending_virtual_list_scroll_command_survives_ordinary_republication() {
     assert_eq!(state.last_scroll_command_id, Some(command_id));
 
     windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn virtual_list_scroll_commands_remain_exact_across_environment_changes() {
+    use crate::environment::TEXT_FONT_STACK;
+    use crate::scroll::ScrollStrategy;
+    use fret_runtime::TextFontStackKey;
+
+    for item_command in [false, true] {
+        let (mut app, window, mut windows, bounds) = setup();
+        let scope = app.window_scope_for_platform_window(window).unwrap();
+        app.provide_resource(scope, TEXT_FONT_STACK, TextFontStackKey(7))
+            .unwrap();
+        let mut list_view = PlacementVirtualList::new(
+            Arc::<[crate::ItemKey]>::from_iter(0..1_000),
+            Rc::new(Cell::new(0)),
+        );
+        list_view.options = VirtualListOptions::fixed(Px(20.0), 0);
+        let scroll = list_view.scroll.clone();
+        let list = app.new_entity(list_view).unwrap();
+        let root = app
+            .new_entity(TwoPlacementVirtualList {
+                list,
+                show_second: false,
+            })
+            .unwrap();
+        let (_, binding, _) = publish_and_request_deep_virtual_window(
+            &mut app,
+            window,
+            &mut windows,
+            bounds,
+            "virtual-command-environment-change",
+            &root,
+            &scroll,
+            Px(4_000.0),
+        );
+        let consumed_command = scroll.current_command_id();
+        let source_key = current_product(&windows, &app, window)
+            .candidate
+            .frame
+            .environment
+            .as_ref()
+            .unwrap()
+            .cache_key();
+        let target = 50;
+        if item_command {
+            scroll.scroll_to_item(target, ScrollStrategy::Start);
+        } else {
+            scroll.set_offset(Point::new(Px(0.0), Px(1_000.0)));
+        }
+        let pending_command = scroll.current_command_id();
+        app.update_resource(scope, TEXT_FONT_STACK, |key, _| key.0 = 8)
+            .unwrap();
+        app.advance_frame();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "virtual-command-environment-change",
+                root.clone(),
+            )
+            .unwrap();
+
+        let product = current_product(&windows, &app, window);
+        assert_ne!(
+            product
+                .candidate
+                .frame
+                .environment
+                .as_ref()
+                .unwrap()
+                .cache_key(),
+            source_key
+        );
+        let virtual_window = &product.candidate.virtual_windows[&binding.element];
+        assert_eq!(virtual_window.binding.placement, binding.placement);
+        let rendered = virtual_window.geometry.rendered_range.unwrap();
+        assert_eq!(rendered.start_index, target);
+        assert!(virtual_window.has_exact_rendered_membership());
+        let state = product
+            ._element_state
+            .virtual_list_state(binding.element)
+            .unwrap();
+        assert_eq!(state.offset_y, Px(4_000.0));
+        assert_eq!(state.last_scroll_command_id, Some(consumed_command));
+        let mut receiver = state.clone();
+        assert_eq!(
+            receiver
+                .pending_scroll_command(&scroll, app.frame_id())
+                .map(|(id, _)| id),
+            Some(pending_command),
+            "the candidate must retain the source receiver watermark without consuming the command"
+        );
+        if item_command {
+            assert_eq!(
+                scroll.deferred_scroll_to_item(),
+                Some((target, ScrollStrategy::Start))
+            );
+        }
+
+        windows
+            .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+            .unwrap();
+        let state = current_product(&windows, &app, window)
+            ._element_state
+            .virtual_list_state(binding.element)
+            .unwrap();
+        assert_eq!(state.offset_y, Px(1_000.0));
+        assert_eq!(state.last_scroll_command_id, Some(pending_command));
+        assert!(scroll.deferred_scroll_to_item().is_none());
+
+        app.update_resource(scope, TEXT_FONT_STACK, |key, _| key.0 = 9)
+            .unwrap();
+        app.advance_frame();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "virtual-command-environment-change",
+                root.clone(),
+            )
+            .unwrap();
+        let product = current_product(&windows, &app, window);
+        let state = product
+            ._element_state
+            .virtual_list_state(binding.element)
+            .unwrap();
+        assert_eq!(state.offset_y, Px(1_000.0));
+        assert_eq!(state.last_scroll_command_id, Some(pending_command));
+        let mut receiver = state.clone();
+        assert!(
+            receiver
+                .pending_scroll_command(&scroll, app.frame_id())
+                .is_none(),
+            "a consumed command must not become pending again after another environment change"
+        );
+        assert_eq!(
+            product.candidate.virtual_windows[&binding.element]
+                .geometry
+                .rendered_range
+                .unwrap()
+                .start_index,
+            target
+        );
+
+        windows.shutdown(&mut app).unwrap();
+    }
 }
 
 #[test]
@@ -3656,6 +3879,151 @@ fn exact_detached_virtual_row_reattaches_sealed_warm_state() {
 }
 
 #[test]
+fn same_value_environment_slot_replacement_releases_archived_virtual_row_state() {
+    use crate::environment::{TEXT_FONT_STACK, THEME};
+    use crate::theme::Theme;
+    use fret_runtime::TextFontStackKey;
+
+    for replace_theme in [true, false] {
+        let (mut app, window, mut windows, bounds) = setup();
+        let scope = app.window_scope_for_platform_window(window).unwrap();
+        let theme = Theme::framework_default();
+        app.provide_resource(scope, THEME, theme.clone()).unwrap();
+        app.provide_resource(scope, TEXT_FONT_STACK, TextFontStackKey(7))
+            .unwrap();
+        let fixture = publish_detached_spacer_row_fixture(
+            &mut app,
+            window,
+            &mut windows,
+            bounds,
+            "virtual-detached-environment-slot-replacement",
+        );
+        let source_environment = current_product(&windows, &app, window)
+            .candidate
+            .frame
+            .environment
+            .as_ref()
+            .unwrap()
+            .clone();
+        let (viewport, offset) = current_product(&windows, &app, window)
+            ._element_state
+            .virtual_list_state(fixture.binding.element)
+            .unwrap()
+            .axis_viewport_and_offset(fret_core::Axis::Vertical);
+
+        if replace_theme {
+            app.remove_resource(scope, THEME).unwrap();
+            app.provide_resource(scope, THEME, theme).unwrap();
+        } else {
+            app.remove_resource(scope, TEXT_FONT_STACK).unwrap();
+            app.provide_resource(scope, TEXT_FONT_STACK, TextFontStackKey(7))
+                .unwrap();
+        }
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "virtual-detached-environment-slot-replacement",
+                fixture.root.clone(),
+            )
+            .unwrap();
+        let product = current_product(&windows, &app, window);
+        let environment = product.candidate.frame.environment.as_ref().unwrap();
+        let dependency_index = usize::from(!replace_theme);
+        let old_dependency = source_environment.dependencies()[dependency_index];
+        let new_dependency = environment.dependencies()[dependency_index];
+        assert_ne!(
+            old_dependency.resolved_slot(),
+            new_dependency.resolved_slot()
+        );
+        assert_eq!(old_dependency.revision(), new_dependency.revision());
+        assert_ne!(source_environment.cache_key(), environment.cache_key());
+        assert_eq!(
+            source_environment.theme().revision(),
+            environment.theme().revision()
+        );
+        assert_eq!(
+            source_environment.font_stack_key(),
+            environment.font_stack_key()
+        );
+        let virtual_window = &product.candidate.virtual_windows[&fixture.binding.element];
+        assert_eq!(virtual_window.binding.placement, fixture.binding.placement);
+        assert!(!virtual_window.active_contains_exact(fixture.membership));
+        assert!(virtual_window.detached_membership_for_test().is_empty());
+        assert_eq!(virtual_window.detached_node_count_for_test(), 0);
+        assert_eq!(
+            virtual_window.detached_measured_size_for_test(fixture.membership),
+            None
+        );
+        assert_eq!(
+            product
+                ._element_state
+                .virtual_list_state(fixture.binding.element)
+                .unwrap()
+                .axis_viewport_and_offset(fret_core::Axis::Vertical),
+            (viewport, offset)
+        );
+        assert_eq!(
+            crate::virtual_list::detached_virtual_row_drop_count_for_test(),
+            fixture.detached_drops_before.saturating_add(1),
+            "replacing either environment slot must release the exact archived Spacer row"
+        );
+
+        request_virtual_window_start(
+            &mut app,
+            window,
+            &mut windows,
+            bounds,
+            fixture.binding,
+            &fixture.scroll,
+        );
+        let renders_before = fixture.row_renders.get();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "virtual-detached-environment-slot-replacement",
+                fixture.root.clone(),
+            )
+            .unwrap();
+        let product = current_product(&windows, &app, window);
+        let virtual_window = &product.candidate.virtual_windows[&fixture.binding.element];
+        assert!(virtual_window.active_contains_exact(fixture.membership));
+        let target = product
+            .candidate
+            .frame
+            .instances
+            .node_for_element(fixture.membership.element)
+            .unwrap();
+        assert_ne!(
+            product
+                .candidate
+                .tree
+                .virtual_row_measured_size_for_test(target),
+            Some(fixture.marker),
+            "returning to the viewport must rebuild the row without its retired measured marker"
+        );
+        assert_eq!(
+            virtual_window.detached_measured_size_for_test(fixture.membership),
+            None
+        );
+        assert_eq!(
+            crate::virtual_list::detached_virtual_row_drop_count_for_test(),
+            fixture.detached_drops_before.saturating_add(1)
+        );
+        assert!(virtual_window.has_exact_rendered_membership());
+        assert_eq!(
+            fixture.row_renders.get(),
+            renders_before + virtual_window.active.len()
+        );
+
+        windows.shutdown(&mut app).unwrap();
+    }
+}
+
+#[test]
 fn exact_detached_virtual_row_subtree_reattaches_every_sealed_node() {
     let (mut app, window, mut windows, bounds) = setup();
     let fixture = publish_detached_stack_row_fixture(
@@ -3983,6 +4351,239 @@ fn panicking_reattach_candidate_preserves_current_detached_custody() {
         Some(RuntimeRestartReason::UiPlacementWorkFailed)
     );
     drop(windows);
+}
+
+#[test]
+fn environment_change_discards_measured_virtual_list_extents_and_requested_range() {
+    use crate::environment::TEXT_FONT_STACK;
+    use fret_runtime::TextFontStackKey;
+
+    let (mut app, window, mut windows, bounds) = setup();
+    let scope = app.window_scope_for_platform_window(window).unwrap();
+    app.provide_resource(scope, TEXT_FONT_STACK, TextFontStackKey(7))
+        .unwrap();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from_iter(0..10_000),
+        Rc::clone(&row_renders),
+    )
+    .with_spacer_rows();
+    list_view.options = VirtualListOptions::new(Px(20.0), 0);
+    list_view.spacer_min = Px(20.0);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list,
+            show_second: false,
+        })
+        .unwrap();
+    let (_, binding, _) = publish_and_request_deep_virtual_window(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        "virtual-measured-environment-change",
+        &root,
+        &scroll,
+        Px(10_000.0),
+    );
+    windows
+        .current_product_mut(&app, window)
+        .unwrap()
+        .unwrap()
+        ._element_state
+        .with_virtual_list_state(binding.element, |state| {
+            assert!(state.metrics.set_measured_height(0, Px(100_000.0)));
+        });
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "virtual-measured-environment-change",
+            root.clone(),
+        )
+        .unwrap();
+    let product = current_product(&windows, &app, window);
+    let source_range = product.candidate.virtual_windows[&binding.element]
+        .geometry
+        .rendered_range
+        .unwrap();
+    let state = product
+        ._element_state
+        .virtual_list_state(binding.element)
+        .unwrap();
+    assert_eq!(state.metrics.height_at(0), Px(100_000.0));
+    assert!(state.metrics.is_measured(0));
+    assert_eq!(source_range.start_index, 0);
+    let source_extent_revision = state.metrics.extent_revision();
+    let source_viewport = state.viewport_h;
+    let source_offset = state.offset_y;
+    assert_eq!(source_offset, Px(10_000.0));
+    let consumed_command = state.last_scroll_command_id;
+    assert_eq!(consumed_command, Some(scroll.current_command_id()));
+    let rows_before = row_renders.get();
+
+    app.update_resource(scope, TEXT_FONT_STACK, |key, _| key.0 = 8)
+        .unwrap();
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "virtual-measured-environment-change",
+            root.clone(),
+        )
+        .unwrap();
+    let product = current_product(&windows, &app, window);
+    let virtual_window = &product.candidate.virtual_windows[&binding.element];
+    let state = product
+        ._element_state
+        .virtual_list_state(binding.element)
+        .unwrap();
+    assert_eq!(virtual_window.binding.placement, binding.placement);
+    assert_eq!(state.viewport_h, source_viewport);
+    assert_eq!(state.offset_y, source_offset);
+    assert_eq!(state.last_scroll_command_id, consumed_command);
+    assert_eq!(state.metrics.height_at(0), Px(20.0));
+    assert!(!state.metrics.is_measured(0));
+    assert!(!state.metrics.is_measured(500));
+    assert_eq!(state.metrics.total_height(), Px(200_000.0));
+    assert_ne!(state.metrics.extent_revision(), source_extent_revision);
+    let rendered = virtual_window.geometry.rendered_range.unwrap();
+    assert_eq!(
+        Some(rendered),
+        state
+            .metrics
+            .visible_range(source_offset, source_viewport, 0)
+    );
+    assert_eq!(rendered.start_index, 500);
+    assert_ne!(rendered, source_range);
+    assert!(state.window_range.is_none());
+    assert!(virtual_window.has_exact_rendered_membership());
+    assert!(virtual_window.active.len() <= 64);
+    assert_eq!(row_renders.get(), rows_before + virtual_window.active.len());
+
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn environment_change_recomputes_known_extents_even_when_extent_revisions_coincide() {
+    use crate::environment::THEME;
+    use crate::theme::{Theme, ThemeConfig};
+
+    let (mut app, window, mut windows, bounds) = setup();
+    let scope = app.window_scope_for_platform_window(window).unwrap();
+    app.provide_resource(scope, THEME, Theme::framework_default())
+        .unwrap();
+    let row_renders = Rc::new(Cell::new(0));
+    let mut list_view = PlacementVirtualList::new(
+        Arc::<[crate::ItemKey]>::from_iter(0..10_000),
+        Rc::clone(&row_renders),
+    )
+    .with_spacer_rows();
+    list_view.options = VirtualListOptions::known(Px(20.0), 0, |_| Px(20.0));
+    list_view.spacer_min = Px(20.0);
+    let scroll = list_view.scroll.clone();
+    let list = app.new_entity(list_view).unwrap();
+    let root = app
+        .new_entity(TwoPlacementVirtualList {
+            list: list.clone(),
+            show_second: false,
+        })
+        .unwrap();
+    let (_, binding, requested) = publish_and_request_deep_virtual_window(
+        &mut app,
+        window,
+        &mut windows,
+        bounds,
+        "virtual-known-environment-change",
+        &root,
+        &scroll,
+        Px(10_000.0),
+    );
+    let source = current_product(&windows, &app, window);
+    let source_state = source
+        ._element_state
+        .virtual_list_state(binding.element)
+        .unwrap();
+    assert_eq!(source_state.metrics.height_at(500), Px(20.0));
+    assert_eq!(requested.start_index, 500);
+    let source_extent_revision = source_state.metrics.extent_revision();
+    let source_viewport = source_state.viewport_h;
+    let source_offset = source_state.offset_y;
+    let source_items_revision = source_state.items_revision;
+    let source_environment = source
+        .candidate
+        .frame
+        .environment
+        .as_ref()
+        .unwrap()
+        .cache_key();
+    list.update(&mut app, |list, _cx| {
+        list.options.known_row_height_at = Some(Arc::new(|_| Px(40.0)));
+        list.spacer_min = Px(40.0);
+    })
+    .unwrap();
+    app.update_resource(scope, THEME, |theme, _| {
+        theme.apply_config(&ThemeConfig {
+            metrics: HashMap::from([("font.size".to_owned(), 24.0)]),
+            ..ThemeConfig::default()
+        });
+    })
+    .unwrap();
+    let rows_before = row_renders.get();
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "virtual-known-environment-change",
+            root.clone(),
+        )
+        .unwrap();
+    let product = current_product(&windows, &app, window);
+    let virtual_window = &product.candidate.virtual_windows[&binding.element];
+    let state = product
+        ._element_state
+        .virtual_list_state(binding.element)
+        .unwrap();
+    assert_ne!(
+        product
+            .candidate
+            .frame
+            .environment
+            .as_ref()
+            .unwrap()
+            .cache_key(),
+        source_environment
+    );
+    assert_eq!(virtual_window.binding.placement, binding.placement);
+    assert_eq!(state.viewport_h, source_viewport);
+    assert_eq!(state.offset_y, source_offset);
+    assert_eq!(state.items_revision, source_items_revision);
+    assert_eq!(state.metrics.estimate(), Px(20.0));
+    assert_eq!(state.metrics.height_at(0), Px(40.0));
+    assert_eq!(state.metrics.height_at(9_999), Px(40.0));
+    assert_eq!(state.metrics.total_height(), Px(400_000.0));
+    assert_eq!(state.metrics.extent_revision(), source_extent_revision);
+    let rendered = virtual_window.geometry.rendered_range.unwrap();
+    assert_eq!(
+        Some(rendered),
+        state
+            .metrics
+            .visible_range(source_offset, source_viewport, 0)
+    );
+    assert_eq!(rendered.start_index, 250);
+    assert_ne!(rendered, requested);
+    assert!(state.window_range.is_none());
+    assert!(virtual_window.has_exact_rendered_membership());
+    assert!(virtual_window.active.len() <= 64);
+    assert_eq!(row_renders.get(), rows_before + virtual_window.active.len());
+
+    windows.shutdown(&mut app).unwrap();
 }
 
 #[test]

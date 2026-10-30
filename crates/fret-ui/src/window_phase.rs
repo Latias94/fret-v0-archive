@@ -39,6 +39,52 @@ pub(crate) enum WindowUiPhase<'a> {
 }
 
 impl<'a> WindowUiPhase<'a> {
+    pub(crate) fn uses_scoped_environment(&self) -> bool {
+        matches!(self, Self::Published { .. })
+    }
+
+    fn environment(&self) -> Option<&crate::environment::PublishedEnvironment> {
+        match self {
+            Self::Published { frame, .. } => Some(
+                frame
+                    .environment
+                    .as_ref()
+                    .expect("published phase environment is installed before mounting"),
+            ),
+            Self::Legacy { .. } => None,
+        }
+    }
+
+    pub(crate) fn theme<'cx>(&'cx self, app: &'cx Application) -> &'cx crate::Theme {
+        match self.environment() {
+            Some(environment) => environment.theme(),
+            None => crate::Theme::global(app),
+        }
+    }
+
+    pub(crate) fn environment_cache_key(
+        &self,
+        app: &Application,
+    ) -> crate::environment::EnvironmentCacheKey {
+        match self.environment() {
+            Some(environment) => environment.cache_key(),
+            None => crate::environment::EnvironmentCacheKey::legacy(
+                crate::Theme::global(app).revision(),
+                app.global::<fret_runtime::TextFontStackKey>()
+                    .map_or(0, |key| key.0),
+            ),
+        }
+    }
+
+    pub(crate) fn text_font_stack_key(&self, app: &Application) -> u64 {
+        match self.environment() {
+            Some(environment) => environment.text_cache_key(),
+            None => app
+                .global::<fret_runtime::TextFontStackKey>()
+                .map_or(0, |key| key.0),
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn published(
         window: AppWindowId,

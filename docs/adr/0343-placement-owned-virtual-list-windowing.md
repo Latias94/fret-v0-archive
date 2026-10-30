@@ -20,7 +20,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-08-21
+Last amended: 2026-10-30
 
 Decision owner: virtual-list data inputs, row-construction authority, prepaint window products,
 placement-local invalidation, transactional membership, bounded keep-alive, and virtualizer failure
@@ -193,6 +193,17 @@ consumed once by every placement that was already registered when the command wa
 an identical request creates a distinct command rather than relying on value equality or telemetry
 revision. Replacing the handle starts a new command namespace and registers that namespace at the
 same publication boundary, so sequence reuse cannot alias the retired handle's history.
+
+Environment validity is separate from command-receiver continuity. A render seed records the exact
+scoped Theme/font dependency identity used by its source publication. Even when item/spec revisions,
+numeric font keys or extent revisions coincide, a different environment discards measured/known
+extent snapshots and the old requested/rendered range. Normal authoring recomputes extents and a
+bounded range from the current specification, with the previous viewport and offset only as hints.
+The exact placement still inherits its receiver watermark and last-consumed command, preventing an
+already-consumed reveal from replaying after Theme/font change. Archived and active row-kernel
+handoff also requires an equal environment; rejected handoff leaves source custody to normal exact
+retirement. Resource-bearing rows remain active-only until the separate service-release contract is
+proven.
 
 ### HandlerId is never an element factory
 

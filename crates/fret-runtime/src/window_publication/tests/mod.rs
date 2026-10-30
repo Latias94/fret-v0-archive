@@ -547,5 +547,6 @@ fn unbound_window(app: &mut Application) -> ScopeId {
         .unwrap()
 }
 
+mod kernel_resources;
 mod lifecycle;
 mod subscriptions;

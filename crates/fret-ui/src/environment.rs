@@ -6,14 +6,17 @@
 //! no alternate provider path. Captures own immutable values and preserve dependencies even
 //! when a resource is absent, independently of legacy Theme/font globals.
 //!
-//! These declarations and capture rules are the migration foundation. Published UI phases do
-//! not consume them yet; legacy Theme/font configuration remains active until that cutover.
+//! Detached publication installs one capture before mounting. Published authoring and execution
+//! consume that snapshot, while ordinary View attempts register the dependencies through the
+//! Resource graph. Legacy retained callers keep their separate migration-only global path.
 
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use fret_runtime::resource::{
     Resource, ResourceDependency, ResourceError, ResourceId, ResourceScopes, ScopeId,
 };
+use fret_runtime::window_publication::{WindowPublicationDraft, WindowPublicationError};
 use fret_runtime::{Application, TextFontStackKey};
 
 use crate::theme::Theme;
@@ -40,13 +43,6 @@ pub const TEXT_FONT_STACK: Resource<TextFontStackKey> = Resource::transient(
 
 /// Immutable kernel data and exact resolution dependencies, without typed observation handles.
 #[derive(Clone)]
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "staged integration precedes authoring/frame consumers"
-    )
-)]
 pub(crate) struct PublishedEnvironment {
     theme: Arc<Theme>,
     font_stack_key: u64,
@@ -54,14 +50,79 @@ pub(crate) struct PublishedEnvironment {
     scope: ScopeId,
 }
 
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "staged integration precedes authoring/frame consumers"
-    )
-)]
+/// Exact environment identity for kernel product reuse, separate from content fingerprints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum EnvironmentCacheKey {
+    Legacy {
+        theme_revision: u64,
+        font_stack_key: u64,
+    },
+    Scoped {
+        dependencies: [ResourceDependency; 2],
+    },
+}
+
+impl EnvironmentCacheKey {
+    pub(crate) const fn legacy(theme_revision: u64, font_stack_key: u64) -> Self {
+        Self::Legacy {
+            theme_revision,
+            font_stack_key,
+        }
+    }
+
+    /// Content-cache fingerprint only; exact kernel product keys compare this enum directly.
+    pub(crate) fn fingerprint(self) -> u64 {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Legacy {
+                theme_revision: _,
+                font_stack_key: _,
+            }
+            | Self::Scoped { dependencies: _ } => true,
+        }
+    }
+}
+
 impl PublishedEnvironment {
+    pub(crate) fn capture_for_publication(
+        app: &Application,
+        draft: &WindowPublicationDraft,
+    ) -> Result<Self, WindowPublicationError> {
+        let (theme_dependency, theme) =
+            app.read_optional_kernel_resource_for_publication(draft, THEME, Theme::clone)?;
+        let (font_dependency, font) =
+            app.read_optional_kernel_resource_for_publication(draft, TEXT_FONT_STACK, |key| key.0)?;
+        let environment = Self {
+            theme: Arc::new(theme.unwrap_or_else(Theme::framework_default)),
+            font_stack_key: font.unwrap_or(0),
+            dependencies: [theme_dependency, font_dependency],
+            scope: draft.window_scope(),
+        };
+        if environment.is_stale_for_publication(app, draft)? {
+            return Err(WindowPublicationError::StalePublication {
+                publication: draft.id(),
+            });
+        }
+        Ok(environment)
+    }
+
+    pub(crate) fn is_stale_for_publication(
+        &self,
+        app: &Application,
+        draft: &WindowPublicationDraft,
+    ) -> Result<bool, WindowPublicationError> {
+        let (theme, _) = app.read_optional_kernel_resource_for_publication(draft, THEME, |_| ())?;
+        let (font, _) =
+            app.read_optional_kernel_resource_for_publication(draft, TEXT_FONT_STACK, |_| ())?;
+        Ok(self.scope != draft.window_scope() || self.dependencies != [theme, font])
+    }
+
+    #[cfg(test)]
     pub(crate) fn capture(app: &Application, scope: ScopeId) -> Result<Self, ResourceError> {
         let theme_observation = app.observe_optional_resource(scope, THEME)?;
         let font_observation = app.observe_optional_resource(scope, TEXT_FONT_STACK)?;
@@ -119,6 +180,21 @@ impl PublishedEnvironment {
     /// Theme and font dependencies, in that order, including observed absence.
     pub(crate) fn dependencies(&self) -> [ResourceDependency; 2] {
         self.dependencies
+    }
+
+    pub(crate) fn scope(&self) -> ScopeId {
+        self.scope
+    }
+
+    pub(crate) fn cache_key(&self) -> EnvironmentCacheKey {
+        EnvironmentCacheKey::Scoped {
+            dependencies: self.dependencies(),
+        }
+    }
+
+    /// Existing text fingerprints include this effective scoped environment identity.
+    pub(crate) fn text_cache_key(&self) -> u64 {
+        crate::cache_key::mix(self.cache_key().fingerprint(), self.font_stack_key())
     }
 
     /// Re-resolve through the same scope and compare exact slot generations and revisions.

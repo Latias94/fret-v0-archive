@@ -808,7 +808,7 @@ fn view_cache_test_product_key_with_scale(scale_factor: f32) -> PaintCacheKey {
         ),
         1,
         scale_factor,
-        1,
+        crate::environment::EnvironmentCacheKey::legacy(1, 0),
         crate::tree::paint_style::PaintStyleState::default(),
         None,
         Transform2D::IDENTITY,

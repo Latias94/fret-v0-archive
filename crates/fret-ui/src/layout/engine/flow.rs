@@ -932,14 +932,11 @@ fn build_flow_subtree_impl(
                     tree.node_text_wrap_none_measure_cache(node)
                 && cached_size != Size::default()
             {
-                let theme = crate::Theme::global(&*app).snapshot();
+                let theme = phase.theme(app).snapshot();
                 let inherited_text_style = phase.inherited_text_style_for_node(app, window, node);
                 let resolved_style =
                     props.resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());
-                let font_stack_key = app
-                    .global::<fret_runtime::TextFontStackKey>()
-                    .map(|k| k.0)
-                    .unwrap_or(0);
+                let font_stack_key = phase.text_font_stack_key(app);
                 let fingerprint = crate::text_props::text_wrap_none_measure_fingerprint_plain(
                     &props.text,
                     &resolved_style,
@@ -1001,14 +998,11 @@ fn build_flow_subtree_impl(
                     tree.node_text_wrap_none_measure_cache(node)
                 && cached_size != Size::default()
             {
-                let theme = crate::Theme::global(&*app).snapshot();
+                let theme = phase.theme(app).snapshot();
                 let inherited_text_style = phase.inherited_text_style_for_node(app, window, node);
                 let resolved_style =
                     props.resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());
-                let font_stack_key = app
-                    .global::<fret_runtime::TextFontStackKey>()
-                    .map(|k| k.0)
-                    .unwrap_or(0);
+                let font_stack_key = phase.text_font_stack_key(app);
                 let fingerprint = crate::text_props::text_wrap_none_measure_fingerprint_rich(
                     &props.rich,
                     &resolved_style,
@@ -1070,14 +1064,11 @@ fn build_flow_subtree_impl(
                     tree.node_text_wrap_none_measure_cache(node)
                 && cached_size != Size::default()
             {
-                let theme = crate::Theme::global(&*app).snapshot();
+                let theme = phase.theme(app).snapshot();
                 let inherited_text_style = phase.inherited_text_style_for_node(app, window, node);
                 let resolved_style =
                     props.resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());
-                let font_stack_key = app
-                    .global::<fret_runtime::TextFontStackKey>()
-                    .map(|k| k.0)
-                    .unwrap_or(0);
+                let font_stack_key = phase.text_font_stack_key(app);
                 let fingerprint = crate::text_props::text_wrap_none_measure_fingerprint_rich(
                     &props.rich,
                     &resolved_style,

@@ -2803,6 +2803,16 @@ mod tests {
             0x3444_8a50,
             "inactive sibling reconstruction window",
         );
+        let mut kernel_theme = crate::Theme::default();
+        kernel_theme.name = "reconstruction kernel environment".to_owned();
+        app.provide_resource(scope, crate::environment::THEME, kernel_theme)
+            .unwrap();
+        app.provide_resource(
+            scope,
+            crate::environment::TEXT_FONT_STACK,
+            fret_runtime::TextFontStackKey(55),
+        )
+        .unwrap();
         let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
         let values = Rc::new(RefCell::new(Vec::new()));
         let view = app
@@ -2846,6 +2856,29 @@ mod tests {
         let replacement = reconstruction
             .prepare_next_candidate(&mut app, view.clone())
             .unwrap();
+
+        assert!(!app.user_dispatch_open());
+        let environment = reconstruction.candidates[0]
+            .product
+            .as_ref()
+            .unwrap()
+            .candidate
+            .frame
+            .environment
+            .as_ref()
+            .unwrap();
+        assert_eq!(environment.scope(), scope);
+        assert_eq!(
+            environment.theme().name,
+            "reconstruction kernel environment"
+        );
+        assert_eq!(environment.font_stack_key(), 55);
+        assert!(
+            environment
+                .dependencies()
+                .iter()
+                .all(|dependency| dependency.resolved_slot().is_some())
+        );
 
         assert_ne!(replacement, source);
         assert_eq!(reconstruction.candidate_count(), 1);

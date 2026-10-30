@@ -995,12 +995,7 @@ impl ElementKernelState {
                     return self.measure_impl(&mut measure_cx);
                 }
 
-                cx.observe_global::<fret_runtime::TextFontStackKey>(Invalidation::Layout);
-                let font_stack_key = cx
-                    .app
-                    .global::<fret_runtime::TextFontStackKey>()
-                    .map(|k| k.0)
-                    .unwrap_or(0);
+                let font_stack_key = cx.text_font_stack_key();
                 let inherited_text_style = cx
                     .phase
                     .inherited_text_style_for_node(cx.app, window, cx.node);
@@ -1158,12 +1153,7 @@ impl ElementKernelState {
                     return self.measure_impl(&mut measure_cx);
                 }
 
-                cx.observe_global::<fret_runtime::TextFontStackKey>(Invalidation::Layout);
-                let font_stack_key = cx
-                    .app
-                    .global::<fret_runtime::TextFontStackKey>()
-                    .map(|k| k.0)
-                    .unwrap_or(0);
+                let font_stack_key = cx.text_font_stack_key();
                 let inherited_text_style = cx
                     .phase
                     .inherited_text_style_for_node(cx.app, window, cx.node);
@@ -1334,12 +1324,7 @@ impl ElementKernelState {
                     return self.measure_impl(&mut measure_cx);
                 }
 
-                cx.observe_global::<fret_runtime::TextFontStackKey>(Invalidation::Layout);
-                let font_stack_key = cx
-                    .app
-                    .global::<fret_runtime::TextFontStackKey>()
-                    .map(|k| k.0)
-                    .unwrap_or(0);
+                let font_stack_key = cx.text_font_stack_key();
                 let inherited_text_style = cx
                     .phase
                     .inherited_text_style_for_node(cx.app, window, cx.node);

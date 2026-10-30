@@ -15,6 +15,8 @@ pub(crate) struct ElementFrame {
 pub(crate) struct WindowFrame {
     pub(super) frame_id: FrameId,
     pub(super) revision: u64,
+    // Legacy/unmounted frames have no capture; published builders install it before mounting.
+    pub(crate) environment: Option<crate::environment::PublishedEnvironment>,
     pub(crate) instances: FrameElementRecordStore,
     pub(crate) children: SecondaryMap<NodeId, Arc<[NodeId]>>,
     pub(crate) accessibility_hook_stamps: SecondaryMap<NodeId, AccessibilityHookStamp>,
@@ -25,6 +27,7 @@ impl Default for WindowFrame {
         Self {
             frame_id: FrameId(0),
             revision: 0,
+            environment: None,
             instances: FrameElementRecordStore::default(),
             children: SecondaryMap::new(),
             accessibility_hook_stamps: SecondaryMap::new(),
@@ -57,13 +60,17 @@ impl WindowFrame {
         let Self {
             frame_id,
             revision,
+            environment,
             instances,
             children,
             accessibility_hook_stamps,
         } = self;
         let _ = (frame_id, revision);
 
-        instances.retained_product_is_code_free(record_visits)
+        environment
+            .as_ref()
+            .is_none_or(crate::environment::PublishedEnvironment::retained_product_is_code_free)
+            && instances.retained_product_is_code_free(record_visits)
             && children.iter().all(|(parent, children)| {
                 let _ = parent;
                 children.iter().all(|child| {
@@ -105,6 +112,7 @@ impl WindowFrame {
         let Self {
             frame_id: _,
             revision: _,
+            environment: _,
             instances,
             children: _,
             accessibility_hook_stamps: _,

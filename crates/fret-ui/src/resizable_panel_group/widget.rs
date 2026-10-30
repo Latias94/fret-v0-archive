@@ -7,10 +7,10 @@ use super::{
     ResizablePanelGroupStyle, apply_handle_delta, compute_resizable_panel_group_layout,
     fractions_from_sizes, layout,
 };
+use crate::Invalidation;
 use crate::element::{RingPlacement, RingStyle};
 use crate::resize_handle::ResizeHandle;
 use crate::widget::{EventCx, LayoutCx, PaintCx, SemanticsCx};
-use crate::{Invalidation, Theme};
 
 type LayoutResult = (usize, bool, Vec<Rect>, Vec<Rect>, Vec<f32>, Vec<f32>, f32);
 
@@ -638,7 +638,7 @@ impl BoundResizablePanelGroup {
             }
         }
 
-        let theme = Theme::global(&*cx.app).snapshot();
+        let theme = cx.theme().snapshot();
         if self.style.handle_color.a <= 0.0 {
             self.style.handle_color = theme
                 .color_by_key("border")

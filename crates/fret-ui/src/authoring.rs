@@ -113,6 +113,9 @@ pub enum AuthoringError {
     VirtualListReceiverStateMismatch { placement: ViewPlacementId },
     #[error("runtime publication {publication:?} has no matching UI product")]
     MissingWindowPublication { publication: WindowPublicationId },
+    #[doc(hidden)]
+    #[error("the kernel environment for Window {window:?} is stale")]
+    StaleWindowEnvironment { window: AppWindowId },
     #[error("unable to reserve storage for another Window UI publication")]
     PublicationCapacity,
     #[error("this Window UI runtime has already shut down")]
@@ -577,6 +580,7 @@ pub(crate) struct PreparedPlacementAuthoringPatch<'route, 'draft> {
     source_publication: WindowPublicationId,
     target_publication: WindowPublicationId,
     window_scope: ScopeId,
+    environment: crate::environment::PublishedEnvironment,
     bounds: Rect,
     root_element: GlobalElementId,
     root_binding: ViewPlacementBinding,
@@ -601,6 +605,7 @@ pub(crate) struct CompleteWindowPlacementLowering<'route, 'draft> {
     pub(crate) source_publication: WindowPublicationId,
     pub(crate) target_publication: WindowPublicationId,
     pub(crate) window_scope: ScopeId,
+    pub(crate) environment: crate::environment::PublishedEnvironment,
     pub(crate) bounds: Rect,
     pub(crate) root_element: GlobalElementId,
     pub(crate) root_binding: ViewPlacementBinding,
@@ -622,6 +627,7 @@ pub(crate) struct PartialWindowPlacementLowering<'route, 'draft> {
     pub(crate) source_publication: WindowPublicationId,
     pub(crate) target_publication: WindowPublicationId,
     pub(crate) window_scope: ScopeId,
+    pub(crate) environment: crate::environment::PublishedEnvironment,
     pub(crate) bounds: Rect,
     pub(crate) root_element: GlobalElementId,
     pub(crate) root_binding: ViewPlacementBinding,
@@ -700,6 +706,7 @@ impl<'route, 'draft> PreparedPlacementAuthoringPatch<'route, 'draft> {
             source_publication: self.source_publication,
             target_publication: self.target_publication,
             window_scope: self.window_scope,
+            environment: self.environment,
             bounds: self.bounds,
             root_element: self.root_element,
             root_binding: self.root_binding,
@@ -732,6 +739,7 @@ impl<'route, 'draft> PreparedPlacementAuthoringPatch<'route, 'draft> {
             source_publication: self.source_publication,
             target_publication: self.target_publication,
             window_scope: self.window_scope,
+            environment: self.environment,
             bounds: self.bounds,
             root_element: self.root_element,
             root_binding: self.root_binding,
@@ -777,7 +785,7 @@ impl<V: View> ViewPlacementAuthoring for TypedViewPlacementAuthoring<V> {
     ) -> Result<(), AuthoringError> {
         let elements = elements.elements();
         let placement = attempt.id().placement_id();
-        let mut view_cx = ViewCx::new(attempt);
+        let mut view_cx = ViewCx::new(attempt)?;
         let owner_reader = view_cx.owner_reader();
         let view_output = owner_reader.read::<V, _>(|view| view.render(&mut view_cx))?;
         build.active_cores.push(view_cx.into_core());
@@ -2172,6 +2180,8 @@ pub(crate) fn prepare_window_placement_authoring_patch<'route, 'draft>(
 
     let mut window_state = WindowElementState::default();
     window_state.prepare_detached_for_frame(app.frame_id());
+    let environment =
+        crate::environment::PublishedEnvironment::capture_for_publication(app, draft)?;
     let mut elements = ElementContext::new_for_window_placement_patch(
         app,
         platform_window,
@@ -2181,6 +2191,7 @@ pub(crate) fn prepare_window_placement_authoring_patch<'route, 'draft>(
         seed.context_lineage.clone(),
         &mut window_state,
     );
+    elements.set_published_environment(environment.clone());
     elements.set_virtual_window_render_seeds(&current.virtual_window_seeds);
     let mut build = ViewBuildState::new(draft, &source_closure.placements, current.key_identities);
     build
@@ -2302,6 +2313,7 @@ pub(crate) fn prepare_window_placement_authoring_patch<'route, 'draft>(
         source_publication,
         target_publication,
         window_scope,
+        environment,
         bounds,
         root_element: seed.element,
         root_binding: seed.binding,

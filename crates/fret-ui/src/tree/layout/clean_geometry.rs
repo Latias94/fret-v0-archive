@@ -1637,12 +1637,9 @@ impl UiTree {
                 .with_detail(CleanGeometrySolveSkipRejectionDetail::TextHeightDelta)
                 .at_node(node));
             }
-            let theme = crate::Theme::global(&*app).snapshot();
+            let theme = phase.theme(app).snapshot();
             let inherited_text_style = phase.inherited_text_style_for_node(app, window, node);
-            let font_stack_key = app
-                .global::<fret_runtime::TextFontStackKey>()
-                .map(|k| k.0)
-                .unwrap_or(0);
+            let font_stack_key = phase.text_font_stack_key(app);
             let fingerprint = match instance {
                 crate::declarative::frame::ElementInstance::Text(props) => {
                     if !matches!(props.overflow, TextOverflow::Clip | TextOverflow::Ellipsis) {

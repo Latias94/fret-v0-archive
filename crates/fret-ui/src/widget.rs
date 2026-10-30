@@ -165,7 +165,11 @@ impl<'a> EventCx<'a> {
     }
 
     pub fn theme(&self) -> &Theme {
-        Theme::global(&*self.app)
+        self.phase.theme(&*self.app)
+    }
+
+    pub(crate) fn text_font_stack_key(&self) -> u64 {
+        self.phase.text_font_stack_key(&*self.app)
     }
 
     pub(crate) fn record_pointer_down(&mut self, down: crate::action::PointerDownCx) {
@@ -462,7 +466,7 @@ pub struct ObserverCx<'a> {
 
 impl<'a> ObserverCx<'a> {
     pub fn theme(&self) -> &Theme {
-        Theme::global(&*self.app)
+        self.phase.theme(&*self.app)
     }
 
     pub fn invalidate(&mut self, node: NodeId, kind: Invalidation) {
@@ -528,7 +532,7 @@ pub struct CommandCx<'a> {
 
 impl<'a> CommandCx<'a> {
     pub fn theme(&self) -> &Theme {
-        Theme::global(&*self.app)
+        self.phase.theme(&*self.app)
     }
 
     pub fn invalidate(&mut self, node: NodeId, kind: Invalidation) {
@@ -640,8 +644,17 @@ impl<'a> LayoutCx<'a> {
     }
 
     pub fn theme(&mut self) -> &Theme {
-        self.observe_global::<Theme>(Invalidation::Layout);
-        Theme::global(&*self.app)
+        if !self.phase.uses_scoped_environment() {
+            self.observe_global::<Theme>(Invalidation::Layout);
+        }
+        self.phase.theme(&*self.app)
+    }
+
+    pub(crate) fn text_font_stack_key(&mut self) -> u64 {
+        if !self.phase.uses_scoped_environment() {
+            self.observe_global::<fret_runtime::TextFontStackKey>(Invalidation::Layout);
+        }
+        self.phase.text_font_stack_key(&*self.app)
     }
 
     /// Request a window redraw (one-shot).
@@ -961,8 +974,17 @@ pub struct MeasureCx<'a> {
 
 impl<'a> MeasureCx<'a> {
     pub fn theme(&mut self) -> &Theme {
-        self.observe_global::<Theme>(Invalidation::Layout);
-        Theme::global(&*self.app)
+        if !self.phase.uses_scoped_environment() {
+            self.observe_global::<Theme>(Invalidation::Layout);
+        }
+        self.phase.theme(&*self.app)
+    }
+
+    pub(crate) fn text_font_stack_key(&mut self) -> u64 {
+        if !self.phase.uses_scoped_environment() {
+            self.observe_global::<fret_runtime::TextFontStackKey>(Invalidation::Layout);
+        }
+        self.phase.text_font_stack_key(&*self.app)
     }
 
     /// Request a window redraw (one-shot).
@@ -1120,7 +1142,11 @@ pub struct PrepaintCx<'a> {
 
 impl<'a> PrepaintCx<'a> {
     pub fn theme(&self) -> &Theme {
-        Theme::global(&*self.app)
+        self.phase.theme(&*self.app)
+    }
+
+    pub(crate) fn text_font_stack_key(&self) -> u64 {
+        self.phase.text_font_stack_key(&*self.app)
     }
 
     pub fn publish_scene_fragment_product(
@@ -1325,8 +1351,17 @@ impl<'a> PaintCx<'a> {
     }
 
     pub fn theme(&mut self) -> &Theme {
-        self.observe_global::<Theme>(Invalidation::Paint);
-        Theme::global(&*self.app)
+        if !self.phase.uses_scoped_environment() {
+            self.observe_global::<Theme>(Invalidation::Paint);
+        }
+        self.phase.theme(&*self.app)
+    }
+
+    pub(crate) fn text_font_stack_key(&mut self) -> u64 {
+        if !self.phase.uses_scoped_environment() {
+            self.observe_global::<fret_runtime::TextFontStackKey>(Invalidation::Layout);
+        }
+        self.phase.text_font_stack_key(&*self.app)
     }
 
     /// Best-effort frame clock snapshot for the current window (ADR 0240).
@@ -2219,6 +2254,10 @@ pub struct PlatformTextInputCx<'a> {
 
 impl<'a> PlatformTextInputCx<'a> {
     pub fn theme(&self) -> &Theme {
-        Theme::global(&*self.app)
+        self.phase.theme(&*self.app)
+    }
+
+    pub(crate) fn text_font_stack_key(&self) -> u64 {
+        self.phase.text_font_stack_key(&*self.app)
     }
 }

@@ -97,8 +97,44 @@ Every applicable View/publication must subscribe through the existing Resource g
 authoring, measure/layout, prepaint/paint, and text/cache reads must consume the same captured
 environment. Replacement with equal Theme revision or font key still changes Resource identity;
 cache validation must include the effective scoped Resource generation/revision where needed.
-Reject stale captures before publication or execution without losing the retryable invalidation.
+Reject stale captures before publication or presentation execution without losing the retryable
+invalidation; input snapshot semantics are specified below.
 Legacy reads and their conservative fallback remain until this complete owner path is proven.
+
+The published builder installs one environment before mounting and carries that same value through
+full-root authoring, placement patches, shell composition, and the retained frame. Every ordinary
+View attempt records both optional dependencies, including absence, against its exact placement.
+A placement patch cannot recapture a different environment at composition time. Mount validation
+and current-product phase entry reject stale or wrong-Window captures before exposing the candidate
+or invoking presentation layout, prepaint, paint or render code. Input dispatch and its explicit
+input-geometry layout are the deliberate snapshot exception:
+coalesced input already admitted against the current immutable product may finish against that
+capture after an earlier event changes a Resource. The following publication boundary must consume
+the queued invalidation before layout/paint; otherwise strict dispatch rejection would strand the
+event ahead of the fixed Input-before-Publication frame order. Wrong scope and runtime/recovery
+failures still reject dispatch. Stale phase rejection preserves the old head and retryable
+invalidation; it does not by itself authorize recovery or stale rendering. Legacy retained callers
+continue to observe their globals; removing published reads does not authorize clearing existing
+observation indexes.
+
+An already-authorized conditional reconstruction uses the draft's existing admission to read
+Runtime-provided environment values while ordinary dispatch remains closed. This trusted owner
+bridge checks Application affinity, exact pending draft/Window, cleanup barrier and admission
+before and after reading; ordinary Resource APIs retain their closing checks. Runtime provider
+identity alone does not prove arbitrary typed payloads, reader closures or returned values
+code-free. Only independently classified environment data enters a published capture. Pending
+draft validation does not guarantee that the expected head can still commit, and reader side
+effects have no rollback guarantee. This bridge neither issues reconstruction authority nor enables
+the deferred in-process profile.
+
+Paint/prepaint product validation compares the complete scoped dependency identity. Existing text
+and legacy View content caches continue to use fingerprints that incorporate this identity; a hash
+fingerprint is not an exact generational capability. VirtualList row transfer and extent/range seed
+adoption require an equal source environment, independently of matching numeric Theme/font values
+or extent revisions. Receiver command history remains placement-owned across an environment change
+as specified by ADR 0343. The representation cost of storing complete dependency keys and the
+physical work saved by admission require measurement; correctness of this cutover is not U27
+locality or a performance result.
 
 ### Separate invalidation from presentation
 

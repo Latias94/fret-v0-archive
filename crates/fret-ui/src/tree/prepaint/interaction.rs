@@ -17,7 +17,7 @@ impl UiTree {
                 .map(|node| node.paint_geometry_fingerprint)
                 .unwrap_or_default(),
             inputs.scale_factor,
-            inputs.theme_revision,
+            inputs.environment,
             crate::tree::paint_style::PaintStyleState::default(),
             None,
             child_transform,

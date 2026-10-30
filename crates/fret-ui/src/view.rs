@@ -206,12 +206,17 @@ pub struct ViewCx<V: ?Sized> {
 }
 
 impl<V: ?Sized> ViewCx<V> {
-    pub(crate) fn new(attempt: ViewRenderAttempt) -> Self {
-        Self {
-            core: ViewRenderCore::new(attempt),
+    pub(crate) fn new(attempt: ViewRenderAttempt) -> Result<Self, AuthoringError> {
+        let mut core = ViewRenderCore::new(attempt);
+        // Every placement's kernel layout/paint consumes the Window environment, including
+        // absent defaults. The ordinary Resource graph owns invalidation and commit validation.
+        core.read_optional_resource(crate::environment::THEME, |_| ())?;
+        core.read_optional_resource(crate::environment::TEXT_FONT_STACK, |_| ())?;
+        Ok(Self {
+            core,
             _view: PhantomData,
             _main_thread: PhantomData,
-        }
+        })
     }
 
     pub(crate) fn into_core(self) -> ViewRenderCore {

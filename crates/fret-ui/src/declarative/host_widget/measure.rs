@@ -1141,11 +1141,7 @@ impl ElementKernelState {
         };
         cx.tree
             .debug_record_text_constraints_measured(cx.node, text_constraints);
-        let font_stack_key = cx
-            .app
-            .global::<fret_runtime::TextFontStackKey>()
-            .map(|k| k.0)
-            .unwrap_or(0);
+        let font_stack_key = cx.text_font_stack_key();
         let wrap_none_cache_fingerprint = (props.wrap == TextWrap::None
             && props.overflow == fret_core::TextOverflow::Clip
             && props.align == fret_core::TextAlign::Start)
@@ -1307,11 +1303,7 @@ impl ElementKernelState {
         };
         cx.tree
             .debug_record_text_constraints_measured(cx.node, text_constraints);
-        let font_stack_key = cx
-            .app
-            .global::<fret_runtime::TextFontStackKey>()
-            .map(|k| k.0)
-            .unwrap_or(0);
+        let font_stack_key = cx.text_font_stack_key();
         let wrap_none_cache_fingerprint = (props.wrap == TextWrap::None
             && props.overflow == fret_core::TextOverflow::Clip
             && props.align == fret_core::TextAlign::Start)
@@ -1429,11 +1421,7 @@ impl ElementKernelState {
         };
         cx.tree
             .debug_record_text_constraints_measured(cx.node, text_constraints);
-        let font_stack_key = cx
-            .app
-            .global::<fret_runtime::TextFontStackKey>()
-            .map(|k| k.0)
-            .unwrap_or(0);
+        let font_stack_key = cx.text_font_stack_key();
         let wrap_none_cache_fingerprint = (props.wrap == TextWrap::None
             && props.overflow == fret_core::TextOverflow::Clip
             && props.align == fret_core::TextAlign::Start)

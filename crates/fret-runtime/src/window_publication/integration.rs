@@ -12,7 +12,8 @@ use crate::entity::EntityId;
 use crate::handler::{HandlerError, HandlerId, HandlerRoute, HandlerTarget};
 use crate::owner::{CodeOrigin, OwnerId, OwnerKind};
 use crate::resource::{
-    ResourceDependency, ResourceId, ResourceObservationState, ScopeError, ScopeId, ScopeKind,
+    Resource, ResourceDependency, ResourceError, ResourceId, ResourceObservationState,
+    ResourceProviderAuthority, ScopeError, ScopeId, ScopeKind,
 };
 use crate::restart::{RuntimeEntryError, RuntimeRestartReason};
 use crate::task::dispose_panic_payload;
@@ -683,6 +684,58 @@ impl Application {
             cleanup_barrier: Some(WindowPublicationCleanupBarrier::ordinary(initial_attempt)),
             active: true,
         })
+    }
+
+    /// Read a Runtime-provided kernel value through this exact pending publication's admission.
+    ///
+    /// The sibling UI owner uses this for immutable environment captures, including while an
+    /// already-admitted reconstruction keeps ordinary dispatch closed. This grants no authority
+    /// to read an Extension-provided value or to use another Window/Application/draft. View
+    /// dependencies must still be recorded through their ordinary render attempts.
+    ///
+    /// Runtime provider identity is not a transitive code-free classification of `T`, the reader,
+    /// or `R`. This trusted owner integration must classify any retained result separately. The
+    /// pre/post checks require a pending admitted draft; head conflicts are still rejected by
+    /// publication preparation, and reader side effects are not rolled back on post-check failure.
+    #[doc(hidden)]
+    pub fn read_optional_kernel_resource_for_publication<T: 'static, R>(
+        &self,
+        draft: &WindowPublicationDraft,
+        resource: Resource<T>,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<(ResourceDependency, Option<R>), WindowPublicationError> {
+        let runtime = draft
+            .runtime
+            .upgrade()
+            .ok_or(WindowPublicationError::StalePublication {
+                publication: draft.id,
+            })?;
+        if !Rc::ptr_eq(&runtime, self.runtime()) {
+            return Err(WindowPublicationError::ForeignPublication {
+                publication: draft.id,
+            });
+        }
+        if resource.provider_authority() != ResourceProviderAuthority::Runtime {
+            return Err(ResourceError::ProviderAuthorityMismatch {
+                resource: resource.id(),
+                expected: resource.provider_authority(),
+                actual: ResourceProviderAuthority::Runtime,
+            }
+            .into());
+        }
+        let validate = || {
+            draft.cleanup_barrier().require_open(draft.id)?;
+            runtime.validate_window_publication_admission(&draft.admission, draft.window)?;
+            runtime
+                .window_publications
+                .borrow()
+                .validate_initial_publication_attempt(draft.window, draft.id)
+        };
+        validate()?;
+        let result =
+            runtime.read_optional_kernel_resource_for_publication(draft.window, resource, read)?;
+        validate()?;
+        Ok(result)
     }
 
     /// Begins one exact, transaction-bound replacement publication while ordinary dispatch is

@@ -616,12 +616,7 @@ impl ElementKernelState {
                 }
             }
             ElementInstance::Text(props) => {
-                cx.observe_global::<fret_runtime::TextFontStackKey>(Invalidation::Layout);
-                let font_stack_key = cx
-                    .app
-                    .global::<fret_runtime::TextFontStackKey>()
-                    .map(|k| k.0)
-                    .unwrap_or(0);
+                let font_stack_key = cx.text_font_stack_key();
                 let theme = cx.theme().snapshot();
                 let style =
                     props.resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());
@@ -887,12 +882,7 @@ impl ElementKernelState {
                 }
             }
             ElementInstance::StyledText(props) => {
-                cx.observe_global::<fret_runtime::TextFontStackKey>(Invalidation::Layout);
-                let font_stack_key = cx
-                    .app
-                    .global::<fret_runtime::TextFontStackKey>()
-                    .map(|k| k.0)
-                    .unwrap_or(0);
+                let font_stack_key = cx.text_font_stack_key();
                 let theme = cx.theme().snapshot();
                 let style =
                     props.resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());
@@ -1172,12 +1162,7 @@ impl ElementKernelState {
                 }
             }
             ElementInstance::SelectableText(props) => {
-                cx.observe_global::<fret_runtime::TextFontStackKey>(Invalidation::Layout);
-                let font_stack_key = cx
-                    .app
-                    .global::<fret_runtime::TextFontStackKey>()
-                    .map(|k| k.0)
-                    .unwrap_or(0);
+                let font_stack_key = cx.text_font_stack_key();
                 let theme = cx.theme().snapshot();
                 let style =
                     props.resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());

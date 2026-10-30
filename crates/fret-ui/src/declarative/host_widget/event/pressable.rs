@@ -41,13 +41,15 @@ fn invoke_pressable_activation(
         return;
     }
 
-    let (hook, focus_hook) = cx.phase.with_element_state(
-        &mut *cx.app,
-        window,
-        element,
-        crate::action::PressableActionHooks::default,
-        |hooks| (hooks.on_activate.clone(), hooks.on_activate_focus.clone()),
-    );
+    let (hook, focus_hook) = cx
+        .phase
+        .try_with_element_state::<crate::action::PressableActionHooks, _>(
+            &mut *cx.app,
+            window,
+            element,
+            |hooks| (hooks.on_activate.clone(), hooks.on_activate_focus.clone()),
+        )
+        .unwrap_or((None, None));
 
     if let Some(hook) = hook {
         let mut action_cx = action::ActionCx::new_in_phase(
@@ -132,13 +134,15 @@ pub(super) fn handle_pressable(
                     cx.request_redraw();
                 }
 
-                let hook = cx.phase.with_element_state(
-                    &mut *cx.app,
-                    window,
-                    this.record.element(),
-                    crate::action::PressableActionHooks::default,
-                    |hooks| hooks.on_pointer_move.clone(),
-                );
+                let hook = cx
+                    .phase
+                    .try_with_element_state::<crate::action::PressableActionHooks, _>(
+                        &mut *cx.app,
+                        window,
+                        this.record.element(),
+                        |hooks| hooks.on_pointer_move.clone(),
+                    )
+                    .flatten();
 
                 if let Some(h) = hook {
                     let velocity_window = cx
@@ -189,13 +193,15 @@ pub(super) fn handle_pressable(
                 pointer_id,
                 ..
             } => {
-                let hook = cx.phase.with_element_state(
-                    &mut *cx.app,
-                    window,
-                    this.record.element(),
-                    crate::action::PressableActionHooks::default,
-                    |hooks| hooks.on_pointer_down.clone(),
-                );
+                let hook = cx
+                    .phase
+                    .try_with_element_state::<crate::action::PressableActionHooks, _>(
+                        &mut *cx.app,
+                        window,
+                        this.record.element(),
+                        |hooks| hooks.on_pointer_down.clone(),
+                    )
+                    .flatten();
 
                 let down = action::PointerDownCx {
                     pointer_id: *pointer_id,
@@ -277,13 +283,15 @@ pub(super) fn handle_pressable(
                 click_count,
                 pointer_type,
             } => {
-                let hook = cx.phase.with_element_state(
-                    &mut *cx.app,
-                    window,
-                    this.record.element(),
-                    crate::action::PressableActionHooks::default,
-                    |hooks| hooks.on_pointer_up.clone(),
-                );
+                let hook = cx
+                    .phase
+                    .try_with_element_state::<crate::action::PressableActionHooks, _>(
+                        &mut *cx.app,
+                        window,
+                        this.record.element(),
+                        |hooks| hooks.on_pointer_up.clone(),
+                    )
+                    .flatten();
 
                 let down = cx.take_pointer_down(*pointer_id, *button);
 
@@ -494,13 +502,15 @@ pub(super) fn handle_pressable(
             cx.stop_propagation();
         }
         Event::ClipboardWriteCompleted { token, outcome } => {
-            let hook = cx.phase.with_element_state(
-                &mut *cx.app,
-                window,
-                this.record.element(),
-                crate::action::PressableActionHooks::default,
-                |hooks| hooks.on_clipboard_write_completed.clone(),
-            );
+            let hook = cx
+                .phase
+                .try_with_element_state::<crate::action::PressableActionHooks, _>(
+                    &mut *cx.app,
+                    window,
+                    this.record.element(),
+                    |hooks| hooks.on_clipboard_write_completed.clone(),
+                )
+                .flatten();
 
             let Some(hook) = hook else {
                 return;

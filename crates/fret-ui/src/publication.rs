@@ -41,6 +41,7 @@ use crate::authoring::{
 use crate::declarative::frame::{ElementInstance, layout_style_for_instance};
 use crate::declarative::frame::{ScrollHandleBinding, WindowFrame};
 use crate::elements::{ElementContext, WindowElementState, global_root};
+use crate::environment::PublishedEnvironment;
 use crate::interaction_snapshot::{
     ImePreeditDisposition, InteractionSnapshot, InteractionTargetCatalog, StableInteractionTarget,
     ViewPlacementElementIndex,
@@ -48,10 +49,47 @@ use crate::interaction_snapshot::{
 use crate::virtual_list::{
     DetachedVirtualRow, VirtualRowMembership, VirtualWindowProduct, VirtualWindowRenderSeed,
 };
-use crate::{Theme, UiTree, View};
+use crate::{UiTree, View};
+
+fn validate_window_environment(
+    app: &Application,
+    window: AppWindowId,
+    window_scope: fret_runtime::resource::ScopeId,
+    environment: &PublishedEnvironment,
+    allow_stale_input_snapshot: bool,
+) -> Result<(), AuthoringError> {
+    // Input is dispatched against the current immutable product snapshot. A Resource mutation
+    // from an earlier input event may make that snapshot stale before a coalesced event batch is
+    // drained; rejecting dispatch or its input-only layout would leave the queued event ahead of
+    // the next publication phase forever. Presentation layout/paint remain strict and reject stale
+    // captures before callbacks. The frame publishes queued invalidation before those phases.
+    if environment.scope() != window_scope
+        || (!allow_stale_input_snapshot
+            && environment
+                .is_stale(app)
+                .map_err(WindowPublicationError::from)?)
+    {
+        return Err(AuthoringError::StaleWindowEnvironment { window });
+    }
+    Ok(())
+}
+
+fn validate_publication_environment(
+    app: &Application,
+    window: AppWindowId,
+    draft: &WindowPublicationDraft,
+    environment: &PublishedEnvironment,
+) -> Result<(), AuthoringError> {
+    if environment.is_stale_for_publication(app, draft)? {
+        return Err(AuthoringError::StaleWindowEnvironment { window });
+    }
+    Ok(())
+}
 
 #[cfg(test)]
 mod authoring_composition_tests;
+#[cfg(test)]
+mod environment_tests;
 #[cfg_attr(not(test), allow(dead_code))]
 mod epoch_participant;
 mod measurements;
@@ -255,6 +293,7 @@ struct PreparedPreservedWindowUiShell {
     window_scope: fret_runtime::resource::ScopeId,
     bounds: Rect,
     root_name: Arc<str>,
+    environment: PublishedEnvironment,
     root_element: crate::GlobalElementId,
     root_binding: ViewPlacementBinding,
     source_placements: Vec<ViewPlacementId>,
@@ -364,6 +403,11 @@ impl PreparedPreservedWindowUiShell {
             }
             .into());
         }
+        if partial.environment.cache_key() != self.environment.cache_key() {
+            return Err(AuthoringError::StaleWindowEnvironment {
+                window: self.platform_window,
+            });
+        }
         let cleanup_guard = partial
             .draft
             .sibling_cleanup_guard_from_publication_frame(frame_scope)?;
@@ -375,6 +419,7 @@ impl PreparedPreservedWindowUiShell {
             window_scope,
             bounds,
             root_name,
+            environment,
             root_element,
             root_binding,
             source_placements,
@@ -398,6 +443,7 @@ impl PreparedPreservedWindowUiShell {
             source_publication: _,
             target_publication: _,
             window_scope: _,
+            environment: _,
             bounds: _,
             root_element: _,
             root_binding: _,
@@ -575,7 +621,7 @@ impl PreparedPreservedWindowUiShell {
         }
 
         let frame_id = app.frame_id();
-        let theme = Theme::global(app).snapshot();
+        let theme = environment.theme().snapshot();
         let mut build =
             DetachedWindowUiBuild::with_prepared_element_state(cleanup_guard, element_state);
         build.install_runtime_parts(
@@ -587,6 +633,8 @@ impl PreparedPreservedWindowUiShell {
         build.install_placement_authoring_routes(placement_authoring_routes);
         build.install_virtual_windows(complete_virtual_windows);
         build.install_view_placement_elements(complete_view_placement_elements);
+        validate_publication_environment(app, platform_window, draft, &environment)?;
+        build.install_environment(environment);
         let accessibility_hook_kinds = crate::declarative::AccessibilityHookKinds::from_app(app);
         let (mounted_root, overlay_focus_restores, scroll_bindings) =
             mount_detached_window_lowering(
@@ -1005,6 +1053,15 @@ impl DetachedWindowUiBuild {
         candidate.view_placement_elements = index;
     }
 
+    fn install_environment(&mut self, environment: PublishedEnvironment) {
+        let candidate = self
+            .candidate
+            .as_mut()
+            .expect("a detached build retains its candidate before mounting");
+        assert!(candidate.frame.environment.is_none());
+        candidate.frame.environment = Some(environment);
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn finish_product(
         &mut self,
@@ -1299,6 +1356,23 @@ impl PreparedVirtualRowHandoff {
         retired: &WindowUiPublication,
         replacement: &mut DetachedWindowUiPublication,
     ) -> Result<Self, AuthoringError> {
+        // Environment changes rebuild all baked text/layout products. Reuse across different
+        // slot generations must not move archived kernels even when numeric values are equal.
+        if retired
+            .candidate
+            .frame
+            .environment
+            .as_ref()
+            .map(PublishedEnvironment::cache_key)
+            != replacement
+                .candidate
+                .frame
+                .environment
+                .as_ref()
+                .map(PublishedEnvironment::cache_key)
+        {
+            return Ok(Self { lists: Vec::new() });
+        }
         let DetachedWindowUiCandidate {
             tree: retired_tree,
             frame: retired_frame,
@@ -1531,6 +1605,7 @@ impl WindowUiPublication {
 
     fn prepare_preserved_window_ui_shell(
         &self,
+        app: &Application,
         target_publication: WindowPublicationId,
         root_binding: ViewPlacementBinding,
         source_placements: Vec<ViewPlacementId>,
@@ -1541,6 +1616,15 @@ impl WindowUiPublication {
                 publication: target_publication,
             }
             .into());
+        }
+        let Some(environment) = self.candidate.frame.environment.as_ref() else {
+            return Ok(None);
+        };
+        if environment
+            .is_stale(app)
+            .map_err(WindowPublicationError::from)?
+        {
+            return Ok(None);
         }
         if self.retained_field_inventory(None) != WindowUiProductInventory::Complete {
             return Ok(None);
@@ -1779,6 +1863,7 @@ impl WindowUiPublication {
             window_scope: self.window_scope,
             bounds: self.bounds,
             root_name: Arc::clone(&self.root_name),
+            environment: environment.clone(),
             root_element: self
                 .placement_authoring_seeds
                 .get(&root_binding.placement)
@@ -1861,6 +1946,7 @@ impl WindowUiPublication {
             source_publication,
             target_publication,
             window_scope,
+            environment,
             bounds,
             root_element,
             root_binding,
@@ -1895,7 +1981,7 @@ impl WindowUiPublication {
         }
 
         let frame_id = app.frame_id();
-        let theme = Theme::global(app).snapshot();
+        let theme = environment.theme().snapshot();
         let mut build =
             DetachedWindowUiBuild::with_prepared_element_state(cleanup_guard, element_state);
         build.install_runtime_parts(
@@ -1907,6 +1993,8 @@ impl WindowUiPublication {
         build.install_placement_authoring_routes(placement_authoring_routes);
         build.install_virtual_windows(virtual_windows);
         build.install_view_placement_elements(view_placement_elements);
+        validate_publication_environment(app, self.platform_window, draft, &environment)?;
+        build.install_environment(environment);
         let accessibility_hook_kinds = crate::declarative::AccessibilityHookKinds::from_app(app);
         let (mounted_root, overlay_focus_restores, scroll_bindings) =
             mount_detached_window_lowering(
@@ -2058,7 +2146,15 @@ impl WindowUiPublication {
             });
             seeds.insert(
                 element,
-                product.render_seed(requested_range, extent, placement),
+                product
+                    .render_seed(requested_range, extent, placement)
+                    .with_environment(
+                        self.candidate
+                            .frame
+                            .environment
+                            .as_ref()
+                            .map(PublishedEnvironment::cache_key),
+                    ),
             );
         }
         Ok(seeds)
@@ -4532,9 +4628,11 @@ where
 {
     let publication = draft.id();
     let frame_id = app.frame_id();
-    let theme = Theme::global(app).snapshot();
+    let environment = PublishedEnvironment::capture_for_publication(app, draft)?;
+    let theme = environment.theme().snapshot();
     let root_id = global_root(window, root_name);
     let mut build = DetachedWindowUiBuild::new(cleanup_guard, frame_id);
+    build.install_environment(environment.clone());
     let lowered = {
         let mut elements = ElementContext::new_for_window_publication(
             app,
@@ -4544,6 +4642,7 @@ where
             root_name,
             build.element_state_mut(),
         );
+        elements.set_published_environment(environment.clone());
         elements.set_virtual_window_render_seeds(current_virtual_window_seeds);
         lower_window_root_at(
             root,
@@ -4577,6 +4676,7 @@ where
     build.install_placement_authoring_routes(placement_authoring_routes);
     build.install_virtual_windows(virtual_windows);
     build.install_view_placement_elements(view_placement_elements);
+    validate_publication_environment(app, window, draft, &environment)?;
     let accessibility_hook_kinds = crate::declarative::AccessibilityHookKinds::from_app(app);
     let (mounted_root, overlay_focus_restores, scroll_bindings) = mount_detached_window_lowering(
         &mut build,
@@ -4622,9 +4722,11 @@ where
 {
     let publication = draft.id();
     let frame_id = app.frame_id();
-    let theme = Theme::global(app).snapshot();
+    let environment = PublishedEnvironment::capture_for_publication(app, draft)?;
+    let theme = environment.theme().snapshot();
     let root_id = global_root(window, root_name);
     let mut build = DetachedWindowUiBuild::new(cleanup_guard, frame_id);
+    build.install_environment(environment.clone());
     let (lowered, root_placement) = {
         let mut elements = ElementContext::new_for_window_publication(
             app,
@@ -4634,6 +4736,7 @@ where
             root_name,
             build.element_state_mut(),
         );
+        elements.set_published_environment(environment.clone());
         lower_initial_window_root_at(root, &mut elements, draft, &HashMap::new(), &HashMap::new())?
     };
 
@@ -4660,6 +4763,7 @@ where
     build.install_placement_authoring_routes(placement_authoring_routes);
     build.install_virtual_windows(virtual_windows);
     build.install_view_placement_elements(view_placement_elements);
+    validate_publication_environment(app, window, draft, &environment)?;
     let accessibility_hook_kinds = crate::declarative::AccessibilityHookKinds::from_app(app);
     let (mounted_root, overlay_focus_restores, scroll_bindings) = mount_detached_window_lowering(
         &mut build,
@@ -5045,12 +5149,52 @@ impl LifecycleWindowUiStore {
         bounds: Rect,
         scale_factor: f32,
     ) -> Result<(), AuthoringError> {
-        let laid_out = with_current_product_phase(
+        self.layout_window_for_phase(
+            app,
+            authority,
+            window,
+            services,
+            bounds,
+            scale_factor,
+            false,
+        )
+    }
+
+    /// Prepare input geometry against the current immutable publication snapshot.
+    ///
+    /// Input may follow a Resource mutation in the same coalesced batch before publication. This
+    /// path keeps its environment coherent with that current product; presentation layout remains
+    /// strict through `layout_window` and requires the invalidation to be published first.
+    #[doc(hidden)]
+    pub fn layout_window_for_input(
+        &mut self,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        window: AppWindowId,
+        services: &mut dyn UiServices,
+        bounds: Rect,
+        scale_factor: f32,
+    ) -> Result<(), AuthoringError> {
+        self.layout_window_for_phase(app, authority, window, services, bounds, scale_factor, true)
+    }
+
+    fn layout_window_for_phase(
+        &mut self,
+        app: &mut Application,
+        authority: &WindowUiAuthority,
+        window: AppWindowId,
+        services: &mut dyn UiServices,
+        bounds: Rect,
+        scale_factor: f32,
+        allow_stale_input_snapshot: bool,
+    ) -> Result<(), AuthoringError> {
+        let laid_out = with_current_product_phase_environment(
             &mut self.publications,
             app,
             authority,
             window,
             UiWindowExecutionPhase::Layout,
+            allow_stale_input_snapshot,
             self.frame_measurements
                 .as_mut()
                 .filter(|sample| sample.window == window)
@@ -5469,6 +5613,7 @@ impl LifecycleWindowUiStore {
                         publication: draft.id(),
                     })?;
                 current.prepare_preserved_window_ui_shell(
+                    app,
                     draft.id(),
                     root_binding,
                     source_placements,
@@ -6445,6 +6590,29 @@ fn with_current_product_phase<R>(
     measurements: Option<&mut WindowUiFrameCosts>,
     run: impl FnOnce(&mut UiTree, &mut Application, &mut crate::window_phase::WindowUiPhase<'_>) -> R,
 ) -> Result<Option<R>, AuthoringError> {
+    with_current_product_phase_environment(
+        publications,
+        app,
+        authority,
+        window,
+        execution_phase,
+        matches!(execution_phase, UiWindowExecutionPhase::Dispatch),
+        measurements,
+        run,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn with_current_product_phase_environment<R>(
+    publications: &mut HashMap<WindowPublicationId, WindowUiPublication>,
+    app: &mut Application,
+    authority: &WindowUiAuthority,
+    window: AppWindowId,
+    execution_phase: UiWindowExecutionPhase,
+    allow_stale_input_snapshot: bool,
+    measurements: Option<&mut WindowUiFrameCosts>,
+    run: impl FnOnce(&mut UiTree, &mut Application, &mut crate::window_phase::WindowUiPhase<'_>) -> R,
+) -> Result<Option<R>, AuthoringError> {
     let Some(costs) = measurements else {
         return run_current_product_phase(
             publications,
@@ -6452,6 +6620,7 @@ fn with_current_product_phase<R>(
             authority,
             window,
             execution_phase,
+            allow_stale_input_snapshot,
             None,
             run,
         );
@@ -6464,6 +6633,7 @@ fn with_current_product_phase<R>(
             authority,
             window,
             execution_phase,
+            allow_stale_input_snapshot,
             Some(&mut *costs),
             run,
         )
@@ -6487,12 +6657,14 @@ fn with_current_product_phase<R>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_current_product_phase<R>(
     publications: &mut HashMap<WindowPublicationId, WindowUiPublication>,
     app: &mut Application,
     authority: &WindowUiAuthority,
     window: AppWindowId,
     execution_phase: UiWindowExecutionPhase,
+    allow_stale_input_snapshot: bool,
     mut measurements: Option<&mut WindowUiFrameCosts>,
     run: impl FnOnce(&mut UiTree, &mut Application, &mut crate::window_phase::WindowUiPhase<'_>) -> R,
 ) -> Result<Option<R>, AuthoringError> {
@@ -6500,6 +6672,21 @@ fn run_current_product_phase<R>(
     let Some(publication) = app.window_publication_head(window_scope)? else {
         return Ok(None);
     };
+    let environment = publications
+        .get(&publication)
+        .ok_or(AuthoringError::MissingWindowPublication { publication })?
+        .candidate
+        .frame
+        .environment
+        .as_ref()
+        .ok_or(AuthoringError::StaleWindowEnvironment { window })?;
+    validate_window_environment(
+        app,
+        window,
+        window_scope,
+        environment,
+        allow_stale_input_snapshot,
+    )?;
     let first_fault = authority.begin_current_head_execution_first_fault(
         app,
         window_scope,

@@ -10,7 +10,7 @@ fn virtual_list_test_product_key(bounds: Rect) -> PaintCacheKey {
         bounds,
         0,
         1.0,
-        0,
+        EnvironmentCacheKey::legacy(0, 0),
         crate::tree::paint_style::PaintStyleState::default(),
         None,
         Transform2D::IDENTITY,

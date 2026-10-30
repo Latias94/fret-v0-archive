@@ -747,6 +747,12 @@ pub struct Theme {
     revision: u64,
 }
 
+impl Default for Theme {
+    fn default() -> Self {
+        Self::framework_default()
+    }
+}
+
 impl Theme {
     /// Clone the framework baseline without consulting legacy Application globals.
     pub(crate) fn framework_default() -> Self {

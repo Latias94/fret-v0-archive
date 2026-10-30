@@ -145,11 +145,7 @@ impl UiCanvasPrepaintHost for UiCanvasPrepaintHostAdapter<'_, '_> {
     }
 
     fn text_font_stack_key(&mut self) -> u64 {
-        self.cx
-            .app
-            .global::<fret_runtime::TextFontStackKey>()
-            .map(|k| k.0)
-            .unwrap_or(0)
+        self.cx.text_font_stack_key()
     }
 
     fn theme(&self) -> &Theme {
@@ -455,13 +451,7 @@ impl UiCanvasHost for UiCanvasHostAdapter<'_, '_> {
     }
 
     fn text_font_stack_key(&mut self) -> u64 {
-        self.cx
-            .observe_global::<fret_runtime::TextFontStackKey>(Invalidation::Layout);
-        self.cx
-            .app
-            .global::<fret_runtime::TextFontStackKey>()
-            .map(|k| k.0)
-            .unwrap_or(0)
+        self.cx.text_font_stack_key()
     }
 
     fn inherited_foreground(&self) -> Option<Color> {

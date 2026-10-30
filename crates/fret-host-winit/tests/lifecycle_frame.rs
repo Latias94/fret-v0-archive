@@ -1,22 +1,32 @@
 mod support;
 
-use fret_core::{AppWindowId, Event, Rect, TimerToken};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use fret_core::{
+    AppWindowId, Event, MouseButton, Point, PointerEvent, PointerId, PointerType, Px, Rect, Size,
+    TimerToken,
+};
 use fret_host_winit::{
     NativeFramePhase, NativeLifecycleFrameDriver, NativeLifecycleFrameFailure, NativeLifecyclePort,
 };
 use fret_render::SurfaceMetrics;
-use fret_runtime::Application;
 use fret_runtime::lifecycle::{
-    ApplicationLifecycle, ApplicationLifecycleBootstrap, LifecycleInitialWindowBatchOpenOutcome,
-    LifecycleInitialWindowRequest, LifecyclePortError, LifecycleWindowCloseOutcome,
-    LifecycleWindowId, LifecycleWindowPresentOutcome, LifecycleWindowRenderOutcome,
-    LifecycleWindowRequest,
+    ApplicationLifecycle, ApplicationLifecycleBootstrap, LifecycleApplicationStartupOutcome,
+    LifecycleFinalExitOutcome, LifecycleInitialApplicationResources,
+    LifecycleInitialWindowBatchOpenOutcome, LifecycleInitialWindowRequest, LifecyclePortError,
+    LifecycleWindowCloseOutcome, LifecycleWindowId, LifecycleWindowPresentOutcome,
+    LifecycleWindowRenderOutcome, LifecycleWindowRequest,
 };
 use fret_runtime::platform_completion::{PlatformCompletion, PlatformCompletionPayload};
 use fret_runtime::resource::ScopeKey;
-use fret_ui::element::TextProps;
+use fret_runtime::{Application, TextFontStackKey};
+use fret_ui::action::ActivateReason;
+use fret_ui::authoring::pressable;
+use fret_ui::element::{LayoutStyle, Length, PressableProps, SizeStyle, TextProps};
+use fret_ui::environment::TEXT_FONT_STACK;
 use fret_ui::publication::InitialWindowUiBatchMember;
-use fret_ui::{IntoElement, View, ViewCx};
+use fret_ui::{ActionFailure, ActivateOutcome, IntoElement, ParentElement, View, ViewCx};
 
 use support::{FrameMode, MockBackend};
 
@@ -25,6 +35,42 @@ struct RootView;
 impl View for RootView {
     fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
         TextProps::new("native lifecycle frame")
+    }
+}
+
+struct EnvironmentUpdatingView {
+    activations: Rc<Cell<usize>>,
+    environment_values: Rc<RefCell<Vec<u64>>>,
+    renders: Rc<Cell<usize>>,
+}
+
+impl View for EnvironmentUpdatingView {
+    fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        self.renders.set(self.renders.get() + 1);
+        pressable(PressableProps {
+            layout: LayoutStyle {
+                size: SizeStyle {
+                    width: Length::Px(Px(120.0)),
+                    height: Length::Px(Px(48.0)),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .on_activate(cx.listener(|view, reason, cx| {
+            assert_eq!(reason, ActivateReason::Pointer);
+            let next = cx
+                .update_resource(TEXT_FONT_STACK, |key| {
+                    key.0 += 1;
+                    key.0
+                })
+                .map_err(ActionFailure::from_resource_error)?;
+            view.activations.set(view.activations.get() + 1);
+            view.environment_values.borrow_mut().push(next);
+            Ok(ActivateOutcome::none())
+        }))
+        .child(TextProps::new("update native environment"))
     }
 }
 
@@ -91,6 +137,176 @@ fn open_lifecycle_with_backend(
         _ => panic!("initial Window must commit"),
     };
     (lifecycle, window)
+}
+
+#[test]
+fn lifecycle_frame_dispatches_two_environment_mutations_before_republication() {
+    let platform_window = AppWindowId::default();
+    let backend = MockBackend::new(0);
+    let render_calls = Rc::clone(&backend.render_calls);
+    let present_calls = Rc::clone(&backend.present_calls);
+    let mut port = NativeLifecyclePort::new();
+    port.register_opaque(
+        platform_window,
+        (),
+        SurfaceMetrics::initial(640, 480),
+        backend,
+    )
+    .expect("target registration");
+    port.bind_registered_target(platform_window)
+        .expect("renderer bind");
+    let mut bootstrap = ApplicationLifecycleBootstrap::new(port);
+    let mut resources = LifecycleInitialApplicationResources::default();
+    resources.push(TEXT_FONT_STACK, TextFontStackKey(7));
+    assert!(matches!(
+        bootstrap.install_application_resources_and_extensions(resources, Vec::new()),
+        LifecycleApplicationStartupOutcome::Installed { change: None }
+    ));
+    let mut lifecycle = bootstrap
+        .attach_ui()
+        .unwrap_or_else(|_| panic!("UI authority attaches once"));
+    let activations = Rc::new(Cell::new(0));
+    let environment_values = Rc::new(RefCell::new(Vec::new()));
+    let renders = Rc::new(Cell::new(0));
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(640.0), Px(480.0)),
+    );
+    let request = LifecycleWindowRequest::new(
+        platform_window,
+        ScopeKey::from_u128(0x13_21),
+        "native lifecycle environment input",
+        None,
+    );
+    let outcome = lifecycle.open_initial_window_batch(
+        vec![LifecycleInitialWindowRequest::new(
+            request,
+            EnvironmentUpdatingView {
+                activations: Rc::clone(&activations),
+                environment_values: Rc::clone(&environment_values),
+                renders: Rc::clone(&renders),
+            },
+        )],
+        |cx| {
+            let window = cx.window(0).expect("staged Window");
+            let root = cx.take_root(0).expect("staged root");
+            let members = vec![InitialWindowUiBatchMember::new(
+                window.platform_window(),
+                bounds,
+                "native-lifecycle-environment-input",
+                root,
+            )];
+            let (port, authorization) = cx
+                .take_port_and_ui_authorization()
+                .expect("one exact UI authorization");
+            port.ui_mut()
+                .publish_initial_window_batch(authorization, members)
+                .into_lifecycle_outcome(|_| LifecyclePortError::new(0x13_74))
+        },
+    );
+    let window = match outcome {
+        LifecycleInitialWindowBatchOpenOutcome::Committed { windows } => windows[0],
+        _ => panic!("the environment-backed initial Window must commit"),
+    };
+    let mut frames = NativeLifecycleFrameDriver::default();
+    frames.set_frame_timings_enabled(true);
+
+    let startup = frames
+        .drive_window(&mut lifecycle, window)
+        .expect("startup must finish native layout, paint, render, and present");
+    assert!(!startup.report().input_progress());
+    assert!(startup.report().render_progress());
+    assert!(startup.report().present_progress());
+    let startup_costs = frames.last_ui_frame_costs().expect("startup UI costs");
+    assert_eq!(startup_costs.layout.calls, 1);
+    assert_eq!(startup_costs.paint.calls, 1);
+    assert_eq!(startup_costs.layout.failures, 0);
+    assert_eq!(startup_costs.paint.failures, 0);
+    assert_eq!(render_calls.get(), 1);
+    assert_eq!(present_calls.get(), 1);
+    assert_eq!(activations.get(), 0);
+    assert_eq!(frames.pending_input_count(window), 0);
+    assert!(!lifecycle.recovery_requested());
+    let startup_renders = renders.get();
+    assert!(startup_renders > 0);
+
+    // All four events belong to one input phase. The first Up changes the environment before
+    // the second Down/Up, while publication and strict layout/paint follow the drained batch.
+    let position = Point::new(Px(24.0), Px(24.0));
+    for click_count in [1, 2] {
+        frames.enqueue_window_event(
+            window,
+            Event::Pointer(PointerEvent::Down {
+                position,
+                button: MouseButton::Left,
+                modifiers: Default::default(),
+                click_count,
+                pointer_id: PointerId(1),
+                pointer_type: PointerType::Mouse,
+            }),
+        );
+        frames.enqueue_window_event(
+            window,
+            Event::Pointer(PointerEvent::Up {
+                position,
+                button: MouseButton::Left,
+                modifiers: Default::default(),
+                is_click: true,
+                click_count,
+                pointer_id: PointerId(1),
+                pointer_type: PointerType::Mouse,
+            }),
+        );
+    }
+    assert_eq!(frames.pending_input_count(window), 4);
+
+    let input = frames
+        .drive_window(&mut lifecycle, window)
+        .expect("the whole input batch must dispatch before the new environment is published");
+    assert_eq!(input.frame_sequence(), startup.frame_sequence() + 1);
+    assert!(input.report().input_progress());
+    assert!(input.report().publication_progress());
+    assert!(input.report().render_progress());
+    assert!(input.report().present_progress());
+    assert_eq!(activations.get(), 2);
+    assert_eq!(&*environment_values.borrow(), &[8, 9]);
+    assert_eq!(frames.pending_input_count(window), 0);
+    assert!(!input.needs_redraw());
+    assert_eq!(renders.get(), startup_renders + 1);
+    assert_eq!(render_calls.get(), 2);
+    assert_eq!(present_calls.get(), 2);
+    assert!(!lifecycle.recovery_requested());
+    let input_costs = frames.last_ui_frame_costs().expect("input UI costs");
+    assert_eq!(input_costs.dispatch.calls, 4);
+    assert_eq!(input_costs.dispatch.failures, 0);
+    assert_eq!(input_costs.publication.calls, 1);
+    assert_eq!(input_costs.publication.failures, 0);
+    assert_eq!(input_costs.layout.calls, 1);
+    assert_eq!(input_costs.layout.failures, 0);
+    assert_eq!(input_costs.paint.calls, 1);
+    assert_eq!(input_costs.paint.failures, 0);
+
+    assert!(matches!(
+        lifecycle.close_window(window),
+        LifecycleWindowCloseOutcome::Closed { .. }
+    ));
+    assert_eq!(lifecycle.window_for_platform(platform_window), None);
+    assert!(!lifecycle.recovery_requested());
+    let mut exit = lifecycle.begin_final_exit();
+    for _ in 0..32 {
+        match exit.poll() {
+            LifecycleFinalExitOutcome::Pending { first_failure, .. } => {
+                assert!(first_failure.is_none());
+            }
+            LifecycleFinalExitOutcome::Exited => {
+                assert_eq!(activations.get(), 2);
+                assert_eq!(&*environment_values.borrow(), &[8, 9]);
+                return;
+            }
+            _ => panic!("explicit final exit must complete without recovery"),
+        }
+    }
+    panic!("explicit final exit did not complete");
 }
 
 #[test]

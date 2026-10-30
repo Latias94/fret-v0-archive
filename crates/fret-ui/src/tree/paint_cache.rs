@@ -1,4 +1,5 @@
 use super::*;
+use crate::environment::EnvironmentCacheKey;
 use fret_core::TextBlobId;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -7,7 +8,7 @@ pub(super) struct PaintCacheKey {
     height_bits: u32,
     geometry_fingerprint: u64,
     scale_factor_bits: u32,
-    theme_revision: u64,
+    environment: EnvironmentCacheKey,
     fg_present: bool,
     fg_r_bits: u32,
     fg_g_bits: u32,
@@ -28,7 +29,7 @@ impl PaintCacheKey {
         bounds: Rect,
         geometry_fingerprint: u64,
         scale_factor: f32,
-        theme_revision: u64,
+        environment: EnvironmentCacheKey,
         paint_style: crate::tree::paint_style::PaintStyleState,
         inherited_text_style_fingerprint: Option<u64>,
         child_transform: Transform2D,
@@ -51,7 +52,7 @@ impl PaintCacheKey {
             height_bits: bounds.size.height.0.to_bits(),
             geometry_fingerprint,
             scale_factor_bits: scale_factor.to_bits(),
-            theme_revision,
+            environment,
             fg_present,
             fg_r_bits,
             fg_g_bits,
@@ -74,7 +75,7 @@ impl PaintCacheKey {
             height_bits: _,
             geometry_fingerprint: _,
             scale_factor_bits: _,
-            theme_revision: _,
+            environment,
             fg_present: _,
             fg_r_bits: _,
             fg_g_bits: _,
@@ -89,7 +90,7 @@ impl PaintCacheKey {
             child_tx_bits: _,
             child_ty_bits: _,
         } = self;
-        true
+        environment.retained_product_is_code_free()
     }
 }
 

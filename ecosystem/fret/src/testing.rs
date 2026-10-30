@@ -479,7 +479,7 @@ impl ApplicationLifecycleInputPort for TestPort {
             Event::Pointer(PointerEvent::Down { .. }) | Event::KeyDown { .. }
         ) {
             self.ui
-                .layout_window(
+                .layout_window_for_input(
                     app,
                     authority,
                     window.platform_window(),

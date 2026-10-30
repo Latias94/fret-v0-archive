@@ -582,6 +582,13 @@ The Unit Index is the dependency order, not the physical section order. U26 is t
   The [owned font-tag follow-up](../workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-30_TEXT_TAG_OWNERSHIP.md)
   closes nested label provenance at the portable value boundary for both Theme and ordinary text;
   it does not establish that phase/cache handoff or change U27's storage-selection gate.
+  The [published environment cutover](../workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-30_PUBLISHED_ENVIRONMENT.md)
+  implements captured phase reads, ordinary placement Resource subscriptions, exact paint keys,
+  stale-candidate rejection and environment-aware VirtualList handoff. Its correctness results do
+  not imply physical locality. Removing allocation from absent legacy callback lookup also admits
+  the native local edit, now verified with exact zero full-root fallback and 0/1 root/child renders.
+  The preserved shell still clones/remounts records. Measure that work and the complete dependency-key
+  representation before choosing storage; do not weaken inventory or call authoring locality physical reuse.
   Every repeated in-process lifecycle measurement must consume explicit final exit before claiming
   a retired-runtime heap boundary; ordinary Drop deliberately retains unresolved connected state.
 - **Test scenarios:** First frame, unchanged present, local Entity edit, pointer motion without state change, typing/IME, scroll, nested overlay, global resize/theme change, unrelated image update, two Windows, close, and device recovery. Separate mounted-content scaling (100/1,000/10,000 untouched physical elements with fixed local damage) from virtualization scaling (fixed visible rows and growing logical data).

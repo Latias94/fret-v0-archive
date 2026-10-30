@@ -8,6 +8,7 @@ use fret_runtime::window_publication::{ViewPlacementId, WindowPublicationId};
 use crate::authoring::{Element, ElementLoweringCx, ElementOutput, IntoElement};
 use crate::declarative::frame::DetachedFrameSubtree;
 use crate::element::{VirtualListKeyCacheMode, VirtualListMeasureMode};
+use crate::environment::EnvironmentCacheKey;
 use crate::scroll::{ScrollStrategy, VirtualListScrollCommandId};
 use crate::tree::DetachedUiSubtree;
 
@@ -391,11 +392,12 @@ pub(crate) struct VirtualPlacementSeed {
 
 /// Code-free handoff from one current publication into the next normal View render.
 ///
-/// The seed never retains row construction code or tree nodes. It is useful only while the exact
-/// element, placement, data revision, and author specification still match.
+/// The seed never retains row construction code or tree nodes. Extent and range reuse require the
+/// exact source environment; binding-compatible receiver state survives environment changes.
 #[derive(Debug, Clone)]
 pub(crate) struct VirtualWindowRenderSeed {
     binding: VirtualListBinding,
+    environment: Option<EnvironmentCacheKey>,
     items_revision: u64,
     item_count: usize,
     keys: Arc<[crate::ItemKey]>,
@@ -407,6 +409,15 @@ pub(crate) struct VirtualWindowRenderSeed {
 }
 
 impl VirtualWindowRenderSeed {
+    pub(crate) fn with_environment(mut self, environment: Option<EnvironmentCacheKey>) -> Self {
+        self.environment = environment;
+        self
+    }
+
+    pub(crate) fn matches_environment(&self, environment: Option<EnvironmentCacheKey>) -> bool {
+        self.environment == environment
+    }
+
     pub(crate) fn matches_binding(
         &self,
         element: crate::GlobalElementId,
@@ -463,11 +474,15 @@ impl VirtualWindowRenderSeed {
         state.adopt_scroll_receiver_seed(self.placement)
     }
 
+    pub(crate) fn adopt_viewport_hint(&self, state: &mut VirtualListState) {
+        state.adopt_placement_geometry_seed(self.geometry.axis, self.placement);
+    }
+
     pub(crate) fn adopt_extent_and_placement_state(&self, state: &mut VirtualListState) -> bool {
         if !state.adopt_extent_snapshot(&self.extent) {
             return false;
         }
-        state.adopt_placement_geometry_seed(self.geometry.axis, self.placement);
+        self.adopt_viewport_hint(state);
         true
     }
 
@@ -713,6 +728,7 @@ fn render_seed(
         });
     VirtualWindowRenderSeed {
         binding,
+        environment: None,
         items_revision,
         item_count,
         keys,

@@ -714,18 +714,6 @@ impl UiTree {
         ]
     }
 
-    #[cfg(test)]
-    pub(crate) fn take_legacy_global_observations_for_test(
-        &mut self,
-    ) -> impl FnOnce(&mut Self) + use<> {
-        let layout = std::mem::take(&mut self.observed_globals_in_layout);
-        let paint = std::mem::take(&mut self.observed_globals_in_paint);
-        move |tree| {
-            tree.observed_globals_in_layout = layout;
-            tree.observed_globals_in_paint = paint;
-        }
-    }
-
     /// Whether every retained node uses the sealed production kernel.
     ///
     /// The production kernel stores only concrete mechanism state and runtime-issued IDs. Test

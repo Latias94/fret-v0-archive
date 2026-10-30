@@ -95,11 +95,14 @@ pub mod extension {
 
 /// Focused Resource declaration support.
 pub mod resource {
+    pub use fret_runtime::TextFontStackKey;
     pub use fret_runtime::{
         ResourceCodecError as CodecError, ResourceId, ResourceMigration as Migration,
         ResourceMutation as Mutation, ResourceMutationError as MutationError, ResourceRetention,
         ResourceSchema, ResourceSchemaSnapshot, ResourceScopes,
     };
+    pub use fret_ui::environment::{TEXT_FONT_STACK, THEME};
+    pub use fret_ui::{Theme, ThemeConfig};
 }
 
 /// Safe external event sources for Entity-owned subscriptions.

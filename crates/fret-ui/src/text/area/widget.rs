@@ -284,11 +284,7 @@ impl TextArea {
         self.sync_style_from_theme(cx.theme());
         self.flush_pending_releases(cx.services);
 
-        let font_stack_key = cx
-            .app
-            .global::<fret_runtime::TextFontStackKey>()
-            .map(|k| k.0)
-            .unwrap_or(0);
+        let font_stack_key = cx.text_font_stack_key();
 
         let inner = self.inner_bounds();
         let max_width = if self.show_scrollbar {
@@ -404,11 +400,7 @@ impl TextArea {
         self.sync_style_from_theme(cx.theme());
         self.flush_pending_releases(cx.services);
 
-        let font_stack_key = cx
-            .app
-            .global::<fret_runtime::TextFontStackKey>()
-            .map(|k| k.0)
-            .unwrap_or(0);
+        let font_stack_key = cx.text_font_stack_key();
 
         let inner = self.inner_bounds();
         let max_width = if self.show_scrollbar {
@@ -1612,7 +1604,7 @@ impl TextArea {
 
     pub(crate) fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         self.sync_style_from_theme(cx.theme());
-        cx.observe_global::<fret_runtime::TextFontStackKey>(Invalidation::Layout);
+        let _ = cx.text_font_stack_key();
         self.last_bounds = cx.bounds;
 
         self.edit_state()
@@ -1682,12 +1674,7 @@ impl TextArea {
 
     pub(crate) fn paint(&mut self, cx: &mut PaintCx<'_>) {
         self.sync_style_from_theme(cx.theme());
-        cx.observe_global::<fret_runtime::TextFontStackKey>(Invalidation::Layout);
-        let font_stack_key = cx
-            .app
-            .global::<fret_runtime::TextFontStackKey>()
-            .map(|k| k.0)
-            .unwrap_or(0);
+        let font_stack_key = cx.text_font_stack_key();
         if cx.focus != Some(cx.node) && self.is_ime_composing() {
             self.clear_preedit();
         }

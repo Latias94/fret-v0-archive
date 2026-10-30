@@ -1,6 +1,7 @@
 use super::*;
 use crate::cache_key::CacheKeyBuilder;
 use crate::elements::GlobalElementId;
+use crate::environment::EnvironmentCacheKey;
 
 const RETAINED_HOST_PREFETCH_STEP_MAX: usize = 12;
 
@@ -21,11 +22,14 @@ impl<'a> PrepaintAfterLayoutInputs<'a> {
         self.scale_factor
     }
 
-    fn into_interaction_inputs(self, theme_revision: u64) -> PrepaintInteractionInputs<'a> {
+    fn into_interaction_inputs(
+        self,
+        environment: EnvironmentCacheKey,
+    ) -> PrepaintInteractionInputs<'a> {
         PrepaintInteractionInputs {
             services: self.services,
             scale_factor: self.scale_factor,
-            theme_revision,
+            environment,
         }
     }
 }
@@ -33,7 +37,7 @@ impl<'a> PrepaintAfterLayoutInputs<'a> {
 pub(super) struct PrepaintInteractionInputs<'a> {
     services: &'a mut dyn UiServices,
     scale_factor: f32,
-    theme_revision: u64,
+    environment: EnvironmentCacheKey,
 }
 
 #[derive(Clone)]

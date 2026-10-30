@@ -180,7 +180,7 @@ impl UiTree {
                 &mut record_global_observation
             };
 
-        if !skip_observation_recording {
+        if !skip_observation_recording && !phase.uses_scoped_environment() {
             // Theme changes can affect layout metrics across most of the tree; treat it as a default
             // dependency to ensure layout re-runs when the global theme is updated.
             observe_global(app.legacy_global_id::<Theme>(), Invalidation::Layout);
@@ -577,7 +577,7 @@ impl UiTree {
                 &mut record_global_observation
             };
 
-        if !skip_observation_recording {
+        if !skip_observation_recording && !phase.uses_scoped_environment() {
             observe_global(app.legacy_global_id::<Theme>(), Invalidation::Layout);
             observe_global(
                 app.legacy_global_id::<fret_runtime::TextFontStackKey>(),

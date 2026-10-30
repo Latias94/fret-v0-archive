@@ -111,6 +111,7 @@ pub struct ElementContext<'a> {
     view_cache_should_reuse: Option<&'a mut dyn FnMut(NodeId) -> bool>,
     virtual_window_render_seeds:
         Option<&'a HashMap<GlobalElementId, crate::virtual_list::VirtualWindowRenderSeed>>,
+    published_environment: Option<crate::environment::PublishedEnvironment>,
 }
 
 /// Explicit access contract for APIs that only need to land UI through an [`ElementContext`].
@@ -273,6 +274,7 @@ impl<'a> ElementContext<'a> {
             interaction_targets: InteractionTargetCatalog::default(),
             view_cache_should_reuse: None,
             virtual_window_render_seeds: None,
+            published_environment: None,
         }
     }
 
@@ -357,6 +359,7 @@ impl<'a> ElementContext<'a> {
             interaction_targets: InteractionTargetCatalog::default(),
             view_cache_should_reuse: None,
             virtual_window_render_seeds: None,
+            published_environment: None,
         }
     }
 
@@ -404,6 +407,20 @@ impl<'a> ElementContext<'a> {
         seeds: &'a HashMap<GlobalElementId, crate::virtual_list::VirtualWindowRenderSeed>,
     ) {
         self.virtual_window_render_seeds = Some(seeds);
+    }
+
+    pub(crate) fn set_published_environment(
+        &mut self,
+        environment: crate::environment::PublishedEnvironment,
+    ) {
+        self.published_environment = Some(environment);
+    }
+
+    fn theme_cache_fingerprint(&self) -> u64 {
+        self.published_environment.as_ref().map_or_else(
+            || Theme::global(&*self.app).revision(),
+            |environment| environment.cache_key().fingerprint(),
+        )
     }
 
     /// Framework-internal diagnostics hook for repeated same-callsite use within one render
@@ -1648,8 +1665,13 @@ impl<'a> ElementContext<'a> {
     }
 
     pub fn theme(&mut self) -> &Theme {
-        self.observe_global::<Theme>(Invalidation::Layout);
-        Theme::global(&*self.app)
+        if self.published_environment.is_none() {
+            self.observe_global::<Theme>(Invalidation::Layout);
+        }
+        self.published_environment.as_ref().map_or_else(
+            || Theme::global(&*self.app),
+            |environment| environment.theme(),
+        )
     }
 
     #[track_caller]
@@ -2027,7 +2049,7 @@ impl<'a> ElementContext<'a> {
                 .and_then(|node| cx.view_cache_should_reuse.as_mut().map(|f| f(node)))
                 .unwrap_or(false);
 
-            let theme_revision = Theme::global(&*cx.app).revision();
+            let theme_revision = cx.theme_cache_fingerprint();
             let scale_factor = cx
                 .app
                 .global::<WindowMetricsService>()
@@ -2135,7 +2157,7 @@ impl<'a> ElementContext<'a> {
         self.scope(|cx| {
             let id = cx.root_id();
 
-            let theme_revision = Theme::global(&*cx.app).revision();
+            let theme_revision = cx.theme_cache_fingerprint();
             let scale_factor = cx
                 .app
                 .global::<WindowMetricsService>()
@@ -4874,6 +4896,10 @@ impl<'a> ElementContext<'a> {
                 let seed = cx.virtual_window_render_seeds?.get(&id).cloned()?;
                 Some((placement, seed))
             });
+            let environment = cx
+                .published_environment
+                .as_ref()
+                .map(crate::environment::PublishedEnvironment::cache_key);
             if let (Some(keys), Some((placement, seed))) = (expected_keys, render_seed.as_ref())
                 && seed.has_same_revision_key_mismatch(id, *placement, options.items_revision, keys)
             {
@@ -4907,9 +4933,16 @@ impl<'a> ElementContext<'a> {
                 }
                 let had_render_seed = render_seed.is_some();
                 let render_seed = render_seed.and_then(|(placement, seed)| {
-                    if !seed.matches_extent_spec(id, placement, &options, key_cache)
-                        || !seed.adopt_extent_and_placement_state(state)
-                    {
+                    if !seed.matches_extent_spec(id, placement, &options, key_cache) {
+                        return None;
+                    }
+                    if !seed.matches_environment(environment) {
+                        // Keep the viewport hint while rebuilding environment-dependent extents
+                        // and requested membership from the current options.
+                        seed.adopt_viewport_hint(state);
+                        return None;
+                    }
+                    if !seed.adopt_extent_and_placement_state(state) {
                         return None;
                     }
                     Some((placement, seed))

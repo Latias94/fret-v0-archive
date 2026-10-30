@@ -1729,7 +1729,7 @@ mod boundary_frame_products_tests {
             Rect::new(Point::default(), Size::new(Px(10.0), Px(10.0))),
             1,
             1.0,
-            1,
+            crate::environment::EnvironmentCacheKey::legacy(1, 0),
             crate::tree::paint_style::PaintStyleState::default(),
             None,
             Transform2D::IDENTITY,

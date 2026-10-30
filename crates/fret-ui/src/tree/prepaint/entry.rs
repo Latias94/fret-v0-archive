@@ -58,8 +58,8 @@ impl UiTree {
                 self.interaction_cache.begin_frame();
                 self.begin_hit_test_bounds_frame(app.frame_id());
 
-                let theme_revision = Theme::global(&*app).revision();
-                let mut interaction_inputs = inputs.into_interaction_inputs(theme_revision);
+                let environment = phase.environment_cache_key(app);
+                let mut interaction_inputs = inputs.into_interaction_inputs(environment);
                 let layers: Vec<UiLayerId> = self.visible_layers_in_paint_order().collect();
                 for layer_id in layers {
                     let root = self.layers[layer_id].root;

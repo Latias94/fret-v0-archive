@@ -90,13 +90,14 @@ impl UiTree {
         is_hovered: bool,
         phase: &mut crate::window_phase::WindowUiPhase<'_>,
     ) {
-        let hook = phase.with_element_state(
-            app,
-            window,
-            element,
-            crate::action::PressableHoverActionHooks::default,
-            |hooks| hooks.on_hover_change.clone(),
-        );
+        let hook = phase
+            .try_with_element_state::<crate::action::PressableHoverActionHooks, _>(
+                app,
+                window,
+                element,
+                |hooks| hooks.on_hover_change.clone(),
+            )
+            .flatten();
 
         let Some(hook) = hook else {
             return;
