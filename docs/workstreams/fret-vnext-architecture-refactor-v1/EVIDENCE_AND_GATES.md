@@ -197,6 +197,15 @@ program-point totals distinguish actual allocation sites without assigning exclu
 bytes or per-update proportions. A warmed, fixed-scale local-update profile remains the next
 attribution step; this intake selects neither description layout nor mutable-kernel strategy.
 
+The later [single local-update profile](U27_PROGRESS_2026-10-30_LOCAL_UPDATE_HEAP.md) isolates one
+warmed 1,000-row enqueue-through-drive interval. All 577 program points sum exactly to the frame's
+86,955,512 bytes / 77,129 events; 45 manually checked, disjoint sites distinguish shell buffers,
+mixed record slots, new kernels and layout/scene work. Default/heap suites each pass 15 tests,
+the separately selected ignored profile passes, and strict all-target/all-feature probe Clippy
+passes. The [raw bundle](evidence/u27-local-update-heap-2026-10-30/README.md) retains commands,
+source/lock, profile, independent review and fixed-point arithmetic. It is injected-backend
+allocation evidence, not full live-set, copied-byte, timing or U27 completion evidence.
+
 The [test-only U27 receipt](U27_PROGRESS_2026-10-30_STORAGE_EXPERIMENT.md) distinguishes current
 partial-candidate failure safety from two offline description layouts. The actual selective source
 still clones and remounts the preserved shell. The experiment reports explicit payload/reference/

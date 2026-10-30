@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::convert::Infallible;
+use std::path::Path;
 use std::task::Poll;
 
 use fret_core::scene::PaintBindingV1;
@@ -186,7 +187,15 @@ fn frame_heap_evidence(
     })
 }
 
-fn run_workload_cycle(requested_rows: usize, observe_heap: bool) -> CycleEvidence {
+fn run_workload_cycle(
+    requested_rows: usize,
+    observe_heap: bool,
+    local_profile_path: Option<&Path>,
+) -> CycleEvidence {
+    assert!(
+        local_profile_path.is_none() || (cfg!(feature = "heap-profile") && !observe_heap),
+        "local profiling requires heap-profile and must not overlap full-cycle heap observation"
+    );
     let signals = Rc::new(WorkloadSignals::default());
     let platform_window = AppWindowId::default();
     let bounds = Rect::new(
@@ -303,7 +312,16 @@ fn run_workload_cycle(requested_rows: usize, observe_heap: bool) -> CycleEvidenc
     ] {
         let authored_before = (signals.root_renders.get(), signals.local_renders.get());
         let position = Point::new(Px(20.0), Px(y));
-        let heap_before = heap_snapshot(observe_heap);
+        // Start only after startup and the setup click have published, laid out and painted.
+        #[cfg(feature = "heap-profile")]
+        let local_profiler = local_profile_path
+            .filter(|_| action == "local-update")
+            .map(|path| dhat::Profiler::builder().file_name(path).build());
+        #[cfg(feature = "heap-profile")]
+        let observe_frame_heap = observe_heap || local_profiler.is_some();
+        #[cfg(not(feature = "heap-profile"))]
+        let observe_frame_heap = observe_heap;
+        let heap_before = heap_snapshot(observe_frame_heap);
         for event in [
             PointerEvent::Down {
                 pointer_id: PointerId(1),
@@ -329,7 +347,11 @@ fn run_workload_cycle(requested_rows: usize, observe_heap: bool) -> CycleEvidenc
         let frame = frames
             .drive_window(&mut lifecycle, window)
             .unwrap_or_else(|error| panic!("{action} must publish, layout and paint: {error:?}"));
-        let heap_frame = frame_heap_evidence(heap_before, heap_snapshot(observe_heap));
+        let heap_after = heap_snapshot(observe_frame_heap);
+        // Stop before assertions, evidence storage, subsequent actions or lifecycle cleanup.
+        #[cfg(feature = "heap-profile")]
+        drop(local_profiler);
+        let heap_frame = frame_heap_evidence(heap_before, heap_after);
         assert!(frame.report().input_progress(), "{action} must dispatch");
         assert!(
             frame.report().publication_progress(),
@@ -500,7 +522,91 @@ fn run_workload_cycle(requested_rows: usize, observe_heap: bool) -> CycleEvidenc
 
 #[test]
 fn local_panel_click_republishes_after_layout_and_paint_with_keyed_sibling() {
-    let _ = run_workload_cycle(3, false);
+    let _ = run_workload_cycle(3, false, None);
+}
+
+#[cfg(feature = "heap-profile")]
+#[test]
+#[ignore = "manual U27 single warmed local-update allocation-stack evidence"]
+fn u27_injected_backend_warmed_local_update_heap_profile() {
+    let requested_rows = match std::env::var("FRET_U26_LOCAL_PROFILE_ROWS") {
+        Ok(rows) => rows
+            .parse::<usize>()
+            .expect("FRET_U26_LOCAL_PROFILE_ROWS must be an integer in 1..=10000"),
+        Err(std::env::VarError::NotPresent) => 1_000,
+        Err(error) => panic!("FRET_U26_LOCAL_PROFILE_ROWS must be valid Unicode: {error}"),
+    };
+    assert!(
+        (1..=10_000).contains(&requested_rows),
+        "FRET_U26_LOCAL_PROFILE_ROWS must be in 1..=10000"
+    );
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock must be after the Unix epoch")
+        .as_nanos();
+    let directory = std::env::temp_dir().join(format!(
+        "fret-u27-local-update-{}-{suffix}",
+        std::process::id()
+    ));
+    std::fs::create_dir(&directory).expect("profile directory must be independently new");
+    let profile_path = directory.join("dhat-heap.json");
+
+    let cycle = run_workload_cycle(requested_rows, false, Some(&profile_path));
+    assert!(
+        profile_path.is_file(),
+        "the stopped profiler must write its stack profile"
+    );
+    assert_eq!(
+        cycle
+            .frames
+            .iter()
+            .filter(|frame| frame.heap_frame.is_some())
+            .count(),
+        1,
+        "only the warmed local-update frame may observe the local profiler"
+    );
+    let local = cycle
+        .frames
+        .iter()
+        .find(|frame| frame.action == "local-update")
+        .expect("the unchanged workload must contain one local-update action");
+    let heap_frame = local
+        .heap_frame
+        .as_ref()
+        .expect("local-update snapshots must be captured while its profiler is active");
+
+    // The reused cycle also checks later actions, close and final exit, outside this profile.
+    let evidence = serde_json::json!({
+        "evidence": "U27 single warmed local-update allocation stacks",
+        "backend": "injected NativeLifecyclePort + NullRenderServices",
+        "actual_gpu": false,
+        "timing_baseline": false,
+        "u26_gate_closed": false,
+        "u27_gate_closed": false,
+        "workload_version": 2,
+        "requested_rows": cycle.requested_rows,
+        "profiled_actions": 1,
+        "source_path": file!(),
+        "workload_source_path": "apps/fret-vnext-render-probe/src/workload.rs",
+        "heap_profile_path": profile_path,
+        "heap_scope": "one warmed local-update, from before its first event enqueue through successful drive_window return; input/runtime/publication/layout/paint/injected render/present/completions/safe point; process-wide allocation requests including reallocations and injected backend/harness work",
+        "heap_limitations": "startup and preexisting live allocations are untracked; reallocations of preexisting buffers count as allocations when first tracked; snapshots and profile peaks describe only tracked blocks, not a complete live set, copied bytes, exclusive owners, allocator metadata/RSS or profiler observer overhead; no performance conclusions",
+        "ui_work_timing_scope": "existing elapsed fields are retained under DHAT instrumentation, not timing evidence",
+        "lifecycle_scope": "subsequent actions, Window close and explicit final exit run after the profiler stops; their existing assertions and outcomes are separate correctness evidence, not profiled cleanup/live-set evidence",
+        "target_frame": {
+            "action": local.action,
+            "actual_mounted_records": local.costs.mounted_frame_elements,
+            "root_renders": local.root_renders,
+            "local_renders": local.local_renders,
+            "root_views_authored": local.root_views_authored,
+            "local_views_authored": local.local_views_authored,
+            "ui_work": UiWork::from(local.costs),
+            "heap_frame": heap_frame,
+        },
+        "closed_after_profile": cycle.closed,
+        "final_exited_after_profile": cycle.final_exited,
+    });
+    println!("{evidence}");
 }
 
 #[test]
@@ -526,7 +632,7 @@ fn u26_injected_backend_structural_scaling_evidence() {
     for requested_rows in [100, 1_000, 10_000] {
         #[cfg(feature = "heap-profile")]
         let before = HeapSnapshot::from_stats(dhat::HeapStats::get());
-        let cycle = run_workload_cycle(requested_rows, cfg!(feature = "heap-profile"));
+        let cycle = run_workload_cycle(requested_rows, cfg!(feature = "heap-profile"), None);
         #[cfg(feature = "heap-profile")]
         let cycle = {
             let after = HeapSnapshot::from_stats(dhat::HeapStats::get());

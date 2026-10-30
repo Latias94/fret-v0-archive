@@ -47,6 +47,11 @@ The first U27 [test-only storage experiment](U27_PROGRESS_2026-10-30_STORAGE_EXP
 current candidate-failure custody and description-copy amplification in two fixed layouts. It does
 not install sharing, transfer mutable kernels or select the final representation.
 
+The [single local-update heap window](U27_PROGRESS_2026-10-30_LOCAL_UPDATE_HEAP.md) now attributes
+one 1,000-row update directly: 86,955,512 requested bytes, with distinct description-buffer,
+record-directory, mutable-kernel and layout/scene sites. It measures tracked allocation requests;
+physical reuse, complete live sets and production representation selection remain open.
+
 The initial U28 [cache-order correction](U28_PROGRESS_2026-10-30_CACHE_ORDER.md) moves a valid
 complete-frame hit ahead of redundant assembly with owner red/green and renderer correctness
 checks. It does not establish measured net cost, mixed input or batching acceptance.
