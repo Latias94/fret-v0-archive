@@ -1,6 +1,6 @@
 # U26 cold legacy-kernel storage — 2026-10-30
 
-Status: Type-layout reduction and behavior regressions verified; clean-source heap follow-up open.
+Status: Type-layout reduction, behavior regressions and clean-source heap follow-up verified.
 
 The [scoped structural profile](U26_PROGRESS_2026-10-30_SCOPED_CPU_SCALING.md) identifies a
 `NodeKernel::element` allocation record averaging 3,608 bytes per event. Exact type-layout inspection
@@ -75,6 +75,35 @@ native lifecycle. Opt-in display smokes in the ordinary host suite are not actua
 Strict owner lint, format and layering are checked before commit. No dependency version or
 toolchain upgrade is part of this representation change.
 
-The next clean-source run must repeat the same ignored scaling/heap workload and preserve its raw
-receipt before making heap conclusions. U27 shared products, repeated inventory elimination and
-U28/U18a scene execution remain separate work; boxed cold locals do not satisfy those contracts.
+## Clean-source heap follow-up
+
+The subsequent run at `befb818374c6c885b40a4dfa40ae0f9852782713` repeats the unchanged version 2
+ignored scaling workload with the same toolchain, lock, heap feature, serial build and test UI
+override. Source is recorded clean before and unchanged after execution. All three close/final-exit
+assertions pass. The [immutable bundle](evidence/u26-kernel-footprint-2026-10-30/README.md) contains
+raw output, commands, source/configuration, executable hashes, the standard heap profile and a
+comparison against the prior `c32c191ab0` bundle; the earlier evidence is unchanged.
+
+| Requested rows | Before cycle allocated bytes | After cycle allocated bytes | Allocation blocks, unchanged |
+| ---: | ---: | ---: | ---: |
+| 100 | 58,505,339 | 53,173,931 | 50,015 |
+| 1,000 | 534,763,586 | 482,344,178 | 454,042 |
+| 10,000 | 6,361,220,288 | 5,837,920,880 | 4,487,046 |
+
+Across the complete profile, cumulative allocated bytes fall from 6,954,489,213 to 6,373,438,989,
+a 581,050,224-byte difference. The five matched `NodeKernel::element` allocation-stack records
+contain the same 222,114 allocation events on each side, now 992 instead of 3,608 bytes each.
+Their aggregate payload difference equals the whole-profile cumulative byte reduction. This is
+bounded attribution for this non-legacy-control workload; it does not estimate a legacy editor's
+extra box usage or replace an owner memory census.
+
+Observed profile-wide peak live bytes fall from 843,746,075 to 634,977,083, approximately 24.7%.
+Each is the exact global peak within its own complete three-cycle run, not a sum of stack maxima
+or an independent 10,000-row steady-state peak. The after-cycle live byte sequence remains
+17,181 / 24,629 / 32,077, and the local update's root/child authoring, construction, node-work and
+named inventory counts all match the baseline. Preserved records still clone/remount, and phase
+inventories still traverse the full product. No frame-time improvement follows from these
+heap-profile timings. Native/GPU allocations and RSS are outside the measurement.
+
+U27 shared products, repeated inventory elimination and U28/U18a scene execution remain separate
+work; boxed cold locals do not satisfy those contracts.
