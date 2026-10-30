@@ -228,7 +228,7 @@ struct TestPortObservations {
     published_test_ids: HashMap<AppWindowId, Vec<Arc<str>>>,
 }
 
-struct TestUiServices;
+pub(crate) struct TestUiServices;
 
 impl fret_core::TextService for TestUiServices {
     fn prepare(
@@ -389,10 +389,12 @@ impl ApplicationLifecyclePort for TestPort {
                 0x5445_0006,
             ));
         }
-        match self
-            .ui
-            .poll_window_retirement(app, authority, &mut active.prepared)
-        {
+        match self.ui.poll_window_retirement(
+            app,
+            &mut self.services,
+            authority,
+            &mut active.prepared,
+        ) {
             Ok(None) => {
                 self.retirements.insert(active.token, active);
                 LifecycleWindowRetirement::Pending
@@ -421,7 +423,13 @@ impl ApplicationLifecycleInputPort for TestPort {
         }
         let publication = self
             .ui
-            .republish_window(app, authority, window.platform_window(), invalidations)
+            .republish_window(
+                app,
+                &mut self.services,
+                authority,
+                window.platform_window(),
+                invalidations,
+            )
             .map_err(|_| LifecyclePortError::new(0x5445_0012))?;
         let snapshot = self
             .ui

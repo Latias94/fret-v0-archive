@@ -1,3 +1,5 @@
+mod support;
+
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
@@ -247,7 +249,14 @@ fn view_observation_resolves_nearest_scope_first_and_invalidates_exact_stamp_cha
     let view = app.new_entity(PointView { seen: seen.clone() }).unwrap();
     let mut windows = attach_window_ui(&mut app);
     let publication = windows
-        .publish_window(&mut app, window, bounds(), "point-root", view.clone())
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds(),
+            "point-root",
+            view.clone(),
+        )
         .unwrap();
 
     assert_eq!(seen.borrow().as_slice(), ["window", "workspace", "app-v0"]);
@@ -259,7 +268,14 @@ fn view_observation_resolves_nearest_scope_first_and_invalidates_exact_stamp_cha
     assert_eq!(attachment_invalidations[0].publication_id(), publication);
 
     windows
-        .publish_window(&mut app, window, bounds(), "point-root", view.clone())
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds(),
+            "point-root",
+            view.clone(),
+        )
         .unwrap();
     assert_eq!(seen.borrow().as_slice(), ["window", "app-v0"]);
     app.take_invalidated_view_placements();
@@ -269,12 +285,21 @@ fn view_observation_resolves_nearest_scope_first_and_invalidates_exact_stamp_cha
     assert_eq!(graph_invalidations.len(), 1);
 
     windows
-        .publish_window(&mut app, window, bounds(), "point-root", view.clone())
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds(),
+            "point-root",
+            view.clone(),
+        )
         .unwrap();
     assert_eq!(seen.borrow().as_slice(), ["window", "app-v1"]);
 
     uninstall_extension(&mut app, POINT_PROVIDER);
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
     drop(view);
 }
 
@@ -316,6 +341,7 @@ fn component_observation_uses_the_enclosing_view_placement() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds(),
             "component-point-root",
@@ -324,7 +350,9 @@ fn component_observation_uses_the_enclosing_view_placement() {
         .unwrap();
     assert_eq!(seen.borrow().as_slice(), ["component-app"]);
 
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
     drop(view);
 }
 
@@ -353,7 +381,14 @@ fn observing_a_known_empty_point_invalidates_when_a_provider_appears() {
     let view = app.new_entity(PointView { seen: seen.clone() }).unwrap();
     let mut windows = attach_window_ui(&mut app);
     windows
-        .publish_window(&mut app, window, bounds(), "empty-point-root", view.clone())
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds(),
+            "empty-point-root",
+            view.clone(),
+        )
         .unwrap();
     assert!(seen.borrow().is_empty());
     app.take_invalidated_view_placements();
@@ -380,7 +415,9 @@ fn observing_a_known_empty_point_invalidates_when_a_provider_appears() {
     let _ = app.install_extension(provider.finish()).unwrap();
     assert_eq!(app.take_invalidated_view_placements().len(), 1);
 
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
     drop(view);
 }
 
@@ -399,6 +436,7 @@ fn unknown_points_are_structured_authoring_errors_instead_of_empty_sets() {
     let error = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds(),
             "unknown-point-root",
@@ -412,7 +450,9 @@ fn unknown_points_are_structured_authoring_errors_instead_of_empty_sets() {
         )) if point == UNKNOWN_PANELS.id()
     ));
 
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
     drop(view);
 }
 
@@ -431,6 +471,7 @@ fn root_stateless_components_cannot_manufacture_extension_point_observation_iden
     let error = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds(),
             "root-component-point",
@@ -439,7 +480,9 @@ fn root_stateless_components_cannot_manufacture_extension_point_observation_iden
         .unwrap_err();
     assert!(matches!(error, AuthoringError::ComponentOutsideView));
 
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
@@ -482,6 +525,7 @@ fn decoded_value_drop_panic_is_isolated_and_enters_provider_recovery() {
     let published = catch_unwind(AssertUnwindSafe(|| {
         windows.publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds(),
             "panicking-point-root",
@@ -496,6 +540,8 @@ fn decoded_value_drop_panic_is_isolated_and_enters_provider_recovery() {
         Some(RuntimeRestartReason::UiFrameCarrierDropPanicked { .. })
     ));
 
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
     drop(view);
 }

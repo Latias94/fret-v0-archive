@@ -6,6 +6,8 @@ mod font_environment;
 mod native;
 #[cfg(not(target_arch = "wasm32"))]
 mod report;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod resource_retirement_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod workload;
 

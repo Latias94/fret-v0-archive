@@ -34,7 +34,7 @@ impl TestNodeBehavior for RenderTransformWrapper {
 }
 
 #[derive(Default)]
-struct FakeTextService {
+pub(super) struct FakeTextService {
     prepared: Vec<String>,
 }
 

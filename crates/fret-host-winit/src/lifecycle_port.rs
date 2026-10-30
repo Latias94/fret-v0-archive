@@ -506,10 +506,12 @@ impl<B: RenderBackend> ApplicationLifecyclePort for NativeLifecyclePort<B> {
         };
 
         if !active.ui_complete {
-            match self
-                .ui
-                .poll_window_retirement(app, authority, &mut active.ui)
-            {
+            match self.ui.poll_window_retirement(
+                app,
+                target.render.services().ui(),
+                authority,
+                &mut active.ui,
+            ) {
                 Ok(Some(status)) => {
                     active.ui_complete = true;
                     active.ui_recovery_required |= status.recovery_required();
@@ -595,7 +597,13 @@ impl<B: RenderBackend> ApplicationLifecycleInputPort for NativeLifecyclePort<B> 
             return Err(LifecyclePortError::new(PORT_BAD_RETIREMENT));
         }
         self.ui
-            .republish_window(app, authority, window.platform_window(), invalidations)
+            .republish_window(
+                app,
+                target.render.services().ui(),
+                authority,
+                window.platform_window(),
+                invalidations,
+            )
             .map_err(|_| LifecyclePortError::new(PORT_UI_PUBLICATION))
     }
 

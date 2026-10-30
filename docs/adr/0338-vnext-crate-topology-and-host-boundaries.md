@@ -47,7 +47,8 @@
     "0330"
   ],
   "amended_by": [
-    "0341"
+    "0341",
+    "0345"
   ]
 }
 -->
@@ -58,7 +59,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-08-11
+Last amended: 2026-10-31
 
 Decision owner: vNext package responsibilities, the shared Application lifecycle, backend-neutral
 rendering, native/web host isolation, surface-target lifetime, presentation, accessibility ingress,
@@ -288,6 +289,16 @@ stops presentation and raw-handle access, and requests native supervised restart
 web reload. It never authorizes force-dropping a target whose raw handle may still be in use. The
 process/page teardown is the final safety boundary.
 
+Renderer resource-service lifetime is independent of surface release acknowledgement.
+`RenderBackend::services` must keep the same resource namespace available for releasing references
+acquired by its UI products until those products have been disposed, including while surface
+release is pending and across rebind. The host lends that exact backend's services to the UI owner;
+one Window's renderer cannot discharge another renderer's references. Surface acknowledgement
+certifies only that binding's surface/raw-handle use has ended, not that UI resource references
+were balanced. Rebind or renderer cache reset must not substitute for explicit reference release.
+ADR 0345 specifies post-handoff resource cleanup before code-retention proof and activation;
+ambiguous cleanup panic uses forward recovery without ordinary retry or a successful disposal claim.
+
 ### Device loss and rebind
 
 Device or surface loss invalidates the binding generation, not necessarily the logical target. The
@@ -371,6 +382,9 @@ host action adapters. This ADR amends the listed renderer, UI-kit, docking, boot
 viewport, engine, headless, primitive, and recipe decisions by applying the package and target
 boundaries above. Their behavior contracts remain accepted; references that assign ownership to
 the `fret-ui-kit` aggregate are replaced by the focused owners in this ADR.
+
+ADR 0345 amends the resource-service lifetime boundary above without changing surface-target
+coordinates, release capabilities, or host ownership of the real target.
 
 ## Consequences
 

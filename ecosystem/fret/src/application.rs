@@ -987,10 +987,12 @@ mod tests {
                     0x8a06,
                 ));
             }
-            match self
-                .ui
-                .poll_window_retirement(app, authority, &mut active.prepared)
-            {
+            match self.ui.poll_window_retirement(
+                app,
+                &mut crate::testing::TestUiServices,
+                authority,
+                &mut active.prepared,
+            ) {
                 Ok(None) => {
                     self.retirement = Some(active);
                     LifecycleWindowRetirement::Pending

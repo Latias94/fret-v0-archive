@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
-use fret_core::{AppWindowId, Rect};
+use fret_core::{AppWindowId, Rect, UiServices};
 use fret_runtime::Application;
 use fret_runtime::extension::{ExtensionCommit, ExtensionError, ExtensionId, ExtensionTransaction};
 use fret_runtime::resource::{ScopeId, ScopeKey, WindowAttachmentCoordinate};
@@ -24,9 +24,9 @@ use crate::interaction_snapshot::InteractionSnapshot;
 
 use super::{
     PreparedInteractionPatch, PreparedPlacementAuthoringRouteRelease, WindowUiPublication,
-    WindowUiRuntime, build_detached_window_ui, destroy_ui_publication,
-    retire_ui_publication_for_extension, validate_complete_placement_authoring_routes,
-    validate_exclusive_placement_authoring_routes,
+    WindowUiRuntime, build_detached_window_ui, cleanup_ui_publication_resources,
+    destroy_ui_publication, retire_ui_publication_for_extension,
+    validate_complete_placement_authoring_routes, validate_exclusive_placement_authoring_routes,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -1494,9 +1494,11 @@ impl WindowUiRuntime {
         Ok((runtime, windows))
     }
 
+    /// `services` must own the resources of every target in this legacy all-Window batch.
     pub(crate) fn retire_extension_window_ui_batch(
         &mut self,
         app: &mut Application,
+        services: &mut dyn UiServices,
         transaction: &mut ExtensionTransaction,
         prepared: PreparedWindowUiEpochBatch,
     ) -> Result<RetiredWindowUiEpochBatch, WindowUiEpochError> {
@@ -1540,6 +1542,20 @@ impl WindowUiRuntime {
                     .into(),
                 );
                 continue;
+            };
+            let product = match cleanup_ui_publication_resources(product, services) {
+                Ok(product) => product,
+                Err(()) => {
+                    remember_first_epoch_error(
+                        &mut first_error,
+                        WindowUiEpochError::RetirementRestartRequired {
+                            publication: coordinate.publication(),
+                        },
+                    );
+                    // The service may be poisoned. Keep every remaining target under the
+                    // existing request's recovery fence without another release attempt.
+                    return Err(first_error.expect("resource cleanup records a retirement fault"));
+                }
             };
             match retire_ui_publication_for_extension(product, retired) {
                 ExtensionWindowUiRetirementFinish::Retired(proof) => {
@@ -2456,6 +2472,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "reconstruction-root",
@@ -2472,7 +2489,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -2500,6 +2522,7 @@ mod tests {
         let affected_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 affected_window,
                 affected_bounds,
                 "affected-root",
@@ -2509,6 +2532,7 @@ mod tests {
         let disjoint_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 disjoint_window,
                 disjoint_bounds,
                 "disjoint-root",
@@ -2600,7 +2624,9 @@ mod tests {
             app.window_publication_head(disjoint_scope).unwrap(),
             Some(disjoint_publication)
         );
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
     }
 
     #[test]
@@ -2616,6 +2642,7 @@ mod tests {
         let affected_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 affected_window,
                 bounds(320.0),
                 "snapshot-source-affected-root",
@@ -2625,6 +2652,7 @@ mod tests {
         let disjoint_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 disjoint_window,
                 bounds(640.0),
                 "snapshot-source-disjoint-root",
@@ -2673,7 +2701,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
     }
 
     #[test]
@@ -2689,6 +2719,7 @@ mod tests {
         let affected_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 affected_window,
                 bounds(320.0),
                 "retired-root",
@@ -2698,6 +2729,7 @@ mod tests {
         let disjoint_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 disjoint_window,
                 bounds(640.0),
                 "preserved-root",
@@ -2715,7 +2747,12 @@ mod tests {
             .unwrap();
 
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
 
         assert_eq!(windows.publications.len(), 1);
@@ -2790,7 +2827,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
     }
 
     #[test]
@@ -2823,6 +2862,7 @@ mod tests {
         let source = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "inactive-sibling-root",
@@ -2839,7 +2879,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -2920,7 +2965,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop(view);
     }
 
@@ -2938,7 +2985,14 @@ mod tests {
             let (window, scope, _) = bind_window(&mut app, raw, name);
             let view = app.new_entity(ResourceView).unwrap();
             windows
-                .publish_window(&mut app, window, bounds(320.0), name, view.clone())
+                .publish_window(
+                    &mut app,
+                    &mut ImeDispatchServices,
+                    window,
+                    bounds(320.0),
+                    name,
+                    view.clone(),
+                )
                 .unwrap();
             roots.push((scope, view));
         }
@@ -2952,7 +3006,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -2994,7 +3053,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop(roots);
     }
 
@@ -3011,7 +3072,14 @@ mod tests {
             let (window, scope, _) = bind_window(&mut app, raw, name);
             let view = app.new_entity(ResourceView).unwrap();
             let source = windows
-                .publish_window(&mut app, window, bounds(320.0), name, view.clone())
+                .publish_window(
+                    &mut app,
+                    &mut ImeDispatchServices,
+                    window,
+                    bounds(320.0),
+                    name,
+                    view.clone(),
+                )
                 .unwrap();
             roots.push((scope, view, source));
         }
@@ -3020,6 +3088,7 @@ mod tests {
         let disjoint_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 disjoint_window,
                 bounds(640.0),
                 "complete candidate disjoint root",
@@ -3036,7 +3105,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -3094,7 +3168,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop(roots);
     }
 
@@ -3116,7 +3192,14 @@ mod tests {
             let (window, scope, _) = bind_window(&mut app, raw, name);
             let source_root = app.new_entity(ResourceView).unwrap();
             let source = windows
-                .publish_window(&mut app, window, bounds(320.0), name, source_root.clone())
+                .publish_window(
+                    &mut app,
+                    &mut ImeDispatchServices,
+                    window,
+                    bounds(320.0),
+                    name,
+                    source_root.clone(),
+                )
                 .unwrap();
             let candidate_root = app
                 .new_entity(ReconstructionSubscriptionView {
@@ -3130,6 +3213,7 @@ mod tests {
         let disjoint_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 disjoint_window,
                 bounds(640.0),
                 "atomic candidate disjoint root",
@@ -3146,7 +3230,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -3272,7 +3361,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop(roots);
     }
 
@@ -3304,7 +3395,14 @@ mod tests {
             let (window, scope, _) = bind_window(&mut app, raw, name);
             let source_root = app.new_entity(ResourceView).unwrap();
             windows
-                .publish_window(&mut app, window, bounds(320.0), name, source_root.clone())
+                .publish_window(
+                    &mut app,
+                    &mut ImeDispatchServices,
+                    window,
+                    bounds(320.0),
+                    name,
+                    source_root.clone(),
+                )
                 .unwrap();
             let candidate_root = app
                 .new_entity(OrderedReconstructionSubscriptionView {
@@ -3327,7 +3425,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -3401,14 +3504,16 @@ mod tests {
             assert!(windows.publications.contains_key(replacement));
         }
         assert!(matches!(
-            windows.shutdown(&mut app),
+            windows.shutdown(&mut app, &mut ImeDispatchServices),
             Err(AuthoringError::WindowPublication(
                 WindowPublicationError::UiWindowRetirementPending { .. }
             ))
         ));
         assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(()); 2]);
         assert_eq!(unregisters.load(Ordering::SeqCst), 2);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         for receiver in receivers.borrow().iter() {
             let payload = Arc::<[u8]>::from([1_u8]);
             let error = receiver.submit(payload.clone()).unwrap_err();
@@ -3449,6 +3554,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "activation-attachment-source-root",
@@ -3477,7 +3583,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -3529,7 +3640,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop((source_root, candidate_root));
     }
 
@@ -3547,6 +3660,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "source-free reconstruction source",
@@ -3564,7 +3678,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -3619,7 +3738,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop(source_root);
         drop(candidate_root);
     }
@@ -3644,7 +3765,14 @@ mod tests {
             let (window, scope, _) = bind_window(&mut app, raw, name);
             let source_root = app.new_entity(ResourceView).unwrap();
             windows
-                .publish_window(&mut app, window, bounds(320.0), name, source_root.clone())
+                .publish_window(
+                    &mut app,
+                    &mut ImeDispatchServices,
+                    window,
+                    bounds(320.0),
+                    name,
+                    source_root.clone(),
+                )
                 .unwrap();
             let candidate_root = app
                 .new_entity(OrderedReconstructionSubscriptionView {
@@ -3662,6 +3790,7 @@ mod tests {
         let disjoint_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 disjoint_window,
                 bounds(640.0),
                 "proof completion disjoint root",
@@ -3678,7 +3807,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -3761,14 +3895,16 @@ mod tests {
         assert_eq!(spawner.driver_count(), 2);
         assert_eq!(unregisters.load(Ordering::SeqCst), 0);
         assert!(matches!(
-            windows.shutdown(&mut app),
+            windows.shutdown(&mut app, &mut ImeDispatchServices),
             Err(AuthoringError::WindowPublication(
                 WindowPublicationError::UiWindowRetirementPending { .. }
             ))
         ));
         assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(()); 2]);
         assert_eq!(unregisters.load(Ordering::SeqCst), 2);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         assert_eq!(unregisters.load(Ordering::SeqCst), 2);
         drop(roots);
     }
@@ -3816,7 +3952,9 @@ mod tests {
             Poll::Ready(Err(_))
         ));
         assert!(windows.publications.contains_key(&replacement));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop(candidate_root);
     }
 
@@ -3866,7 +4004,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
     }
 
     #[test]
@@ -3933,7 +4073,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop(candidate_root);
     }
 
@@ -3950,6 +4092,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 affected_window,
                 bounds(320.0),
                 "preserved pin affected root",
@@ -3960,6 +4103,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 preserved_window,
                 bounds(320.0),
                 "preserved pin disjoint root",
@@ -3977,7 +4121,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -4029,7 +4178,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop((affected_root, candidate_root));
     }
 
@@ -4050,6 +4201,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 affected_window,
                 bounds(320.0),
                 "preserved source affected root",
@@ -4069,6 +4221,7 @@ mod tests {
         let preserved_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 preserved_window,
                 bounds(320.0),
                 "preserved source disjoint root",
@@ -4088,7 +4241,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -4135,14 +4293,16 @@ mod tests {
         assert_eq!(spawner.driver_count(), 1);
         assert_eq!(unregisters.load(Ordering::SeqCst), 0);
         assert!(matches!(
-            windows.shutdown(&mut app),
+            windows.shutdown(&mut app, &mut ImeDispatchServices),
             Err(AuthoringError::WindowPublication(
                 WindowPublicationError::UiWindowRetirementPending { .. }
             ))
         ));
         assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
         assert_eq!(unregisters.load(Ordering::SeqCst), 1);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop((affected_root, preserved_root, candidate_root, receivers));
     }
 
@@ -4212,7 +4372,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
     }
 
     #[test]
@@ -4264,7 +4426,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
     }
 
     #[test]
@@ -4281,6 +4445,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "kernel-ready independent entity liveness source",
@@ -4298,7 +4463,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -4351,7 +4521,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop(source_root);
     }
 
@@ -4369,6 +4541,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "kernel-ready entity dependency liveness source",
@@ -4391,7 +4564,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -4450,7 +4628,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop(source_root);
         drop(candidate_root);
     }
@@ -4469,6 +4649,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "kernel-ready primitive-only replacement source",
@@ -4485,7 +4666,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -4538,7 +4724,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop(source_root);
     }
 
@@ -4556,6 +4744,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "kernel-ready UI product drift source",
@@ -4573,7 +4762,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -4637,7 +4831,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop(source_root);
         drop(candidate_root);
     }
@@ -4657,6 +4853,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "kernel-ready owner-reap fault source",
@@ -4684,7 +4881,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -4760,6 +4962,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "kernel-ready source owner source",
@@ -4788,7 +4991,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -4845,7 +5053,9 @@ mod tests {
         ));
         assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
         assert_eq!(unregisters.load(Ordering::SeqCst), 1);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         for receiver in receivers.borrow().iter() {
             let payload = Arc::<[u8]>::from([1_u8]);
             let error = receiver.submit(payload.clone()).unwrap_err();
@@ -4891,7 +5101,14 @@ mod tests {
             let (window, scope, _) = bind_window(&mut app, raw, name);
             let source_root = app.new_entity(ResourceView).unwrap();
             windows
-                .publish_window(&mut app, window, bounds(320.0), name, source_root.clone())
+                .publish_window(
+                    &mut app,
+                    &mut ImeDispatchServices,
+                    window,
+                    bounds(320.0),
+                    name,
+                    source_root.clone(),
+                )
                 .unwrap();
             let candidate_root = app
                 .new_entity(OrderedReconstructionSubscriptionView {
@@ -4914,7 +5131,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -4981,7 +5203,9 @@ mod tests {
         }
         assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(())]);
         assert_eq!(unregisters.load(Ordering::SeqCst), 1);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop(roots);
     }
 
@@ -5003,7 +5227,14 @@ mod tests {
             let (window, scope, _) = bind_window(&mut app, raw, name);
             let source_root = app.new_entity(ResourceView).unwrap();
             windows
-                .publish_window(&mut app, window, bounds(320.0), name, source_root.clone())
+                .publish_window(
+                    &mut app,
+                    &mut ImeDispatchServices,
+                    window,
+                    bounds(320.0),
+                    name,
+                    source_root.clone(),
+                )
                 .unwrap();
             let candidate_root = app
                 .new_entity(ReconstructionSubscriptionView {
@@ -5022,7 +5253,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -5076,7 +5312,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop(roots);
     }
 
@@ -5101,6 +5339,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "inactive-sibling-entity-root",
@@ -5118,7 +5357,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -5142,7 +5386,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop(view);
     }
 
@@ -5157,6 +5403,7 @@ mod tests {
         let source = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "replacement-placement-root",
@@ -5194,7 +5441,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -5236,7 +5488,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop(view);
     }
 
@@ -5253,6 +5507,7 @@ mod tests {
         let source = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "replacement-placement-scroll-root",
@@ -5295,7 +5550,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -5348,7 +5608,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop(view);
     }
 
@@ -5367,6 +5629,7 @@ mod tests {
         let source = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "replacement-placement-entity-mismatch-root",
@@ -5403,7 +5666,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -5439,7 +5707,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
         drop(source_view);
         drop(replacement_view);
     }
@@ -5460,7 +5730,14 @@ mod tests {
             let (window, scope, key) = bind_window(&mut app, raw, name);
             let view = app.new_entity(ResourceView).unwrap();
             let publication = windows
-                .publish_window(&mut app, window, bounds(width), name, view.clone())
+                .publish_window(
+                    &mut app,
+                    &mut ImeDispatchServices,
+                    window,
+                    bounds(width),
+                    name,
+                    view.clone(),
+                )
                 .unwrap();
             roots.push((scope, key, view, publication));
         }
@@ -5474,7 +5751,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -5570,6 +5852,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "reconstruction owner-reap root",
@@ -5592,7 +5875,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -5662,6 +5950,7 @@ mod tests {
         let publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "abandoned-root",
@@ -5678,7 +5967,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
 
         drop(retired);
@@ -5697,7 +5991,9 @@ mod tests {
             Poll::Ready(Err(_))
         ));
         assert_eq!(app.extension_graph_fingerprint(), before_graph);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
     }
 
     #[test]
@@ -5747,8 +6043,12 @@ mod tests {
             second.poll_extension_transaction(&mut second_transaction),
             Poll::Ready(Err(_))
         ));
-        first_windows.shutdown(&mut first).unwrap();
-        second_windows.shutdown(&mut second).unwrap();
+        first_windows
+            .shutdown(&mut first, &mut ImeDispatchServices)
+            .unwrap();
+        second_windows
+            .shutdown(&mut second, &mut ImeDispatchServices)
+            .unwrap();
     }
 
     #[test]
@@ -5764,6 +6064,7 @@ mod tests {
         let affected_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 affected_window,
                 bounds(320.0),
                 "affected-root",
@@ -5773,6 +6074,7 @@ mod tests {
         let disjoint_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 disjoint_window,
                 bounds(640.0),
                 "preserved-root",
@@ -5793,11 +6095,15 @@ mod tests {
             .remove(&disjoint_publication)
             .expect("the preserved product exists before injected drift");
 
-        let error =
-            match windows.retire_extension_window_ui_batch(&mut app, &mut transaction, prepared) {
-                Ok(_) => panic!("Window drift must fail before destructive retirement"),
-                Err(error) => error,
-            };
+        let error = match windows.retire_extension_window_ui_batch(
+            &mut app,
+            &mut ImeDispatchServices,
+            &mut transaction,
+            prepared,
+        ) {
+            Ok(_) => panic!("Window drift must fail before destructive retirement"),
+            Err(error) => error,
+        };
 
         assert!(matches!(
             error,
@@ -5820,7 +6126,9 @@ mod tests {
             Poll::Ready(Err(_))
         ));
         assert_eq!(app.extension_graph_fingerprint(), before_graph);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
     }
 
     #[test]
@@ -5856,6 +6164,7 @@ mod tests {
         let publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "target-attachment-root",
@@ -5880,11 +6189,15 @@ mod tests {
         assert_eq!(target.attachment(), current);
         target.attachment = stale;
 
-        let error =
-            match windows.retire_extension_window_ui_batch(&mut app, &mut transaction, prepared) {
-                Ok(_) => panic!("attachment ABA must fail before destructive retirement"),
-                Err(error) => error,
-            };
+        let error = match windows.retire_extension_window_ui_batch(
+            &mut app,
+            &mut ImeDispatchServices,
+            &mut transaction,
+            prepared,
+        ) {
+            Ok(_) => panic!("attachment ABA must fail before destructive retirement"),
+            Err(error) => error,
+        };
 
         assert!(matches!(
             error,
@@ -5905,7 +6218,9 @@ mod tests {
             Poll::Ready(Err(_))
         ));
         assert_eq!(app.extension_graph_fingerprint(), before_graph);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
     }
 
     #[test]
@@ -5942,6 +6257,7 @@ mod tests {
         let affected_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 affected_window,
                 bounds(320.0),
                 "attachment-affected-root",
@@ -5951,6 +6267,7 @@ mod tests {
         let preserved_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 preserved_window,
                 bounds(640.0),
                 "attachment-preserved-root",
@@ -5975,11 +6292,15 @@ mod tests {
         assert_eq!(preserved.attachment(), current);
         preserved.attachment = stale;
 
-        let error =
-            match windows.retire_extension_window_ui_batch(&mut app, &mut transaction, prepared) {
-                Ok(_) => panic!("preserved attachment ABA must fail before target retirement"),
-                Err(error) => error,
-            };
+        let error = match windows.retire_extension_window_ui_batch(
+            &mut app,
+            &mut ImeDispatchServices,
+            &mut transaction,
+            prepared,
+        ) {
+            Ok(_) => panic!("preserved attachment ABA must fail before target retirement"),
+            Err(error) => error,
+        };
 
         assert!(matches!(
             error,
@@ -6005,7 +6326,9 @@ mod tests {
             Poll::Ready(Err(_))
         ));
         assert_eq!(app.extension_graph_fingerprint(), before_graph);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
     }
 
     #[test]
@@ -6041,6 +6364,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 affected_window,
                 bounds(320.0),
                 "candidate-attachment-target-root",
@@ -6050,6 +6374,7 @@ mod tests {
         let preserved_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 preserved_window,
                 bounds(640.0),
                 "candidate-attachment-preserved-root",
@@ -6065,7 +6390,12 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
         let retired = windows
-            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .retire_extension_window_ui_batch(
+                &mut app,
+                &mut ImeDispatchServices,
+                &mut transaction,
+                prepared,
+            )
             .unwrap();
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
@@ -6116,7 +6446,9 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Err(_))
         ));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
     }
 
     #[test]
@@ -6132,6 +6464,7 @@ mod tests {
         let affected_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 affected_window,
                 bounds(320.0),
                 "active-ime-affected-root",
@@ -6141,6 +6474,7 @@ mod tests {
         let disjoint_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 disjoint_window,
                 bounds(640.0),
                 "active-ime-preserved-root",
@@ -6199,7 +6533,9 @@ mod tests {
         );
         assert_eq!(app.extension_restart_reason(), Some(reason));
         assert_eq!(app.extension_graph_fingerprint(), before_graph);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
     }
 
     #[test]
@@ -6212,6 +6548,7 @@ mod tests {
         let publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "late-ime-affected-root",
@@ -6281,7 +6618,9 @@ mod tests {
             Poll::Ready(Err(_))
         ));
         assert_eq!(app.extension_graph_fingerprint(), before_graph);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
     }
 
     #[test]
@@ -6297,6 +6636,7 @@ mod tests {
         let affected_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 affected_window,
                 bounds(320.0),
                 "resolved-ime-affected-root",
@@ -6306,6 +6646,7 @@ mod tests {
         let preserved_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 preserved_window,
                 bounds(640.0),
                 "active-ime-preserved-root",
@@ -6365,7 +6706,9 @@ mod tests {
             app.window_publication_head(preserved_scope).unwrap(),
             Some(preserved_publication)
         );
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
     }
 
     #[test]
@@ -6383,6 +6726,7 @@ mod tests {
         let first_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 first_window,
                 bounds(320.0),
                 "first-root",
@@ -6393,6 +6737,7 @@ mod tests {
         let second_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 second_window,
                 bounds(640.0),
                 "second-root",
@@ -6440,11 +6785,15 @@ mod tests {
             .prepare_extension_window_ui_batch(&app, request)
             .unwrap();
 
-        let error =
-            match windows.retire_extension_window_ui_batch(&mut app, &mut transaction, prepared) {
-                Ok(_) => panic!("a destructive cleanup panic cannot produce a sealed proof"),
-                Err(error) => error,
-            };
+        let error = match windows.retire_extension_window_ui_batch(
+            &mut app,
+            &mut ImeDispatchServices,
+            &mut transaction,
+            prepared,
+        ) {
+            Ok(_) => panic!("a destructive cleanup panic cannot produce a sealed proof"),
+            Err(error) => error,
+        };
 
         assert!(matches!(
             error,
@@ -6500,6 +6849,7 @@ mod tests {
         let affected_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 affected_window,
                 bounds(320.0),
                 "affected-root",
@@ -6509,6 +6859,7 @@ mod tests {
         let disjoint_publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 disjoint_window,
                 bounds(640.0),
                 "disjoint-root",
@@ -6553,7 +6904,9 @@ mod tests {
         ));
         assert_eq!(app.extension_graph_fingerprint(), before_graph);
         assert_eq!(windows.publications.len(), 2);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
     }
 
     #[test]
@@ -6566,6 +6919,7 @@ mod tests {
         let publication = windows
             .publish_window(
                 &mut app,
+                &mut ImeDispatchServices,
                 window,
                 bounds(320.0),
                 "affected-root",
@@ -6604,6 +6958,8 @@ mod tests {
             Poll::Ready(Err(_))
         ));
         assert_eq!(app.extension_graph_fingerprint(), before_graph);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut ImeDispatchServices)
+            .unwrap();
     }
 }

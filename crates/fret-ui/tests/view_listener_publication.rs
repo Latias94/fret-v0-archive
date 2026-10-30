@@ -443,6 +443,7 @@ impl StatefulRuntimeFailureHarness {
         let publication = windows
             .publish_window(
                 &mut app,
+                &mut support::FakeUiServices,
                 window,
                 bounds,
                 "stateful-runtime-failure-root",
@@ -517,7 +518,10 @@ impl StatefulRuntimeFailureHarness {
     }
 
     fn shutdown(mut self) {
-        let status = self.windows.shutdown(&mut self.app).unwrap();
+        let status = self
+            .windows
+            .shutdown(&mut self.app, &mut self.services)
+            .unwrap();
         assert_eq!(status.closed_windows(), 1);
         assert_eq!(status.retired_publications(), 1);
     }
@@ -567,7 +571,14 @@ fn stateful_listener_merges_pointer_focus_with_returned_outcome_and_updates_scop
     let mut services = FakeUiServices;
 
     let publication = windows
-        .publish_window(&mut app, window, bounds, "listener-root", view.clone())
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "listener-root",
+            view.clone(),
+        )
         .unwrap();
     click_window(&mut windows, &mut app, window, bounds, &mut services);
 
@@ -614,6 +625,7 @@ fn author_failure_keeps_state_and_revision_but_discards_semantic_requests() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "failing-listener-root",
@@ -670,7 +682,9 @@ fn author_failure_keeps_state_and_revision_but_discards_semantic_requests() {
             .any(|effect| matches!(effect, Effect::Command { .. }))
     );
 
-    windows.close_window(&mut app, window).unwrap();
+    windows
+        .close_window(&mut app, &mut support::FakeUiServices, window)
+        .unwrap();
 }
 
 #[test]
@@ -818,6 +832,7 @@ fn stateful_subscription_recovery_survives_author_swallow_and_discards_requests(
     let publication = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "stateful-subscription-recovery-root",
@@ -882,7 +897,9 @@ fn stateful_subscription_recovery_survives_author_swallow_and_discards_requests(
         )
     }));
 
-    let status = windows.shutdown(&mut app).unwrap();
+    let status = windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
     assert_eq!(status.closed_windows(), 1);
     assert_eq!(status.retired_publications(), 1);
 }
@@ -910,6 +927,7 @@ fn view_listener_creates_and_releases_an_entity_at_event_time() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "dynamic-entity-root",

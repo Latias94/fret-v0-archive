@@ -1,3 +1,5 @@
+mod support;
+
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -65,6 +67,7 @@ fn one_entity_has_independent_same_window_placements() {
     let publication = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds(),
             "same-window",
@@ -87,7 +90,9 @@ fn one_entity_has_independent_same_window_placements() {
             .all(|entry| entry.window_scope() == window_scope)
     );
     assert_ne!(invalidated[0].placement_id(), invalidated[1].placement_id());
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
@@ -106,6 +111,7 @@ fn one_entity_can_publish_in_two_windows_without_sharing_placement_identity() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             first_window,
             bounds(),
             "first-window",
@@ -115,6 +121,7 @@ fn one_entity_can_publish_in_two_windows_without_sharing_placement_identity() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             second_window,
             bounds(),
             "second-window",
@@ -137,7 +144,9 @@ fn one_entity_can_publish_in_two_windows_without_sharing_placement_identity() {
             .any(|entry| entry.window_scope() == second_scope)
     );
     assert_ne!(invalidated[0].placement_id(), invalidated[1].placement_id());
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 struct ParentView {
@@ -165,11 +174,20 @@ fn entity_is_direct_child_input_without_an_author_adapter() {
     let mut windows = attach_window_ui(&mut app).unwrap();
 
     windows
-        .publish_window(&mut app, window, bounds(), "parent", parent.clone())
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds(),
+            "parent",
+            parent.clone(),
+        )
         .unwrap();
 
     assert_eq!(child_renders.get(), 1);
     let current = windows.current_snapshot(&app, window).unwrap().unwrap();
     assert_eq!(current.children().len(), 1);
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }

@@ -1,3 +1,5 @@
+mod support;
+
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
@@ -123,6 +125,7 @@ fn entity_task_is_window_independent_and_invalidates_only_current_placements() {
     let first_publication = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             first_window,
             bounds(),
             "first Task placement",
@@ -132,6 +135,7 @@ fn entity_task_is_window_independent_and_invalidates_only_current_placements() {
     let second_publication = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             second_window,
             bounds(),
             "second Task placement",
@@ -179,6 +183,7 @@ fn entity_task_is_window_independent_and_invalidates_only_current_placements() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             first_window,
             bounds(),
             "retired Task placement",
@@ -200,5 +205,7 @@ fn entity_task_is_window_independent_and_invalidates_only_current_placements() {
     assert_eq!(invalidated.len(), 1);
     assert_eq!(invalidated[0].window_scope(), second_scope);
     assert_eq!(invalidated[0].publication_id(), second_publication);
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }

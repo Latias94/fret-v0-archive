@@ -170,6 +170,7 @@ fn neutral_workspace_shell_composes_and_dispatches_through_the_vnext_path() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "neutral-workspace",
@@ -261,5 +262,5 @@ fn neutral_workspace_shell_composes_and_dispatches_through_the_vnext_path() {
     assert_eq!(commands, [(Some(window), "workspace.file.new")]);
     drop(effects);
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }

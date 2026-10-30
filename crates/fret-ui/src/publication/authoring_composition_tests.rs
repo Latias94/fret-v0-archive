@@ -136,6 +136,7 @@ fn default_published_environment_keeps_layout_and_paint_code_free() {
     let publication = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "default-published-environment",
@@ -243,7 +244,7 @@ fn default_published_environment_keeps_layout_and_paint_code_free() {
         WindowUiProductInventory::Complete
     );
     assert_eq!(app.restart_reason(), None);
-    let status = windows.shutdown(&mut app).unwrap();
+    let status = windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
     assert_eq!(status.closed_windows(), 1);
     assert_eq!(status.retired_publications(), 1);
     assert_eq!(app.restart_reason(), None);
@@ -257,6 +258,7 @@ fn node_work_observes_cached_measurement_without_changing_products() {
         windows
             .publish_window(
                 &mut app,
+                &mut FakeUiServices,
                 window,
                 bounds,
                 "node-work",
@@ -333,7 +335,7 @@ fn node_work_observes_cached_measurement_without_changing_products() {
             scene.ops().len(),
             scene.fingerprint(),
         ));
-        let status = windows.shutdown(&mut app).unwrap();
+        let status = windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
         assert_eq!(status.closed_windows(), 1);
         assert_eq!(status.retired_publications(), 1);
     }
@@ -355,6 +357,7 @@ fn construction_and_storage_observe_full_rebuild_without_changing_admission() {
                     None,
                     &mut windows.placement_authoring_routes,
                     &mut app,
+                    &mut FakeUiServices,
                     windows.authority.as_ref(),
                     window,
                     bounds,
@@ -404,7 +407,7 @@ fn construction_and_storage_observe_full_rebuild_without_changing_admission() {
             current.retained_field_inventory(None),
             current.candidate.frame.instances.len(),
         ));
-        let status = windows.shutdown(&mut app).unwrap();
+        let status = windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
         assert_eq!(status.retired_publications(), 1);
     }
     assert_eq!(observed_products[0], observed_products[1]);
@@ -589,7 +592,14 @@ fn keyboard_and_unhandled_command_keep_plain_published_controls_code_free() {
         })
         .unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "keyboard-inventory", root.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "keyboard-inventory",
+            root.clone(),
+        )
         .unwrap();
     windows
         .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
@@ -669,7 +679,7 @@ fn keyboard_and_unhandled_command_keep_plain_published_controls_code_free() {
             .is_some()
     );
     drop(draft);
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -682,7 +692,14 @@ fn existing_legacy_timer_hook_stays_live_after_optional_lookup() {
         })
         .unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "timer-hook", root.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "timer-hook",
+            root.clone(),
+        )
         .unwrap();
     windows
         .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
@@ -744,7 +761,7 @@ fn existing_legacy_timer_hook_stays_live_after_optional_lookup() {
         product.retained_field_inventory(None),
         WindowUiProductInventory::Incomplete(super::WindowUiProductInventoryGap::LegacyTypedState)
     );
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -767,7 +784,14 @@ fn existing_legacy_pointer_hook_stays_executable_and_refuses_shell_sharing() {
         })
         .unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "existing-hook", root.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "existing-hook",
+            root.clone(),
+        )
         .unwrap();
     windows
         .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
@@ -859,7 +883,7 @@ fn existing_legacy_pointer_hook_stays_executable_and_refuses_shell_sharing() {
             .is_none()
     );
     drop(draft);
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -891,7 +915,14 @@ fn keyed_entity_insert_remove_and_reorder_preserve_survivor_identity() {
         .unwrap();
 
     windows
-        .publish_window(&mut app, window, bounds, "keyed-list", list.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "keyed-list",
+            list.clone(),
+        )
         .unwrap();
     let initial = keyed_coordinates(current_product(&windows, &app, window), &["b", "c"]);
     let focused = focus_first_pressable(&mut windows, &app, window);
@@ -905,7 +936,14 @@ fn keyed_entity_insert_remove_and_reorder_preserve_survivor_identity() {
     })
     .unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "keyed-list", list.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "keyed-list",
+            list.clone(),
+        )
         .unwrap();
     let inserted = keyed_coordinates(current_product(&windows, &app, window), &["a", "b", "c"]);
     assert_eq!(inserted["b"], initial["b"]);
@@ -921,7 +959,14 @@ fn keyed_entity_insert_remove_and_reorder_preserve_survivor_identity() {
     })
     .unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "keyed-list", list.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "keyed-list",
+            list.clone(),
+        )
         .unwrap();
     let reordered_all =
         keyed_coordinates(current_product(&windows, &app, window), &["c", "b", "a"]);
@@ -938,7 +983,14 @@ fn keyed_entity_insert_remove_and_reorder_preserve_survivor_identity() {
     })
     .unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "keyed-list", list.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "keyed-list",
+            list.clone(),
+        )
         .unwrap();
     let removed = keyed_coordinates(current_product(&windows, &app, window), &["a", "c"]);
     assert_eq!(removed["a"], reordered_all["a"]);
@@ -953,7 +1005,14 @@ fn keyed_entity_insert_remove_and_reorder_preserve_survivor_identity() {
     })
     .unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "keyed-list", list.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "keyed-list",
+            list.clone(),
+        )
         .unwrap();
     let reordered = keyed_coordinates(current_product(&windows, &app, window), &["c", "a"]);
     assert_eq!(reordered["a"], removed["a"]);
@@ -968,7 +1027,14 @@ fn keyed_entity_insert_remove_and_reorder_preserve_survivor_identity() {
     })
     .unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "keyed-list", list.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "keyed-list",
+            list.clone(),
+        )
         .unwrap();
     let reinserted = keyed_coordinates(current_product(&windows, &app, window), &["c", "b", "a"]);
     assert_eq!(reinserted["b"].element, initial["b"].element);
@@ -976,7 +1042,7 @@ fn keyed_entity_insert_remove_and_reorder_preserve_survivor_identity() {
     assert_eq!(reinserted["a"], reordered["a"]);
     assert_eq!(reinserted["c"], reordered["c"]);
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 struct CountingChild {
@@ -999,6 +1065,7 @@ fn publish_baseline(
     windows
         .publish_window(
             app,
+            &mut FakeUiServices,
             window,
             bounds,
             "key-preflight",
@@ -1015,6 +1082,7 @@ fn duplicate_keys_fail_before_child_lowering_and_preserve_current_head() {
     let error = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "key-preflight",
@@ -1056,7 +1124,7 @@ fn duplicate_keys_fail_before_child_lowering_and_preserve_current_head() {
     assert_eq!(renders.get(), 0);
     assert_eq!(current_product(&windows, &app, window).id, current);
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -1071,6 +1139,7 @@ fn colliding_keys_in_one_batch_fail_before_child_lowering() {
     let error = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "key-preflight",
@@ -1102,7 +1171,7 @@ fn colliding_keys_in_one_batch_fail_before_child_lowering() {
     assert_eq!(renders.get(), 0);
     assert_eq!(current_product(&windows, &app, window).id, current);
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 fn colliding_key_root(key: ElementKey, renders: Rc<Cell<u32>>) -> impl IntoElement {
@@ -1118,6 +1187,7 @@ fn cross_publication_key_collision_preserves_the_previous_product() {
     let current = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "cross-frame-collision",
@@ -1139,6 +1209,7 @@ fn cross_publication_key_collision_preserves_the_previous_product() {
     let error = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "cross-frame-collision",
@@ -1156,7 +1227,7 @@ fn cross_publication_key_collision_preserves_the_previous_product() {
     assert_eq!(renders.get(), 1);
     assert_eq!(current_product(&windows, &app, window).id, current);
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 struct PlacementVirtualList {
@@ -1305,6 +1376,7 @@ fn placement_virtual_list_rejects_duplicate_keys_before_any_row_builder() {
     let error = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "placement-virtual-list-duplicate",
@@ -1323,7 +1395,7 @@ fn placement_virtual_list_rejects_duplicate_keys_before_any_row_builder() {
     assert_eq!(row_renders.get(), 0);
     assert_eq!(current_product(&windows, &app, window).id, current);
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -1341,6 +1413,7 @@ fn placement_virtual_list_rejects_invalid_extents_before_any_row_builder() {
     let error = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "placement-virtual-list-invalid-extent",
@@ -1357,7 +1430,7 @@ fn placement_virtual_list_rejects_invalid_extents_before_any_row_builder() {
     assert_eq!(row_renders.get(), 0);
     assert_eq!(current_product(&windows, &app, window).id, current);
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -1375,6 +1448,7 @@ fn placement_virtual_list_rejects_out_of_range_pins_before_any_row_builder() {
     let error = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "placement-virtual-list-invalid-pin",
@@ -1391,7 +1465,7 @@ fn placement_virtual_list_rejects_out_of_range_pins_before_any_row_builder() {
     assert_eq!(row_renders.get(), 0);
     assert_eq!(current_product(&windows, &app, window).id, current);
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -1408,6 +1482,7 @@ fn placement_virtual_list_normalizes_and_renders_pinned_membership() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "placement-virtual-list-pinned-membership",
@@ -1434,7 +1509,7 @@ fn placement_virtual_list_normalizes_and_renders_pinned_membership() {
     assert_eq!(row_renders.get(), 2);
     assert!(virtual_window.has_exact_rendered_membership());
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 struct TwoPlacementVirtualList {
@@ -1480,7 +1555,14 @@ fn publish_and_request_deep_virtual_window(
     crate::virtual_list::VirtualRange,
 ) {
     let publication = windows
-        .publish_window(app, window, bounds, root_name, root.clone())
+        .publish_window(
+            app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            root_name,
+            root.clone(),
+        )
         .unwrap();
     windows
         .layout_window(app, window, &mut FakeUiServices, bounds, 1.0)
@@ -1540,6 +1622,7 @@ fn one_list_entity_has_independent_code_free_products_in_two_placements() {
     let publication = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "two-placement-virtual-list",
@@ -1615,7 +1698,7 @@ fn one_list_entity_has_independent_code_free_products_in_two_placements() {
         )
     );
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -1632,6 +1715,7 @@ fn placement_patch_preserves_virtual_window_range_extent_and_receiver_state() {
     let source_publication = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "placement-patch-virtual-window",
@@ -1779,7 +1863,7 @@ fn placement_patch_preserves_virtual_window_range_extent_and_receiver_state() {
         drop(draft);
     }
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -1801,6 +1885,7 @@ fn complete_root_placement_patch_composes_one_detached_window_candidate() {
     let source_publication = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "complete-placement-patch",
@@ -1916,7 +2001,7 @@ fn complete_root_placement_patch_composes_one_detached_window_candidate() {
         source_publication
     );
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -1946,6 +2031,7 @@ fn nested_placement_patch_composes_one_detached_window_with_preserved_siblings()
     let source_publication = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "nested-placement-patch",
@@ -2118,7 +2204,7 @@ fn nested_placement_patch_composes_one_detached_window_with_preserved_siblings()
         source_publication
     );
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -2212,7 +2298,14 @@ fn nested_placement_patch_introduces_first_overlay_without_reexecuting_views() {
         })
         .unwrap();
     let source_publication = windows
-        .publish_window(&mut app, window, bounds, "child-dialog-patch", root.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "child-dialog-patch",
+            root.clone(),
+        )
         .unwrap();
     assert_eq!(parent_renders.get(), 1);
     assert_eq!(child_renders.get(), 1);
@@ -2417,7 +2510,7 @@ fn nested_placement_patch_introduces_first_overlay_without_reexecuting_views() {
         publications[&source_publication].retained_field_inventory(None),
         WindowUiProductInventory::Complete
     );
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
     assert!(
         compose_error.is_none(),
         "one already-authored nested patch must compose its first overlay; got {compose_error:?}"
@@ -2436,6 +2529,7 @@ fn complete_placement_patch_rejects_a_foreign_publication_frame_before_mount() {
     let source_publication = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "complete-placement-patch-frame",
@@ -2524,7 +2618,7 @@ fn complete_placement_patch_rejects_a_foreign_publication_frame_before_mount() {
     target_frame.finish().unwrap();
     foreign_frame.finish().unwrap();
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -2547,6 +2641,7 @@ fn virtual_window_seed_requires_exact_view_placement_element_membership() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "virtual-window-placement-membership",
@@ -2609,7 +2704,7 @@ fn virtual_window_seed_requires_exact_view_placement_element_membership() {
     assert_eq!(stats.virtual_window_product_index_misses, 1);
     let _ = app.take_invalidated_view_placements();
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -2632,6 +2727,7 @@ fn one_list_entity_republishes_independent_windows_after_one_placement_moves() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "two-placement-independent-window",
@@ -2646,6 +2742,7 @@ fn one_list_entity_republishes_independent_windows_after_one_placement_moves() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "two-placement-independent-window",
@@ -2720,6 +2817,7 @@ fn one_list_entity_republishes_independent_windows_after_one_placement_moves() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "two-placement-independent-window",
@@ -2746,7 +2844,7 @@ fn one_list_entity_republishes_independent_windows_after_one_placement_moves() {
     assert!(first.has_exact_rendered_membership());
     assert!(second.has_exact_rendered_membership());
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -2768,6 +2866,7 @@ fn pending_virtual_list_scroll_command_survives_ordinary_republication() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "pending-scroll-command-republication",
@@ -2786,6 +2885,7 @@ fn pending_virtual_list_scroll_command_survives_ordinary_republication() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "pending-scroll-command-republication",
@@ -2823,7 +2923,7 @@ fn pending_virtual_list_scroll_command_survives_ordinary_republication() {
     assert_eq!(state.offset_y, Px(1_000.0));
     assert_eq!(state.last_scroll_command_id, Some(command_id));
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -2881,6 +2981,7 @@ fn virtual_list_scroll_commands_remain_exact_across_environment_changes() {
         windows
             .publish_window(
                 &mut app,
+                &mut FakeUiServices,
                 window,
                 bounds,
                 "virtual-command-environment-change",
@@ -2942,6 +3043,7 @@ fn virtual_list_scroll_commands_remain_exact_across_environment_changes() {
         windows
             .publish_window(
                 &mut app,
+                &mut FakeUiServices,
                 window,
                 bounds,
                 "virtual-command-environment-change",
@@ -2971,7 +3073,7 @@ fn virtual_list_scroll_commands_remain_exact_across_environment_changes() {
             target
         );
 
-        windows.shutdown(&mut app).unwrap();
+        windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
     }
 }
 
@@ -2994,6 +3096,7 @@ fn pending_virtual_list_command_survives_extent_spec_drift_for_the_same_placemen
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "pending-command-extent-spec-drift",
@@ -3024,6 +3127,7 @@ fn pending_virtual_list_command_survives_extent_spec_drift_for_the_same_placemen
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "pending-command-extent-spec-drift",
@@ -3062,6 +3166,7 @@ fn pending_virtual_list_command_survives_extent_spec_drift_for_the_same_placemen
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "pending-command-extent-spec-drift",
@@ -3081,7 +3186,7 @@ fn pending_virtual_list_command_survives_extent_spec_drift_for_the_same_placemen
     assert_eq!(replacement.binding.placement, initial_placement);
     assert!(rendered.start_index <= target && target <= rendered.end_index);
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -3104,6 +3209,7 @@ fn initial_virtual_list_placement_does_not_consume_a_prepublication_command() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "prepublication-scroll-command",
@@ -3127,7 +3233,7 @@ fn initial_virtual_list_placement_does_not_consume_a_prepublication_command() {
         .expect("the initial placement retains exact local state");
     assert_eq!(state.offset_y, Px(0.0));
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -3148,6 +3254,7 @@ fn replacement_scroll_handle_registers_a_fresh_command_namespace() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "replacement-scroll-handle",
@@ -3176,6 +3283,7 @@ fn replacement_scroll_handle_registers_a_fresh_command_namespace() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "replacement-scroll-handle",
@@ -3213,7 +3321,7 @@ fn replacement_scroll_handle_registers_a_fresh_command_namespace() {
     assert_eq!(state.offset_y, Px(800.0));
     assert_eq!(state.last_scroll_command_id, Some(command_id));
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -3235,6 +3343,7 @@ fn pending_virtual_list_command_targets_only_the_preexisting_placement() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "pending-command-existing-placement",
@@ -3254,6 +3363,7 @@ fn pending_virtual_list_command_targets_only_the_preexisting_placement() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "pending-command-existing-placement",
@@ -3304,7 +3414,7 @@ fn pending_virtual_list_command_targets_only_the_preexisting_placement() {
     assert_eq!(first_state.offset_y, Px(1_000.0));
     assert_eq!(second_state.offset_y, Px(0.0));
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -3326,6 +3436,7 @@ fn consumed_virtual_list_scroll_command_is_not_replayed_into_a_later_placement()
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "consumed-scroll-command-new-placement",
@@ -3351,6 +3462,7 @@ fn consumed_virtual_list_scroll_command_is_not_replayed_into_a_later_placement()
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "consumed-scroll-command-new-placement",
@@ -3385,7 +3497,7 @@ fn consumed_virtual_list_scroll_command_is_not_replayed_into_a_later_placement()
     assert_eq!(second_range.start_index, 0);
     assert_ne!(first.active.as_ref(), second.active.as_ref());
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -3408,6 +3520,7 @@ fn removing_one_list_placement_clears_only_its_virtual_window_product() {
     let first_publication = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "remove-one-virtual-list-placement",
@@ -3430,6 +3543,7 @@ fn removing_one_list_placement_clears_only_its_virtual_window_product() {
     let replacement = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "remove-one-virtual-list-placement",
@@ -3455,7 +3569,7 @@ fn removing_one_list_placement_clears_only_its_virtual_window_product() {
         Err(WindowPublicationError::StalePlacement { .. })
     ));
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -3476,6 +3590,7 @@ fn virtual_list_prepaint_shift_invalidates_the_exact_list_placement() {
     let publication = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "exact-virtual-list-prepaint-invalidation",
@@ -3526,7 +3641,7 @@ fn virtual_list_prepaint_shift_invalidates_the_exact_list_placement() {
         Some(binding)
     );
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -3547,6 +3662,7 @@ fn published_virtual_list_prepaint_uses_product_geometry_over_stale_kernel_range
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "product-owned-virtual-list-prepaint",
@@ -3608,7 +3724,7 @@ fn published_virtual_list_prepaint_uses_product_geometry_over_stale_kernel_range
         virtual_window.membership_covers(output.window_range)
     );
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -3631,6 +3747,7 @@ fn warmed_ten_thousand_item_prepaint_uses_bounded_product_membership_without_sca
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "ten-thousand-product-membership",
@@ -3690,7 +3807,7 @@ fn warmed_ten_thousand_item_prepaint_uses_bounded_product_membership_without_sca
         "the placement-owned path must not create a mini-reconcile host"
     );
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -3732,6 +3849,7 @@ fn next_normal_render_consumes_the_exact_prepaint_requested_window() {
     let replacement = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "prepaint-window-render-seed",
@@ -3761,7 +3879,7 @@ fn next_normal_render_consumes_the_exact_prepaint_requested_window() {
     );
     assert!(virtual_window.has_exact_rendered_membership());
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -3797,6 +3915,7 @@ fn committed_virtual_window_moves_retired_leaf_rows_into_bounded_detached_custod
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "virtual-detached-custody",
@@ -3869,6 +3988,7 @@ fn committed_virtual_window_moves_retired_leaf_rows_into_bounded_detached_custod
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "virtual-detached-custody",
@@ -3918,6 +4038,7 @@ fn committed_virtual_window_moves_retired_leaf_rows_into_bounded_detached_custod
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "virtual-detached-custody",
@@ -3939,7 +4060,7 @@ fn committed_virtual_window_moves_retired_leaf_rows_into_bounded_detached_custod
         "host removal must destroy every remaining detached row exactly once"
     );
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
     assert_eq!(
         crate::virtual_list::detached_virtual_row_drop_count_for_test(),
         detached_drops_before
@@ -3980,6 +4101,7 @@ fn resource_bearing_virtual_rows_do_not_enter_service_free_detached_custody() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "virtual-resource-bearing-active-only",
@@ -3996,7 +4118,7 @@ fn resource_bearing_virtual_rows_do_not_enter_service_free_detached_custody() {
     assert_eq!(virtual_window.detached_node_count_for_test(), 0);
     assert!(row_renders.get() > 0);
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 struct DetachedSpacerRowFixture {
@@ -4090,7 +4212,14 @@ fn publish_detached_spacer_row_fixture(
         .set_virtual_row_measured_size_for_test(node, marker);
 
     let current = windows
-        .publish_window(app, window, bounds, root_name, root.clone())
+        .publish_window(
+            app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            root_name,
+            root.clone(),
+        )
         .unwrap();
     let virtual_window = current_product(windows, app, window)
         .candidate
@@ -4230,7 +4359,14 @@ fn publish_detached_stack_row_fixture(
     }
 
     let current = windows
-        .publish_window(app, window, bounds, root_name, root.clone())
+        .publish_window(
+            app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            root_name,
+            root.clone(),
+        )
         .unwrap();
     let virtual_window = current_product(windows, app, window)
         .candidate
@@ -4322,6 +4458,7 @@ fn exact_detached_virtual_row_reattaches_sealed_warm_state() {
     let replacement = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "virtual-detached-reattach",
@@ -4366,7 +4503,7 @@ fn exact_detached_virtual_row_reattaches_sealed_warm_state() {
     );
 
     let detached_after_reattach = virtual_window.detached_node_count_for_test();
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
     assert_eq!(
         crate::virtual_list::detached_virtual_row_drop_count_for_test(),
         fixture
@@ -4420,6 +4557,7 @@ fn same_value_environment_slot_replacement_releases_archived_virtual_row_state()
         windows
             .publish_window(
                 &mut app,
+                &mut FakeUiServices,
                 window,
                 bounds,
                 "virtual-detached-environment-slot-replacement",
@@ -4480,6 +4618,7 @@ fn same_value_environment_slot_replacement_releases_archived_virtual_row_state()
         windows
             .publish_window(
                 &mut app,
+                &mut FakeUiServices,
                 window,
                 bounds,
                 "virtual-detached-environment-slot-replacement",
@@ -4517,7 +4656,7 @@ fn same_value_environment_slot_replacement_releases_archived_virtual_row_state()
             renders_before + virtual_window.active.len()
         );
 
-        windows.shutdown(&mut app).unwrap();
+        windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
     }
 }
 
@@ -4544,6 +4683,7 @@ fn exact_detached_virtual_row_subtree_reattaches_every_sealed_node() {
     let replacement = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "virtual-detached-subtree-reattach",
@@ -4614,7 +4754,7 @@ fn exact_detached_virtual_row_subtree_reattaches_every_sealed_node() {
     );
 
     let detached_rows_after_reattach = virtual_window.detached_membership_for_test().len();
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
     assert_eq!(
         crate::virtual_list::detached_virtual_row_drop_count_for_test(),
         fixture
@@ -4649,6 +4789,7 @@ fn changed_nested_props_reject_detached_virtual_row_subtree_reuse() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "virtual-detached-subtree-prop-mismatch",
@@ -4697,7 +4838,7 @@ fn changed_nested_props_reject_detached_virtual_row_subtree_reuse() {
     );
 
     let detached_rows_after_rebuild = virtual_window.detached_membership_for_test().len();
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
     assert_eq!(
         crate::virtual_list::detached_virtual_row_drop_count_for_test(),
         fixture
@@ -4733,6 +4874,7 @@ fn changed_spacer_props_reject_detached_virtual_row_reuse() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "virtual-detached-prop-mismatch",
@@ -4768,7 +4910,7 @@ fn changed_spacer_props_reject_detached_virtual_row_reuse() {
     );
 
     let detached_after_rebuild = virtual_window.detached_node_count_for_test();
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
     assert_eq!(
         crate::virtual_list::detached_virtual_row_drop_count_for_test(),
         fixture
@@ -4805,6 +4947,7 @@ fn panicking_reattach_candidate_preserves_current_detached_custody() {
     let panic = catch_unwind(AssertUnwindSafe(|| {
         let _ = windows.publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "virtual-detached-reattach-panic",
@@ -4897,6 +5040,7 @@ fn environment_change_discards_measured_virtual_list_extents_and_requested_range
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "virtual-measured-environment-change",
@@ -4928,6 +5072,7 @@ fn environment_change_discards_measured_virtual_list_extents_and_requested_range
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "virtual-measured-environment-change",
@@ -4963,7 +5108,7 @@ fn environment_change_discards_measured_virtual_list_extents_and_requested_range
     assert!(virtual_window.active.len() <= 64);
     assert_eq!(row_renders.get(), rows_before + virtual_window.active.len());
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -5036,6 +5181,7 @@ fn environment_change_recomputes_known_extents_even_when_extent_revisions_coinci
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "virtual-known-environment-change",
@@ -5081,7 +5227,7 @@ fn environment_change_recomputes_known_extents_even_when_extent_revisions_coinci
     assert!(virtual_window.active.len() <= 64);
     assert_eq!(row_renders.get(), rows_before + virtual_window.active.len());
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -5197,6 +5343,7 @@ fn measured_prepaint_seed_requires_the_exact_extent_revision() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "measured-prepaint-extent-revision",
@@ -5231,7 +5378,7 @@ fn measured_prepaint_seed_requires_the_exact_extent_revision() {
         Some(0)
     );
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -5273,6 +5420,7 @@ fn changed_items_revision_remaps_a_prepaint_render_seed_by_stable_key() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "stale-prepaint-window-render-seed",
@@ -5293,7 +5441,7 @@ fn changed_items_revision_remaps_a_prepaint_render_seed_by_stable_key() {
         rows_before_republication + crate::virtual_list::default_range_extractor(requested).len()
     );
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -5316,6 +5464,7 @@ fn unchanged_items_revision_rejects_key_drift_before_any_row_builder() {
     let current = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "unchanged-revision-key-drift",
@@ -5332,6 +5481,7 @@ fn unchanged_items_revision_rejects_key_drift_before_any_row_builder() {
     let error = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "unchanged-revision-key-drift",
@@ -5348,7 +5498,7 @@ fn unchanged_items_revision_rejects_key_drift_before_any_row_builder() {
     assert_eq!(row_renders.get(), rows_before_rejection);
     assert_eq!(current_product(&windows, &app, window).id, current);
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -5371,6 +5521,7 @@ fn unchanged_items_revision_rejects_key_count_change_before_any_row_builder() {
     let current = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "unchanged-revision-key-count-drift",
@@ -5387,6 +5538,7 @@ fn unchanged_items_revision_rejects_key_count_change_before_any_row_builder() {
     let error = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "unchanged-revision-key-count-drift",
@@ -5403,7 +5555,7 @@ fn unchanged_items_revision_rejects_key_count_change_before_any_row_builder() {
     assert_eq!(row_renders.get(), rows_before_rejection);
     assert_eq!(current_product(&windows, &app, window).id, current);
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -5427,6 +5579,7 @@ fn visible_only_key_cache_rejects_unchanged_revision_key_drift_before_row_code()
     let current = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "visible-only-unchanged-revision-key-drift",
@@ -5443,6 +5596,7 @@ fn visible_only_key_cache_rejects_unchanged_revision_key_drift_before_row_code()
     let error = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "visible-only-unchanged-revision-key-drift",
@@ -5459,7 +5613,7 @@ fn visible_only_key_cache_rejects_unchanged_revision_key_drift_before_row_code()
     assert_eq!(row_renders.get(), rows_before_rejection);
     assert_eq!(current_product(&windows, &app, window).id, current);
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -5493,6 +5647,7 @@ fn keyed_mutation_without_a_surviving_seed_member_uses_a_fresh_bounded_window() 
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "keyed-mutation-without-survivor",
@@ -5511,6 +5666,7 @@ fn keyed_mutation_without_a_surviving_seed_member_uses_a_fresh_bounded_window() 
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "keyed-mutation-without-survivor",
@@ -5547,7 +5703,7 @@ fn keyed_mutation_without_a_surviving_seed_member_uses_a_fresh_bounded_window() 
     );
     assert!(virtual_window.has_exact_rendered_membership());
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -5582,6 +5738,7 @@ fn warmed_ten_thousand_keyed_mutation_preserves_anchor_measurement_and_pins_with
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "warmed-keyed-mutation",
@@ -5645,6 +5802,7 @@ fn warmed_ten_thousand_keyed_mutation_preserves_anchor_measurement_and_pins_with
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "warmed-keyed-mutation",
@@ -5725,7 +5883,7 @@ fn warmed_ten_thousand_keyed_mutation_preserves_anchor_measurement_and_pins_with
     assert_eq!(stats.retained_subtree_membership_scan_nodes, 0);
     assert_eq!(stats.parent_pointer_repair_passes, 0);
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -5772,6 +5930,7 @@ fn replacement_view_placement_cannot_consume_a_prepaint_render_seed() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "foreign-placement-prepaint-window-render-seed",
@@ -5799,7 +5958,7 @@ fn replacement_view_placement_cannot_consume_a_prepaint_render_seed() {
     assert_eq!(original_renders.get(), 1);
     assert_eq!(replacement_renders.get(), 1);
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -5834,6 +5993,7 @@ fn seeded_virtual_list_row_panic_preserves_the_previous_publication() {
     let current = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "seeded-virtual-list-panic",
@@ -5888,6 +6048,7 @@ fn seeded_virtual_list_row_panic_preserves_the_previous_publication() {
     let panic = catch_unwind(AssertUnwindSafe(|| {
         let _ = windows.publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "seeded-virtual-list-panic",
@@ -5969,6 +6130,7 @@ fn stale_virtual_list_binding_cannot_invalidate_a_replacement_publication() {
     let stale_publication = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "stale-virtual-list-binding",
@@ -5986,6 +6148,7 @@ fn stale_virtual_list_binding_cannot_invalidate_a_replacement_publication() {
     let current_publication = windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "stale-virtual-list-binding",
@@ -6018,7 +6181,7 @@ fn stale_virtual_list_binding_cannot_invalidate_a_replacement_publication() {
     assert_eq!(invalidated[0].publication_id(), current_publication);
     assert_eq!(invalidated[0].placement_id(), current_binding.placement);
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -6036,6 +6199,7 @@ fn placement_virtual_list_row_panic_preserves_the_previous_publication() {
     let panic = catch_unwind(AssertUnwindSafe(|| {
         let _ = windows.publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "placement-virtual-list-panic",
@@ -6090,7 +6254,14 @@ fn optional_child_has_no_phantom_placement_and_does_not_shift_later_siblings() {
         .unwrap();
 
     windows
-        .publish_window(&mut app, window, bounds, "optional", parent.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "optional",
+            parent.clone(),
+        )
         .unwrap();
     let first_optional =
         coordinate_for_entity(current_product(&windows, &app, window), &optional).unwrap();
@@ -6100,7 +6271,14 @@ fn optional_child_has_no_phantom_placement_and_does_not_shift_later_siblings() {
         .update(&mut app, |parent, _cx| parent.optional = None)
         .unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "optional", parent.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "optional",
+            parent.clone(),
+        )
         .unwrap();
     let without_optional = current_product(&windows, &app, window);
     assert_eq!(coordinate_for_entity(without_optional, &optional), None);
@@ -6119,7 +6297,14 @@ fn optional_child_has_no_phantom_placement_and_does_not_shift_later_siblings() {
         })
         .unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "optional", parent.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "optional",
+            parent.clone(),
+        )
         .unwrap();
     let restored_optional =
         coordinate_for_entity(current_product(&windows, &app, window), &optional).unwrap();
@@ -6130,7 +6315,7 @@ fn optional_child_has_no_phantom_placement_and_does_not_shift_later_siblings() {
         Some(first_tail)
     );
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 struct LeftChild;
@@ -6183,7 +6368,14 @@ fn either_branch_switch_retires_the_old_branch_without_shifting_the_tail() {
         .unwrap();
 
     windows
-        .publish_window(&mut app, window, bounds, "either", parent.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "either",
+            parent.clone(),
+        )
         .unwrap();
     let first_left = coordinate_for_entity(current_product(&windows, &app, window), &left).unwrap();
     let first_tail = coordinate_for_entity(current_product(&windows, &app, window), &tail).unwrap();
@@ -6192,7 +6384,14 @@ fn either_branch_switch_retires_the_old_branch_without_shifting_the_tail() {
         .update(&mut app, |parent, _cx| parent.show_left = false)
         .unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "either", parent.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "either",
+            parent.clone(),
+        )
         .unwrap();
     let right_coordinate =
         coordinate_for_entity(current_product(&windows, &app, window), &right).unwrap();
@@ -6214,7 +6413,14 @@ fn either_branch_switch_retires_the_old_branch_without_shifting_the_tail() {
         .update(&mut app, |parent, _cx| parent.show_left = true)
         .unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "either", parent.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "either",
+            parent.clone(),
+        )
         .unwrap();
     let restored_left =
         coordinate_for_entity(current_product(&windows, &app, window), &left).unwrap();
@@ -6229,5 +6435,5 @@ fn either_branch_switch_retires_the_old_branch_without_shifting_the_tail() {
         Err(WindowPublicationError::StalePlacement { .. })
     ));
 
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }

@@ -196,7 +196,14 @@ fn container_occurrences_keep_payload_identity_through_mount_phase_and_abort() {
         })
         .unwrap();
     let source_id = windows
-        .publish_window(&mut app, window, bounds, "shared-description", root.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "shared-description",
+            root.clone(),
+        )
         .unwrap();
     let before = current_product(&windows, &app, window);
     let occurrences: Vec<_> = before
@@ -381,7 +388,7 @@ fn container_occurrences_keep_payload_identity_through_mount_phase_and_abort() {
         current.retained_field_inventory(None),
         WindowUiProductInventory::Complete
     );
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
     assert_eq!(
         pin.inherited_text_style.as_ref().unwrap().features.len(),
         1,
@@ -425,7 +432,14 @@ fn first_unsupported_dirty_output_stays_owned_without_reauthoring_the_root() {
         })
         .unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "late-unsupported", root.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "late-unsupported",
+            root.clone(),
+        )
         .unwrap();
     source
         .update(&mut app, |source, _| source.unsupported = true)
@@ -448,7 +462,7 @@ fn first_unsupported_dirty_output_stays_owned_without_reauthoring_the_root() {
         },
     );
     assert_eq!((root_renders.get(), source_renders.get()), (1, 2));
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 fn stack_record(element: GlobalElementId) -> FrameElementRecord {
@@ -468,7 +482,14 @@ fn single_store_transitions_keep_reverse_lookup_and_audit_unindexed_block_payloa
     let (mut app, window, mut windows, bounds) = setup();
     let root = app.new_entity(ConditionalChild("membership")).unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "store-membership", root.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "store-membership",
+            root.clone(),
+        )
         .unwrap();
     let placement = current_product(&windows, &app, window)
         .placement_authoring_seeds
@@ -551,7 +572,7 @@ fn single_store_transitions_keep_reverse_lookup_and_audit_unindexed_block_payloa
         .is_err(),
         "shared mutation is an explicit invariant failure"
     );
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 struct StackOnly;
@@ -570,6 +591,7 @@ fn shared_stack_rejects_row_custody_before_mutation_and_virtual_rows_stay_owned(
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "shared-row-rejection",
@@ -613,7 +635,14 @@ fn shared_stack_rejects_row_custody_before_mutation_and_virtual_rows_stay_owned(
         )
         .unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "owned-virtual-rows", rows.clone())
+        .publish_window(
+            &mut app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "owned-virtual-rows",
+            rows.clone(),
+        )
         .unwrap();
     let product = current_product(&windows, &app, window);
     let host = product
@@ -658,5 +687,5 @@ fn shared_stack_rejects_row_custody_before_mutation_and_virtual_rows_stay_owned(
             .unwrap()
             .is_some()
     );
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }

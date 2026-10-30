@@ -270,6 +270,44 @@ mod tests {
     }
 
     #[test]
+    fn whole_tree_retirement_cleans_unattached_and_deferred_owners_once() {
+        let mut services = TextCustodyServices::default();
+        let (mut tree, root, root_blobs) = warm_source(&mut services);
+        tree.set_root(root);
+        let address = tree.installed_element_kernel_address(root).unwrap();
+        let mut all_blobs = root_blobs.to_vec();
+        for (id, deferred) in [(28, false), (29, true)] {
+            let record = ElementRecord::new(GlobalElementId(id), KernelElementKind::Text);
+            let node = tree.create_element_node(record);
+            let blobs = services.warm_blobs();
+            match tree.nodes[node].kernel.as_mut().unwrap() {
+                NodeKernel::Element(ElementKernelStorage::Installed(element)) => {
+                    element.test_seed_shared_description_text_resources(blobs);
+                }
+                _ => panic!("expected an installed production kernel"),
+            }
+            all_blobs.extend(blobs);
+            if deferred {
+                let kernel = tree.nodes[node].kernel.take().unwrap();
+                tree.deferred_cleanup.push(kernel);
+            }
+        }
+        tree.create_pending_element_node(text_record());
+        tree.cleanup_all_resources(&mut services);
+        assert!(services.live.is_empty());
+        assert_eq!(services.released.len(), all_blobs.len());
+        assert!(
+            all_blobs
+                .iter()
+                .all(|blob| services.released.contains(blob))
+        );
+        assert_eq!(tree.installed_element_kernel_address(root), Some(address));
+        assert_eq!(tree.deferred_cleanup.len(), 1);
+        tree.cleanup_all_resources(&mut services);
+        assert_eq!(services.released.len(), all_blobs.len());
+    }
+
+    #[test]
     fn batch_attachment_uses_child_edges_and_covers_hidden_layers_without_repeated_visits() {
         let mut tree = UiTree::default();
         let root = tree.create_element_node(text_record());

@@ -320,7 +320,14 @@ fn plain_view_tracks_absent_environment_resources_through_provide_update_and_rem
     let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
     let root = app.new_entity(PlainView).unwrap();
     windows
-        .publish_window(&mut app, window, bounds(), "environment", root.clone())
+        .publish_window(
+            &mut app,
+            &mut RecordingServices::default(),
+            window,
+            bounds(),
+            "environment",
+            root.clone(),
+        )
         .unwrap();
     let initial = current_product(&windows, &app, window);
     assert_eq!(only_binding(initial).entity, root.id());
@@ -376,7 +383,14 @@ fn plain_view_tracks_absent_environment_resources_through_provide_update_and_rem
             Some(expected.2)
         );
         windows
-            .publish_window(&mut app, window, bounds(), "environment", root.clone())
+            .publish_window(
+                &mut app,
+                &mut RecordingServices::default(),
+                window,
+                bounds(),
+                "environment",
+                root.clone(),
+            )
             .unwrap();
         let product = current_product(&windows, &app, window);
         assert_eq!(only_binding(product).entity, root.id());
@@ -401,7 +415,13 @@ fn plain_view_tracks_absent_environment_resources_through_provide_update_and_rem
         0,
     );
     assert_eq!(app.restart_reason(), None);
-    assert_eq!(windows.shutdown(&mut app).unwrap().closed_windows(), 1);
+    assert_eq!(
+        windows
+            .shutdown(&mut app, &mut RecordingServices::default())
+            .unwrap()
+            .closed_windows(),
+        1
+    );
 }
 
 #[test]
@@ -438,7 +458,14 @@ fn two_windows_keep_nearest_environment_providers_and_invalidation_isolated() {
     let root = app.new_entity(PlainView).unwrap();
     for window in [window_a, window_b] {
         windows
-            .publish_window(&mut app, window, bounds(), "environment", root.clone())
+            .publish_window(
+                &mut app,
+                &mut RecordingServices::default(),
+                window,
+                bounds(),
+                "environment",
+                root.clone(),
+            )
             .unwrap();
     }
     let a = coordinate(current_product(&windows, &app, window_a));
@@ -476,7 +503,14 @@ fn two_windows_keep_nearest_environment_providers_and_invalidation_isolated() {
     .unwrap();
     assert_invalidations(&mut app, &[b]);
     windows
-        .publish_window(&mut app, window_b, bounds(), "environment", root.clone())
+        .publish_window(
+            &mut app,
+            &mut RecordingServices::default(),
+            window_b,
+            bounds(),
+            "environment",
+            root.clone(),
+        )
         .unwrap();
     assert_published_text(&mut windows, &mut app, window_b, &updated_other, 11);
     assert_eq!(coordinate(current_product(&windows, &app, window_a)), a);
@@ -496,20 +530,41 @@ fn two_windows_keep_nearest_environment_providers_and_invalidation_isolated() {
         .unwrap();
     assert_invalidations(&mut app, &[b]);
     windows
-        .publish_window(&mut app, window_b, bounds(), "environment", root.clone())
+        .publish_window(
+            &mut app,
+            &mut RecordingServices::default(),
+            window_b,
+            bounds(),
+            "environment",
+            root.clone(),
+        )
         .unwrap();
     assert_published_text(&mut windows, &mut app, window_b, &updated_other, 55);
 
     app.remove_resource(scope_a, THEME).unwrap();
     assert_invalidations(&mut app, &[a]);
     windows
-        .publish_window(&mut app, window_a, bounds(), "environment", root.clone())
+        .publish_window(
+            &mut app,
+            &mut RecordingServices::default(),
+            window_a,
+            bounds(),
+            "environment",
+            root.clone(),
+        )
         .unwrap();
     let a = coordinate(current_product(&windows, &app, window_a));
     app.remove_resource(scope_a, TEXT_FONT_STACK).unwrap();
     assert_invalidations(&mut app, &[a]);
     windows
-        .publish_window(&mut app, window_a, bounds(), "environment", root.clone())
+        .publish_window(
+            &mut app,
+            &mut RecordingServices::default(),
+            window_a,
+            bounds(),
+            "environment",
+            root.clone(),
+        )
         .unwrap();
     assert_published_text(&mut windows, &mut app, window_a, &hidden_theme, 44);
     assert_invalidations(&mut app, &[]);
@@ -518,7 +573,13 @@ fn two_windows_keep_nearest_environment_providers_and_invalidation_isolated() {
         Some(current_product(&windows, &app, window_b).id)
     );
     assert_eq!(app.restart_reason(), None);
-    assert_eq!(windows.shutdown(&mut app).unwrap().closed_windows(), 2);
+    assert_eq!(
+        windows
+            .shutdown(&mut app, &mut RecordingServices::default())
+            .unwrap()
+            .closed_windows(),
+        2
+    );
 }
 
 #[test]
@@ -537,7 +598,14 @@ fn stale_environment_rejects_before_callback_and_republish_uses_exact_current_id
     let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
     let root = app.new_entity(PlainView).unwrap();
     let old_head = windows
-        .publish_window(&mut app, window, bounds(), "environment", root.clone())
+        .publish_window(
+            &mut app,
+            &mut RecordingServices::default(),
+            window,
+            bounds(),
+            "environment",
+            root.clone(),
+        )
         .unwrap();
     let (old_key, old_fingerprint) =
         assert_published_text(&mut windows, &mut app, window, &before_theme, 41);
@@ -660,7 +728,14 @@ fn stale_environment_rejects_before_callback_and_republish_uses_exact_current_id
     assert_invalidations(&mut app, &[]);
 
     let current_head = windows
-        .publish_window(&mut app, window, bounds(), "environment", root.clone())
+        .publish_window(
+            &mut app,
+            &mut RecordingServices::default(),
+            window,
+            bounds(),
+            "environment",
+            root.clone(),
+        )
         .unwrap();
     assert_ne!(current_head, old_head);
     assert!(!windows.publications.contains_key(&old_head));
@@ -695,7 +770,14 @@ fn stale_environment_rejects_before_callback_and_republish_uses_exact_current_id
         Some(current_head)
     );
     let replacement_head = windows
-        .publish_window(&mut app, window, bounds(), "environment", root.clone())
+        .publish_window(
+            &mut app,
+            &mut RecordingServices::default(),
+            window,
+            bounds(),
+            "environment",
+            root.clone(),
+        )
         .unwrap();
     assert_ne!(replacement_head, current_head);
     let (replacement_key, replacement_fingerprint) =
@@ -725,7 +807,13 @@ fn stale_environment_rejects_before_callback_and_republish_uses_exact_current_id
     assert_ne!(replacement_fingerprint, current_fingerprint);
     assert_invalidations(&mut app, &[]);
     assert_eq!(app.restart_reason(), None);
-    assert_eq!(windows.shutdown(&mut app).unwrap().closed_windows(), 1);
+    assert_eq!(
+        windows
+            .shutdown(&mut app, &mut RecordingServices::default())
+            .unwrap()
+            .closed_windows(),
+        1
+    );
 }
 
 struct MutatingView {
@@ -784,7 +872,14 @@ fn environment_change_during_lowering_aborts_candidate_without_replacing_current
         })
         .unwrap();
     let old_head = windows
-        .publish_window(&mut app, window, bounds(), "environment", root.clone())
+        .publish_window(
+            &mut app,
+            &mut RecordingServices::default(),
+            window,
+            bounds(),
+            "environment",
+            root.clone(),
+        )
         .unwrap();
     let old = current_product(&windows, &app, window);
     let old_coordinate = coordinate(old);
@@ -799,7 +894,14 @@ fn environment_change_during_lowering_aborts_candidate_without_replacing_current
     assert_invalidations(&mut app, &[]);
 
     mutate.set(true);
-    let result = windows.publish_window(&mut app, window, bounds(), "environment", root.clone());
+    let result = windows.publish_window(
+        &mut app,
+        &mut RecordingServices::default(),
+        window,
+        bounds(),
+        "environment",
+        root.clone(),
+    );
     assert_invalidations(&mut app, &[old_coordinate]);
     assert!(
         matches!(result, Err(AuthoringError::StaleWindowEnvironment { window: rejected }) if rejected == window)
@@ -831,7 +933,14 @@ fn environment_change_during_lowering_aborts_candidate_without_replacing_current
     assert_eq!(app.restart_reason(), None);
 
     let replacement = windows
-        .publish_window(&mut app, window, bounds(), "environment", root.clone())
+        .publish_window(
+            &mut app,
+            &mut RecordingServices::default(),
+            window,
+            bounds(),
+            "environment",
+            root.clone(),
+        )
         .unwrap();
     assert_ne!(replacement, old_head);
     assert_published_text(
@@ -844,7 +953,13 @@ fn environment_change_during_lowering_aborts_candidate_without_replacing_current
     assert_invalidations(&mut app, &[]);
     assert_eq!(windows.publications.len(), 1);
     assert_eq!(app.restart_reason(), None);
-    assert_eq!(windows.shutdown(&mut app).unwrap().closed_windows(), 1);
+    assert_eq!(
+        windows
+            .shutdown(&mut app, &mut RecordingServices::default())
+            .unwrap()
+            .closed_windows(),
+        1
+    );
 }
 
 struct PatchParent {
@@ -878,7 +993,14 @@ fn complete_and_partial_patches_reject_environment_changes_after_authoring_captu
             })
             .unwrap();
         let source = windows
-            .publish_window(&mut app, window, bounds(), "environment", root.clone())
+            .publish_window(
+                &mut app,
+                &mut RecordingServices::default(),
+                window,
+                bounds(),
+                "environment",
+                root.clone(),
+            )
             .unwrap();
         assert_invalidations(&mut app, &[]);
 
@@ -962,10 +1084,23 @@ fn complete_and_partial_patches_reject_environment_changes_after_authoring_captu
         assert_eq!(app.restart_reason(), None);
 
         windows
-            .publish_window(&mut app, window, bounds(), "environment", root.clone())
+            .publish_window(
+                &mut app,
+                &mut RecordingServices::default(),
+                window,
+                bounds(),
+                "environment",
+                root.clone(),
+            )
             .unwrap();
         assert_published_text(&mut windows, &mut app, window, &Theme::default(), 6);
         assert_eq!(app.restart_reason(), None);
-        assert_eq!(windows.shutdown(&mut app).unwrap().closed_windows(), 1);
+        assert_eq!(
+            windows
+                .shutdown(&mut app, &mut RecordingServices::default())
+                .unwrap()
+                .closed_windows(),
+            1
+        );
     }
 }

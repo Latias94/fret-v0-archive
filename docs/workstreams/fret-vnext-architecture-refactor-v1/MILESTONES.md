@@ -72,8 +72,10 @@ kernels after head swap, retaining old source custody through abort/staleness an
 postcommit installation. Its corrected 4,008-record allocation window is 67,793,456 bytes / 73,159
 events; the first quadratic attachment regression remains archived. Node slots grow by eight bytes,
 and all-dirty cost increases are retained. New trees/layout/topology and full inventories remain.
-The preexisting missing service-backed release of unselected dirty kernels is the next owner repair;
-no long-session memory budget or complete U27 result is accepted.
+The [resource-retirement repair](U27_PROGRESS_2026-10-31_RESOURCE_RETIREMENT.md) now cleans old
+all-slot/deferred ownership with exact renderer services after handoff and fences ambiguous release
+without ordinary retry. Actual-adapter reference/native-service proofs do not execute an OS surface
+or submit/present GPU work; no long-session memory budget or complete U27 result is accepted.
 
 The initial U28 [cache-order correction](U28_PROGRESS_2026-10-30_CACHE_ORDER.md) moves a valid
 complete-frame hit ahead of redundant assembly with owner red/green and renderer correctness

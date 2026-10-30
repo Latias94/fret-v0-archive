@@ -273,7 +273,14 @@ fn publish(
     harness: &NestedDialogHarness,
 ) {
     windows
-        .publish_window(app, window, bounds, "dialog-root", harness.clone())
+        .publish_window(
+            app,
+            &mut FakeUiServices,
+            window,
+            bounds,
+            "dialog-root",
+            harness.clone(),
+        )
         .unwrap();
 }
 
@@ -348,6 +355,7 @@ fn dismiss_command_and_unsupported_focus_preflight_before_any_request_is_applied
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "dialog-request-root",
@@ -399,7 +407,7 @@ fn dismiss_command_and_unsupported_focus_preflight_before_any_request_is_applied
     );
     assert_eq!(source, None);
     assert_eq!(app.restart_reason(), None);
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -411,6 +419,7 @@ fn dismiss_disabled_command_is_an_ordinary_action_failure() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeUiServices,
             window,
             bounds,
             "dialog-request-root",
@@ -459,7 +468,7 @@ fn dismiss_disabled_command_is_an_ordinary_action_failure() {
     );
     assert_eq!(source, None);
     assert_eq!(app.restart_reason(), None);
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -517,7 +526,7 @@ fn nested_escape_dismisses_only_the_topmost_dialog_and_restores_each_trigger() {
             .any(|id| id.as_ref() == "dialog.parent.content")
     );
     assert_eq!(snapshot.focused_test_id(), Some("dialog.parent.trigger"));
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
     assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 0);
 }
 
@@ -545,7 +554,7 @@ fn outside_press_is_topmost_only_and_the_modal_barrier_blocks_underlay_activatio
         Some(DialogDismissReason::OutsidePress)
     );
     assert_eq!(harness.underlay_activations.get(), 0);
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -574,7 +583,7 @@ fn closing_a_dialog_with_a_disabled_trigger_falls_back_to_the_active_parent_laye
             .focused_test_id(),
         Some("dialog.parent.action")
     );
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
 #[test]
@@ -655,5 +664,5 @@ fn nested_dialog_semantics_publish_the_topmost_modal_and_focus_barriers() {
         ))
     ));
     assert_eq!(harness.underlay_activations.get(), 0);
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }

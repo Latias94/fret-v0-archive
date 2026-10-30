@@ -6,6 +6,61 @@ use fret_ui::publication::WindowUiRuntime;
 use fret_ui::{Fragment, ParentElement};
 use fret_ui_primitives::{AspectRatio, VisuallyHidden};
 
+// This publication/inspection fixture never acquires renderer resources.
+struct PublicationServices;
+
+impl fret_core::TextService for PublicationServices {
+    fn prepare(
+        &mut self,
+        _input: &fret_core::TextInput,
+        _constraints: fret_core::TextConstraints,
+    ) -> (fret_core::TextBlobId, fret_core::TextMetrics) {
+        panic!("publication-only tests must not prepare text")
+    }
+
+    fn release(&mut self, _blob: fret_core::TextBlobId) {
+        panic!("publication-only tests own no text blobs")
+    }
+}
+
+impl fret_core::PathService for PublicationServices {
+    fn prepare(
+        &mut self,
+        _commands: &[fret_core::PathCommand],
+        _style: fret_core::PathStyle,
+        _constraints: fret_core::PathConstraints,
+    ) -> (fret_core::PathId, fret_core::PathMetrics) {
+        panic!("publication-only tests must not prepare paths")
+    }
+
+    fn release(&mut self, _path: fret_core::PathId) {
+        panic!("publication-only tests own no paths")
+    }
+}
+
+impl fret_core::SvgService for PublicationServices {
+    fn register_svg(&mut self, _bytes: &[u8]) -> fret_core::SvgId {
+        panic!("publication-only tests must not register SVGs")
+    }
+
+    fn unregister_svg(&mut self, _svg: fret_core::SvgId) -> bool {
+        panic!("publication-only tests own no SVGs")
+    }
+}
+
+impl fret_core::MaterialService for PublicationServices {
+    fn register_material(
+        &mut self,
+        _desc: fret_core::MaterialDescriptor,
+    ) -> Result<fret_core::MaterialId, fret_core::MaterialRegistrationError> {
+        panic!("publication-only tests must not register materials")
+    }
+
+    fn unregister_material(&mut self, _id: fret_core::MaterialId) -> bool {
+        panic!("publication-only tests own no materials")
+    }
+}
+
 fn attach_window_ui(
     app: &mut Application,
 ) -> Result<WindowUiRuntime, fret_ui::authoring::AuthoringError> {
@@ -30,6 +85,7 @@ fn production_primitives_publish_through_the_render_once_pipeline() {
     windows
         .publish_window(
             &mut app,
+            &mut PublicationServices,
             window,
             Rect::new(
                 Point::new(Px(0.0), Px(0.0)),
@@ -96,5 +152,7 @@ fn production_primitives_publish_through_the_render_once_pipeline() {
         panic!("expected the visible content child");
     };
     assert_eq!(inspection.node(*visible_text).unwrap().kind(), "Text");
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut PublicationServices)
+        .unwrap();
 }

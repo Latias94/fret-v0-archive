@@ -1,3 +1,5 @@
+mod support;
+
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -231,6 +233,7 @@ fn subscription_publication_without_construction_time_execution_ports_fails_befo
     let error = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             Rect::new(
                 Point::new(Px(0.0), Px(0.0)),
@@ -280,6 +283,7 @@ fn view_subscription_activates_only_after_commit_and_drains_through_current_memb
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             Rect::new(
                 Point::new(Px(0.0), Px(0.0)),
@@ -302,6 +306,7 @@ fn view_subscription_activates_only_after_commit_and_drains_through_current_memb
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             Rect::new(
                 Point::new(Px(0.0), Px(0.0)),
@@ -319,10 +324,16 @@ fn view_subscription_activates_only_after_commit_and_drains_through_current_memb
     assert_eq!(view.read(&app, |view| view.total).unwrap(), 23);
     assert_eq!(app.read_resource(scope, COUNT, |count| *count).unwrap(), 23);
 
-    assert!(windows.shutdown(&mut app).is_err());
+    assert!(
+        windows
+            .shutdown(&mut app, &mut support::FakeUiServices)
+            .is_err()
+    );
     assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(())]);
     let _ = app.poll_async_work();
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
@@ -359,10 +370,24 @@ fn cross_window_tear_out_retires_only_the_source_subscription_binding() {
     );
 
     windows
-        .publish_window(&mut app, source_window, bounds, "source-root", view.clone())
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            source_window,
+            bounds,
+            "source-root",
+            view.clone(),
+        )
         .unwrap();
     windows
-        .publish_window(&mut app, target_window, bounds, "target-root", view.clone())
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            target_window,
+            bounds,
+            "target-root",
+            view.clone(),
+        )
         .unwrap();
     assert_eq!(probe.receivers.borrow().len(), 2);
 
@@ -397,6 +422,7 @@ fn cross_window_tear_out_retires_only_the_source_subscription_binding() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             source_window,
             bounds,
             "source-root",
@@ -432,10 +458,16 @@ fn cross_window_tear_out_retires_only_the_source_subscription_binding() {
     assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(()), Poll::Pending]);
     let _ = app.poll_async_work();
 
-    assert!(windows.shutdown(&mut app).is_err());
+    assert!(
+        windows
+            .shutdown(&mut app, &mut support::FakeUiServices)
+            .is_err()
+    );
     assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(())]);
     let _ = app.poll_async_work();
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
     drop(view);
     assert!(weak.upgrade().is_none());
 }
@@ -466,6 +498,7 @@ fn post_commit_activation_failure_returns_the_committed_publication_id() {
     let error = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             Rect::new(
                 Point::new(Px(0.0), Px(0.0)),
@@ -488,5 +521,7 @@ fn post_commit_activation_failure_returns_the_committed_publication_id() {
         app.restart_reason(),
         Some(RuntimeRestartReason::UiPlacementWorkFailed)
     );
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }

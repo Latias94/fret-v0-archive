@@ -1,3 +1,5 @@
+mod support;
+
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
 use fret_runtime::Application;
 use fret_runtime::resource::ScopeKey;
@@ -33,6 +35,7 @@ fn keyed_fragment_mounts_every_root_and_preserves_identity_across_frames() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "fragment-root",
@@ -55,6 +58,7 @@ fn keyed_fragment_mounts_every_root_and_preserves_identity_across_frames() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "fragment-root",
@@ -72,5 +76,7 @@ fn keyed_fragment_mounts_every_root_and_preserves_identity_across_frames() {
 
     assert_eq!(second_children.len(), 2);
     assert_eq!(second_elements, vec![first_elements[1], first_elements[0]]);
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }

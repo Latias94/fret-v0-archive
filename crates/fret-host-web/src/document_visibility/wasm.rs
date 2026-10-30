@@ -188,6 +188,61 @@ mod tests {
     use super::*;
     use crate::{DocumentGeneration, DocumentVisibilityHub, DocumentVisibilitySource};
 
+    // These source-lifecycle tests never execute layout or acquire renderer resources.
+    struct PublicationServices;
+
+    impl fret_core::TextService for PublicationServices {
+        fn prepare(
+            &mut self,
+            _input: &fret_core::TextInput,
+            _constraints: fret_core::TextConstraints,
+        ) -> (fret_core::TextBlobId, fret_core::TextMetrics) {
+            panic!("publication-only tests must not prepare text")
+        }
+
+        fn release(&mut self, _blob: fret_core::TextBlobId) {
+            panic!("publication-only tests own no text blobs")
+        }
+    }
+
+    impl fret_core::PathService for PublicationServices {
+        fn prepare(
+            &mut self,
+            _commands: &[fret_core::PathCommand],
+            _style: fret_core::PathStyle,
+            _constraints: fret_core::PathConstraints,
+        ) -> (fret_core::PathId, fret_core::PathMetrics) {
+            panic!("publication-only tests must not prepare paths")
+        }
+
+        fn release(&mut self, _path: fret_core::PathId) {
+            panic!("publication-only tests own no paths")
+        }
+    }
+
+    impl fret_core::SvgService for PublicationServices {
+        fn register_svg(&mut self, _bytes: &[u8]) -> fret_core::SvgId {
+            panic!("publication-only tests must not register SVGs")
+        }
+
+        fn unregister_svg(&mut self, _svg: fret_core::SvgId) -> bool {
+            panic!("publication-only tests own no SVGs")
+        }
+    }
+
+    impl fret_core::MaterialService for PublicationServices {
+        fn register_material(
+            &mut self,
+            _desc: fret_core::MaterialDescriptor,
+        ) -> Result<fret_core::MaterialId, fret_core::MaterialRegistrationError> {
+            panic!("publication-only tests must not register materials")
+        }
+
+        fn unregister_material(&mut self, _id: fret_core::MaterialId) -> bool {
+            panic!("publication-only tests own no materials")
+        }
+    }
+
     fn attach_window_ui(
         app: &mut fret_runtime::Application,
     ) -> Result<WindowUiRuntime, fret_ui::authoring::AuthoringError> {
@@ -384,7 +439,14 @@ mod tests {
         let mut windows = attach_window_ui(&mut app).expect("Window UI runtime should attach");
 
         windows
-            .publish_window(&mut app, window, bounds(), "visibility-root", view.clone())
+            .publish_window(
+                &mut app,
+                &mut PublicationServices,
+                window,
+                bounds(),
+                "visibility-root",
+                view.clone(),
+            )
             .expect("first publication should activate the source");
         yield_to_browser().await;
         dispatch_visibility(&document);
@@ -400,7 +462,14 @@ mod tests {
         );
 
         windows
-            .publish_window(&mut app, window, bounds(), "visibility-root", view.clone())
+            .publish_window(
+                &mut app,
+                &mut PublicationServices,
+                window,
+                bounds(),
+                "visibility-root",
+                view.clone(),
+            )
             .expect("equal descriptor should reuse the source");
         dispatch_visibility(&document);
         assert_eq!(
@@ -417,6 +486,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut PublicationServices,
                 window,
                 bounds(),
                 "visibility-root",

@@ -50,6 +50,11 @@ pub unsafe trait RenderBackend {
 
     fn capabilities(&self) -> RenderCapabilities;
 
+    /// Returns this backend's resource services, including while a surface is being released.
+    ///
+    /// UI owners must be able to release resources acquired from these services until their
+    /// products have been disposed. Surface release/rebind does not discard that ownership or
+    /// reset the resource namespace; release acknowledgement covers surface/raw-handle use only.
     fn services(&mut self) -> &mut dyn crate::RenderServicePort;
 
     fn create_surface(

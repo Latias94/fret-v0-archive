@@ -1,3 +1,5 @@
+mod support;
+
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
@@ -279,7 +281,14 @@ fn first_render_panic_retains_window_enrollment_for_recovery_shutdown() {
         .unwrap();
 
     let panic = catch_unwind(AssertUnwindSafe(|| {
-        let _ = windows.publish_window(&mut app, window, bounds, "root", candidate);
+        let _ = windows.publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            candidate,
+        );
     }));
 
     assert!(panic.is_err());
@@ -290,7 +299,9 @@ fn first_render_panic_retains_window_enrollment_for_recovery_shutdown() {
         Some(RuntimeRestartReason::UiPlacementWorkFailed)
     );
 
-    let status = windows.shutdown(&mut app).unwrap();
+    let status = windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
     assert_eq!(status.closed_windows(), 1);
     assert_eq!(status.retired_publications(), 0);
     assert!(status.recovery_required());
@@ -306,7 +317,14 @@ fn render_panic_keeps_the_published_snapshot_and_head_unchanged() {
     let scope = app.window_scope_for_platform_window(window).unwrap();
     let first = app.new_entity(Label("first")).unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "root", first.clone())
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            first.clone(),
+        )
         .unwrap();
     let before = windows.current_snapshot(&app, window).unwrap().unwrap();
     let entered = Rc::new(Cell::new(false));
@@ -317,7 +335,14 @@ fn render_panic_keeps_the_published_snapshot_and_head_unchanged() {
         .unwrap();
 
     let panic = catch_unwind(AssertUnwindSafe(|| {
-        let _ = windows.publish_window(&mut app, window, bounds, "root", candidate);
+        let _ = windows.publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            candidate,
+        );
     }));
 
     assert!(panic.is_err());
@@ -338,7 +363,9 @@ fn render_panic_keeps_the_published_snapshot_and_head_unchanged() {
             })
         ))
     ));
-    let status = windows.shutdown(&mut app).unwrap();
+    let status = windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 
     assert_eq!(status.closed_windows(), 1);
     assert_eq!(status.retired_publications(), 1);
@@ -360,7 +387,14 @@ fn code_free_production_window_product_does_not_block_a_disjoint_extension_repla
         .install_extension(publication_retention_extension(0))
         .unwrap();
     let publication = windows
-        .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            TextProps::new("current"),
+        )
         .unwrap();
     let before = app.extension_graph_fingerprint();
     let revision = app.extension_graph_revision();
@@ -392,7 +426,9 @@ fn code_free_production_window_product_does_not_block_a_disjoint_extension_repla
             .publication_id(),
         publication
     );
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
@@ -405,6 +441,7 @@ fn legacy_model_bound_window_product_remains_restart_only_until_model_provenance
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "root",
@@ -431,7 +468,9 @@ fn legacy_model_bound_window_product_remains_restart_only_until_model_provenance
     assert_eq!(app.extension_restart_reason(), Some(reason.clone()));
     assert_eq!(app.extension_graph_fingerprint(), before);
     assert_eq!(app.extension_graph_revision(), revision);
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
@@ -443,6 +482,7 @@ fn static_svg_window_product_remains_restart_only_until_pointer_provenance_close
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "root",
@@ -471,7 +511,9 @@ fn static_svg_window_product_remains_restart_only_until_pointer_provenance_close
     assert_eq!(app.extension_restart_reason(), Some(reason));
     assert_eq!(app.extension_graph_fingerprint(), before);
     assert_eq!(app.extension_graph_revision(), revision);
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 fn assert_candidate_failure_preserves_current_publication(
@@ -480,12 +522,26 @@ fn assert_candidate_failure_preserves_current_publication(
 ) {
     let (mut app, window, mut windows, bounds) = setup();
     windows
-        .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            TextProps::new("current"),
+        )
         .unwrap();
     let before = windows.current_snapshot(&app, window).unwrap().unwrap();
 
     let error = windows
-        .publish_window(&mut app, window, bounds, "root", root)
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            root,
+        )
         .unwrap_err();
 
     assert_error(error);
@@ -493,7 +549,9 @@ fn assert_candidate_failure_preserves_current_publication(
         windows.current_snapshot(&app, window).unwrap(),
         Some(before)
     );
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
@@ -552,12 +610,26 @@ fn nested_duplicate_ids_are_rejected_before_detached_mount_mutates_state() {
 fn missing_advanced_output_is_rejected_without_replacing_the_current_publication() {
     let (mut app, window, mut windows, bounds) = setup();
     windows
-        .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            TextProps::new("current"),
+        )
         .unwrap();
     let before = windows.current_snapshot(&app, window).unwrap().unwrap();
 
     let error = windows
-        .publish_window(&mut app, window, bounds, "root", MissingAdvancedRoot)
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            MissingAdvancedRoot,
+        )
         .unwrap_err();
 
     assert!(matches!(error, AuthoringError::MissingElementOutput { .. }));
@@ -565,19 +637,35 @@ fn missing_advanced_output_is_rejected_without_replacing_the_current_publication
         windows.current_snapshot(&app, window).unwrap(),
         Some(before)
     );
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
 fn multiple_advanced_outputs_are_rejected_without_replacing_the_current_publication() {
     let (mut app, window, mut windows, bounds) = setup();
     windows
-        .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            TextProps::new("current"),
+        )
         .unwrap();
     let before = windows.current_snapshot(&app, window).unwrap().unwrap();
 
     let error = windows
-        .publish_window(&mut app, window, bounds, "root", MultipleAdvancedRoots)
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            MultipleAdvancedRoots,
+        )
         .unwrap_err();
 
     assert!(matches!(
@@ -588,14 +676,23 @@ fn multiple_advanced_outputs_are_rejected_without_replacing_the_current_publicat
         windows.current_snapshot(&app, window).unwrap(),
         Some(before)
     );
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
 fn static_batch_stops_lowering_after_the_first_error() {
     let (mut app, window, mut windows, bounds) = setup();
     windows
-        .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            TextProps::new("current"),
+        )
         .unwrap();
     let before = windows.current_snapshot(&app, window).unwrap().unwrap();
     let first_renders = Rc::new(Cell::new(0_u32));
@@ -615,6 +712,7 @@ fn static_batch_stops_lowering_after_the_first_error() {
     let error = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "root",
@@ -629,14 +727,23 @@ fn static_batch_stops_lowering_after_the_first_error() {
         windows.current_snapshot(&app, window).unwrap(),
         Some(before)
     );
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
 fn fallible_child_stops_consuming_later_child_entries() {
     let (mut app, window, mut windows, bounds) = setup();
     windows
-        .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            TextProps::new("current"),
+        )
         .unwrap();
     let before = windows.current_snapshot(&app, window).unwrap().unwrap();
     let later_renders = Rc::new(Cell::new(0_u32));
@@ -658,6 +765,7 @@ fn fallible_child_stops_consuming_later_child_entries() {
     let error = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "root",
@@ -673,14 +781,23 @@ fn fallible_child_stops_consuming_later_child_entries() {
         windows.current_snapshot(&app, window).unwrap(),
         Some(before)
     );
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
 fn fallible_keyed_batch_stops_consuming_after_the_first_error() {
     let (mut app, window, mut windows, bounds) = setup();
     windows
-        .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            TextProps::new("current"),
+        )
         .unwrap();
     let before = windows.current_snapshot(&app, window).unwrap().unwrap();
     let consumed = Rc::new(Cell::new(0_u32));
@@ -700,6 +817,7 @@ fn fallible_keyed_batch_stops_consuming_after_the_first_error() {
     let error = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "root",
@@ -713,14 +831,23 @@ fn fallible_keyed_batch_stops_consuming_after_the_first_error() {
         windows.current_snapshot(&app, window).unwrap(),
         Some(before)
     );
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
 fn a_fallible_sibling_reclaims_an_earlier_candidate_view_placement() {
     let (mut app, window, mut windows, bounds) = setup();
     windows
-        .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            TextProps::new("current"),
+        )
         .unwrap();
     let before = windows.current_snapshot(&app, window).unwrap().unwrap();
     let renders = Rc::new(Cell::new(0_u32));
@@ -734,6 +861,7 @@ fn a_fallible_sibling_reclaims_an_earlier_candidate_view_placement() {
     let error = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "root",
@@ -753,7 +881,9 @@ fn a_fallible_sibling_reclaims_an_earlier_candidate_view_placement() {
         .update(&mut app, |label, _| label.text = "updated")
         .unwrap();
     assert!(app.take_invalidated_view_placements().is_empty());
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
@@ -761,7 +891,14 @@ fn publish_replaces_the_head_and_retires_the_old_product_before_return() {
     let (mut app, window, mut windows, bounds) = setup();
     let first = app.new_entity(Label("first")).unwrap();
     let first_id = windows
-        .publish_window(&mut app, window, bounds, "root", first.clone())
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            first.clone(),
+        )
         .unwrap();
     assert_eq!(
         windows
@@ -774,7 +911,14 @@ fn publish_replaces_the_head_and_retires_the_old_product_before_return() {
 
     let second = app.new_entity(Label("second")).unwrap();
     let second_id = windows
-        .publish_window(&mut app, window, bounds, "root", second.clone())
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            second.clone(),
+        )
         .unwrap();
 
     assert_ne!(second_id, first_id);
@@ -786,7 +930,9 @@ fn publish_replaces_the_head_and_retires_the_old_product_before_return() {
             .publication_id(),
         second_id
     );
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
@@ -800,7 +946,14 @@ fn a_current_placement_does_not_keep_an_entity_alive() {
         .unwrap();
     let weak = entity.downgrade();
     windows
-        .publish_window(&mut app, window, bounds, "root", entity.clone())
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            entity.clone(),
+        )
         .unwrap();
     assert!(weak.upgrade().is_some());
 
@@ -814,6 +967,7 @@ fn a_current_placement_does_not_keep_an_entity_alive() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "root",
@@ -822,7 +976,9 @@ fn a_current_placement_does_not_keep_an_entity_alive() {
         .unwrap();
     assert!(weak.upgrade().is_none());
     assert_eq!(drops.get(), 1);
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
@@ -830,14 +986,28 @@ fn owned_snapshot_survives_subsequent_publish_and_retirement() {
     let (mut app, window, mut windows, bounds) = setup();
     let first = app.new_entity(Label("first")).unwrap();
     let first_id = windows
-        .publish_window(&mut app, window, bounds, "root", first.clone())
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            first.clone(),
+        )
         .unwrap();
     let first_snapshot = windows.current_snapshot(&app, window).unwrap().unwrap();
     assert_eq!(first_snapshot.publication_id(), first_id);
 
     let second = app.new_entity(Label("second")).unwrap();
     let second_id = windows
-        .publish_window(&mut app, window, bounds, "root", second.clone())
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            second.clone(),
+        )
         .unwrap();
 
     let current = windows.current_snapshot(&app, window).unwrap().unwrap();
@@ -845,7 +1015,9 @@ fn owned_snapshot_survives_subsequent_publish_and_retirement() {
     assert_ne!(first_snapshot.publication_id(), current.publication_id());
     assert_eq!(first_snapshot.children().len(), 1);
     assert_eq!(first_snapshot.child_elements().len(), 1);
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
@@ -863,7 +1035,9 @@ fn one_application_accepts_only_one_window_ui_authority() {
     drop(first);
     assert!(app.user_dispatch_open());
     let mut replacement = attach_window_ui(&mut app).unwrap();
-    let status = replacement.shutdown(&mut app).unwrap();
+    let status = replacement
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
     assert_eq!(status.closed_windows(), 0);
     assert_eq!(status.retired_publications(), 0);
     assert!(!status.recovery_required());
@@ -874,7 +1048,14 @@ fn ui_managed_window_must_close_through_window_ui_runtime() {
     let (mut app, window, mut windows, bounds) = setup();
     let scope = app.window_scope_for_platform_window(window).unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "root", TextProps::new("managed"))
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            TextProps::new("managed"),
+        )
         .unwrap();
 
     assert!(matches!(
@@ -883,7 +1064,9 @@ fn ui_managed_window_must_close_through_window_ui_runtime() {
     ));
     assert!(windows.current_snapshot(&app, window).unwrap().is_some());
 
-    let status = windows.close_window(&mut app, window).unwrap();
+    let status = windows
+        .close_window(&mut app, &mut support::FakeUiServices, window)
+        .unwrap();
     assert_eq!(status.retired_publications(), 1);
     assert!(!status.recovery_required());
     assert!(matches!(
@@ -911,7 +1094,14 @@ fn workspace_close_windows_cannot_bypass_the_window_ui_runtime() {
     );
     let mut windows = attach_window_ui(&mut app).unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "root", TextProps::new("managed"))
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            TextProps::new("managed"),
+        )
         .unwrap();
 
     assert!(matches!(
@@ -921,7 +1111,9 @@ fn workspace_close_windows_cannot_bypass_the_window_ui_runtime() {
     assert_eq!(app.window_workspace(scope).unwrap(), Some(workspace));
     assert!(windows.current_snapshot(&app, window).unwrap().is_some());
 
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
     app.close_workspace_scope(workspace, WorkspaceClosePolicy::CloseWindows)
         .unwrap();
 }
@@ -932,12 +1124,19 @@ fn failed_shutdown_preserves_state_without_partial_close() {
     let scope = app.window_scope_for_platform_window(window).unwrap();
     let window_key = ScopeKey::from_u128(0x8201);
     windows
-        .publish_window(&mut app, window, bounds, "root", TextProps::new("managed"))
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            TextProps::new("managed"),
+        )
         .unwrap();
     install_close_blocker(&mut app, window_key);
 
     assert!(matches!(
-        windows.shutdown(&mut app),
+        windows.shutdown(&mut app, &mut support::FakeUiServices),
         Err(AuthoringError::WindowPublication(
             WindowPublicationError::Resource(ResourceError::ExtensionContributions {
                 scope: blocked,
@@ -967,6 +1166,7 @@ fn shutdown_preflights_every_window_before_closing_any_window() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             first_window,
             bounds,
             "first",
@@ -976,6 +1176,7 @@ fn shutdown_preflights_every_window_before_closing_any_window() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             second_window,
             bounds,
             "second",
@@ -984,7 +1185,9 @@ fn shutdown_preflights_every_window_before_closing_any_window() {
         .unwrap();
     install_close_blocker(&mut app, second_key);
 
-    let error = windows.shutdown(&mut app).unwrap_err();
+    let error = windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap_err();
 
     assert!(matches!(
         error,
@@ -1028,10 +1231,19 @@ fn close_window_finishes_ui_and_runtime_cleanup_after_a_resource_destructor_pani
     )
     .unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "root",
+            TextProps::new("current"),
+        )
         .unwrap();
 
-    let cleanup = catch_unwind(AssertUnwindSafe(|| windows.close_window(&mut app, window)));
+    let cleanup = catch_unwind(AssertUnwindSafe(|| {
+        windows.close_window(&mut app, &mut support::FakeUiServices, window)
+    }));
 
     assert!(cleanup.is_ok(), "close must isolate runtime carrier panics");
     let status = cleanup.unwrap().unwrap();
@@ -1048,7 +1260,9 @@ fn close_window_finishes_ui_and_runtime_cleanup_after_a_resource_destructor_pani
     );
     assert!(!app.user_dispatch_open());
 
-    let shutdown = windows.shutdown(&mut app).unwrap();
+    let shutdown = windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
     assert_eq!(shutdown.closed_windows(), 0);
     assert_eq!(shutdown.retired_publications(), 0);
     assert!(shutdown.recovery_required());
@@ -1085,6 +1299,7 @@ fn shutdown_continues_after_a_window_resource_destructor_panics() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             first_window,
             bounds,
             "first",
@@ -1094,6 +1309,7 @@ fn shutdown_continues_after_a_window_resource_destructor_panics() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             second_window,
             bounds,
             "second",
@@ -1101,7 +1317,9 @@ fn shutdown_continues_after_a_window_resource_destructor_panics() {
         )
         .unwrap();
 
-    let cleanup = catch_unwind(AssertUnwindSafe(|| windows.shutdown(&mut app)));
+    let cleanup = catch_unwind(AssertUnwindSafe(|| {
+        windows.shutdown(&mut app, &mut support::FakeUiServices)
+    }));
 
     assert!(
         cleanup.is_ok(),
@@ -1136,7 +1354,14 @@ fn restart_pending_rejects_normal_window_apis_but_allows_authority_shutdown() {
     let (mut app, window, mut windows, bounds) = setup();
     let scope = app.window_scope_for_platform_window(window).unwrap();
     windows
-        .publish_window(&mut app, window, bounds, "first", TextProps::new("first"))
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "first",
+            TextProps::new("first"),
+        )
         .unwrap();
     let first_reason = trigger_restart(&mut app);
     assert_eq!(app.restart_reason(), Some(first_reason.clone()));
@@ -1150,6 +1375,7 @@ fn restart_pending_rejects_normal_window_apis_but_allows_authority_shutdown() {
     assert!(matches!(
         windows.publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "rejected",
@@ -1160,7 +1386,7 @@ fn restart_pending_rejects_normal_window_apis_but_allows_authority_shutdown() {
         ))) if reason == first_reason
     ));
     assert!(matches!(
-        windows.close_window(&mut app, window),
+        windows.close_window(&mut app, &mut support::FakeUiServices, window),
         Err(AuthoringError::WindowPublication(WindowPublicationError::Runtime(
             RuntimeEntryError::RestartPending { reason }
         ))) if reason == first_reason
@@ -1171,7 +1397,9 @@ fn restart_pending_rejects_normal_window_apis_but_allows_authority_shutdown() {
             if reason == first_reason
     ));
 
-    let status = windows.shutdown(&mut app).unwrap();
+    let status = windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 
     assert_eq!(status.closed_windows(), 1);
     assert_eq!(status.retired_publications(), 1);
@@ -1195,6 +1423,7 @@ fn shutdown_closes_every_managed_window_and_releases_authority() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             first_window,
             bounds,
             "first",
@@ -1204,6 +1433,7 @@ fn shutdown_closes_every_managed_window_and_releases_authority() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             second_window,
             bounds,
             "second",
@@ -1211,7 +1441,9 @@ fn shutdown_closes_every_managed_window_and_releases_authority() {
         )
         .unwrap();
 
-    let status = windows.shutdown(&mut app).unwrap();
+    let status = windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 
     assert_eq!(status.closed_windows(), 2);
     assert_eq!(status.retired_publications(), 2);
@@ -1226,7 +1458,9 @@ fn shutdown_closes_every_managed_window_and_releases_authority() {
     assert!(app.user_dispatch_open());
 
     let mut replacement = attach_window_ui(&mut app).unwrap();
-    replacement.shutdown(&mut app).unwrap();
+    replacement
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
@@ -1240,6 +1474,7 @@ fn publication_is_a_named_epoch_blocker_until_replaced_and_closed() {
     let first = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "first-blocker",
@@ -1259,6 +1494,7 @@ fn publication_is_a_named_epoch_blocker_until_replaced_and_closed() {
     let second = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "second-blocker",
@@ -1280,7 +1516,9 @@ fn publication_is_a_named_epoch_blocker_until_replaced_and_closed() {
     assert!(second_blocker.label().contains(&format!("{second:?}")));
     assert!(!second_blocker.label().contains(&format!("{first:?}")));
 
-    windows.close_window(&mut app, window).unwrap();
+    windows
+        .close_window(&mut app, &mut support::FakeUiServices, window)
+        .unwrap();
     assert!(app.check_epoch_empty(epoch).is_ok());
 }
 
@@ -1292,6 +1530,7 @@ fn dropping_a_nonempty_window_ui_runtime_retires_products_and_fails_closed() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "root",

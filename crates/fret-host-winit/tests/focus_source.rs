@@ -190,6 +190,7 @@ fn publish(
     windows
         .publish_window(
             app,
+            &mut fret_render::NullRenderServices,
             window,
             Rect::new(
                 Point::new(Px(0.0), Px(0.0)),
@@ -240,7 +241,11 @@ fn real_focus_event_registers_dispatches_unregisters_and_fences_late_ingress() {
         [true, false]
     );
 
-    assert!(windows.shutdown(&mut app).is_err());
+    assert!(
+        windows
+            .shutdown(&mut app, &mut fret_render::NullRenderServices)
+            .is_err()
+    );
     let late = hub
         .handle_window_event(window, &WindowEvent::Focused(true))
         .expect("Focused remains mapped while physical unregister is pending");
@@ -254,7 +259,9 @@ fn real_focus_event_registers_dispatches_unregisters_and_fences_late_ingress() {
 
     assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
     let _ = app.poll_async_work();
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut fret_render::NullRenderServices)
+        .unwrap();
 
     let after_unregister = hub
         .handle_window_event(window, &WindowEvent::Focused(false))

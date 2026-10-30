@@ -1,3 +1,5 @@
+mod support;
+
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -197,7 +199,14 @@ fn nested_components_aggregate_required_and_optional_reads_into_the_view_attempt
     let mut windows = attach_window_ui(&mut app).unwrap();
 
     windows
-        .publish_window(&mut app, window, bounds(), "resource-root", view.clone())
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds(),
+            "resource-root",
+            view.clone(),
+        )
         .unwrap();
     assert_eq!(view_required_seen.get(), 5);
     assert_eq!(nested_required_seen.get(), 7);
@@ -220,7 +229,9 @@ fn nested_components_aggregate_required_and_optional_reads_into_the_view_attempt
     let optional_invalidations = app.take_invalidated_view_placements();
     assert_eq!(optional_invalidations.len(), 1);
     assert_eq!(optional_invalidations[0].window_scope(), scope);
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
@@ -258,6 +269,7 @@ fn direct_and_nested_components_observe_app_workspace_and_window_resources() {
     let publication = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds(),
             "component-scope-root",
@@ -289,7 +301,9 @@ fn direct_and_nested_components_observe_app_workspace_and_window_resources() {
         }
     }
 
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
     drop(view);
 }
 
@@ -314,6 +328,7 @@ fn released_placement_and_entity_cannot_revive_resource_dependencies() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds(),
             "released-resource-root",
@@ -325,6 +340,7 @@ fn released_placement_and_entity_cannot_revive_resource_dependencies() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds(),
             "released-resource-root",
@@ -343,7 +359,9 @@ fn released_placement_and_entity_cannot_revive_resource_dependencies() {
     app.update_resource(scope, NESTED_REQUIRED, |counter, _| counter.0 = 4)
         .unwrap();
     assert!(app.take_invalidated_view_placements().is_empty());
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
@@ -367,6 +385,7 @@ fn optional_absence_is_isolated_by_window_scope() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             first_window,
             bounds(),
             "first-resource-root",
@@ -376,6 +395,7 @@ fn optional_absence_is_isolated_by_window_scope() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             second_window,
             bounds(),
             "second-resource-root",
@@ -390,7 +410,9 @@ fn optional_absence_is_isolated_by_window_scope() {
     assert_eq!(invalidated.len(), 1);
     assert_eq!(invalidated[0].window_scope(), first_scope);
     assert_ne!(invalidated[0].window_scope(), second_scope);
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
@@ -406,13 +428,27 @@ fn fallible_resource_render_uses_question_mark_and_preserves_previous_publicatio
     let mut windows = attach_window_ui(&mut app).unwrap();
 
     let published = windows
-        .publish_window(&mut app, window, bounds(), "fallible-root", view.clone())
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds(),
+            "fallible-root",
+            view.clone(),
+        )
         .unwrap();
     assert_eq!(seen.get(), 5);
 
     app.remove_resource(scope, VIEW_REQUIRED).unwrap();
     let error = windows
-        .publish_window(&mut app, window, bounds(), "fallible-root", view)
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds(),
+            "fallible-root",
+            view,
+        )
         .unwrap_err();
     assert!(matches!(
         error,
@@ -428,7 +464,9 @@ fn fallible_resource_render_uses_question_mark_and_preserves_previous_publicatio
             .publication_id(),
         published
     );
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
@@ -451,6 +489,7 @@ fn nested_component_resource_failure_preserves_previous_publication() {
     let published = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds(),
             "nested-fallible-root",
@@ -460,7 +499,14 @@ fn nested_component_resource_failure_preserves_previous_publication() {
     app.remove_resource(scope, NESTED_REQUIRED).unwrap();
 
     let error = windows
-        .publish_window(&mut app, window, bounds(), "nested-fallible-root", view)
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds(),
+            "nested-fallible-root",
+            view,
+        )
         .unwrap_err();
     assert!(matches!(
         error,
@@ -476,7 +522,9 @@ fn nested_component_resource_failure_preserves_previous_publication() {
             .publication_id(),
         published
     );
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
@@ -493,6 +541,7 @@ fn failed_first_resource_publication_can_be_retried_explicitly() {
     let error = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds(),
             "initial-fallible-root",
@@ -513,6 +562,7 @@ fn failed_first_resource_publication_can_be_retried_explicitly() {
     let publication = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds(),
             "initial-fallible-root",
@@ -529,7 +579,9 @@ fn failed_first_resource_publication_can_be_retried_explicitly() {
             .publication_id(),
         publication
     );
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
     drop(view);
     assert!(weak.upgrade().is_none());
 }

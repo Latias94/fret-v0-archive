@@ -1,3 +1,5 @@
+mod support;
+
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -137,7 +139,14 @@ fn render_once_children_lower_and_drop_exactly_once_during_detached_mount() {
     );
 
     windows
-        .publish_window(&mut app, window, bounds, "render-once-root", authored)
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "render-once-root",
+            authored,
+        )
         .unwrap();
 
     let current = windows.current_snapshot(&app, window).unwrap().unwrap();
@@ -146,7 +155,9 @@ fn render_once_children_lower_and_drop_exactly_once_during_detached_mount() {
         assert_eq!(renders.get(), 1);
         assert_eq!(drops.get(), 1);
     }
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }
 
 #[test]
@@ -169,9 +180,18 @@ fn child_preserves_the_concrete_parent_builder_surface() {
     );
 
     windows
-        .publish_window(&mut app, window, bounds, "typed-parent-root", authored)
+        .publish_window(
+            &mut app,
+            &mut support::FakeUiServices,
+            window,
+            bounds,
+            "typed-parent-root",
+            authored,
+        )
         .unwrap();
     let current = windows.current_snapshot(&app, window).unwrap().unwrap();
     assert_eq!(current.children().len(), 1);
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }

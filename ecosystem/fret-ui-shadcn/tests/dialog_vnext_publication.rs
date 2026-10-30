@@ -71,6 +71,7 @@ fn vnext_dialog_recipe_publishes_modal_semantics_and_typed_escape_dismissal() {
     windows
         .publish_window(
             &mut app,
+            &mut FakeServices,
             window,
             bounds,
             "dialog-vnext-recipe",
@@ -129,5 +130,5 @@ fn vnext_dialog_recipe_publishes_modal_semantics_and_typed_escape_dismissal() {
         .unwrap();
     assert_eq!(dismissals.get(), 1);
     assert_eq!(reason.get(), Some(DialogDismissReason::Escape));
-    windows.shutdown(&mut app).unwrap();
+    windows.shutdown(&mut app, &mut FakeServices).unwrap();
 }

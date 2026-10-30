@@ -213,6 +213,23 @@ impl UiTree {
         self.overlay_dismiss_handlers.get(&element).copied()
     }
 
+    /// Releases resources owned by every node and deferred kernel before whole-tree disposal.
+    ///
+    /// This does not execute phases or follow topology: detached nodes and separate layer roots
+    /// are owners too. Moved-out kernels and Pending candidates own no resources. The publication
+    /// owner must quarantine this tree on panic; an ambiguous service release must not be retried.
+    pub(crate) fn cleanup_all_resources(&mut self, services: &mut dyn UiServices) {
+        for (_, node) in self.nodes.iter_mut() {
+            if let Some(kernel) = node.kernel.as_mut() {
+                kernel.cleanup_resources(services);
+            }
+        }
+        for kernel in &mut self.deferred_cleanup {
+            kernel.cleanup_resources(services);
+        }
+        // Retain the resource-free kernels until the separate code-retention destruction step.
+    }
+
     pub fn cleanup_subtree(&mut self, services: &mut dyn UiServices, root: NodeId) {
         // Avoid recursion: deep trees can overflow the stack during cleanup.
         let mut stack: Vec<NodeId> = vec![root];

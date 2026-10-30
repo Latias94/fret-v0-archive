@@ -7,7 +7,7 @@
   "alignment": "partially-aligned",
   "vnext_contract_domains": [],
   "supersedes": [],
-  "amends": ["0009", "0088", "0116", "0327", "0336", "0344"]
+  "amends": ["0009", "0088", "0116", "0327", "0336", "0338", "0344"]
 }
 -->
 
@@ -60,6 +60,26 @@ Rejection before the head swap keeps the old head, interactions, dependencies, a
 Postcommit faults use the existing explicit recovery path; no implementation may claim rollback of a published generation.
 Unsupported sharing shapes initially use an explicit, counted full-Window rebuild, with a documented reason and cost budget.
 That correctness path consumes the same authoring and scene semantics and is not a second public API.
+
+Renderer resource retirement is an explicit operation separate from code-retention cleanup proof.
+Dropping a kernel or its numeric resource IDs does not discharge renderer reference counts, and
+the renderer's released-resource caches cannot collect abandoned positive references. The exact
+Window owner supplies its renderer's borrowed `UiServices` during publication replacement and
+close. After the head swap and all authenticated kernel/VirtualRow custody moves, it cleans every
+resource still owned by the retired tree, including non-root nodes and deferred kernels, before
+destroying code-bearing products, accepting retirement proof, or activating the new publication.
+The complete-root and full rebuild paths consume the same cleanup operation. Precommit rejection
+does not release or mutate source resources. Transferred kernels remain owned by the new current
+product and are excluded from the retired tree's cleanup by the move itself.
+
+A cleanup service panic has an unknown external disposition. Stop service cleanup, preserve the
+failed product under forward-recovery custody, and request the existing sticky restart without
+accepting successful retirement proof or rolling back the published head. An ambiguous release
+must never be retried as ordinary cleanup. Ordinary `Drop` has no renderer-service authority and
+cannot claim service-backed retirement. Backend UI release services must remain usable through
+surface release/rebind until the owning UI products have been disposed; a surface acknowledgement
+certifies target/raw-handle lifetime, not resource reference balancing. Rebind keeps the same
+resource owner and does not reset a renderer to conceal missing releases.
 
 The first internal description-store migration uses indexed immutable placement blocks inside
 the existing authoritative frame-record store, with an owned path for unsupported descriptions.

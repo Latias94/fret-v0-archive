@@ -1,3 +1,5 @@
+mod support;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -130,6 +132,7 @@ fn parent_two_child_tearout_preserves_identity_scope_and_last_owner_release() {
     let source_publication = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             source_window,
             bounds(),
             "source-parent",
@@ -167,6 +170,7 @@ fn parent_two_child_tearout_preserves_identity_scope_and_last_owner_release() {
     let target_publication = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             target_window,
             bounds(),
             "tearout-child",
@@ -212,6 +216,7 @@ fn parent_two_child_tearout_preserves_identity_scope_and_last_owner_release() {
     let source_without_tearout = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             source_window,
             bounds(),
             "source-parent",
@@ -245,6 +250,7 @@ fn parent_two_child_tearout_preserves_identity_scope_and_last_owner_release() {
     let source_after_resource = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             source_window,
             bounds(),
             "source-parent",
@@ -259,6 +265,7 @@ fn parent_two_child_tearout_preserves_identity_scope_and_last_owner_release() {
     let target_after_resource = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             target_window,
             bounds(),
             "tearout-child",
@@ -294,5 +301,7 @@ fn parent_two_child_tearout_preserves_identity_scope_and_last_owner_release() {
         app.view_placement_rank(target_tearout),
         Err(WindowPublicationError::StalePlacement { .. })
     ));
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
 }

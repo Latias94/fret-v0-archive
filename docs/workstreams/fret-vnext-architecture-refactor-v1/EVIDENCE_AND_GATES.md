@@ -284,6 +284,21 @@ corrected profiles, source/binary tuples, bounded mutation/restoration, reviews 
 A separate native/renderer intake identifies service-backed retirement of unselected dirty kernels
 as the next repair; positive-refcount entries are outside the released-entry LRU's protection.
 
+### U27 renderer-service retirement
+
+The [resource slice](U27_PROGRESS_2026-10-31_RESOURCE_RETIREMENT.md) closes the demonstrated old
+product release gap in ordinary partial/complete/full replacement and close owners. Actual dirty
+release and two-Window retry reds are retained; 25 local/custody and nine close/custody owner cases
+pass after correction. Selected all-target UI runs pass 1,716 without diagnostics and 1,725 with
+it, and strict UI lint passes in both modes. Required-adapter tests balance duplicate/distinct
+real Renderer references before destruction and through NativeLifecyclePort republication/close.
+These are Apple M4 / Metal resource-service proofs with injected surface/render/present hooks,
+not actual GPU submission/presentation. The wider consumer/native batch records 2,136 passes,
+three unchanged README-policy failures and five manual skips; original inputs/failures remain.
+The wasm host test target compiles; browser execution, complete resource/memory budgets and U27
+physical locality/maintained-proof obligations remain open. The [receipt](evidence/u27-resource-retirement-2026-10-31/README.md)
+records source/command/review boundaries and final check results.
+
 ### Planning review and checks
 
 Six native Codex review lenses covered coherence, feasibility, scope, product value, interaction design, and adversarial cost assumptions.

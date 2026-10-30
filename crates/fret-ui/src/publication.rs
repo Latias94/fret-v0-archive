@@ -3000,6 +3000,7 @@ pub struct WindowUiRuntime {
     publications: HashMap<WindowPublicationId, WindowUiPublication>,
     placement_authoring_routes: HashMap<ViewPlacementId, CountedViewPlacementAuthoringRoute>,
     placement_routes_released_scopes: HashSet<fret_runtime::resource::ScopeId>,
+    resource_cleanup_failure: Option<(fret_runtime::resource::ScopeId, WindowPublicationId)>,
 }
 
 /// Move-only custody for the source UI product of a selective publication.
@@ -3118,6 +3119,7 @@ trait LifecycleWindowRootAuthoring {
             CountedViewPlacementAuthoringRoute,
         >,
         app: &mut Application,
+        services: &mut dyn UiServices,
         authority: &WindowUiAuthority,
         window: AppWindowId,
         bounds: Rect,
@@ -3163,6 +3165,7 @@ impl<V: View> LifecycleWindowRootAuthoring for TypedLifecycleWindowRootAuthoring
             CountedViewPlacementAuthoringRoute,
         >,
         app: &mut Application,
+        services: &mut dyn UiServices,
         authority: &WindowUiAuthority,
         window: AppWindowId,
         bounds: Rect,
@@ -3174,6 +3177,7 @@ impl<V: View> LifecycleWindowRootAuthoring for TypedLifecycleWindowRootAuthoring
             Some(recovery_reporters),
             placement_authoring_routes,
             app,
+            services,
             Some(authority),
             window,
             bounds,
@@ -3203,6 +3207,7 @@ pub struct PreparedLifecycleWindowUiRetirement {
     root_route_released: bool,
     placement_routes_released: bool,
     ui_products_released: bool,
+    resource_cleanup_failed: bool,
     recovery_required: bool,
     completed: bool,
 }
@@ -5193,7 +5198,9 @@ impl WindowUiRuntime {
     /// # Safety
     ///
     /// The caller must exclusively own the `Application`, every platform Window target, and the
-    /// complete publication/retirement/final-exit sequence. This seam exists for mechanism tests
+    /// complete publication/retirement/final-exit sequence. Publication, close, and shutdown must
+    /// receive the services that own the affected products' resources; shutdown requires one
+    /// shared resource namespace for every managed Window. This seam exists for mechanism tests
     /// and owner-crate migration only; it must not be wrapped by a safe application-author API.
     #[doc(hidden)]
     pub unsafe fn attach_unchecked(app: &mut Application) -> Result<Self, AuthoringError> {
@@ -5204,6 +5211,7 @@ impl WindowUiRuntime {
             publications: HashMap::new(),
             placement_authoring_routes: HashMap::new(),
             placement_routes_released_scopes: HashSet::new(),
+            resource_cleanup_failure: None,
         })
     }
 
@@ -5461,10 +5469,12 @@ impl LifecycleWindowUiStore {
     /// sealed preserved-sibling shell. Unsupported current overlay shapes fall back before any
     /// placement author code runs. Every removed route is restored or replaced before this method
     /// returns or resumes an author panic.
+    /// `services` must belong to this exact Window's renderer and remain usable for retirement.
     #[doc(hidden)]
     pub fn republish_window(
         &mut self,
         app: &mut Application,
+        services: &mut dyn UiServices,
         authority: &WindowUiAuthority,
         window: AppWindowId,
         invalidations: &LifecycleWindowInvalidationBatch,
@@ -5476,6 +5486,7 @@ impl LifecycleWindowUiStore {
         if !measured {
             return self.republish_window_exact(
                 app,
+                services,
                 authority,
                 window,
                 invalidations.publication_id(),
@@ -5490,6 +5501,7 @@ impl LifecycleWindowUiStore {
         let result = catch_unwind(AssertUnwindSafe(|| {
             self.republish_window_exact(
                 app,
+                services,
                 authority,
                 window,
                 invalidations.publication_id(),
@@ -5514,6 +5526,7 @@ impl LifecycleWindowUiStore {
     fn republish_window_exact(
         &mut self,
         app: &mut Application,
+        services: &mut dyn UiServices,
         authority: &WindowUiAuthority,
         window: AppWindowId,
         expected_publication: WindowPublicationId,
@@ -5582,6 +5595,7 @@ impl LifecycleWindowUiStore {
             if window_root && source.len() == current.placements.len() {
                 return self.republish_complete_root_placement(
                     app,
+                    services,
                     authority,
                     window,
                     window_scope,
@@ -5593,6 +5607,7 @@ impl LifecycleWindowUiStore {
             if !window_root
                 && let Some(publication) = self.republish_partial_placement(
                     app,
+                    services,
                     authority,
                     window,
                     window_scope,
@@ -5626,6 +5641,7 @@ impl LifecycleWindowUiStore {
                     &mut self.recovery_reporters,
                     &mut self.placement_authoring_routes,
                     app,
+                    services,
                     authority,
                     window,
                     bounds,
@@ -5653,6 +5669,7 @@ impl LifecycleWindowUiStore {
     fn republish_complete_root_placement(
         &mut self,
         app: &mut Application,
+        services: &mut dyn UiServices,
         authority: &WindowUiAuthority,
         window: AppWindowId,
         window_scope: fret_runtime::resource::ScopeId,
@@ -5714,6 +5731,7 @@ impl LifecycleWindowUiStore {
                 &mut self.recovery_reporters,
                 &mut self.placement_authoring_routes,
                 app,
+                services,
                 authority,
                 window,
                 source_publication,
@@ -5761,6 +5779,7 @@ impl LifecycleWindowUiStore {
     fn republish_partial_placement(
         &mut self,
         app: &mut Application,
+        services: &mut dyn UiServices,
         authority: &WindowUiAuthority,
         window: AppWindowId,
         window_scope: fret_runtime::resource::ScopeId,
@@ -5881,6 +5900,7 @@ impl LifecycleWindowUiStore {
                 &mut self.recovery_reporters,
                 &mut self.placement_authoring_routes,
                 app,
+                services,
                 authority,
                 window,
                 source_publication,
@@ -6142,20 +6162,23 @@ impl LifecycleWindowUiStore {
             root_route_released: false,
             placement_routes_released: false,
             ui_products_released: false,
+            resource_cleanup_failed: false,
             recovery_required: false,
             completed: false,
         })
     }
 
     /// Poll one exact lifecycle Window retirement without losing pending UI-product custody.
+    /// `services` is borrowed from the same Window target even after surface release begins.
     #[doc(hidden)]
     pub fn poll_window_retirement(
         &mut self,
         app: &mut Application,
+        services: &mut dyn UiServices,
         authority: &WindowUiAuthority,
         prepared: &mut PreparedLifecycleWindowUiRetirement,
     ) -> Result<Option<WindowCloseStatus>, AuthoringError> {
-        if prepared.completed {
+        if prepared.completed || prepared.resource_cleanup_failed {
             return Err(WindowPublicationError::UiWindowRetirementFailed {
                 window: prepared.window_scope,
             }
@@ -6205,7 +6228,7 @@ impl LifecycleWindowUiStore {
             {
                 prepared.runtime_started = true;
                 self.release_lifecycle_window_routes(prepared, route_release.take());
-                self.release_lifecycle_window_ui_products(app, prepared)?;
+                self.release_lifecycle_window_ui_products(app, services, prepared)?;
                 match app
                     .close_lifecycle_managed_platform_window(authority, prepared.platform_window)
                 {
@@ -6228,7 +6251,7 @@ impl LifecycleWindowUiStore {
             {
                 prepared.runtime_started = true;
                 self.release_lifecycle_window_routes(prepared, route_release.take());
-                self.release_lifecycle_window_ui_products(app, prepared)?;
+                self.release_lifecycle_window_ui_products(app, services, prepared)?;
                 return Err(error.into());
             }
             Err(error) => return Err(error.into()),
@@ -6243,7 +6266,7 @@ impl LifecycleWindowUiStore {
         }
         self.release_lifecycle_window_routes(prepared, route_release.take());
         prepared.runtime_started = true;
-        self.release_lifecycle_window_ui_products(app, prepared)?;
+        self.release_lifecycle_window_ui_products(app, services, prepared)?;
         prepared.completed = true;
         prepared.recovery_required |= app.restart_reason().is_some();
         Ok(Some(WindowCloseStatus {
@@ -6255,8 +6278,15 @@ impl LifecycleWindowUiStore {
     fn release_lifecycle_window_ui_products(
         &mut self,
         app: &Application,
+        services: &mut dyn UiServices,
         prepared: &mut PreparedLifecycleWindowUiRetirement,
     ) -> Result<(), AuthoringError> {
+        if prepared.resource_cleanup_failed {
+            return Err(WindowPublicationError::UiWindowRetirementFailed {
+                window: prepared.window_scope,
+            }
+            .into());
+        }
         if prepared.ui_products_released {
             prepared.recovery_required |= app.restart_reason().is_some();
             return Ok(());
@@ -6275,6 +6305,18 @@ impl LifecycleWindowUiStore {
                 .position(|(candidate, _)| candidate == publication)
                 .map(|index| self.recovery_reporters.remove(index).1)
                 .expect("a prepared lifecycle UI product retains its recovery reporter");
+            let product = match cleanup_ui_publication_resources(product, services) {
+                Ok(product) => product,
+                Err(()) => {
+                    prepared.resource_cleanup_failed = true;
+                    reporter.request_sibling_cleanup_restart_no_unwind();
+                    prepared.recovery_required = true;
+                    return Err(WindowPublicationError::UiWindowRetirementFailed {
+                        window: prepared.window_scope,
+                    }
+                    .into());
+                }
+            };
             let restart_required = matches!(
                 drop_ui_publication_with_reporter(product, &reporter),
                 WindowUiRetentionFinish::RestartRequired
@@ -6962,6 +7004,7 @@ fn publish_complete_placement_patch_into(
     recovery_reporters: &mut Vec<(WindowPublicationId, WindowPublicationSiblingCleanupReporter)>,
     placement_authoring_routes: &mut HashMap<ViewPlacementId, CountedViewPlacementAuthoringRoute>,
     app: &mut Application,
+    services: &mut dyn UiServices,
     authority: &WindowUiAuthority,
     window: AppWindowId,
     expected_source_publication: WindowPublicationId,
@@ -7260,7 +7303,7 @@ fn publish_complete_placement_patch_into(
             if let Some(costs) = measurements.as_mut() {
                 costs.storage.retired_before_destroy = Some(retired_product.storage_measurements());
             }
-            let retirement = retire_ui_publication(retired_product, request);
+            let retirement = retire_ui_publication(retired_product, request, services);
             match retirement {
                 WindowUiRetirementFinish::Retired(proof) => {
                     if let Some(costs) = measurements.as_mut() {
@@ -7307,6 +7350,7 @@ fn publish_partial_placement_patch_into(
     recovery_reporters: &mut Vec<(WindowPublicationId, WindowPublicationSiblingCleanupReporter)>,
     placement_authoring_routes: &mut HashMap<ViewPlacementId, CountedViewPlacementAuthoringRoute>,
     app: &mut Application,
+    services: &mut dyn UiServices,
     authority: &WindowUiAuthority,
     window: AppWindowId,
     expected_source_publication: WindowPublicationId,
@@ -7693,7 +7737,7 @@ fn publish_partial_placement_patch_into(
             if let Some(costs) = measurements.as_mut() {
                 costs.storage.retired_before_destroy = Some(retired_product.storage_measurements());
             }
-            let retirement = retire_ui_publication(retired_product, request);
+            let retirement = retire_ui_publication(retired_product, request, services);
             match retirement {
                 WindowUiRetirementFinish::Retired(proof) => {
                     if let Some(costs) = measurements.as_mut() {
@@ -7742,6 +7786,7 @@ fn publish_window_into<R>(
     >,
     placement_authoring_routes: &mut HashMap<ViewPlacementId, CountedViewPlacementAuthoringRoute>,
     app: &mut Application,
+    services: &mut dyn UiServices,
     authority: Option<&WindowUiAuthority>,
     window: AppWindowId,
     bounds: Rect,
@@ -8015,7 +8060,7 @@ where
                     costs.storage.retired_before_destroy = Some(retired.storage_measurements());
                 }
                 let (retirement, elapsed) = fret_perf::measure(measurements.is_some(), || {
-                    retire_ui_publication(retired, request)
+                    retire_ui_publication(retired, request, services)
                 });
                 if let (Some(costs), Some(elapsed)) = (measurements.as_mut(), elapsed) {
                     costs.full_rebuild_retirement.record(
@@ -8087,6 +8132,7 @@ impl WindowUiRuntime {
     pub fn publish_window<R>(
         &mut self,
         app: &mut Application,
+        services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
         root_name: &str,
@@ -8100,6 +8146,7 @@ impl WindowUiRuntime {
             None,
             &mut self.placement_authoring_routes,
             app,
+            services,
             self.authority.as_ref(),
             window,
             bounds,
@@ -8459,6 +8506,7 @@ impl WindowUiRuntime {
     pub fn close_window(
         &mut self,
         app: &mut Application,
+        services: &mut dyn UiServices,
         window: AppWindowId,
     ) -> Result<WindowCloseStatus, AuthoringError> {
         let authority = self
@@ -8546,6 +8594,12 @@ impl WindowUiRuntime {
                 .publications
                 .remove(publication)
                 .expect("a collected Window UI publication must remain installed until close");
+            let product = cleanup_ui_publication_resources(product, services).map_err(|()| {
+                self.resource_cleanup_failure = Some((expected_scope, *publication));
+                WindowPublicationError::UiWindowRetirementFailed {
+                    window: expected_scope,
+                }
+            })?;
             recovery_required |= matches!(
                 drop_ui_publication(product),
                 WindowUiRetentionFinish::RestartRequired
@@ -8562,7 +8616,11 @@ impl WindowUiRuntime {
     pub fn shutdown(
         &mut self,
         app: &mut Application,
+        services: &mut dyn UiServices,
     ) -> Result<WindowShutdownStatus, AuthoringError> {
+        if let Some((window, _publication)) = self.resource_cleanup_failure {
+            return Err(WindowPublicationError::UiWindowRetirementFailed { window }.into());
+        }
         let authority = self
             .authority
             .as_ref()
@@ -8646,13 +8704,18 @@ impl WindowUiRuntime {
 
         let mut retired_publications = 0;
         let mut recovery_required = app.restart_reason().is_some();
-        for (_scope, publications, route_release) in retirements {
+        for (scope, publications, route_release) in retirements {
             debug_assert!(route_release.is_none());
             for publication in &publications {
                 let product = self
                     .publications
                     .remove(publication)
                     .expect("a planned Window UI publication must remain installed until shutdown");
+                let product =
+                    cleanup_ui_publication_resources(product, services).map_err(|()| {
+                        self.resource_cleanup_failure = Some((scope, *publication));
+                        WindowPublicationError::UiWindowRetirementFailed { window: scope }
+                    })?;
                 recovery_required |= matches!(
                     drop_ui_publication(product),
                     WindowUiRetentionFinish::RestartRequired
@@ -8880,12 +8943,38 @@ fn drop_ui_publication_with_reporter(
 fn retire_ui_publication(
     publication: WindowUiPublication,
     request: WindowPublicationRetirementRequest,
+    services: &mut dyn UiServices,
 ) -> WindowUiRetirementFinish {
+    let Ok(publication) = cleanup_ui_publication_resources(publication, services) else {
+        return WindowUiRetirementFinish::RestartRequired;
+    };
     let Ok(retention) = destroy_ui_publication(publication) else {
         return WindowUiRetirementFinish::RestartRequired;
     };
     // SAFETY: every code-bearing field in the publication was consumed by `destroy_ui_publication`.
     unsafe { retention.release_after_cleanup_for_retirement(request) }
+}
+
+/// Releases only resources still owned by this exact product after all custody moves.
+fn cleanup_ui_publication_resources(
+    mut publication: WindowUiPublication,
+    services: &mut dyn UiServices,
+) -> Result<WindowUiPublication, ()> {
+    match catch_unwind(AssertUnwindSafe(|| {
+        publication.candidate.tree.cleanup_all_resources(services);
+    })) {
+        Ok(()) => Ok(publication),
+        Err(payload) => {
+            // A release may have completed before panicking. Never retry this product or run
+            // its code-bearing Drop glue out of order. Failing the receipt preserves the exact
+            // restart fence without claiming resource or code-retention cleanup success.
+            let (detached, retention) = publication.into_detached_with_retention();
+            std::mem::forget(detached);
+            drop(retention);
+            crate::elements::drop_panic_payload_isolated(payload);
+            Err(())
+        }
+    }
 }
 
 fn post_commit_retirement_restart_required(
@@ -8984,6 +9073,7 @@ fn drop_ui_publication_field<T>(value: T, panicked: &mut bool) {
 
 #[cfg(test)]
 mod tests {
+    mod lifecycle_resource_close_test;
     use std::cell::{Cell, RefCell};
     use std::collections::{HashMap, HashSet};
     use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
@@ -9246,6 +9336,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "inventory-phase",
@@ -9288,7 +9379,9 @@ mod tests {
                 records * expected_calls
             );
         }
-        let status = windows.shutdown(&mut app).unwrap();
+        let status = windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
         assert_eq!(status.closed_windows(), 1);
         assert_eq!(status.retired_publications(), 1);
     }
@@ -9945,6 +10038,7 @@ mod tests {
         let publication = windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "source-product-transfer",
@@ -9979,7 +10073,9 @@ mod tests {
                 .id,
             publication
         );
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     struct InitialBatchView(&'static str);
@@ -10378,6 +10474,7 @@ mod tests {
         suspended_outer_root_routes: Option<Rc<Cell<usize>>>,
         nested_source: Option<Rc<RefCell<Option<Entity<LifecycleNestedPlacementSource>>>>>,
         nested_virtual_observations: Option<Rc<RefCell<Vec<VirtualWindowSnapshot>>>>,
+        resource_close_poll_probe: Option<Rc<Cell<bool>>>,
     }
 
     impl LifecycleUiPort {
@@ -10397,6 +10494,7 @@ mod tests {
                 suspended_outer_root_routes: None,
                 nested_source: None,
                 nested_virtual_observations: None,
+                resource_close_poll_probe: None,
             }
         }
 
@@ -10479,9 +10577,13 @@ mod tests {
                 }
                 route
             });
-            let result =
-                self.ui
-                    .republish_window(app, authority, window.platform_window(), invalidations);
+            let result = self.ui.republish_window(
+                app,
+                &mut LayoutPanicServices,
+                authority,
+                window.platform_window(),
+                invalidations,
+            );
             if let Some(route) = suspended {
                 let replaced = self
                     .ui
@@ -10531,6 +10633,19 @@ mod tests {
         ) -> Result<(), LifecyclePortError> {
             if target.platform_window != window.platform_window() || target.released {
                 return Err(LifecyclePortError::new(0x3444_7402));
+            }
+            if let Some(completed) = self.resource_close_poll_probe.take() {
+                assert!(matches!(event, Event::WindowFocusChanged(true)));
+                let error = lifecycle_resource_close_test::assert_same_plan_close_poll_failure(
+                    self,
+                    app,
+                    authority,
+                    target,
+                    window,
+                    publication,
+                );
+                completed.set(true);
+                return Err(self.record_authoring_error(error));
             }
             let nested_source = self.nested_source.as_ref().map(Rc::clone);
             if let Some(source) = nested_source {
@@ -10727,10 +10842,12 @@ mod tests {
             assert_eq!(active.token, retirement.raw());
             assert_eq!(active.window, window);
             assert_eq!(active.publication, publication);
-            match self
-                .ui
-                .poll_window_retirement(app, authority, &mut active.prepared)
-            {
+            match self.ui.poll_window_retirement(
+                app,
+                &mut LayoutPanicServices,
+                authority,
+                &mut active.prepared,
+            ) {
                 Ok(None) => {
                     self.retirement = Some(active);
                     LifecycleWindowRetirement::Pending
@@ -10922,7 +11039,7 @@ mod tests {
             app.restart_reason(),
             Some(RuntimeRestartReason::UiPlacementWorkFailed)
         );
-        ui.shutdown(&mut app).unwrap();
+        ui.shutdown(&mut app, &mut LayoutPanicServices).unwrap();
     }
 
     #[test]
@@ -11007,7 +11124,7 @@ mod tests {
             app.restart_reason(),
             Some(RuntimeRestartReason::UiPlacementWorkFailed)
         );
-        ui.shutdown(&mut app).unwrap();
+        ui.shutdown(&mut app, &mut LayoutPanicServices).unwrap();
     }
 
     #[test]
@@ -11044,7 +11161,7 @@ mod tests {
         }
         drop(escaped);
         drop(roots);
-        ui.shutdown(&mut app).unwrap();
+        ui.shutdown(&mut app, &mut LayoutPanicServices).unwrap();
     }
 
     #[test]
@@ -11134,7 +11251,7 @@ mod tests {
         assert_eq!(typed_state_drops.get(), 1);
         assert!(root_authoring_routes.is_empty());
         assert!(placement_authoring_routes.is_empty());
-        let status = ui.shutdown(&mut app).unwrap();
+        let status = ui.shutdown(&mut app, &mut LayoutPanicServices).unwrap();
         assert!(status.recovery_required());
     }
 
@@ -11195,7 +11312,7 @@ mod tests {
         drop(committed);
         drop(root_authoring_routes);
         drop(placement_authoring_routes);
-        ui.shutdown(&mut app).unwrap();
+        ui.shutdown(&mut app, &mut LayoutPanicServices).unwrap();
     }
 
     #[test]
@@ -13130,6 +13247,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13141,6 +13259,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13152,7 +13271,9 @@ mod tests {
             .expect("the exact fixed-structure target should retain focus");
         assert_eq!(restored.element(), focused_element);
         assert_eq!(restored.kind(), KernelElementKind::Pressable);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     #[test]
@@ -13161,6 +13282,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13176,6 +13298,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13192,7 +13315,9 @@ mod tests {
         target_handle.set_content_size(Size::new(Px(100.0), Px(120.0)));
         assert_eq!(target_handle.offset(), Point::new(Px(0.0), Px(20.0)));
         assert_eq!(source_handle.offset(), Point::new(Px(0.0), Px(80.0)));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     #[test]
@@ -13201,6 +13326,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13213,6 +13339,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13228,6 +13355,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13236,7 +13364,9 @@ mod tests {
             .unwrap();
         let (_, unmatched_handle) = current_publication_owned_scroll(&windows, &app, window);
         assert_eq!(unmatched_handle.offset(), Point::default());
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     #[test]
@@ -13247,6 +13377,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13259,6 +13390,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13268,7 +13400,9 @@ mod tests {
 
         assert_eq!(source_handle.offset(), Point::new(Px(0.0), Px(55.0)));
         assert_eq!(candidate_handle.offset(), Point::new(Px(0.0), Px(13.0)));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     #[test]
@@ -13279,6 +13413,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13327,7 +13462,9 @@ mod tests {
         assert_eq!(eligible_count(vec![owner.clone(), virtual_list_owner]), 0);
 
         assert_eq!(eligible_count(vec![owner.clone(), owner]), 0);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     #[test]
@@ -13336,6 +13473,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13347,6 +13485,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13355,7 +13494,9 @@ mod tests {
             .unwrap();
 
         assert_eq!(current_focus_record(&windows, &app, window), None);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     #[test]
@@ -13364,6 +13505,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13375,6 +13517,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13383,7 +13526,9 @@ mod tests {
             .unwrap();
 
         assert_eq!(current_focus_record(&windows, &app, window), None);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     #[test]
@@ -13392,6 +13537,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13403,6 +13549,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13411,7 +13558,9 @@ mod tests {
             .unwrap();
 
         assert_eq!(current_focus_record(&windows, &app, window), None);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     #[test]
@@ -13420,6 +13569,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13431,6 +13581,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13441,7 +13592,9 @@ mod tests {
         let restored = current_focus_record(&windows, &app, window)
             .expect("a traversal-only gate must not block programmatic focus");
         assert_eq!(restored.element(), focused_element);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     #[test]
@@ -13450,6 +13603,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13461,6 +13615,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13471,7 +13626,9 @@ mod tests {
         let restored = current_focus_record(&windows, &app, window)
             .expect("focusable=false removes a traversal stop, not programmatic focus");
         assert_eq!(restored.element(), focused_element);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     #[test]
@@ -13480,6 +13637,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13523,6 +13681,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13539,7 +13698,9 @@ mod tests {
             .and_then(|node| product.candidate.tree.node_element_record(node))
             .expect("eligible focus should transfer independently of transient pointer state");
         assert_eq!(restored.element(), focused_element);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     #[test]
@@ -13548,6 +13709,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13559,6 +13721,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -13572,7 +13735,9 @@ mod tests {
                 .element(),
             focused_element
         );
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     struct StaticBatchView {
@@ -13598,7 +13763,14 @@ mod tests {
             })
             .unwrap();
         windows
-            .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
+            .publish_window(
+                &mut app,
+                &mut LayoutPanicServices,
+                window,
+                bounds,
+                "interaction-root",
+                view.clone(),
+            )
             .unwrap();
         let focused_element = focus_current_pressable(&mut windows, &app, window);
 
@@ -13607,7 +13779,14 @@ mod tests {
         })
         .unwrap();
         windows
-            .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
+            .publish_window(
+                &mut app,
+                &mut LayoutPanicServices,
+                window,
+                bounds,
+                "interaction-root",
+                view.clone(),
+            )
             .unwrap();
 
         assert_eq!(
@@ -13616,7 +13795,9 @@ mod tests {
                 .element(),
             focused_element
         );
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     struct CanonicalKeyView;
@@ -13635,12 +13816,26 @@ mod tests {
         let (mut app, window, mut windows, bounds) = interaction_publication_setup();
         let view = app.new_entity(CanonicalKeyView).unwrap();
         windows
-            .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
+            .publish_window(
+                &mut app,
+                &mut LayoutPanicServices,
+                window,
+                bounds,
+                "interaction-root",
+                view.clone(),
+            )
             .unwrap();
         let focused_element = focus_current_pressable(&mut windows, &app, window);
 
         windows
-            .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
+            .publish_window(
+                &mut app,
+                &mut LayoutPanicServices,
+                window,
+                bounds,
+                "interaction-root",
+                view.clone(),
+            )
             .unwrap();
 
         assert_eq!(
@@ -13649,7 +13844,9 @@ mod tests {
                 .element(),
             focused_element
         );
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     struct PlacementFocusView;
@@ -13685,7 +13882,14 @@ mod tests {
             .unwrap();
 
         let first = windows
-            .publish_window(&mut app, window, bounds, "route-swap-root", view.clone())
+            .publish_window(
+                &mut app,
+                &mut LayoutPanicServices,
+                window,
+                bounds,
+                "route-swap-root",
+                view.clone(),
+            )
             .unwrap();
         let first_placements = windows
             .current_product(&app, window)
@@ -13713,7 +13917,14 @@ mod tests {
 
         view.update(&mut app, |view, _cx| view.fail = true).unwrap();
         let error = windows
-            .publish_window(&mut app, window, bounds, "route-swap-root", view.clone())
+            .publish_window(
+                &mut app,
+                &mut LayoutPanicServices,
+                window,
+                bounds,
+                "route-swap-root",
+                view.clone(),
+            )
             .unwrap_err();
         assert!(matches!(error, AuthoringError::MissingElementOutput { .. }));
         assert_eq!(
@@ -13738,7 +13949,14 @@ mod tests {
         view.update(&mut app, |view, _cx| view.fail = false)
             .unwrap();
         let second = windows
-            .publish_window(&mut app, window, bounds, "route-swap-root", view.clone())
+            .publish_window(
+                &mut app,
+                &mut LayoutPanicServices,
+                window,
+                bounds,
+                "route-swap-root",
+                view.clone(),
+            )
             .unwrap();
         let second_placements = windows
             .current_product(&app, window)
@@ -13773,7 +13991,9 @@ mod tests {
             .placement_authoring_routes
             .remove(&missing_placement)
             .expect("the current product retains the exact placement route");
-        let error = windows.close_window(&mut app, window).unwrap_err();
+        let error = windows
+            .close_window(&mut app, &mut LayoutPanicServices, window)
+            .unwrap_err();
         assert!(matches!(
             error,
             AuthoringError::WindowPublication(
@@ -13788,7 +14008,9 @@ mod tests {
             .placement_authoring_routes
             .insert(missing_placement, route);
 
-        windows.close_window(&mut app, window).unwrap();
+        windows
+            .close_window(&mut app, &mut LayoutPanicServices, window)
+            .unwrap();
         assert!(windows.placement_authoring_routes.is_empty());
         assert!(windows.placement_routes_released_scopes.is_empty());
     }
@@ -13798,19 +14020,35 @@ mod tests {
         let (mut app, window, mut windows, bounds) = interaction_publication_setup();
         let view = app.new_entity(PlacementFocusView).unwrap();
         windows
-            .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
+            .publish_window(
+                &mut app,
+                &mut LayoutPanicServices,
+                window,
+                bounds,
+                "interaction-root",
+                view.clone(),
+            )
             .unwrap();
         let focused_element = focus_current_pressable(&mut windows, &app, window);
 
         windows
-            .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
+            .publish_window(
+                &mut app,
+                &mut LayoutPanicServices,
+                window,
+                bounds,
+                "interaction-root",
+                view.clone(),
+            )
             .unwrap();
 
         let restored = current_focus_record(&windows, &app, window)
             .expect("the same View placement should retain focus");
         assert_eq!(restored.element(), focused_element);
         assert_eq!(restored.kind(), KernelElementKind::Pressable);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     #[test]
@@ -13818,7 +14056,14 @@ mod tests {
         let (mut app, window, mut windows, bounds) = interaction_publication_setup();
         let view = app.new_entity(PlacementFocusView).unwrap();
         windows
-            .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
+            .publish_window(
+                &mut app,
+                &mut LayoutPanicServices,
+                window,
+                bounds,
+                "interaction-root",
+                view.clone(),
+            )
             .unwrap();
         let placement = windows
             .current_product(&app, window)
@@ -13868,7 +14113,9 @@ mod tests {
             candidate.transferable_provenance(element_collision),
             "a reused placement must not erase exact outer occurrence provenance"
         );
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     struct PanickingInteractionRoot;
@@ -13969,6 +14216,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "frame-carrier-root",
@@ -13983,7 +14231,9 @@ mod tests {
         assert!(entered.get());
         assert_eq!(observed.get(), 1);
         assert_eq!(app.census().count(origin, CodeCarrierKind::FrameLocal), 0);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     #[test]
@@ -13997,6 +14247,7 @@ mod tests {
         let error = windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "failed-frame-carrier-root",
@@ -14013,7 +14264,9 @@ mod tests {
         assert_eq!(observed.get(), 1);
         assert_eq!(app.census().count(origin, CodeCarrierKind::FrameLocal), 0);
         assert!(windows.current_snapshot(&app, window).unwrap().is_none());
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
         app.close_window_scope(window_scope).unwrap();
     }
 
@@ -14021,11 +14274,14 @@ mod tests {
     fn early_root_drop_panic_keeps_the_outer_frame_scope_counted() {
         let (mut app, window, mut windows, bounds) = interaction_publication_setup();
         let drops = Rc::new(Cell::new(0));
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
 
         let panic = catch_unwind(AssertUnwindSafe(|| {
             let _ = windows.publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "early-root-drop-panic",
@@ -14054,6 +14310,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -14068,6 +14325,7 @@ mod tests {
         let panic = catch_unwind(AssertUnwindSafe(|| {
             let _ = windows.publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "interaction-root",
@@ -14151,6 +14409,7 @@ mod tests {
         let publication = windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "layout-panic-root",
@@ -14184,6 +14443,7 @@ mod tests {
             windows
                 .publish_window(
                     &mut app,
+                    &mut LayoutPanicServices,
                     window,
                     bounds,
                     "rejected-after-layout-panic",
@@ -14192,10 +14452,14 @@ mod tests {
                 .unwrap_err()
         ));
         assert!(is_layout_restart_pending(
-            windows.close_window(&mut app, window).unwrap_err()
+            windows
+                .close_window(&mut app, &mut LayoutPanicServices, window)
+                .unwrap_err()
         ));
 
-        let status = windows.shutdown(&mut app).unwrap();
+        let status = windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
         assert_eq!(status.closed_windows(), 1);
         assert_eq!(status.retired_publications(), 1);
     }
@@ -14219,7 +14483,14 @@ mod tests {
         let root = || ElementNode::new(ElementKind::Canvas(CanvasProps::default()));
         let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
         windows
-            .publish_window(&mut app, window, bounds, "paint-replacement-root", root())
+            .publish_window(
+                &mut app,
+                &mut LayoutPanicServices,
+                window,
+                bounds,
+                "paint-replacement-root",
+                root(),
+            )
             .unwrap();
         let old_calls = Rc::new(Cell::new(0));
         let new_calls = Rc::new(Cell::new(0));
@@ -14271,7 +14542,14 @@ mod tests {
         assert_eq!(old_calls.get(), 1);
 
         windows
-            .publish_window(&mut app, window, bounds, "paint-replacement-root", root())
+            .publish_window(
+                &mut app,
+                &mut LayoutPanicServices,
+                window,
+                bounds,
+                "paint-replacement-root",
+                root(),
+            )
             .unwrap();
         {
             let product = windows.current_product_mut(&app, window).unwrap().unwrap();
@@ -14306,7 +14584,9 @@ mod tests {
         assert_eq!(old_calls.get(), 1);
         assert_eq!(new_calls.get(), 1);
 
-        windows.close_window(&mut app, window).unwrap();
+        windows
+            .close_window(&mut app, &mut LayoutPanicServices, window)
+            .unwrap();
     }
 
     #[test]
@@ -14330,6 +14610,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "stateless-action-state-root",
@@ -14412,7 +14693,9 @@ mod tests {
             element
         );
 
-        windows.close_window(&mut app, window).unwrap();
+        windows
+            .close_window(&mut app, &mut LayoutPanicServices, window)
+            .unwrap();
     }
 
     #[test]
@@ -14422,6 +14705,7 @@ mod tests {
         let publication = windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "typed-outcome-drain-failure-root",
@@ -14525,7 +14809,9 @@ mod tests {
         assert_eq!(source.kind, CommandDispatchSourceKindV1::Pointer);
         assert_eq!(source.element, Some(element.0));
 
-        let status = windows.shutdown(&mut app).unwrap();
+        let status = windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
         assert_eq!(status.closed_windows(), 1);
         assert_eq!(status.retired_publications(), 1);
     }
@@ -14540,6 +14826,7 @@ mod tests {
         let publication = windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "runtime-action-failure-root",
@@ -14614,7 +14901,9 @@ mod tests {
             )
         }));
 
-        let status = windows.shutdown(&mut app).unwrap();
+        let status = windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
         assert_eq!(status.closed_windows(), 1);
         assert_eq!(status.retired_publications(), 1);
     }
@@ -14629,6 +14918,7 @@ mod tests {
         let publication = windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "runtime-failure-then-panic-root",
@@ -14685,7 +14975,9 @@ mod tests {
             })
         );
 
-        let status = windows.shutdown(&mut app).unwrap();
+        let status = windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
         assert_eq!(status.closed_windows(), 1);
         assert_eq!(status.retired_publications(), 1);
     }
@@ -14710,6 +15002,7 @@ mod tests {
         let publication = windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "paint-panic-root",
@@ -14766,6 +15059,7 @@ mod tests {
             windows
                 .publish_window(
                     &mut app,
+                    &mut LayoutPanicServices,
                     window,
                     bounds,
                     "rejected-after-paint-panic",
@@ -14774,10 +15068,14 @@ mod tests {
                 .unwrap_err()
         ));
         assert!(is_paint_restart_pending(
-            windows.close_window(&mut app, window).unwrap_err()
+            windows
+                .close_window(&mut app, &mut LayoutPanicServices, window)
+                .unwrap_err()
         ));
 
-        let status = windows.shutdown(&mut app).unwrap();
+        let status = windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
         assert_eq!(status.closed_windows(), 1);
         assert_eq!(status.retired_publications(), 1);
     }
@@ -14813,6 +15111,7 @@ mod tests {
         let publication = windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "current-head-first-fault-root",
@@ -14864,7 +15163,9 @@ mod tests {
             })
         );
 
-        let status = windows.shutdown(&mut app).unwrap();
+        let status = windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
         assert_eq!(status.closed_windows(), 1);
         assert_eq!(status.retired_publications(), 1);
     }
@@ -14912,6 +15213,7 @@ mod tests {
         let publication = windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "current-head-handler-cleanup-root",
@@ -14972,7 +15274,9 @@ mod tests {
             0
         );
 
-        let status = windows.shutdown(&mut app).unwrap();
+        let status = windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
         assert_eq!(status.closed_windows(), 1);
         assert_eq!(status.retired_publications(), 1);
     }
@@ -14997,6 +15301,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "snapshot-refinement-root",
@@ -15018,7 +15323,9 @@ mod tests {
                 .unwrap();
         });
 
-        windows.close_window(&mut app, window).unwrap();
+        windows
+            .close_window(&mut app, &mut LayoutPanicServices, window)
+            .unwrap();
     }
 
     #[test]
@@ -15041,6 +15348,7 @@ mod tests {
         let publication = windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "typed-state-drop-root",
@@ -15090,7 +15398,9 @@ mod tests {
                 .unwrap_err()
         ));
 
-        let status = windows.shutdown(&mut app).unwrap();
+        let status = windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
         assert_eq!(status.closed_windows(), 1);
         assert_eq!(status.retired_publications(), 1);
     }
@@ -15115,6 +15425,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "managed-surface-root",
@@ -15163,6 +15474,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "debug-virtual-list-root",
@@ -15198,7 +15510,9 @@ mod tests {
                 .unwrap();
         });
 
-        windows.close_window(&mut app, window).unwrap();
+        windows
+            .close_window(&mut app, &mut LayoutPanicServices, window)
+            .unwrap();
     }
 
     #[test]
@@ -15226,7 +15540,14 @@ mod tests {
             }))
         };
         windows
-            .publish_window(&mut app, window, bounds, "platform-text-input-root", root())
+            .publish_window(
+                &mut app,
+                &mut LayoutPanicServices,
+                window,
+                bounds,
+                "platform-text-input-root",
+                root(),
+            )
             .unwrap();
 
         let query_calls = Rc::new(Cell::new(0));
@@ -15316,7 +15637,14 @@ mod tests {
         assert_eq!(replace_and_mark_calls.get(), 1);
 
         windows
-            .publish_window(&mut app, window, bounds, "platform-text-input-root", root())
+            .publish_window(
+                &mut app,
+                &mut LayoutPanicServices,
+                window,
+                bounds,
+                "platform-text-input-root",
+                root(),
+            )
             .unwrap();
         {
             let product = windows.current_product_mut(&app, window).unwrap().unwrap();
@@ -15339,7 +15667,9 @@ mod tests {
         });
         assert_eq!(query_calls.get(), 1);
 
-        windows.close_window(&mut app, window).unwrap();
+        windows
+            .close_window(&mut app, &mut LayoutPanicServices, window)
+            .unwrap();
     }
 
     #[test]
@@ -15363,6 +15693,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "bound-platform-text-input-root",
@@ -15427,7 +15758,9 @@ mod tests {
             );
         });
 
-        windows.close_window(&mut app, window).unwrap();
+        windows
+            .close_window(&mut app, &mut LayoutPanicServices, window)
+            .unwrap();
     }
 
     #[test]
@@ -15450,6 +15783,7 @@ mod tests {
         let publication = windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "platform-text-input-panic-root",
@@ -15515,7 +15849,9 @@ mod tests {
                 .unwrap_err()
         ));
 
-        let status = windows.shutdown(&mut app).unwrap();
+        let status = windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
         assert_eq!(status.closed_windows(), 1);
         assert_eq!(status.retired_publications(), 1);
     }
@@ -16024,6 +16360,7 @@ mod tests {
         let error = windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "owner-reap-checkpoint-root",
@@ -16049,7 +16386,9 @@ mod tests {
             })
         );
         drop(root);
-        windows.shutdown(&mut app).unwrap();
+        windows
+            .shutdown(&mut app, &mut LayoutPanicServices)
+            .unwrap();
     }
 
     #[test]
@@ -16129,6 +16468,7 @@ mod tests {
         let publication = windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "retirement-blocker-root",
@@ -16154,7 +16494,9 @@ mod tests {
             );
         }
 
-        let close = catch_unwind(AssertUnwindSafe(|| windows.close_window(&mut app, window)));
+        let close = catch_unwind(AssertUnwindSafe(|| {
+            windows.close_window(&mut app, &mut LayoutPanicServices, window)
+        }));
         let status = close
             .expect("publication cleanup must isolate typed-state destructor panic")
             .expect("publication cleanup must complete after isolating the panic");
@@ -16204,6 +16546,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "retired-root",
@@ -16238,6 +16581,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "replacement-root",
@@ -16270,6 +16614,7 @@ mod tests {
         windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "anchored-root",
@@ -16338,6 +16683,7 @@ mod tests {
         let retired = windows
             .publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "retired-root",
@@ -16376,6 +16722,7 @@ mod tests {
                 None,
                 &mut windows.placement_authoring_routes,
                 &mut app,
+                &mut LayoutPanicServices,
                 windows.authority.as_ref(),
                 window,
                 bounds,
@@ -16386,6 +16733,7 @@ mod tests {
         } else {
             windows.publish_window(
                 &mut app,
+                &mut LayoutPanicServices,
                 window,
                 bounds,
                 "replacement-root",

@@ -380,6 +380,7 @@ fn root_render_once_listener_invokes_through_the_current_window_publication() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "stateless-listener-root",
@@ -413,6 +414,7 @@ fn render_once_nested_in_a_view_keeps_a_stateless_window_handler() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "nested-stateless-listener-root",
@@ -451,6 +453,7 @@ fn stateless_listener_entity_update_uses_the_admitted_window_scope() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "stateless-window-scope",
@@ -460,7 +463,9 @@ fn stateless_listener_entity_update_uses_the_admitted_window_scope() {
     click_window(&mut windows, &mut app, window, bounds, &mut services);
 
     assert_eq!(*seen.borrow(), Some("window"));
-    windows.close_window(&mut app, window).unwrap();
+    windows
+        .close_window(&mut app, &mut support::FakeUiServices, window)
+        .unwrap();
 }
 
 #[test]
@@ -488,6 +493,7 @@ fn stateless_listener_entity_update_uses_the_admitted_workspace_fallback() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "stateless-workspace-scope",
@@ -497,7 +503,9 @@ fn stateless_listener_entity_update_uses_the_admitted_workspace_fallback() {
     click_window(&mut windows, &mut app, window, bounds, &mut services);
 
     assert_eq!(*seen.borrow(), Some("workspace"));
-    windows.close_window(&mut app, window).unwrap();
+    windows
+        .close_window(&mut app, &mut support::FakeUiServices, window)
+        .unwrap();
 }
 
 #[test]
@@ -513,6 +521,7 @@ fn pointer_dispatch_uses_only_the_current_publication_handler() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "pointer-listener-root",
@@ -536,6 +545,7 @@ fn pointer_dispatch_uses_only_the_current_publication_handler() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "pointer-listener-root",
@@ -560,7 +570,9 @@ fn pointer_dispatch_uses_only_the_current_publication_handler() {
     assert_eq!(first_calls.get(), 1);
     assert_eq!(second_calls.get(), 1);
 
-    windows.close_window(&mut app, window).unwrap();
+    windows
+        .close_window(&mut app, &mut support::FakeUiServices, window)
+        .unwrap();
     assert_eq!(second_drops.get(), 1);
     assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 0);
 }
@@ -575,6 +587,7 @@ fn published_pointer_dispatch_is_independent_of_the_legacy_element_runtime_lease
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "published-phase-root",
@@ -590,7 +603,9 @@ fn published_pointer_dispatch_is_independent_of_the_legacy_element_runtime_lease
     });
 
     assert_eq!(calls.get(), 1);
-    windows.close_window(&mut app, window).unwrap();
+    windows
+        .close_window(&mut app, &mut support::FakeUiServices, window)
+        .unwrap();
     assert_eq!(drops.get(), 1);
 }
 
@@ -603,6 +618,7 @@ fn published_typed_outcome_requests_are_independent_of_the_legacy_element_runtim
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "published-action-state-root",
@@ -626,7 +642,9 @@ fn published_typed_outcome_requests_are_independent_of_the_legacy_element_runtim
             } if effect_window == window && command.as_str() == "tests.stateless-outcome"
         )
     }));
-    windows.close_window(&mut app, window).unwrap();
+    windows
+        .close_window(&mut app, &mut support::FakeUiServices, window)
+        .unwrap();
 }
 
 #[test]
@@ -637,6 +655,7 @@ fn author_failure_discards_context_built_requests_without_runtime_recovery() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "stateless-author-failure-root",
@@ -664,7 +683,9 @@ fn author_failure_discards_context_built_requests_without_runtime_recovery() {
     }));
     assert_eq!(app.restart_reason(), None);
 
-    windows.close_window(&mut app, window).unwrap();
+    windows
+        .close_window(&mut app, &mut support::FakeUiServices, window)
+        .unwrap();
 }
 
 #[test]
@@ -675,6 +696,7 @@ fn conflicting_context_and_returned_requests_fail_before_acceptance() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "stateless-conflicting-outcome-root",
@@ -705,7 +727,9 @@ fn conflicting_context_and_returned_requests_fail_before_acceptance() {
     }));
     assert_eq!(app.restart_reason(), None);
 
-    windows.close_window(&mut app, window).unwrap();
+    windows
+        .close_window(&mut app, &mut support::FakeUiServices, window)
+        .unwrap();
 }
 
 #[test]
@@ -718,6 +742,7 @@ fn published_keyboard_dispatch_is_independent_of_the_legacy_element_runtime_leas
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "published-keyboard-root",
@@ -757,7 +782,9 @@ fn published_keyboard_dispatch_is_independent_of_the_legacy_element_runtime_leas
 
     assert_eq!(pointer_calls.get(), 1);
     assert_eq!(keyboard_calls.get(), 1);
-    windows.close_window(&mut app, window).unwrap();
+    windows
+        .close_window(&mut app, &mut support::FakeUiServices, window)
+        .unwrap();
 }
 
 #[test]
@@ -768,6 +795,7 @@ fn published_timer_dispatch_is_independent_of_the_legacy_element_runtime_lease()
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "published-timer-root",
@@ -790,7 +818,9 @@ fn published_timer_dispatch_is_independent_of_the_legacy_element_runtime_lease()
             .unwrap();
     });
 
-    windows.close_window(&mut app, window).unwrap();
+    windows
+        .close_window(&mut app, &mut support::FakeUiServices, window)
+        .unwrap();
 }
 
 #[test]
@@ -807,6 +837,7 @@ fn published_scroll_measurement_is_independent_of_the_legacy_element_runtime_lea
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "published-scroll-root",
@@ -823,7 +854,9 @@ fn published_scroll_measurement_is_independent_of_the_legacy_element_runtime_lea
             .unwrap();
     });
 
-    windows.close_window(&mut app, window).unwrap();
+    windows
+        .close_window(&mut app, &mut support::FakeUiServices, window)
+        .unwrap();
 }
 
 #[test]
@@ -838,6 +871,7 @@ fn accessibility_dispatch_uses_only_the_current_publication_handler() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "accessibility-listener-root",
@@ -873,6 +907,7 @@ fn accessibility_dispatch_uses_only_the_current_publication_handler() {
     windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "accessibility-listener-root",
@@ -903,7 +938,9 @@ fn accessibility_dispatch_uses_only_the_current_publication_handler() {
     assert_eq!(first_calls.get(), 2);
     assert_eq!(second_calls.get(), 1);
 
-    windows.close_window(&mut app, window).unwrap();
+    windows
+        .close_window(&mut app, &mut support::FakeUiServices, window)
+        .unwrap();
     assert_eq!(second_drops.get(), 1);
 }
 
@@ -918,6 +955,7 @@ fn dispatch_panic_fences_runtime_and_resumes_the_primary_payload() {
     let publication = windows
         .publish_window(
             &mut app,
+            &mut support::FakeUiServices,
             window,
             bounds,
             "dispatch-panic-root",
@@ -943,7 +981,9 @@ fn dispatch_panic_fences_runtime_and_resumes_the_primary_payload() {
         })
     );
 
-    windows.shutdown(&mut app).unwrap();
+    windows
+        .shutdown(&mut app, &mut support::FakeUiServices)
+        .unwrap();
     assert_eq!(drops.get(), 1);
     assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 0);
 }

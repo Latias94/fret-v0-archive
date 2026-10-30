@@ -85,10 +85,12 @@ fn text(value: impl Into<Arc<str>>) -> TextProps {
 }
 
 #[derive(Default)]
-struct TrackedServices {
+pub(super) struct TrackedServices {
     next_blob: u64,
-    live: HashSet<TextBlobId>,
-    released: HashSet<TextBlobId>,
+    pub(super) live: HashSet<TextBlobId>,
+    pub(super) released: HashSet<TextBlobId>,
+    pub(super) panic_after_release: Option<TextBlobId>,
+    pub(super) release_calls: usize,
 }
 
 impl fret_core::TextService for TrackedServices {
@@ -110,8 +112,13 @@ impl fret_core::TextService for TrackedServices {
     }
 
     fn release(&mut self, blob: TextBlobId) {
+        self.release_calls += 1;
         assert!(self.live.remove(&blob), "a text blob has one cleanup owner");
         assert!(self.released.insert(blob), "a text blob is released once");
+        if self.panic_after_release == Some(blob) {
+            self.panic_after_release = None;
+            panic!("injected resource release completed before panic");
+        }
     }
 }
 
@@ -242,10 +249,17 @@ fn assert_partial_failure_preserves_current_custody(failure: CandidateFailure) {
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(640.0), Px(480.0)),
     );
-    let source = windows
-        .publish_window(&mut app, window, bounds, ROOT_NAME, root.clone())
-        .unwrap();
     let mut services = TrackedServices::default();
+    let source = windows
+        .publish_window(
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            ROOT_NAME,
+            root.clone(),
+        )
+        .unwrap();
     windows
         .layout_window(&mut app, window, &mut services, bounds, 1.0)
         .unwrap();
@@ -533,6 +547,7 @@ fn assert_partial_failure_preserves_current_custody(failure: CandidateFailure) {
                 &mut recovery_reporters,
                 &mut windows.placement_authoring_routes,
                 &mut app,
+                &mut services,
                 authority,
                 window,
                 source,
@@ -676,7 +691,14 @@ fn assert_partial_failure_preserves_current_custody(failure: CandidateFailure) {
     assert!(before_current_cleanup_releases.is_subset(&services.released));
     // The caller keeps the strong Entity owner alive through preparation and commit.
     let replacement = windows
-        .publish_window(&mut app, window, bounds, ROOT_NAME, root.clone())
+        .publish_window(
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            ROOT_NAME,
+            root.clone(),
+        )
         .unwrap();
     assert_ne!(replacement, source);
     let stale = old_binding
@@ -697,7 +719,13 @@ fn assert_partial_failure_preserves_current_custody(failure: CandidateFailure) {
         expected_resource + 1
     );
     assert_eq!(resource_drops.get(), 0);
-    assert_eq!(windows.shutdown(&mut app).unwrap().closed_windows(), 1);
+    assert_eq!(
+        windows
+            .shutdown(&mut app, &mut services)
+            .unwrap()
+            .closed_windows(),
+        1
+    );
     app.remove_resource(app_scope, COUNTER).unwrap();
     assert_eq!(resource_drops.get(), 1);
     assert_eq!(app.restart_reason(), None);

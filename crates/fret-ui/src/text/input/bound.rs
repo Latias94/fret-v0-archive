@@ -977,6 +977,7 @@ mod tests {
         let publication = windows
             .publish_window(
                 &mut host,
+                &mut super::super::tests::FakeTextService::default(),
                 window,
                 Rect::default(),
                 "platform-text-input-binding-phase",
@@ -1106,6 +1107,12 @@ mod tests {
             effect.payload(),
             Effect::CancelTimer { token } if *token == stale_autoscroll
         )));
-        windows.close_window(&mut host, window).unwrap();
+        windows
+            .close_window(
+                &mut host,
+                &mut super::super::tests::FakeTextService::default(),
+                window,
+            )
+            .unwrap();
     }
 }

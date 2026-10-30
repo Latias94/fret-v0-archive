@@ -48,6 +48,7 @@ fn warm_kernel_publication_source(bounds: Rect) -> KernelPublicationSource {
         .unwrap();
     let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
     let mut reporters = Vec::new();
+    let mut services = TrackedServices::default();
     // A real partial success needs the old cleanup reporter. publish_window() alone passes
     // None here, which is sufficient for precommit failures but forces postcommit recovery.
     let source = publish_window_into(
@@ -55,6 +56,7 @@ fn warm_kernel_publication_source(bounds: Rect) -> KernelPublicationSource {
         Some(&mut reporters),
         &mut windows.placement_authoring_routes,
         &mut app,
+        &mut services,
         windows.authority.as_ref(),
         window,
         bounds,
@@ -65,7 +67,6 @@ fn warm_kernel_publication_source(bounds: Rect) -> KernelPublicationSource {
     .unwrap();
     assert_eq!(reporters.len(), 1);
     assert_eq!(reporters[0].0, source);
-    let mut services = TrackedServices::default();
     windows
         .layout_window(&mut app, window, &mut services, bounds, 1.0)
         .unwrap();
@@ -243,6 +244,16 @@ fn partial_commit_moves_the_warm_preserved_kernel_without_reusing_geometry_or_ol
     );
     let blob = paint_preserved_text_blob(&mut app, &mut windows, &mut services, text_node);
     assert!(services.live.contains(&blob));
+    let retired_blobs = services
+        .live
+        .iter()
+        .copied()
+        .filter(|old| *old != blob)
+        .collect::<HashSet<_>>();
+    assert!(
+        !retired_blobs.is_empty(),
+        "the dirty source owns text before retirement"
+    );
     let down = Event::Pointer(PointerEvent::Down {
         pointer_id: POINTER,
         position,
@@ -346,6 +357,7 @@ fn partial_commit_moves_the_warm_preserved_kernel_without_reusing_geometry_or_ol
         &mut reporters,
         &mut windows.placement_authoring_routes,
         &mut app,
+        &mut services,
         windows.authority.as_ref().unwrap(),
         window,
         source,
@@ -371,6 +383,11 @@ fn partial_commit_moves_the_warm_preserved_kernel_without_reusing_geometry_or_ol
         reporters[0].0, target,
         "the successful path consumes the exact old reporter"
     );
+    assert!(
+        retired_blobs.is_disjoint(&services.live),
+        "successful retirement releases old dirty text"
+    );
+    assert!(retired_blobs.is_subset(&services.released));
     {
         let current = &windows.publications[&target];
         assert_eq!(
@@ -483,7 +500,13 @@ fn partial_commit_moves_the_warm_preserved_kernel_without_reusing_geometry_or_ol
         services.released, released,
         "the transferred resource has one final cleanup owner"
     );
-    assert_eq!(windows.shutdown(&mut app).unwrap().closed_windows(), 1);
+    assert_eq!(
+        windows
+            .shutdown(&mut app, &mut services)
+            .unwrap()
+            .closed_windows(),
+        1
+    );
     assert_eq!(app.restart_reason(), None);
 }
 
@@ -696,7 +719,13 @@ fn partial_handoff_rejects_forged_identity_occurrence_duplicates_and_missing_pen
         .tree
         .cleanup_subtree(&mut services, current.root);
     assert!(services.live.is_empty());
-    assert_eq!(windows.shutdown(&mut app).unwrap().closed_windows(), 1);
+    assert_eq!(
+        windows
+            .shutdown(&mut app, &mut services)
+            .unwrap()
+            .closed_windows(),
+        1
+    );
     assert_eq!(app.restart_reason(), None);
 }
 
@@ -759,6 +788,7 @@ fn postcommit_rejected_kernel_handoff_fences_the_pending_current_before_executio
         &mut reporters,
         &mut windows.placement_authoring_routes,
         &mut app,
+        &mut services,
         windows.authority.as_ref().unwrap(),
         window,
         source,
@@ -876,4 +906,290 @@ fn postcommit_rejected_kernel_handoff_fences_the_pending_current_before_executio
     assert_eq!(app.restart_reason(), Some(reason));
     // The production fault path deliberately retains the retired source. This test establishes
     // forward recovery and execution fencing, not complete resource release at final process exit.
+}
+
+#[test]
+fn completed_resource_release_panic_fences_the_new_head_without_releasing_transferred_text() {
+    let window = AppWindowId::default();
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(640.0), Px(480.0)),
+    );
+    let KernelPublicationSource {
+        mut app,
+        mut windows,
+        mut services,
+        mut reporters,
+        child,
+        _root,
+        scope,
+        source,
+    } = warm_kernel_publication_source(bounds);
+    let (text_node, text_element, placement) = {
+        let current = &windows.publications[&source];
+        let (node, element) = current.candidate.frame.instances.iter().find_map(|(node, record)| {
+            matches!(&record.instance, ElementInstance::Text(props) if props.text.as_ref() == "preserved resource")
+                .then_some((node, record.element))
+        }).unwrap();
+        (
+            node,
+            element,
+            current
+                .placements
+                .values()
+                .find(|binding| binding.entity == child.id())
+                .unwrap()
+                .placement,
+        )
+    };
+    let address = windows.publications[&source]
+        .candidate
+        .tree
+        .installed_element_kernel_address(text_node)
+        .unwrap();
+    let blob = paint_preserved_text_blob(&mut app, &mut windows, &mut services, text_node);
+    let dirty_blob = *services.live.iter().find(|old| **old != blob).unwrap();
+    child
+        .update(&mut app, |child, _| child.generation = 1)
+        .unwrap();
+    let mut frame = app.begin_window_publication_frame_scope();
+    let draft = app
+        .begin_window_publication(windows.authority.as_ref().unwrap(), scope)
+        .unwrap();
+    app.bind_window_publication_frame_scope(
+        windows.authority.as_ref().unwrap(),
+        &draft,
+        &mut frame,
+    )
+    .unwrap();
+    let target = draft.id();
+    let mut route = windows
+        .placement_authoring_routes
+        .remove(&placement)
+        .unwrap();
+    let candidate = prepare_partial(
+        &windows.publications[&source],
+        &mut route,
+        &mut app,
+        &draft,
+        &mut frame,
+    );
+    let parts = candidate.into_parts();
+    services.panic_after_release = Some(dirty_blob);
+    let error = publish_partial_placement_patch_into(
+        &mut windows.publications,
+        &mut reporters,
+        &mut windows.placement_authoring_routes,
+        &mut app,
+        &mut services,
+        windows.authority.as_ref().unwrap(),
+        window,
+        source,
+        &[placement],
+        draft,
+        parts,
+        None,
+    )
+    .unwrap_err();
+    assert!(matches!(error,
+        AuthoringError::WindowPublicationRetirementRestartRequired { publication, retired }
+            if publication == target && retired == source
+    ));
+    assert_eq!(app.window_publication_head(scope).unwrap(), Some(target));
+    assert_eq!(route.anchor_publication(), target);
+    assert!(
+        windows
+            .placement_authoring_routes
+            .insert(placement, route)
+            .is_none()
+    );
+    let current = &windows.publications[&target];
+    let current_text = current
+        .candidate
+        .frame
+        .instances
+        .node_for_element(text_element)
+        .unwrap();
+    assert_eq!(
+        current
+            .candidate
+            .tree
+            .installed_element_kernel_address(current_text),
+        Some(address)
+    );
+    assert!(
+        current
+            .candidate
+            .tree
+            .pending_element_kernel_nodes()
+            .next()
+            .is_none()
+    );
+    assert!(services.live.contains(&blob) && !services.released.contains(&blob));
+    assert!(services.released.contains(&dirty_blob) && !services.live.contains(&dirty_blob));
+    let reason = fret_runtime::RuntimeRestartReason::UiPublicationRetirementFailed {
+        window: scope,
+        publication: source,
+    };
+    assert_eq!(app.restart_reason(), Some(reason.clone()));
+    let calls = services.release_calls;
+    let _settlement = frame.finish();
+    let error = windows
+        .layout_window(&mut app, window, &mut services, bounds, 1.0)
+        .unwrap_err();
+    assert!(matches!(error,
+        AuthoringError::WindowPublication(WindowPublicationError::Runtime(
+            fret_runtime::RuntimeEntryError::RestartPending { reason: actual }
+        )) if actual == reason
+    ));
+    assert_eq!(
+        services.release_calls, calls,
+        "an ambiguous release is not retried through execution"
+    );
+    assert!(services.live.contains(&blob));
+}
+
+#[test]
+fn full_replacement_and_explicit_close_release_their_warm_resources_without_manual_cleanup() {
+    let window = AppWindowId::default();
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(640.0), Px(480.0)),
+    );
+    let KernelPublicationSource {
+        mut app,
+        mut windows,
+        mut services,
+        reporters: _reporters,
+        child: _child,
+        _root: root,
+        scope,
+        source,
+    } = warm_kernel_publication_source(bounds);
+    let old_live = services.live.clone();
+    assert!(!old_live.is_empty());
+    let target = windows
+        .publish_window(
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            ROOT_NAME,
+            root.clone(),
+        )
+        .unwrap();
+    assert_ne!(target, source);
+    assert_eq!(app.window_publication_head(scope).unwrap(), Some(target));
+    assert!(
+        services.live.is_empty(),
+        "full replacement releases the complete old product"
+    );
+    assert!(old_live.is_subset(&services.released));
+    windows
+        .layout_window(&mut app, window, &mut services, bounds, 1.0)
+        .unwrap();
+    windows
+        .paint_window(
+            &mut app,
+            window,
+            &mut services,
+            bounds,
+            &mut Scene::default(),
+            1.0,
+        )
+        .unwrap();
+    assert!(!services.live.is_empty());
+    let live_before_close = services.live.clone();
+    let status = windows
+        .close_window(&mut app, &mut services, window)
+        .unwrap();
+    assert!(!status.recovery_required());
+    assert!(services.live.is_empty());
+    assert!(live_before_close.is_subset(&services.released));
+    assert_eq!(app.restart_reason(), None);
+}
+
+#[test]
+fn failed_two_window_shutdown_stays_failed_without_retrying_ambiguous_resource_release() {
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(640.0), Px(480.0)),
+    );
+    let KernelPublicationSource {
+        mut app,
+        mut windows,
+        mut services,
+        reporters: _reporters,
+        child: _child,
+        _root: root,
+        scope,
+        source,
+    } = warm_kernel_publication_source(bounds);
+    let first_blob = *services.live.iter().next().unwrap();
+    let second_window = AppWindowId::from(KeyData::from_ffi(0x27_5700_0004));
+    let second_scope = app
+        .create_window_scope(
+            ScopeKey::from_u128(0x27_5700_0004),
+            "second cleanup owner",
+            None,
+        )
+        .unwrap();
+    app.bind_platform_window(second_window, second_scope)
+        .unwrap();
+    let second = windows
+        .publish_window(
+            &mut app,
+            &mut services,
+            second_window,
+            bounds,
+            ROOT_NAME,
+            root.clone(),
+        )
+        .unwrap();
+    windows
+        .layout_window(&mut app, second_window, &mut services, bounds, 1.0)
+        .unwrap();
+    windows
+        .paint_window(
+            &mut app,
+            second_window,
+            &mut services,
+            bounds,
+            &mut Scene::default(),
+            1.0,
+        )
+        .unwrap();
+    assert_eq!(windows.publications.len(), 2);
+    services.panic_after_release = Some(first_blob);
+    let first = windows.shutdown(&mut app, &mut services).unwrap_err();
+    assert!(matches!(first, AuthoringError::WindowPublication(
+        WindowPublicationError::UiWindowRetirementFailed { window }
+    ) if window == scope));
+    assert!(services.released.contains(&first_blob));
+    assert_eq!(windows.resource_cleanup_failure, Some((scope, source)));
+    assert!(
+        windows.publications.contains_key(&second),
+        "the unprocessed second owner remains in recovery custody"
+    );
+    let remaining = windows.publications.keys().copied().collect::<HashSet<_>>();
+    let calls = services.release_calls;
+    let reason = fret_runtime::RuntimeRestartReason::UiPublicationRetirementFailed {
+        window: scope,
+        publication: source,
+    };
+    assert_eq!(app.restart_reason(), Some(reason.clone()));
+    let retry = windows.shutdown(&mut app, &mut services).unwrap_err();
+    assert!(matches!(retry, AuthoringError::WindowPublication(
+        WindowPublicationError::UiWindowRetirementFailed { window }
+    ) if window == scope));
+    assert_eq!(services.release_calls, calls);
+    assert_eq!(
+        windows.publications.keys().copied().collect::<HashSet<_>>(),
+        remaining
+    );
+    assert!(
+        windows.authority.is_some(),
+        "failed shutdown cannot report authority disposal complete"
+    );
+    assert_eq!(app.restart_reason(), Some(reason));
 }
