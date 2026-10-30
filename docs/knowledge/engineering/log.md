@@ -5,6 +5,7 @@
 This file is a derived view of immutable shards. It is refreshed only during integration.
 
 ## 2026-10-30
+* **Session Handoff**: [U26 structural evidence selects kernel environment migration next](sessions/2026-10/2026-10-30T023908Z-u26-structural-evidence-selects-kernel-environment-migration-next-a3853c8dd2614adda8540720f77c86f3.md) - Session Handoff for U26 structural evidence selects kernel environment migration next.
 * **Session Handoff**: [U26 all-dirty and public heap evidence handoff](sessions/2026-10/2026-10-30T012821Z-u26-all-dirty-and-public-heap-evidence-handoff-56823f288421408f9a42ba8a89316a97.md) - Session Handoff for U26 all-dirty and public heap evidence handoff.
 
 ## 2026-10-29

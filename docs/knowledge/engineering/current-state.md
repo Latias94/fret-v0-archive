@@ -3,7 +3,7 @@ type: "Current State"
 title: "Current Engineering State"
 description: "Derived summary of immutable engineering-memory shards."
 tags: ["engineering-memory", "derived"]
-source_fingerprint: "b0fadb0597168713e8398aafe4daa67165570ab17622f0c53c39e3418943cb8d"
+source_fingerprint: "b813348fcf7f9a08207a6a67df5cf0ccb70bc2137e3ab95432c346bece0608a8"
 ---
 
 # Current State
@@ -12,8 +12,8 @@ source_fingerprint: "b0fadb0597168713e8398aafe4daa67165570ab17622f0c53c39e341894
 
 This file is derived from immutable shards. Record new facts in shards, then render during integration.
 
-- Source fingerprint: `b0fadb0597168713e8398aafe4daa67165570ab17622f0c53c39e3418943cb8d`
-- Immutable records: 22
+- Source fingerprint: `b813348fcf7f9a08207a6a67df5cf0ccb70bc2137e3ab95432c346bece0608a8`
+- Immutable records: 23
 - Active lane heads: 1
 
 # Active Registrations
@@ -22,6 +22,7 @@ This file is derived from immutable shards. Record new facts in shards, then ren
 
 # Recent Evidence
 
+- **Session Handoff**: [U26 structural evidence selects kernel environment migration next](sessions/2026-10/2026-10-30T023908Z-u26-structural-evidence-selects-kernel-environment-migration-next-a3853c8dd2614adda8540720f77c86f3.md) - Session Handoff for U26 structural evidence selects kernel environment migration next.
 - **Session Handoff**: [U26 all-dirty and public heap evidence handoff](sessions/2026-10/2026-10-30T012821Z-u26-all-dirty-and-public-heap-evidence-handoff-56823f288421408f9a42ba8a89316a97.md) - Session Handoff for U26 all-dirty and public heap evidence handoff.
 - **Session Handoff**: [U26 source author outcomes and bounded memory tooling next](sessions/2026-10/2026-10-29T183221Z-u26-source-author-outcomes-and-bounded-memory-tooling-next-dd7fdddc3b07412cb2c64503d711f4b5.md) - Session Handoff for U26 source author outcomes and bounded memory tooling next.
 - **Session Handoff**: [U26 initial publication observation validated and fresh authors next](sessions/2026-10/2026-10-29T172413Z-u26-initial-publication-observation-validated-and-fresh-authors-next-b66214c917384de59a2f1f0c1f30e4e6.md) - Session Handoff for U26 initial publication observation validated and fresh authors next.
@@ -33,7 +34,6 @@ This file is derived from immutable shards. Record new facts in shards, then ren
 - **Verification Evidence**: [U26 borrowed node-work counters](verification/2026-10/2026-10-29-u26-node-work.md) - Verified phase-borrowed operation counts, cache semantics, and source-pinned actual Metal export.
 - **Session Handoff**: [U26 source-author S1 failure and next measurement work](sessions/2026-10/2026-10-29-u26-source-author-s1.md) - Independent public-facade trial failed within budget; preserve raw evidence and continue U26 without a U29 verdict.
 - **Verification Evidence**: [U26 UI-owner costs and actual upload observations](verification/2026-10/2026-10-29-u26-owner-costs.md) - Committed opt-in frame costs, protected failure proofs, renderer correctness fix, and open U26 campaign gates.
-- **Session Handoff**: [U26 actual GPU integration and recovered execution](sessions/2026-10/2026-10-29-u26-gpu-integration-recovery.md) - Verified native GPU integration, fixed evidence failure paths, and the open U26 measurement work after cross-session recovery.
 
 # Integration Notes
 
