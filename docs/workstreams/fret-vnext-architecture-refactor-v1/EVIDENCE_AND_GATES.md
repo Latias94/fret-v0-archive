@@ -13,6 +13,12 @@ behavior outcomes and delivers complete report/finish records within the origina
 but discloses private-declaration overexposure and an interrupted missing command record. It
 remains behavior feedback, not strict source-author admission.
 
+The [fifth S2 attempt](U26_PROGRESS_2026-10-30_S2_ATTEMPT5.md) passes one exact three-test replay
+and the original 90-minute budget, but fails public-doc-only/read-only protocol after an overbroad
+formatter exposes 805 framework paths. All 345 original files and 19,014 public-doc entries remain
+unchanged across replay. The full failure and root Dialog/focus/Tab/default-feature friction are
+preserved; the final green sequence does not close S2 or the packaged/U29 gates.
+
 ## Current planning checkpoint — 2026-10-29
 
 Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.

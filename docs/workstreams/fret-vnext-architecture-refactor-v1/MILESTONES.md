@@ -35,6 +35,10 @@ accepted with a disclosed prompt-availability provisioning deviation. Required s
 behavior/records/time pass within 22.292481 minutes; the original failure and the qualification
 remain immutable. S2 and packaged/native gates stay open.
 
+The [fifth S2 source trial](U26_PROGRESS_2026-10-30_S2_ATTEMPT5.md) passes literal behavior and
+time but fails the scoped-source protocol. Its overbroad formatter failure is retained with the
+root Dialog wrapper and focus/default-feature limitations; M1 still requires an accepted S2 trial.
+
 The [fixed-font probe mode](U26_PROGRESS_2026-10-30_FIXED_FONTS.md) now bounds explicit bundled
 sources and passes actual-adapter content and missing-glyph checks. Native frame export is not
 verified while the console is locked; this is one tuple-preparation step, not M1 exit.
