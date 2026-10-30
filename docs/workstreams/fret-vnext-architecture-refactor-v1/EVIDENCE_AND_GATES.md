@@ -4,6 +4,11 @@ Status: Active evidence
 
 Last updated: 2026-10-30
 
+The [third S2 source-author attempt](evidence/u26-source-author-s2-2026-10-30-attempt3/README.md)
+passed an independent public TestApp replay of non-zero surviving state and Dialog behavior, but
+failed its original source-reading and report/finish requirements. Its 142-entry archive preserves
+the consumer and all 35 command/raw/snapshot groups; this is not an accepted cold-author result.
+
 ## Current planning checkpoint — 2026-10-29
 
 Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.
