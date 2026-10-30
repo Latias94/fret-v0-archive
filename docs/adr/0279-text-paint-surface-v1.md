@@ -76,7 +76,7 @@ Degradations must not introduce unbounded state surfaces.
 
 ## Evidence / implementation anchors
 
-Anchors (staged / WIP in `ws/renderer-vnext-fearless-refactor-v1`):
+Current owner anchors:
 
 - Contract:
   - `crates/fret-core/src/scene/mod.rs` (`SceneOp::Text { paint }`)
@@ -84,9 +84,10 @@ Anchors (staged / WIP in `ws/renderer-vnext-fearless-refactor-v1`):
   - `crates/fret-core/src/scene/validate.rs`
   - `crates/fret-core/src/scene/fingerprint.rs`
 - Renderer (wgpu default):
-  - Encoding: `crates/fret-render-wgpu/src/renderer/render_scene/encode/draw/text.rs` (per-vertex `local_pos`, `TextDraw.paint_index`)
-  - Bindings: `crates/fret-render-wgpu/src/renderer/resources.rs`, `crates/fret-render-wgpu/src/renderer/buffers.rs`
-  - Execute: `crates/fret-render-wgpu/src/renderer/render_scene/render.rs` (bind group 2 + instance-indexed paint lookup)
+  - Encoding: `crates/fret-render-wgpu/src/renderer/render_scene/encode/draw/text.rs` (per-glyph instance paint/outline indices and conservative `TextDraw.paint_range`)
+  - Bindings: `crates/fret-render-wgpu/src/renderer/geometry_upload.rs` (complete text paint and glyph-instance streams)
+  - Execute: `crates/fret-render-wgpu/src/renderer/render_scene/recorders/scene_draw.rs` (bind group 2 and instance-indexed paint lookup)
 - Conformance:
   - Font determinism: `crates/fret-render-wgpu/tests/text_font_source_determinism.rs`
   - GPU readback: `crates/fret-render-wgpu/tests/text_paint_conformance.rs`
+  - Adjacent batches and ordered pixels: `crates/fret-render-wgpu/tests/text_batch_conformance.rs`; exact paint-range and marker/target checks live in `crates/fret-render-wgpu/src/renderer/render_scene/encode/text_batch_tests.rs`.

@@ -1820,12 +1820,13 @@ pub(super) struct MaskDraw {
 
 pub(super) struct TextDraw {
     pub(super) scissor: ScissorRect,
+    pub(super) clip_scissor: ScissorRect,
     pub(super) uniform_index: u32,
     pub(super) first_instance: u32,
     pub(super) instance_count: u32,
     pub(super) kind: TextDrawKind,
     pub(super) atlas_page: u16,
-    pub(super) paint_index: u32,
+    pub(super) paint_range: std::ops::Range<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

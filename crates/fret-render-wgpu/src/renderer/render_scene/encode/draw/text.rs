@@ -321,14 +321,24 @@ fn encode_text_blob(
                 return;
             }
 
+            let mut paint_range = paint_index..paint_index.saturating_add(1);
+            if matches!(
+                kind,
+                TextDrawKind::MaskOutline | TextDrawKind::SubpixelOutline
+            ) {
+                let outline_index = outline_params_mask >> 2;
+                paint_range.start = paint_range.start.min(outline_index);
+                paint_range.end = paint_range.end.max(outline_index.saturating_add(1));
+            }
             state.push_text_draw(TextDraw {
                 scissor: clipped_scissor,
+                clip_scissor: state.current_scissor,
                 uniform_index: state.current_uniform_index,
                 first_instance: first,
                 instance_count,
                 kind,
                 atlas_page: page,
-                paint_index,
+                paint_range,
             });
 
             *group_bounds_local = None;

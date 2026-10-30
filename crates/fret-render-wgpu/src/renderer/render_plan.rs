@@ -155,7 +155,7 @@ impl RenderPlanSegmentStreamRanges {
                     );
                     ranges
                         .text_paints
-                        .extend(draw.paint_index, draw.paint_index.saturating_add(1));
+                        .extend(draw.paint_range.start, draw.paint_range.end);
                 }
                 super::OrderedDraw::Path(draw) => {
                     ranges.path_vertices.extend(

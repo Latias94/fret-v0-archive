@@ -54,7 +54,9 @@ physical reuse, complete live sets and production representation selection remai
 
 The initial U28 [cache-order correction](U28_PROGRESS_2026-10-30_CACHE_ORDER.md) moves a valid
 complete-frame hit ahead of redundant assembly with owner red/green and renderer correctness
-checks. It does not establish measured net cost, mixed input or batching acceptance.
+checks. The later [adjacent text batch](U28_PROGRESS_2026-10-30_TEXT_BATCH.md) slice supplies actual
+ordered-pixel and range/marker proofs for 100 compatible labels. Neither slice establishes
+measured net cost, complete mixed input or full U28 acceptance.
 
 Exit requires safe physical product reuse, mutation-boundary proof maintenance, complete mixed scene coverage, equivalent batching, and measured costs through the actual host.
 No clean physical-node remount or repeated stable-phase inventory is allowed in the covered local-update workload.

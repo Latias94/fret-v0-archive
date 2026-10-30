@@ -267,12 +267,14 @@ fn mix_ordered_draw(hash: &mut u64, draw: &OrderedDraw) {
         OrderedDraw::Text(draw) => {
             *hash = mix_fnv1a(*hash, 6);
             mix_scissor(hash, draw.scissor);
+            mix_scissor(hash, draw.clip_scissor);
             *hash = mix_fnv1a(*hash, u64::from(draw.uniform_index));
             *hash = mix_fnv1a(*hash, u64::from(draw.first_instance));
             *hash = mix_fnv1a(*hash, u64::from(draw.instance_count));
             *hash = mix_fnv1a(*hash, text_draw_kind_id(draw.kind));
             *hash = mix_fnv1a(*hash, u64::from(draw.atlas_page));
-            *hash = mix_fnv1a(*hash, u64::from(draw.paint_index));
+            *hash = mix_fnv1a(*hash, u64::from(draw.paint_range.start));
+            *hash = mix_fnv1a(*hash, u64::from(draw.paint_range.end));
         }
         OrderedDraw::Path(draw) => {
             *hash = mix_fnv1a(*hash, 7);

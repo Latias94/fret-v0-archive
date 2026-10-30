@@ -6,6 +6,9 @@ mod mask;
 mod ops;
 mod state;
 
+#[cfg(test)]
+mod text_batch_tests;
+
 use state::EncodeState;
 
 use fret_core::time::Instant;

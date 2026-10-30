@@ -189,6 +189,17 @@ with `CARGO_BUILD_JOBS=1`. The final 259-test renderer library suite and strict 
 pass; nine existing FlatCompat conformance results remain distinct from chunk pixel and timing
 evidence. This closes one redundant cache operation, not U28 or a performance budget.
 
+### U28 adjacent text batches
+
+The [text-batch receipt](U28_PROGRESS_2026-10-30_TEXT_BATCH.md) records an actual old-production
+runtime failure, eight actual-adapter pixel cases in one test, two encoding/plan owner tests,
+and a marker-guard mutation that fails at runtime before exact restoration. The final renderer
+library reports 261 passes and selected conformance reports 21; older fixtures retain no-adapter
+returns. Strict all-target renderer Clippy passes after the retained Copy/clone lint failure.
+Formatting and document/layering checks pass. The [raw archive](evidence/u28-text-batch-2026-10-30/README.md)
+retains final sources separately from historical preparatory patches. These are correctness and
+structural batching observations, not net-performance or complete U28 acceptance.
+
 ### U27 initial custody and description experiment
 
 The [historical allocation-stack intake](evidence/u27-historical-heap-attribution-2026-10-30/README.md)

@@ -41,12 +41,13 @@ fn compile_for_scene_segments_report_encoded_stream_ranges_and_upload_estimate()
     }));
     encoding.ordered_draws.push(OrderedDraw::Text(TextDraw {
         scissor,
+        clip_scissor: scissor,
         uniform_index: 0,
         first_instance: 10,
         instance_count: 2,
         kind: TextDrawKind::Color,
         atlas_page: 0,
-        paint_index: 4,
+        paint_range: 4..5,
     }));
     encoding.ordered_draws.push(OrderedDraw::Path(PathDraw {
         scissor,

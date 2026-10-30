@@ -108,7 +108,7 @@ struct JsonTextDrawDump {
     ordered_draw_ix: usize,
     atlas_kind: JsonAtlasKind,
     atlas_page: u16,
-    paint_index: u32,
+    paint_range: [u32; 2],
     uniform_index: u32,
     scissor: [u32; 4],
     first_instance: u32,
@@ -257,7 +257,7 @@ impl RenderTextDumpState {
                 ordered_draw_ix,
                 atlas_kind: atlas_kind_json,
                 atlas_page: draw.atlas_page,
-                paint_index: draw.paint_index,
+                paint_range: [draw.paint_range.start, draw.paint_range.end],
                 uniform_index: draw.uniform_index,
                 scissor: [
                     draw.scissor.x,
@@ -305,7 +305,7 @@ impl RenderTextDumpState {
                     ordered_draw_ix,
                     atlas_kind: atlas_kind_json,
                     atlas_page: draw.atlas_page,
-                    paint_index: draw.paint_index,
+                    paint_index: instance.paint_index,
                     uniform_index: draw.uniform_index,
                     instance_ix: (first.saturating_add(g_ix)) as u32,
                     bounds_px: glyph_bounds,
@@ -317,7 +317,7 @@ impl RenderTextDumpState {
         }
 
         let dump = JsonRenderTextDump {
-            schema_version: 2,
+            schema_version: 3,
             frame_index,
             viewport_size: [viewport_size.0, viewport_size.1],
             probe_px,
@@ -360,7 +360,7 @@ mod tests {
             ordered_draw_ix: 0,
             atlas_kind: JsonAtlasKind::Mask,
             atlas_page: 0,
-            paint_index: 0,
+            paint_range: [0, 1],
             uniform_index: 0,
             scissor: [0, 0, 1, 1],
             first_instance: 0,

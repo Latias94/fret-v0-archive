@@ -209,6 +209,12 @@ impl<'a> EncodeState<'a> {
             return;
         }
 
+        // Some ordered effect markers, such as backdrop-source groups, keep the same uniform.
+        // Never extend a preceding draw across a marker at the current insertion boundary.
+        let at_effect_boundary = self
+            .effect_markers
+            .last()
+            .is_some_and(|marker| marker.draw_ix == self.ordered_draws.len());
         let Some(prev) = self.ordered_draws.last_mut() else {
             self.ordered_draws.push(OrderedDraw::Text(draw));
             return;
@@ -220,15 +226,20 @@ impl<'a> EncodeState<'a> {
         };
 
         let prev_end = prev.first_instance.saturating_add(prev.instance_count);
-        let can_merge = prev.scissor == draw.scissor
+        let can_merge = !at_effect_boundary
+            && prev.clip_scissor == draw.clip_scissor
             && prev.uniform_index == draw.uniform_index
             && prev.kind == draw.kind
             && prev.atlas_page == draw.atlas_page
-            && prev.paint_index == draw.paint_index
             && prev_end == draw.first_instance;
 
         if can_merge {
             prev.instance_count = prev.instance_count.saturating_add(draw.instance_count);
+            // Glyph instances carry their own paints. Only coverage bounds are unioned; the
+            // effective clip, uniform, atlas and source order remain identical for the batch.
+            prev.scissor = union_scissor(prev.scissor, draw.scissor);
+            prev.paint_range.start = prev.paint_range.start.min(draw.paint_range.start);
+            prev.paint_range.end = prev.paint_range.end.max(draw.paint_range.end);
         } else {
             self.ordered_draws.push(OrderedDraw::Text(draw));
         }
