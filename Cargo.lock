@@ -3028,6 +3028,7 @@ dependencies = [
  "serde_json",
  "slotmap",
  "smallvec",
+ "smol_str 0.2.2",
  "stacksafe",
  "taffy",
  "thiserror 2.0.18",

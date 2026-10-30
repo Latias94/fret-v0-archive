@@ -29,6 +29,7 @@ mod drag_route;
 pub mod element;
 mod element_key;
 pub mod elements;
+pub mod environment;
 pub mod focus_visible;
 mod frame_cx;
 pub mod frame_pipeline;

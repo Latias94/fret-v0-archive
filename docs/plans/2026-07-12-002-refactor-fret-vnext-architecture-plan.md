@@ -576,6 +576,9 @@ The Unit Index is the dependency order, not the physical section order. U26 is t
   identifies default Theme/font legacy observations as an ordinary selective-path blocker. Repair
   the required environment ownership/invalidation before comparing selective storage candidates;
   do not suppress the retained-inventory check or call the fallback series a selective baseline.
+  The [scoped capture foundation](../workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-30_SCOPED_ENVIRONMENT.md)
+  establishes Runtime Resource authority and immutable Theme/font dependencies only. Complete the
+  existing Resource graph, published phase and cache handoff before removing any legacy reads.
   Every repeated in-process lifecycle measurement must consume explicit final exit before claiming
   a retired-runtime heap boundary; ordinary Drop deliberately retains unresolved connected state.
 - **Test scenarios:** First frame, unchanged present, local Entity edit, pointer motion without state change, typing/IME, scroll, nested overlay, global resize/theme change, unrelated image update, two Windows, close, and device recovery. Separate mounted-content scaling (100/1,000/10,000 untouched physical elements with fixed local damage) from virtualization scaling (fixed visible rows and growing logical data).

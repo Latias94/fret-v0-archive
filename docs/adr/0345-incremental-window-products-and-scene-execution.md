@@ -82,6 +82,22 @@ environment through the scoped/kernel contract before claiming a representative 
 never clear the dependency merely to admit sharing. Keep the full-root correctness path until
 the replacement's reads, absence, replacement/removal and global invalidation are proven.
 
+The kernel environment uses the ordinary Runtime-provided `Resource<Theme>` and
+`Resource<TextFontStackKey>` declarations, with nearest-provider resolution at App, Workspace,
+and Window scope. An absent provider selects the framework default and records absence; the
+default must not silently read a legacy Application global. A published capture owns immutable
+Theme/font data, the request scope, and the exact Resource dependencies. It retains no typed
+observation, callback, or runtime weak reference. Theme's nested payload must be exhaustively
+classified as closed data before that capture is admitted as a retained product.
+
+Declaring these Resources or comparing their dependencies is not the invalidation cutover.
+Every applicable View/publication must subscribe through the existing Resource graph, and all
+authoring, measure/layout, prepaint/paint, and text/cache reads must consume the same captured
+environment. Replacement with equal Theme revision or font key still changes Resource identity;
+cache validation must include the effective scoped Resource generation/revision where needed.
+Reject stale captures before publication or execution without losing the retryable invalidation.
+Legacy reads and their conservative fallback remain until this complete owner path is proven.
+
 ### Separate invalidation from presentation
 
 State/dependency changes invalidate the affected authoring, layout, interaction, or scene products.

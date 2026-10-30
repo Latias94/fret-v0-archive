@@ -76,6 +76,11 @@ isolates Theme/font legacy-global observation indexes as sufficient for early re
 rejection in a real typed-View fixture. The intact product refuses the local shell and still
 paints/shuts down normally. Default/diagnostics targeted proofs, 56 neighboring tests and strict
 UI lib/test lint pass; production ownership/invalidation migration is still required.
+The [scoped environment foundation](U26_PROGRESS_2026-10-30_SCOPED_ENVIRONMENT.md) verifies Runtime
+Resource declarations, nearest scoped resolution, immutable capture and exact dependency identity.
+Its sealed Theme capture copies static OpenType labels into inline/heap storage after independent
+review exposed the original Clone provenance error. Nine environment tests and the adjacent Theme
+and fallback checks pass. This is not phase/cache cutover or selective-publication admission.
 The [measurement protocol v1 draft](evidence/U26_MEASUREMENT_PROTOCOL_V1.md) predeclares sampling,
 accounting, reference-device latency, directory/byte, and live-storage targets. Its admission tuple,
 complete counters/workloads and actual comparison runs remain open.

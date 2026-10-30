@@ -34,6 +34,7 @@ unicode-ident.workspace = true
 
 [dev-dependencies]
 fret-mechanism-harness = { version = "0.1.0", path = "../fret-mechanism-harness" }
+smol_str.workspace = true
 
 [lints.clippy]
 arc_with_non_send_sync = "allow"

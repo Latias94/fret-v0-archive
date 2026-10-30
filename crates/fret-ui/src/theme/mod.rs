@@ -1,5 +1,7 @@
 pub mod keys;
 pub(crate) mod registry;
+mod retention;
+pub(crate) use retention::RetainedTheme;
 
 use fret_core::{Color, Corners, Px, TextStyle, window::ColorScheme};
 use serde::{Deserialize, Serialize};
@@ -747,6 +749,11 @@ pub struct Theme {
 }
 
 impl Theme {
+    /// Clone the framework baseline without consulting legacy Application globals.
+    pub(crate) fn framework_default() -> Self {
+        default_theme().clone()
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }
