@@ -8,6 +8,10 @@ license.workspace = true
 publish = false
 description = "Internal actual-GPU probe for the vNext native lifecycle and frame costs."
 
+[features]
+default = []
+heap-profile = ["dep:dhat"]
+
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
@@ -25,3 +29,4 @@ fret-ui-primitives = { path = "../../ecosystem/fret-ui-primitives" }
 slotmap.workspace = true
 wgpu.workspace = true
 winit.workspace = true
+dhat = { version = "=0.3.3", optional = true }

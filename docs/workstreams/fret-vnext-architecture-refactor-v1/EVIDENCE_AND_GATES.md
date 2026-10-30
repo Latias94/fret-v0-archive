@@ -61,6 +61,11 @@ cycles and 128 public UI updates through close/final-exit. Its process-wide Rust
 standard profile are archived with exact source/lock/binary identity; public-ID assertion overhead,
 reallocation semantics and nonzero residuals are disclosed. It remains feasibility evidence and
 does not provide owner attribution, native/GPU memory, RSS, timing or U26 memory-budget admission.
+The [optional probe heap-profile slice](U26_PROGRESS_2026-10-30_HEAP_PROFILE.md) uses that same
+standard DHAT facility behind explicit feature/CLI admission. Default/feature tests and strict lint
+pass, and CLI preflight preserves existing output. Failed redraws retain heap observations even
+without a presented frame. Native frame profile execution is still unverified; unprofiled timing
+builds must omit the feature, and per-owner/native/GPU/copy/live-set gates remain open.
 The [measurement protocol v1 draft](evidence/U26_MEASUREMENT_PROTOCOL_V1.md) predeclares sampling,
 accounting, reference-device latency, directory/byte, and live-storage targets. Its admission tuple,
 complete counters/workloads and actual comparison runs remain open.

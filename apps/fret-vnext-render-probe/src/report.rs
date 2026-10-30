@@ -34,6 +34,73 @@ pub(crate) struct PhaseTimings {
     total: u64,
 }
 
+#[derive(Clone, Copy, Debug, Serialize)]
+pub(crate) struct HeapSnapshot {
+    /// DHAT's cumulative requested allocation total, including reallocations.
+    pub total_bytes: u64,
+    /// DHAT's cumulative allocation event total, including reallocations.
+    pub total_blocks: u64,
+    /// Bytes currently tracked as live by DHAT.
+    pub curr_bytes: u64,
+    /// Blocks currently tracked as live by DHAT.
+    pub curr_blocks: u64,
+    /// DHAT's profile-wide byte peak.
+    pub max_bytes: u64,
+    /// Blocks live at DHAT's profile-wide byte peak.
+    pub max_blocks: u64,
+}
+
+impl HeapSnapshot {
+    #[cfg(feature = "heap-profile")]
+    pub(crate) fn from_stats(stats: dhat::HeapStats) -> Self {
+        Self {
+            total_bytes: stats.total_bytes,
+            total_blocks: stats.total_blocks,
+            curr_bytes: stats.curr_bytes as u64,
+            curr_blocks: stats.curr_blocks as u64,
+            max_bytes: stats.max_bytes as u64,
+            max_blocks: stats.max_blocks as u64,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct HeapDelta {
+    pub allocated_bytes: u64,
+    pub allocated_blocks: u64,
+    pub live_bytes: i64,
+    pub live_blocks: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct RedrawHeapSample {
+    pub presented_frame_index_before: usize,
+    pub presented_frame_index_after: usize,
+    pub before: HeapSnapshot,
+    pub after: HeapSnapshot,
+    pub delta: HeapDelta,
+}
+
+impl HeapDelta {
+    pub(crate) fn between(before: HeapSnapshot, after: HeapSnapshot) -> Self {
+        Self {
+            allocated_bytes: after.total_bytes.saturating_sub(before.total_bytes),
+            allocated_blocks: after.total_blocks.saturating_sub(before.total_blocks),
+            live_bytes: signed_delta(before.curr_bytes, after.curr_bytes),
+            live_blocks: signed_delta(before.curr_blocks, after.curr_blocks),
+        }
+    }
+}
+
+fn signed_delta(before: u64, after: u64) -> i64 {
+    let delta = i128::from(after) - i128::from(before);
+    i64::try_from(delta).unwrap_or(if delta.is_negative() {
+        i64::MIN
+    } else {
+        i64::MAX
+    })
+}
+
 impl From<NativeFrameTimings> for PhaseTimings {
     fn from(timings: NativeFrameTimings) -> Self {
         Self {
@@ -74,6 +141,9 @@ pub(crate) struct FrameSample {
     pub renderer_work: Option<RendererWork>,
     pub ui_work: Option<UiWork>,
     pub flat_scene_ops: Option<u64>,
+    pub heap_at_redraw_start: Option<HeapSnapshot>,
+    pub heap_after_redraw: Option<HeapSnapshot>,
+    pub heap_delta: Option<HeapDelta>,
 }
 
 impl FrameSample {
@@ -106,6 +176,9 @@ impl FrameSample {
             renderer_work: perf.map(RendererWork::from),
             ui_work: None,
             flat_scene_ops: None,
+            heap_at_redraw_start: None,
+            heap_after_redraw: None,
+            heap_delta: None,
         }
     }
 }
@@ -119,6 +192,7 @@ pub(crate) struct ProbeState {
     pub releases_started: usize,
     pub releases_acknowledged: usize,
     pub frames: Vec<FrameSample>,
+    pub heap_redraws: Vec<RedrawHeapSample>,
     pending_completions: usize,
     pub phase: SamplePhase,
     pub inputs: InputLedger,
@@ -217,6 +291,36 @@ mod tests {
             observed_after_us: 7,
             observed_at: Instant::now(),
         }
+    }
+
+    #[test]
+    fn heap_delta_preserves_cumulative_allocation_and_signed_live_changes() {
+        let before = HeapSnapshot {
+            total_bytes: 100,
+            total_blocks: 4,
+            curr_bytes: 40,
+            curr_blocks: 2,
+            max_bytes: 80,
+            max_blocks: 3,
+        };
+        let after = HeapSnapshot {
+            total_bytes: 180,
+            total_blocks: 7,
+            curr_bytes: 24,
+            curr_blocks: 1,
+            max_bytes: 96,
+            max_blocks: 4,
+        };
+
+        assert_eq!(
+            HeapDelta::between(before, after),
+            HeapDelta {
+                allocated_bytes: 80,
+                allocated_blocks: 3,
+                live_bytes: -16,
+                live_blocks: -1,
+            }
+        );
     }
 
     #[test]

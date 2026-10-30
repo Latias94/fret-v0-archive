@@ -8,7 +8,9 @@ cargo run -j 1 -p fret-vnext-render-probe -- --diagnostics --output /tmp/fret-gp
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario unchanged-present --output /tmp/fret-unchanged.json
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario pointer-only --output /tmp/fret-pointer.json
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario all-dirty --output /tmp/fret-all-dirty.json
+cargo run -j 1 -p fret-vnext-render-probe --features heap-profile -- --heap-profile /tmp/fret-heap.json --output /tmp/fret-gpu-profiled.json
 cargo nextest run -j 1 -p fret-vnext-render-probe
+cargo nextest run -j 1 -p fret-vnext-render-probe --features heap-profile
 ```
 
 The native process creates a visible Window with the actual wgpu backend, renders static keyed
@@ -47,6 +49,45 @@ those coarse observations remain while detailed counters are disabled. JSON seri
 after the event loop. Phase `render` includes UI layout/paint and backend work; `render_cpu_us`
 measures the backend call. `input_to_present_return_us` separately measures scripted input admission
 through the corresponding backend present-call return.
+
+Heap profiling is an explicit native-only opt-in. The `heap-profile` feature adds the exact
+`dhat = 0.3.3` dependency and installs DHAT's standard `Alloc` as the global allocator only for
+that feature. `--heap-profile PATH` starts one standard `dhat::Profiler` after the receipt output
+path has been opened with `create_new` and the heap path has been checked with `create_new`, and
+before the probe runtime is constructed. The heap path must not already exist; an output/heap path
+alias is rejected by the same create-new check. The standard DHAT JSON remains at `PATH`, while
+the structured receipt records the path, non-empty status, and JSON parsing plus DHAT v2 Rust-heap
+format markers. This is not a separate full DHAT schema validator. A profiler write failure
+fails the probe and is never silently ignored. Startup failures after the profiler starts still
+drop the profiler so DHAT can write a partial profile.
+
+The receipt always reports whether the feature was compiled, whether profiling was requested, and
+whether it was active. Without the feature, `--heap-profile` is rejected before any requested file
+is created. The unprofiled timing campaign requires the feature to be absent: a feature-enabled
+build uses DHAT's allocator even without an active Profiler and is excluded from that campaign.
+The receipt records this distinction; every other admission requirement still applies. An active
+profile adds profiler overhead to timing observations.
+
+Each presented frame created during a real `RedrawRequested` records optional
+`heap_at_redraw_start` and `heap_after_redraw` snapshots plus `heap_delta`. Snapshots use standard
+DHAT `HeapStats` fields: cumulative `total_bytes` and `total_blocks`, current `curr_bytes` and
+`curr_blocks`, and the profile-wide byte peak `max_bytes` with `max_blocks` blocks at that byte
+peak. DHAT totals include the full requested size of reallocations; they do not represent copied
+bytes, unique owners, or allocator capacity. The delta reports cumulative allocated bytes/blocks
+and signed current-live changes between the two snapshots. DHAT's lock is released before these
+values are written into the frame container. These are process-wide Rust allocator observations:
+background-thread activity is not exclusive frame attribution, and existing frame, input-ledger,
+renderer, and performance observations contribute to the overall profile as well.
+The separate `heap_profile.redraws` list preserves every observed redraw while profiling, including
+callbacks that present no frame or fail. Its indices delimit the presented-frame slice; equal
+indices mean no frame was appended. Recording this list occurs after the sampled boundary, so its
+own storage growth remains in the profile without being assigned to that callback's delta.
+
+The lifecycle fields `runtime_before` and `event_loop_returned_after` are boundary snapshots.
+The latter is taken after the `Probe` has been dropped by the event loop, while the shared state,
+device clone, and receipt inputs remain alive; it is not a process-exit or complete-live-set
+sample. The Profiler is dropped before receipt construction and JSON serialization. When profiling
+is disabled, frame heap fields and lifecycle snapshots are `null`.
 
 Receipt schema 3 retains `ui_work` and `renderer_work` and adds explicit frame `phase`, `role`, and
 `input_id`. Phase distinguishes startup/setup/warmup/measured/resize/close; role distinguishes the
@@ -89,8 +130,9 @@ telemetry. It does not count every cache replay record, retained inventory field
 Renderer counters retain their existing profiling gates. The geometry byte total covers named
 instrumented writes only; texture counters retain their documented best-effort attribution. Zero
 encode-family timings without `FRET_DIAG_RENDERER_ENCODE_FAMILY_PROFILE` do not prove zero work.
-These observations do not yet cover complete U26 node visits, heap allocations/copies, live-set
-envelopes, or all publication paths. They cannot establish cost-protocol admission by themselves.
+These observations do not yet cover complete U26 node visits, heap ownership attribution, native
+or GPU memory, live-set envelopes beyond the optional DHAT snapshots, or all publication paths.
+They cannot establish cost-protocol admission by themselves.
 
 `queue.on_submitted_work_done` provides a host completion observation including the explicit 1 ms
 polling cadence and event-loop delay. Present timing measures the submit/present call return.

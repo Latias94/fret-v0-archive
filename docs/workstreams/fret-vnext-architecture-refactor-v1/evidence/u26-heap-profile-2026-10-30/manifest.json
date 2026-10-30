@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "archive_sha256": "f80df8749b43cb28eeed650af342e34466f29116b6889c5d2c68a3824c31f927",
+  "entries": [
+    {
+      "path": "01.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "02.log",
+      "sha256": "94c7ae7b7beffe94f19ec335a5318d7271f0ae96203c4329fb730cb2d892867a",
+      "bytes": 2961
+    },
+    {
+      "path": "03.log",
+      "sha256": "e27d5a176aefe683f5dc6856925b7a81e6a73579282416014ce592080f06927c",
+      "bytes": 2963
+    },
+    {
+      "path": "04.log",
+      "sha256": "cf434553b79028915296f775904fa4ad57179ff86d8bc7a9622463004235d5a2",
+      "bytes": 177
+    },
+    {
+      "path": "05.log",
+      "sha256": "66d5071a79179f1f50ad367e9941ec42704b54ce39a35732aaa88eef64fb7de4",
+      "bytes": 177
+    },
+    {
+      "path": "06.log",
+      "sha256": "7b2406fac67e8c91b252d8f7b5e0b7978b2a497f3f65270783d0bb79fdf026f8",
+      "bytes": 72
+    },
+    {
+      "path": "07.log",
+      "sha256": "8a31dc1afe92cb31b98545d81b76a28b031c8a75e7d7435ab87b8ad818bdc006",
+      "bytes": 37
+    },
+    {
+      "path": "08.log",
+      "sha256": "e373f283e4e11bc5a82743ce3435a12c49883dc139971f601b2d1ac993d22b78",
+      "bytes": 104
+    },
+    {
+      "path": "09.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "10.log",
+      "sha256": "a8a48f3d93eaa3bbab47b88ab1bb1e2e2f4841ea6e00f9b97382712bad9a03b2",
+      "bytes": 507
+    },
+    {
+      "path": "11.log",
+      "sha256": "60f41f72726d600d7efdaf967a11e5b5cadbd62259ec3ce4c3c0f10c9ab35387",
+      "bytes": 955
+    },
+    {
+      "path": "12.log",
+      "sha256": "2b3e5536289f8607bb5ad4a06b308ed3a39f60a38218939d9fb160e562b442f9",
+      "bytes": 550
+    },
+    {
+      "path": "archive-provenance.json",
+      "sha256": "870b3633e6583b87e6f965f6b28b2c4a16529cf84486a91aa662bc546383cdf7",
+      "bytes": 875
+    },
+    {
+      "path": "cli-assertions.json",
+      "sha256": "69b68744d56e1297ce3658e307f2ec8c5ca08f2889b09eba30d06753a643e4cb",
+      "bytes": 276
+    },
+    {
+      "path": "commands.json",
+      "sha256": "1f73391760a3cf489da8cb79aa66080aeb3d703d6674fcecc0ac8900c19332df",
+      "bytes": 4717
+    },
+    {
+      "path": "existing-heap.json",
+      "sha256": "01abc8a2efc1d698e7dd62efd01ee4b72de644f4dffec49306c345a474c9ae25",
+      "bytes": 31
+    },
+    {
+      "path": "identity.json",
+      "sha256": "d0057d0f2b8667a6afb215ead9940c988251e9784cbb187ebc049abc36986c9a",
+      "bytes": 501
+    },
+    {
+      "path": "rejected-existing-path-receipt.json",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "review/source-review.md",
+      "sha256": "0dc4e9c3613fd415d57666390001fb6c8eee2d79a8c8b3333e1e7b07b524a9fd",
+      "bytes": 5511
+    },
+    {
+      "path": "source.patch",
+      "sha256": "cc91be14eb0ef31d12e9250259a15a619f69ea55f0763bba23f7da6b779361d5",
+      "bytes": 33254
+    },
+    {
+      "path": "source/Cargo.lock",
+      "sha256": "211ac3eeeec1f6d2301589c5aab85050202d31116158b8cc3ca35e75abfe3068",
+      "bytes": 259033
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/Cargo.toml",
+      "sha256": "dd06a09d53581fe57a0af868a48073021b6d9c93627de192bb398d371fa7c6c4",
+      "bytes": 1009
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/README.md",
+      "sha256": "bd602f462ac9ebb26c7066d9ff0108c98e4c239bdd43796d554c9f28a7112f34",
+      "bytes": 11779
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/main.rs",
+      "sha256": "8cb91273f0f21f893e1f4488c28c74678844b2a8249279c407904ed10bfa8a28",
+      "bytes": 3681
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/native.rs",
+      "sha256": "8d807278176bb4beef8e6b14870d9655cf1e11bea5f7eb390081cb6186af3d8c",
+      "bytes": 29533
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/report.rs",
+      "sha256": "e104d98e52e4bdf17a4bb3f5dc633e1d3f579852d118526b3c2e9eb5899b487c",
+      "bytes": 19593
+    },
+    {
+      "path": "source/feature.patch",
+      "sha256": "f569b3564a6a96e8c5d247e7a54f9aeca20859ed6d79bcc486648f16a2650162",
+      "bytes": 33322
+    }
+  ],
+  "scope": "Optional native Rust heap probe instrumentation; no successful native/GPU frame profile execution is claimed."
+}

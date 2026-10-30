@@ -29,6 +29,12 @@ Before the first admitted run, record all of:
 - Executable SHA-256, command line, diagnostics mode, clock boundaries, frame queue bound, and budgets.
 - CPU/GPU/RSS sampling method and any known omissions. An unavailable required counter prevents admission.
 
+The probe's optional `heap-profile` feature supplies standard process-wide Rust allocator
+observations for separately identified diagnostic runs. An unprofiled timing build must omit that
+feature entirely, even when the feature-enabled executable would leave its Profiler inactive.
+These counters include instrumentation and reallocation accounting; they do not substitute for
+owner live sets, native/GPU memory, RSS or copied bytes.
+
 Keep all raw receipts, including failure and invalidation receipts. CI integration runs and development
 debug runs remain separate from the release measurement campaign. The integration probe's `--rows`
 is a row count; it cannot be relabeled as a measured physical element count.

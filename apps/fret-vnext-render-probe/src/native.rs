@@ -1,7 +1,13 @@
 use std::cell::RefCell;
 use std::fs::OpenOptions;
+#[cfg(feature = "heap-profile")]
+use std::fs::{self, File};
+#[cfg(feature = "heap-profile")]
+use std::io::BufReader;
 use std::io::{BufWriter, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+#[cfg(feature = "heap-profile")]
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
@@ -23,7 +29,10 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{WindowAttributes, WindowId};
 
 use crate::backend::ObservedBootstrap;
-use crate::report::{GpuCompletion, INPUT_DEADLINE_US, InputKind, ProbeState, SamplePhase, micros};
+use crate::report::{
+    GpuCompletion, HeapDelta, HeapSnapshot, INPUT_DEADLINE_US, InputKind, ProbeState,
+    RedrawHeapSample, SamplePhase, micros,
+};
 use crate::workload::{Workbench, WorkloadSignals};
 use crate::{Args, Scenario};
 
@@ -63,6 +72,43 @@ struct Probe {
     warmup: u64,
     scenario: Scenario,
     deadline: Instant,
+    heap_profile_active: bool,
+}
+
+#[cfg(feature = "heap-profile")]
+fn heap_snapshot(active: bool) -> Option<HeapSnapshot> {
+    active.then(|| HeapSnapshot::from_stats(dhat::HeapStats::get()))
+}
+
+#[cfg(not(feature = "heap-profile"))]
+fn heap_snapshot(_active: bool) -> Option<HeapSnapshot> {
+    None
+}
+
+#[cfg(feature = "heap-profile")]
+fn reserve_heap_profile(path: &Path) -> Result<()> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .with_context(|| format!("cannot reserve heap profile file {}", path.display()))?;
+    // DHAT replaces only this process's empty reservation when its Profiler is dropped.
+    Ok(())
+}
+
+#[cfg(feature = "heap-profile")]
+fn profile_file_status(path: &Path) -> (bool, bool) {
+    let non_empty = fs::metadata(path).is_ok_and(|metadata| metadata.len() > 0);
+    let valid_json = non_empty
+        && File::open(path)
+            .ok()
+            .and_then(|file| {
+                serde_json::from_reader::<_, serde_json::Value>(BufReader::new(file)).ok()
+            })
+            .is_some_and(|profile| {
+                profile["dhatFileVersion"] == 2 && profile["mode"] == "rust-heap"
+            });
+    (non_empty, valid_json)
 }
 
 impl Probe {
@@ -363,11 +409,13 @@ impl ApplicationHandler for Probe {
                 self.state.borrow().frames.len(),
                 self.signals.root_renders.get(),
                 self.signals.local_renders.get(),
+                heap_snapshot(self.heap_profile_active),
             )
         });
         self.owner.window_event(event_loop, window, event);
-        if let Some((started, before, roots_before, locals_before)) = observation {
+        if let Some((started, before, roots_before, locals_before, heap_before)) = observation {
             let elapsed = micros(started.elapsed());
+            let heap_after = heap_snapshot(self.heap_profile_active);
             let timings = self.owner.application().last_frame_timings();
             let ui_costs = self.owner.application().last_ui_frame_costs();
             for frame in &mut self.state.borrow_mut().frames[before..] {
@@ -379,6 +427,23 @@ impl ApplicationHandler for Probe {
                 frame.ui_work = ui_costs
                     .filter(|costs| costs.frame_sequence == frame.frame_id)
                     .map(Into::into);
+                frame.heap_at_redraw_start = heap_before;
+                frame.heap_after_redraw = heap_after;
+                frame.heap_delta = heap_before
+                    .zip(heap_after)
+                    .map(|(before, after)| HeapDelta::between(before, after));
+            }
+            if let Some((heap_before, heap_after)) = heap_before.zip(heap_after) {
+                let mut state = self.state.borrow_mut();
+                let after = state.frames.len();
+                // Preserve redraws with no presented frame, including failed acquisition.
+                state.heap_redraws.push(RedrawHeapSample {
+                    presented_frame_index_before: before,
+                    presented_frame_index_after: after,
+                    before: heap_before,
+                    after: heap_after,
+                    delta: HeapDelta::between(heap_before, heap_after),
+                });
             }
         }
         self.finish_callback(event_loop);
@@ -427,54 +492,94 @@ pub(crate) fn run(args: Args) -> Result<()> {
                 .with_context(|| format!("cannot create evidence file {}", path.display()))
         })
         .transpose()?;
+
+    #[cfg(feature = "heap-profile")]
+    if let Some(path) = args.heap_profile.as_deref() {
+        reserve_heap_profile(path)?;
+    }
+
+    #[cfg(feature = "heap-profile")]
+    let heap_profile_active = args.heap_profile.is_some();
+    #[cfg(not(feature = "heap-profile"))]
+    let heap_profile_active = false;
+
+    #[cfg(feature = "heap-profile")]
+    let profiler = args
+        .heap_profile
+        .as_ref()
+        .map(|path| dhat::Profiler::builder().file_name(path).build());
+    let heap_before_runtime = heap_snapshot(heap_profile_active);
     let state = Rc::new(RefCell::new(ProbeState::default()));
     let signals = Rc::new(WorkloadSignals::default());
     let (sender, receiver) = mpsc::channel();
     let application = AppWindowId::from(KeyData::from_ffi(0x26_0001));
-    let initial = NativeLifecycleInitialWindow::new(
-        LifecycleWindowRequest::new(
+    let event_result = (|| -> Result<_> {
+        let initial = NativeLifecycleInitialWindow::new(
+            LifecycleWindowRequest::new(
+                application,
+                ScopeKey::from_u128(0x26_0001),
+                "Fret vNext GPU probe",
+                None,
+            ),
+            Workbench {
+                rows: args.rows,
+                signals: Rc::clone(&signals),
+                panel: None,
+                scene_revision: 0,
+            },
+        )
+        .with_window_attributes(
+            WindowAttributes::default()
+                .with_title("Fret vNext GPU probe")
+                .with_visible(!args.hidden)
+                .with_surface_size(PhysicalSize::new(960, 640)),
+        );
+        let bootstrap = ObservedBootstrap {
+            state: Rc::clone(&state),
+            completions: sender,
+            diagnostics: args.diagnostics,
+        };
+        let mut app = NativeLifecycleApplication::new(initial, bootstrap)
+            .map_err(|failure| anyhow::anyhow!("native lifecycle startup rejected: {failure:?}"))?;
+        app.set_frame_timings_enabled(args.diagnostics);
+        let deadline = Instant::now() + Duration::from_secs(args.timeout_secs);
+        let probe = Probe {
+            owner: NativeEventLoopOwner::new(app),
             application,
-            ScopeKey::from_u128(0x26_0001),
-            "Fret vNext GPU probe",
-            None,
-        ),
-        Workbench {
-            rows: args.rows,
+            state: Rc::clone(&state),
             signals: Rc::clone(&signals),
-            panel: None,
-            scene_revision: 0,
-        },
-    )
-    .with_window_attributes(
-        WindowAttributes::default()
-            .with_title("Fret vNext GPU probe")
-            .with_visible(!args.hidden)
-            .with_surface_size(PhysicalSize::new(960, 640)),
-    );
-    let bootstrap = ObservedBootstrap {
-        state: Rc::clone(&state),
-        completions: sender,
-        diagnostics: args.diagnostics,
-    };
-    let mut app = NativeLifecycleApplication::new(initial, bootstrap)
-        .map_err(|failure| anyhow::anyhow!("native lifecycle startup rejected: {failure:?}"))?;
-    app.set_frame_timings_enabled(args.diagnostics);
-    let deadline = Instant::now() + Duration::from_secs(args.timeout_secs);
-    let probe = Probe {
-        owner: NativeEventLoopOwner::new(app),
-        application,
-        state: Rc::clone(&state),
-        signals: Rc::clone(&signals),
-        completions: receiver,
-        phase: Journey::Initial,
-        requests: u64::from(args.warmup) + u64::from(args.frames),
-        warmup: u64::from(args.warmup),
-        scenario: args.scenario,
-        deadline,
-    };
-    let event_result = EventLoop::new()
-        .context("actual GPU probe requires a native display")?
-        .run_app(probe);
+            completions: receiver,
+            phase: Journey::Initial,
+            requests: u64::from(args.warmup) + u64::from(args.frames),
+            warmup: u64::from(args.warmup),
+            scenario: args.scenario,
+            deadline,
+            heap_profile_active,
+        };
+        Ok(EventLoop::new()
+            .context("actual GPU probe requires a native display")?
+            .run_app(probe))
+    })();
+    let heap_after_event_loop = heap_snapshot(heap_profile_active);
+
+    #[cfg(feature = "heap-profile")]
+    drop(profiler);
+
+    #[cfg(feature = "heap-profile")]
+    let (heap_profile_non_empty, heap_profile_valid_json) = args
+        .heap_profile
+        .as_deref()
+        .map_or((false, false), profile_file_status);
+    #[cfg(not(feature = "heap-profile"))]
+    let (heap_profile_non_empty, heap_profile_valid_json) = (false, false);
+    let heap_profile_written = heap_profile_non_empty && heap_profile_valid_json;
+
+    if heap_profile_active && !heap_profile_written {
+        state.borrow_mut().failure.get_or_insert_with(|| {
+            "requested heap profile was not written as standard DHAT Rust-heap JSON".to_string()
+        });
+    }
+    let event_result = event_result.and_then(|result| result.map_err(anyhow::Error::from));
     if args.diagnostics {
         let mut state = state.borrow_mut();
         if state
@@ -505,7 +610,15 @@ pub(crate) fn run(args: Args) -> Result<()> {
         && state.all_frames_complete()
         && input_counts.admitted == input_counts.completed
         && warmup_counts.completed == args.warmup as usize
-        && measured_counts.completed == args.frames as usize;
+        && measured_counts.completed == args.frames as usize
+        && (!heap_profile_active || heap_profile_written);
+    let heap_timing_baseline = if !cfg!(feature = "heap-profile") {
+        "heap feature absent; other protocol admission requirements still apply"
+    } else if !heap_profile_active {
+        "profiler inactive but DHAT allocator compiled; excluded from unprofiled timing campaign"
+    } else {
+        "heap profiling was active; timing observations include profiler overhead"
+    };
     let receipt = json!({
         "schema_version": 3, "kind": "vnext-real-gpu-probe", "success": success,
         "workload_version": 2,
@@ -514,6 +627,20 @@ pub(crate) fn run(args: Args) -> Result<()> {
         "mounted_rows": args.rows, "warmup_requests": args.warmup,
         "measured_requests": args.frames, "scenario": args.scenario, "diagnostics": args.diagnostics,
         "visible": !args.hidden,
+        "heap_profile": {
+            "feature_compiled": cfg!(feature = "heap-profile"),
+            "requested": args.heap_profile.is_some(),
+            "active": heap_profile_active,
+            "path": args.heap_profile.as_ref().map(|path| path.display().to_string()),
+            "written_non_empty": if heap_profile_active { Some(heap_profile_non_empty) } else { None::<bool> },
+            "valid_json": if heap_profile_active { Some(heap_profile_valid_json) } else { None::<bool> },
+            "runtime_before": heap_before_runtime,
+            "event_loop_returned_after": heap_after_event_loop,
+            "redraws": state.heap_redraws,
+            "timing_baseline": heap_timing_baseline,
+            "unprofiled_timing_build": !cfg!(feature = "heap-profile"),
+            "attribution": "process-wide Rust global-allocator observations; no exclusive owner attribution",
+        },
         "input_source": "scripted portable pointer events and explicit redraw/resize requests; no physical input timing",
         "input_clock": "host admission before enqueue/request; request IDs include unchanged-present and resize requests",
         "input_policy": "one scripted request at a time, await its completed frame; no coalescing",
@@ -530,7 +657,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
         "root_views_authored": signals.root_renders.get(),
         "local_views_authored": signals.local_renders.get(),
         "failure": state.failure, "timed_out": state.timed_out,
-        "event_loop_error": event_result.err().map(|error| error.to_string()),
+        "event_loop_error": event_result.err().map(|error| format!("{error:#}")),
         "frames": state.frames,
     });
     let mut stdout = std::io::stdout().lock();
@@ -574,5 +701,58 @@ mod tests {
         assert!(poll_gpu(|| Ok(wgpu::PollStatus::Poll)).is_ok());
         let error = poll_gpu(|| Err(wgpu::PollError::Timeout)).unwrap_err();
         assert!(error.to_string().contains("GPU completion polling failed"));
+    }
+
+    #[cfg(feature = "heap-profile")]
+    #[test]
+    fn standard_heap_profiler_starts_stops_and_refuses_existing_paths() {
+        use std::io::Read;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock must be after the Unix epoch")
+            .as_nanos();
+        let existing_path = std::env::temp_dir().join(format!(
+            "fret-vnext-render-probe-existing-{}-{suffix}.json",
+            std::process::id()
+        ));
+        let profile_path = std::env::temp_dir().join(format!(
+            "fret-vnext-render-probe-profile-{}-{suffix}.json",
+            std::process::id()
+        ));
+
+        let mut existing = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&existing_path)
+            .expect("test path must be new");
+        existing
+            .write_all(b"keep this profile")
+            .expect("test sentinel must be writable");
+        drop(existing);
+        assert!(reserve_heap_profile(&existing_path).is_err());
+        let mut existing_file =
+            std::fs::File::open(&existing_path).expect("existing profile must remain readable");
+        let mut contents = String::new();
+        existing_file
+            .read_to_string(&mut contents)
+            .expect("existing profile must remain valid text");
+        assert_eq!(contents, "keep this profile");
+
+        reserve_heap_profile(&profile_path).expect("new profile path must be reservable");
+        let profiler = dhat::Profiler::builder().file_name(&profile_path).build();
+        let allocation = vec![0_u8; 4096];
+        let stats = dhat::HeapStats::get();
+        assert!(stats.total_bytes > 0);
+        assert!(stats.curr_bytes >= allocation.len());
+        drop(allocation);
+        drop(profiler);
+        let (non_empty, valid_json) = profile_file_status(&profile_path);
+        assert!(non_empty);
+        assert!(valid_json);
+
+        std::fs::remove_file(existing_path).expect("test sentinel cleanup must succeed");
+        std::fs::remove_file(profile_path).expect("test profile cleanup must succeed");
     }
 }

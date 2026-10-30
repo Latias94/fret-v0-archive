@@ -7,6 +7,10 @@ mod report;
 #[cfg(not(target_arch = "wasm32"))]
 mod workload;
 
+#[cfg(all(feature = "heap-profile", not(target_arch = "wasm32")))]
+#[global_allocator]
+static GLOBAL_ALLOCATOR: dhat::Alloc = dhat::Alloc;
+
 use std::path::PathBuf;
 
 use clap::{Parser, ValueEnum};
@@ -44,12 +48,26 @@ struct Args {
     /// Create a new JSON evidence file. Existing files are never overwritten.
     #[arg(long)]
     output: Option<PathBuf>,
+    /// Write the standard DHAT heap profile to a new file.
+    #[arg(long)]
+    heap_profile: Option<PathBuf>,
     #[arg(long, default_value_t = 60)]
     timeout_secs: u64,
 }
 
+fn validate_heap_profile_request(heap_profile: Option<&std::path::Path>) -> anyhow::Result<()> {
+    if heap_profile.is_some() {
+        #[cfg(not(all(feature = "heap-profile", not(target_arch = "wasm32"))))]
+        anyhow::bail!(
+            "--heap-profile requires the native `heap-profile` feature; rebuild with `--features heap-profile`"
+        );
+    }
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+    validate_heap_profile_request(args.heap_profile.as_deref())?;
     anyhow::ensure!((1..=10_000).contains(&args.rows), "rows must be 1..=10000");
     anyhow::ensure!(
         (1..=10_000).contains(&args.frames),
@@ -64,4 +82,27 @@ fn main() -> anyhow::Result<()> {
     return native::run(args);
     #[cfg(target_arch = "wasm32")]
     anyhow::bail!("this internal probe requires a native host and an actual GPU");
+}
+
+#[cfg(all(test, not(all(feature = "heap-profile", not(target_arch = "wasm32")))))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn heap_profile_request_is_rejected_without_creating_the_requested_file() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock must be after the Unix epoch")
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "fret-vnext-render-probe-heap-profile-rejected-{}-{suffix}",
+            std::process::id(),
+        ));
+        assert!(!path.exists());
+        let error = validate_heap_profile_request(Some(&path)).unwrap_err();
+        assert!(error.to_string().contains("--heap-profile"));
+        assert!(!path.exists());
+    }
 }
