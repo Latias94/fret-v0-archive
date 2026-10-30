@@ -1,6 +1,7 @@
 use super::frame::layout_style_for_instance;
 use super::frame::{
-    ElementFrame, ElementInstance, FrameElementRecord, LayerInteractionRootProps, WindowFrame,
+    ElementFrame, ElementInstance, FrameElementRecord, FrameRecordHandle,
+    LayerInteractionRootProps, WindowFrame,
 };
 use super::prelude::*;
 use super::{ElementRecord, KernelElementKind};
@@ -1596,8 +1597,71 @@ where
     root_node
 }
 
+/// A temporary publication mount input; shared descriptions never become authored props again.
+pub(crate) enum DetachedMountElement {
+    Authored(AnyElement),
+    OwnedShell {
+        element: AnyElement,
+        children: Vec<DetachedMountElement>,
+    },
+    Shared {
+        record: FrameRecordHandle,
+        parent: SharedDescriptionParent,
+        children: Vec<DetachedMountElement>,
+    },
+}
+
+/// A temporary data-only proof of the unchanged enclosing description, never retained in a block.
+pub(crate) enum SharedDescriptionParent {
+    WindowRoot(GlobalElementId),
+    Description(FrameRecordHandle),
+}
+
+fn validate_detached_description_ids(
+    root: GlobalElementId,
+    elements: &[DetachedMountElement],
+) -> Result<(), DetachedMountIdentityError> {
+    let mut seen = HashSet::from([root]);
+    let mut stack = elements.iter().rev().collect::<Vec<_>>();
+    let mut authored = Vec::new();
+    while let Some(element) = stack.pop() {
+        match element {
+            DetachedMountElement::OwnedShell { element, children } => {
+                if !seen.insert(element.id) {
+                    return Err(DetachedMountIdentityError {
+                        element: element.id,
+                    });
+                }
+                stack.extend(children.iter().rev());
+            }
+            DetachedMountElement::Authored(element) => {
+                authored.push(element);
+                while let Some(element) = authored.pop() {
+                    if !seen.insert(element.id) {
+                        return Err(DetachedMountIdentityError {
+                            element: element.id,
+                        });
+                    }
+                    authored.extend(element.children.iter().rev());
+                }
+            }
+            DetachedMountElement::Shared {
+                record, children, ..
+            } => {
+                if !seen.insert(record.element) {
+                    return Err(DetachedMountIdentityError {
+                        element: record.element,
+                    });
+                }
+                stack.extend(children.iter().rev());
+            }
+        }
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn mount_detached_root(
+pub(crate) fn mount_detached_description_root(
     ui: &mut UiTree,
     window: AppWindowId,
     bounds: Rect,
@@ -1606,13 +1670,13 @@ pub(crate) fn mount_detached_root(
     window_state: &mut crate::elements::WindowElementState,
     accessibility_hook_kinds: AccessibilityHookKinds,
     window_frame: &mut WindowFrame,
-    mut children: Vec<AnyElement>,
+    mut children: Vec<DetachedMountElement>,
     theme: &crate::ThemeSnapshot,
     mut construction: Option<&mut crate::publication::WindowUiConstructionWork>,
 ) -> Result<(NodeId, Vec<crate::declarative::frame::ScrollHandleBinding>), DetachedMountIdentityError>
 {
     let root_id = crate::elements::global_root(window, root_name);
-    validate_detached_element_tree_ids(root_id, &children)?;
+    validate_detached_description_ids(root_id, &children)?;
 
     ui.set_window(window);
     ui.begin_debug_frame_if_needed(frame_id);
@@ -1668,7 +1732,7 @@ pub(crate) fn mount_detached_root(
     let mut scroll_bindings = Vec::new();
     let mut mounted_children = Vec::with_capacity(children.len());
     for child in children.drain(..) {
-        mounted_children.push(mount_element(
+        mounted_children.push(mount_publication_element(
             ui,
             window,
             root_id,
@@ -1683,6 +1747,7 @@ pub(crate) fn mount_detached_root(
             &mut scroll_bindings,
             &mut pending_invalidations,
             construction.as_deref_mut(),
+            None,
         ));
     }
     ui.set_children(root_node, mounted_children);
@@ -1829,6 +1894,162 @@ pub(crate) fn mount_detached_overlay_root(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn mount_publication_element(
+    ui: &mut UiTree,
+    window: AppWindowId,
+    root_id: GlobalElementId,
+    frame_id: FrameId,
+    window_state: &mut crate::elements::WindowElementState,
+    accessibility_hook_kinds: AccessibilityHookKinds,
+    window_frame: &mut WindowFrame,
+    element: DetachedMountElement,
+    parent_inherited_text_style: Option<fret_core::TextStyleRefinement>,
+    parent_effective_opacity: f32,
+    theme: &crate::ThemeSnapshot,
+    scroll_bindings: &mut Vec<crate::declarative::frame::ScrollHandleBinding>,
+    pending_invalidations: &mut HashMap<NodeId, u8>,
+    mut construction: Option<&mut crate::publication::WindowUiConstructionWork>,
+    parent_description: Option<&FrameRecordHandle>,
+) -> NodeId {
+    let (record, parent, children) = match element {
+        DetachedMountElement::Authored(element) => {
+            return mount_element(
+                ui,
+                window,
+                root_id,
+                frame_id,
+                window_state,
+                accessibility_hook_kinds,
+                window_frame,
+                element,
+                parent_inherited_text_style,
+                parent_effective_opacity,
+                theme,
+                scroll_bindings,
+                pending_invalidations,
+                construction,
+            );
+        }
+        DetachedMountElement::OwnedShell { element, children } => {
+            return mount_element_with_descriptions(
+                ui,
+                window,
+                root_id,
+                frame_id,
+                window_state,
+                accessibility_hook_kinds,
+                window_frame,
+                element,
+                parent_inherited_text_style,
+                parent_effective_opacity,
+                theme,
+                scroll_bindings,
+                pending_invalidations,
+                construction,
+                Some(children),
+            );
+        }
+        DetachedMountElement::Shared {
+            record,
+            parent,
+            children,
+        } => (record, parent, children),
+    };
+    assert!(record.is_shared() && record.supports_shared_description());
+    assert!(
+        match &parent {
+            SharedDescriptionParent::WindowRoot(element) =>
+                parent_description.is_none()
+                    && *element == root_id
+                    && parent_inherited_text_style.is_none()
+                    && parent_effective_opacity == 1.0,
+            SharedDescriptionParent::Description(expected) =>
+                parent_description.is_some_and(|actual| actual.same_shared_description(expected)),
+        },
+        "a shared effective description requires its exact preserved enclosing context"
+    );
+    let id = record.element;
+    window_state.admit_declared_action_route_fallback_root(id);
+    window_state.admit_declared_retained_subtree_boundary(id);
+    let node = ui.create_element_node(ElementRecord::new(id, record.instance.kernel_kind()));
+    ui.set_node_widget_prepaint_enabled(node, false);
+    ui.set_node_inherited_text_style_fingerprint(
+        node,
+        record
+            .inherited_text_style
+            .as_ref()
+            .map(crate::text_props::text_style_refinement_fingerprint),
+    );
+    ui.set_node_view_cache_flags(node, false, false, false);
+    ui.set_node_text_boundary_mode_override(node, None);
+    window_state.set_node_entry(
+        id,
+        NodeEntry {
+            node,
+            last_seen_frame: frame_id,
+            root: root_id,
+        },
+    );
+    window_state.record_effective_opacity(id, parent_effective_opacity);
+    let gesture_owner = matches!(&record.instance, ElementInstance::Pressable(_))
+        .then_some(crate::tree::PointerGestureOwnerKind::Pressable);
+    ui.sync_node_pointer_gesture_owner(node, None, gesture_owner);
+    ui.set_node_paint_passthrough(
+        node,
+        paint_passthrough_for_instance(&record.instance, record.inherited_foreground),
+    );
+    let mask = declarative_instance_change_mask(
+        None,
+        None,
+        &record.instance,
+        record.inherited_text_style.as_ref(),
+        theme,
+    );
+    if mask != 0 {
+        pending_invalidations.insert(node, mask);
+    }
+    let stamp = current_accessibility_hook_stamp(window_state, accessibility_hook_kinds, id);
+    // Keep only an Arc pin while recursively mounting new topology; no payload is copied.
+    let replaced = window_frame.instances.insert(node, record.clone());
+    assert!(
+        replaced.is_none(),
+        "shared descriptions mount only into fresh candidate nodes"
+    );
+    window_frame.revision = window_frame.revision.saturating_add(1);
+    window_frame.accessibility_hook_stamps.insert(node, stamp);
+    if let Some(work) = construction.as_deref_mut() {
+        work.record_frame_record_write(false);
+    }
+    let mut nodes = Vec::with_capacity(children.len());
+    for child in children {
+        let inherited = match &child {
+            DetachedMountElement::Authored(_) => record.inherited_text_style.clone(),
+            DetachedMountElement::OwnedShell { .. } | DetachedMountElement::Shared { .. } => None,
+        };
+        nodes.push(mount_publication_element(
+            ui,
+            window,
+            root_id,
+            frame_id,
+            window_state,
+            accessibility_hook_kinds,
+            window_frame,
+            child,
+            inherited,
+            parent_effective_opacity,
+            theme,
+            scroll_bindings,
+            pending_invalidations,
+            construction.as_deref_mut(),
+            Some(&record),
+        ));
+    }
+    ui.set_children_in_mount(node, nodes);
+    sync_window_frame_children(window_frame, node, ui.children_ref(node), construction);
+    node
+}
+
+#[allow(clippy::too_many_arguments)]
 fn mount_element(
     ui: &mut UiTree,
     _window: AppWindowId,
@@ -1843,7 +2064,44 @@ fn mount_element(
     theme: &crate::ThemeSnapshot,
     scroll_bindings: &mut Vec<crate::declarative::frame::ScrollHandleBinding>,
     pending_invalidations: &mut HashMap<NodeId, u8>,
+    construction: Option<&mut crate::publication::WindowUiConstructionWork>,
+) -> NodeId {
+    mount_element_with_descriptions(
+        ui,
+        _window,
+        root_id,
+        frame_id,
+        window_state,
+        accessibility_hook_kinds,
+        window_frame,
+        element,
+        parent_inherited_text_style,
+        parent_effective_opacity,
+        theme,
+        scroll_bindings,
+        pending_invalidations,
+        construction,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn mount_element_with_descriptions(
+    ui: &mut UiTree,
+    _window: AppWindowId,
+    root_id: GlobalElementId,
+    frame_id: fret_runtime::FrameId,
+    window_state: &mut crate::elements::WindowElementState,
+    accessibility_hook_kinds: AccessibilityHookKinds,
+    window_frame: &mut WindowFrame,
+    element: AnyElement,
+    parent_inherited_text_style: Option<fret_core::TextStyleRefinement>,
+    parent_effective_opacity: f32,
+    theme: &crate::ThemeSnapshot,
+    scroll_bindings: &mut Vec<crate::declarative::frame::ScrollHandleBinding>,
+    pending_invalidations: &mut HashMap<NodeId, u8>,
     mut construction: Option<&mut crate::publication::WindowUiConstructionWork>,
+    mut description_children: Option<Vec<DetachedMountElement>>,
 ) -> NodeId {
     let mut element = element;
     let id = element.id;
@@ -1853,15 +2111,21 @@ fn mount_element(
         window_state.register_layout_query_region(id, props.name.clone());
     }
     let inherited_foreground = element.inherited_foreground;
-    let local_inherited_text_style = element.inherited_text_style.clone();
-    let inherited_text_style = match (
-        parent_inherited_text_style.as_ref(),
-        local_inherited_text_style.as_ref(),
-    ) {
-        (Some(parent), Some(local)) => Some(parent.merged(local)),
-        (Some(parent), None) => Some(parent.clone()),
-        (None, Some(local)) => Some(local.clone()),
-        (None, None) => None,
+    let local_inherited_text_style = element.inherited_text_style.take();
+    let inherited_text_style = if description_children.is_some() {
+        // A preserved owned shell, like a shared record, already has effective metadata.
+        // Only newly authored inputs merge their local refinement with the parent.
+        local_inherited_text_style
+    } else {
+        match (
+            parent_inherited_text_style.as_ref(),
+            local_inherited_text_style.as_ref(),
+        ) {
+            (Some(parent), Some(local)) => Some(parent.merged(local)),
+            (Some(parent), None) => Some(parent.clone()),
+            (None, Some(local)) => Some(local.clone()),
+            (None, None) => None,
+        }
     }
     .filter(|style| !style.is_empty());
     let inherited_text_style_fingerprint = inherited_text_style
@@ -2239,8 +2503,19 @@ fn mount_element(
         let _reuse_guard = reuse_span.enter();
 
         let mut child_nodes: Vec<NodeId> = Vec::with_capacity(children.len());
-        for child in children.drain(..) {
-            child_nodes.push(mount_element(
+        for child in children
+            .drain(..)
+            .map(DetachedMountElement::Authored)
+            .chain(
+                description_children
+                    .iter_mut()
+                    .flat_map(|children| children.drain(..)),
+            )
+        {
+            let child_inherited_text_style = matches!(&child, DetachedMountElement::Authored(_))
+                .then(|| inherited_text_style.clone())
+                .flatten();
+            child_nodes.push(mount_publication_element(
                 ui,
                 _window,
                 root_id,
@@ -2249,12 +2524,13 @@ fn mount_element(
                 accessibility_hook_kinds,
                 window_frame,
                 child,
-                inherited_text_style.clone(),
+                child_inherited_text_style,
                 effective_opacity,
                 theme,
                 scroll_bindings,
                 pending_invalidations,
                 construction.as_deref_mut(),
+                None,
             ));
         }
         if use_barrier_set_children {
@@ -2275,8 +2551,19 @@ fn mount_element(
         // Cache-hit frames replay that membership without scanning retained subtrees.
     } else {
         let mut child_nodes: Vec<NodeId> = Vec::with_capacity(children.len());
-        for child in children.drain(..) {
-            child_nodes.push(mount_element(
+        for child in children
+            .drain(..)
+            .map(DetachedMountElement::Authored)
+            .chain(
+                description_children
+                    .iter_mut()
+                    .flat_map(|children| children.drain(..)),
+            )
+        {
+            let child_inherited_text_style = matches!(&child, DetachedMountElement::Authored(_))
+                .then(|| inherited_text_style.clone())
+                .flatten();
+            child_nodes.push(mount_publication_element(
                 ui,
                 _window,
                 root_id,
@@ -2285,12 +2572,13 @@ fn mount_element(
                 accessibility_hook_kinds,
                 window_frame,
                 child,
-                inherited_text_style.clone(),
+                child_inherited_text_style,
                 effective_opacity,
                 theme,
                 scroll_bindings,
                 pending_invalidations,
                 construction.as_deref_mut(),
+                None,
             ));
         }
         if use_barrier_set_children {
@@ -3583,7 +3871,7 @@ fn refresh_view_cache_membership_for_ancestor_roots(
     let mut current = Some(node);
     while let Some(node) = current {
         if let Some(record) = window_frame.instances.get(node)
-            && matches!(record.instance, ElementInstance::ViewCache(_))
+            && matches!(&record.instance, ElementInstance::ViewCache(_))
             && visited_roots.insert(record.element)
         {
             let membership =
@@ -3687,7 +3975,7 @@ fn replay_cached_products_for_recorded_membership(
                 false,
             );
         }
-        if element != root && matches!(record.instance, ElementInstance::ViewCache(_)) {
+        if element != root && matches!(&record.instance, ElementInstance::ViewCache(_)) {
             window_state.touch_view_cache_key_if_recorded(element);
             window_state.inherit_view_cache_state_if_recorded(element);
             window_state.touch_view_cache_layout_query_regions_if_recorded(element);
@@ -4346,7 +4634,7 @@ fn inherit_cached_products_for_existing_subtree(
                     allow_detached,
                 );
             }
-            if matches!(record.instance, ElementInstance::ViewCache(_)) {
+            if matches!(&record.instance, ElementInstance::ViewCache(_)) {
                 // A reused parent skips every nested authoring closure. Preserve each accepted
                 // nested cache boundary from the mounted subtree so it remains independently
                 // reusable if an ancestor rebuilds on the next frame.

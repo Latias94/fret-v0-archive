@@ -11,7 +11,8 @@ Historical completion does not imply the October incremental-performance target 
 
 The initial owner contract set and runtime/authoring foundations are implemented at the scopes recorded in the dated audits.
 Use `U8A_COMPLETION_AUDIT_2026-08-17.md`, `U9C_COMPLETION_AUDIT_2026-08-21.md`, `U10A_COMPLETION_AUDIT_2026-08-21.md`, and `U12_COMPLETION_AUDIT_2026-08-21.md` for exact boundaries.
-The 2026-10-29 ADR 0345 amendment is accepted but not implemented.
+ADR 0345 is partially aligned by the bounded description/batching slices below; its complete
+physical-locality, maintained-proof and actual-host cost gates remain open.
 
 ## M1 - Actual host baseline and whole-frame attribution (next)
 
@@ -55,6 +56,12 @@ The [single local-update heap window](U27_PROGRESS_2026-10-30_LOCAL_UPDATE_HEAP.
 one 1,000-row update directly: 86,955,512 requested bytes, with distinct description-buffer,
 record-directory, mutable-kernel and layout/scene sites. It measures tracked allocation requests;
 physical reuse, complete live sets and production representation selection remain open.
+
+The [first production description store](U27_PROGRESS_2026-10-30_SHARED_DESCRIPTIONS.md) now reuses
+exact-occurrence blocks through capture/mount/phase reads. Its one 4,008-record local update has
+zero preserved clones and 18.250721% fewer requested allocation bytes, with 27 more events.
+New tree/kernel construction and four full inventories remain; final validation and complete
+physical-locality/memory/time gates are still open.
 
 The initial U28 [cache-order correction](U28_PROGRESS_2026-10-30_CACHE_ORDER.md) moves a valid
 complete-frame hit ahead of redundant assembly with owner red/green and renderer correctness

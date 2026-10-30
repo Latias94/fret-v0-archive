@@ -456,7 +456,7 @@ impl ScrollOverflowTree for LayoutScrollOverflowTree<'_, '_> {
                     crate::declarative::frame::layout_style_for_instance(&record.instance).overflow,
                     crate::element::Overflow::Clip
                 ) || matches!(
-                    record.instance,
+                    &record.instance,
                     crate::declarative::frame::ElementInstance::Scroll(_)
                         | crate::declarative::frame::ElementInstance::ViewportSurface(_)
                         | crate::declarative::frame::ElementInstance::VirtualList(_)
@@ -1262,7 +1262,7 @@ impl ElementKernelState {
         &mut self,
         cx: &mut LayoutCx<'_>,
         window: AppWindowId,
-        props: crate::element::VirtualListProps,
+        props: &crate::element::VirtualListProps,
     ) -> Size {
         let axis = props.axis;
         let frame_id = cx.app.frame_id();
@@ -2023,7 +2023,7 @@ impl ElementKernelState {
         &mut self,
         cx: &mut LayoutCx<'_>,
         window: AppWindowId,
-        props: crate::element::ScrollProps,
+        props: &crate::element::ScrollProps,
     ) -> Size {
         let profile_cfg = scroll_layout_profile_config();
         let profile_started = profile_cfg.is_some().then(Instant::now);
@@ -2675,7 +2675,7 @@ impl ElementKernelState {
 
         if clean_geometry_scroll_side_effect_fast_path_allowed(
             cx,
-            &props,
+            props,
             pending_extent_probe,
             must_probe_via_measure_for_growing_extent,
             force_barrier_child_root_relayout,
@@ -3660,7 +3660,7 @@ impl ElementKernelState {
     pub(super) fn layout_scrollbar_impl(
         &mut self,
         cx: &mut LayoutCx<'_>,
-        props: crate::element::ScrollbarProps,
+        props: &crate::element::ScrollbarProps,
     ) -> Size {
         clamp_to_constraints(cx.available, props.layout, cx.available)
     }

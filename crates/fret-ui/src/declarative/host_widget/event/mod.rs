@@ -30,11 +30,12 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return;
         };
-        let Some(instance) =
+        let Some(record) =
             self.universal_element_instance_in_phase(&cx.phase, cx.app, window, cx.node)
         else {
             return;
         };
+        let instance = &record.instance;
 
         if let Event::KeyDown {
             key,
@@ -63,7 +64,7 @@ impl ElementKernelState {
                         && (cx.captured.is_some() || props.capture_phase_pointer_moves));
 
                 if should_dispatch {
-                    pointer_region::handle_pointer_region(self, cx, window, props, event);
+                    pointer_region::handle_pointer_region(self, cx, window, *props, event);
                 }
             }
             ElementInstance::Scroll(props) => {
@@ -76,7 +77,7 @@ impl ElementKernelState {
                     && matches!(event, Event::Pointer(fret_core::PointerEvent::Move { .. })));
 
                 if should_dispatch {
-                    let _ = scroll::handle_scroll(self, cx, window, props, event);
+                    let _ = scroll::handle_scroll(self, cx, window, props.clone(), event);
                 }
             }
             ElementInstance::VirtualList(props) => {
@@ -89,7 +90,7 @@ impl ElementKernelState {
                     && matches!(event, Event::Pointer(fret_core::PointerEvent::Move { .. })));
 
                 if should_dispatch {
-                    let _ = scroll::handle_virtual_list(self, cx, window, props, event);
+                    let _ = scroll::handle_virtual_list(self, cx, window, props.clone(), event);
                 }
             }
             _ => {}
@@ -105,11 +106,12 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return;
         };
-        let Some(instance) =
+        let Some(record) =
             self.universal_element_instance_in_phase(&cx.phase, cx.app, window, cx.node)
         else {
             return;
         };
+        let instance = &record.instance;
 
         if hooks::handle_timer_event(self, cx, window, event) {
             return;
@@ -128,49 +130,55 @@ impl ElementKernelState {
 
         match instance {
             ElementInstance::SelectableText(props) => {
-                selectable_text::handle_selectable_text(self, cx, window, props, event);
+                selectable_text::handle_selectable_text(self, cx, window, props.clone(), event);
             }
             ElementInstance::TextInput(props) => {
-                text::handle_text_input(self, cx, props, event);
+                text::handle_text_input(self, cx, props.clone(), event);
             }
             ElementInstance::TextArea(props) => {
-                text::handle_text_area(self, cx, props, event);
+                text::handle_text_area(self, cx, props.clone(), event);
             }
             ElementInstance::TextInputRegion(props) => {
-                text_input_region::handle_text_input_region(self, cx, window, props, event);
+                text_input_region::handle_text_input_region(self, cx, window, props.clone(), event);
             }
             ElementInstance::ResizablePanelGroup(props) => {
-                text::handle_resizable_panel_group(self, cx, props, event);
+                text::handle_resizable_panel_group(self, cx, props.clone(), event);
             }
             ElementInstance::VirtualList(props) => {
-                let _ = scroll::handle_virtual_list(self, cx, window, props, event);
+                let _ = scroll::handle_virtual_list(self, cx, window, props.clone(), event);
             }
             ElementInstance::Scroll(props) => {
-                let _ = scroll::handle_scroll(self, cx, window, props, event);
+                let _ = scroll::handle_scroll(self, cx, window, props.clone(), event);
             }
             ElementInstance::Scrollbar(props) => {
-                let _ = scrollbar::handle_scrollbar(self, cx, window, props, event);
+                let _ = scrollbar::handle_scrollbar(self, cx, window, props.clone(), event);
             }
             ElementInstance::WheelRegion(props) => {
-                let _ = wheel_region::handle_wheel_region(self, cx, window, props, event);
+                let _ = wheel_region::handle_wheel_region(self, cx, window, props.clone(), event);
             }
             ElementInstance::LayerInteractionRoot(props) => {
-                layer_interaction::handle_layer_interaction_root(self, cx, window, props, event);
+                layer_interaction::handle_layer_interaction_root(
+                    self,
+                    cx,
+                    window,
+                    props.clone(),
+                    event,
+                );
             }
             ElementInstance::Pressable(props) => {
                 pressable::handle_pressable(self, cx, window, props, event, activation_handler);
             }
             ElementInstance::PointerRegion(props) => {
-                pointer_region::handle_pointer_region(self, cx, window, props, event);
+                pointer_region::handle_pointer_region(self, cx, window, *props, event);
             }
             ElementInstance::InternalDragRegion(props) => {
-                internal_drag_region::handle_internal_drag_region(self, cx, window, props, event);
+                internal_drag_region::handle_internal_drag_region(self, cx, window, *props, event);
             }
             ElementInstance::ExternalDragRegion(props) => {
-                external_drag_region::handle_external_drag_region(self, cx, window, props, event);
+                external_drag_region::handle_external_drag_region(self, cx, window, *props, event);
             }
             ElementInstance::RovingFlex(props) => {
-                roving_flex::handle_roving_flex(self, cx, window, props, event);
+                roving_flex::handle_roving_flex(self, cx, window, props.clone(), event);
             }
             ElementInstance::ManagedSurface(_) => {
                 let on_event = cx.phase.with_element_state(
@@ -197,15 +205,20 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return;
         };
-        let Some(instance) =
+        let Some(record) =
             self.universal_element_instance_in_phase(&cx.phase, cx.app, window, cx.node)
         else {
             return;
         };
+        let instance = &record.instance;
 
         if let ElementInstance::LayerInteractionRoot(props) = instance {
             layer_interaction::handle_layer_interaction_root_observer(
-                self, cx, window, props, event,
+                self,
+                cx,
+                window,
+                props.clone(),
+                event,
             );
         }
     }

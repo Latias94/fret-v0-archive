@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 #[path = "frame/frame_element_record_store.rs"]
 mod frame_element_record_store;
-pub(crate) use frame_element_record_store::FrameElementRecordStore;
+pub(crate) use frame_element_record_store::{DescriptionSealError, FrameElementRecordStore};
+mod shared_descriptions;
+pub(crate) use shared_descriptions::FrameRecordHandle;
 
 #[derive(Default)]
 pub(crate) struct ElementFrame {
@@ -138,7 +140,8 @@ impl WindowFrame {
                 return Ok(None);
             };
             let frame_children = self.children.get(node).map_or(&[][..], AsRef::as_ref);
-            if !record.supports_virtual_row_subtree_custody()
+            if self.instances.is_shared(node)
+                || !record.supports_virtual_row_subtree_custody()
                 || !record.retained_product_is_code_free()
                 || frame_children != tree.children_at(index)
             {
@@ -153,7 +156,8 @@ impl WindowFrame {
     fn prepared_detachment_still_matches(&self, prepared: &PreparedFrameSubtreeDetachment) -> bool {
         prepared.nodes.iter().all(|node| {
             self.instances.get(*node).is_some_and(|record| {
-                record.supports_virtual_row_subtree_custody()
+                !self.instances.is_shared(*node)
+                    && record.supports_virtual_row_subtree_custody()
                     && record.retained_product_is_code_free()
             })
         })
@@ -177,7 +181,8 @@ impl WindowFrame {
                 record: self
                     .instances
                     .remove(node)
-                    .expect("a prepared detached virtual row retains its exact frame record"),
+                    .expect("a prepared detached virtual row retains its exact frame record")
+                    .into_owned(),
                 children: self.children.remove(node),
                 accessibility_hook_stamp: self.accessibility_hook_stamps.remove(node),
             });
@@ -197,7 +202,8 @@ impl WindowFrame {
                 };
                 let previous = &detached.nodes[index];
                 let current_children = self.children.get(node).map_or(&[][..], AsRef::as_ref);
-                current.compatible_virtual_row_subtree_state(&previous.record)
+                !self.instances.is_shared(node)
+                    && current.compatible_virtual_row_subtree_state(&previous.record)
                     && current_children == prepared.children_at(index)
                     && current_children.len()
                         == previous.children.as_deref().map_or(0, <[NodeId]>::len)
@@ -672,6 +678,19 @@ pub(crate) struct FrameElementRecord {
 }
 
 impl FrameElementRecord {
+    pub(crate) fn supports_shared_description(&self) -> bool {
+        match &self.instance {
+            // Container/Flex have only layout/chrome data and add no inherited scope or
+            // mutable row custody. Descendants still require an entirely admitted path.
+            ElementInstance::Container(_)
+            | ElementInstance::Flex(_)
+            | ElementInstance::Stack(_)
+            | ElementInstance::Text(_) => true,
+            ElementInstance::Pressable(props) => props.a11y.active_descendant.is_none(),
+            _ => false,
+        }
+    }
+
     pub(crate) fn retained_product_is_code_free(&self) -> bool {
         let Self {
             element,
@@ -761,11 +780,10 @@ pub(crate) fn frame_element_record_for_node(
     app: &mut Application,
     window: AppWindowId,
     node: NodeId,
-) -> Option<FrameElementRecord> {
+) -> Option<FrameRecordHandle> {
     app.global::<ElementFrame>()
         .and_then(|frame| frame.windows.get(&window))
-        .and_then(|w| w.instances.get(node))
-        .cloned()
+        .and_then(|w| w.instances.pin(node))
 }
 
 pub(crate) fn with_frame_element_record_for_node<R>(

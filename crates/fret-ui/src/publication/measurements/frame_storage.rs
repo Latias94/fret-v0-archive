@@ -8,6 +8,13 @@
 pub struct WindowUiFrameRecordStorage {
     /// Occupied node record entries.
     pub records: u64,
+    /// Owned payloads plus all payloads in unique blocks reachable from this directory.
+    /// Includes unindexed block records; excludes independent external data pins.
+    pub retained_records: u64,
+    /// Payloads in those unique shared blocks, not the number of shared directory slots.
+    pub shared_records: u64,
+    /// Unique immutable blocks reachable from this directory.
+    pub shared_blocks: u64,
     /// Record directory slot capacity, including vacant slots and excluding the sentinel.
     pub record_slots_capacity: u64,
     /// Distinct element identities in the reverse index, not the number of node bindings.

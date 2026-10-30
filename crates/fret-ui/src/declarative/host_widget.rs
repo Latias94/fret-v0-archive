@@ -584,6 +584,7 @@ impl ElementKernelState {
     ) -> Option<ElementInstance> {
         let phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
         self.universal_element_instance_in_phase(&phase, app, window, node)
+            .map(|record| record.instance.clone())
     }
 
     fn universal_element_instance_in_phase(
@@ -592,14 +593,12 @@ impl ElementKernelState {
         app: &mut Application,
         window: AppWindowId,
         node: NodeId,
-    ) -> Option<ElementInstance> {
-        let (frame_element, instance) =
-            phase.with_frame_record(app, window, node, |frame_record| {
-                (frame_record.element, frame_record.instance.clone())
-            })?;
-        let frame_kind = instance.kernel_kind();
+    ) -> Option<crate::declarative::frame::FrameRecordHandle> {
+        let record = phase.frame_record_for_node(app, window, node)?;
+        let frame_element = record.element;
+        let frame_kind = record.instance.kernel_kind();
         if frame_element == self.record.element() && frame_kind == self.record.kind() {
-            return Some(instance);
+            return Some(record);
         }
 
         tracing::error!(
@@ -850,11 +849,12 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return crate::widget::ScrollByResult::NotHandled;
         };
-        let Some(instance) =
+        let Some(record) =
             self.universal_element_instance_in_phase(&cx.phase, cx.app, window, cx.node)
         else {
             return crate::widget::ScrollByResult::NotHandled;
         };
+        let instance = &record.instance;
 
         match instance {
             ElementInstance::Scroll(props) => {
@@ -883,7 +883,7 @@ impl ElementKernelState {
             }
             ElementInstance::Scrollbar(props) => crate::widget::ScrollByResult::Handled {
                 did_scroll: {
-                    let handle = props.scroll_handle;
+                    let handle = &props.scroll_handle;
                     let before = handle.offset();
                     match props.axis {
                         crate::element::ScrollbarAxis::Horizontal => {
@@ -925,11 +925,12 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return crate::widget::ScrollIntoViewResult::NotHandled;
         };
-        let Some(instance) =
+        let Some(record) =
             self.universal_element_instance_in_phase(&cx.phase, cx.app, window, cx.node)
         else {
             return crate::widget::ScrollIntoViewResult::NotHandled;
         };
+        let instance = &record.instance;
 
         match instance {
             ElementInstance::Scroll(props) => {
@@ -1006,13 +1007,14 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return;
         };
-        let Some(instance) =
+        let Some(record) =
             self.universal_element_instance_in_phase(&cx.phase, cx.app, window, cx.node)
         else {
             return;
         };
+        let instance = &record.instance;
 
-        sync_internal_drag_region_route(cx.app, window, cx.node, &instance);
+        sync_internal_drag_region_route(cx.app, window, cx.node, instance);
 
         if let ElementInstance::ManagedSurface(props) = instance {
             if !props.prepaint {

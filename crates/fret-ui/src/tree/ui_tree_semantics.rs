@@ -315,7 +315,7 @@ impl UiTree {
                             .frame_record_for_node(app, window, id)
                             .is_some_and(|record| {
                                 matches!(
-                                    record.instance,
+                                    &record.instance,
                                     crate::declarative::frame::ElementInstance::InteractivityGate(p)
                                         if !p.present
                                 )

@@ -26,7 +26,7 @@ fn foreign_touch_capture_is_pressable(cx: &mut EventCx<'_>, window: AppWindowId)
         .frame_record_for_node(&mut *cx.app, window, captured)
         .is_some_and(|record| {
             matches!(
-                record.instance,
+                &record.instance,
                 crate::declarative::frame::ElementInstance::Pressable(_)
             )
         })

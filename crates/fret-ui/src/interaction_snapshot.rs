@@ -31,6 +31,13 @@ pub(crate) struct ViewPlacementElementIndex {
 }
 
 impl ViewPlacementElementIndex {
+    pub(crate) fn placement_for_element(
+        &self,
+        element: GlobalElementId,
+    ) -> Option<ViewPlacementId> {
+        self.by_element.get(&element).copied()
+    }
+
     pub(crate) fn from_observations(
         observations: HashMap<GlobalElementId, Option<ViewPlacementId>>,
     ) -> Self {

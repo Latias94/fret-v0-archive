@@ -88,8 +88,9 @@ impl WindowUiConstructionWork {
     }
 }
 
-/// Shallow O(1) observations for one publication, with its actual runtime identity.
-/// This excludes tree/element state, nested payloads and shared Window-store directories.
+/// Index observations and retained-description counts for one publication.
+/// Shared-block payload counts require a census; these are not heap bytes or a simultaneous peak.
+/// This excludes tree/element state, nested allocations and external data pins.
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowUiPublicationStorage {

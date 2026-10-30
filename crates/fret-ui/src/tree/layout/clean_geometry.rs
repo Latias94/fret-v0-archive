@@ -169,7 +169,6 @@ struct CleanGeometryRecordSnapshot {
     explicit_zero_driver_leaf: bool,
     contract: Option<Result<CleanGeometryNodeContract, CleanGeometrySolveSkipRejection>>,
     apply_element_after_checked_child_bounds: Option<GlobalElementId>,
-    text_instance: Option<crate::declarative::frame::ElementInstance>,
 }
 
 #[derive(Default)]
@@ -669,20 +668,16 @@ impl UiTree {
                 node_state_started.elapsed();
         }
         let record_started = self.debug_enabled.then(Instant::now);
-        let (record_snapshot, contract_eval_elapsed) = phase
-            .with_frame_record(app, window, node, |record| {
-                Self::clean_geometry_record_snapshot(
-                    record,
-                    &node_state.children,
-                    self.debug_enabled,
-                )
-            })
+        let record = phase
+            .frame_record_for_node(app, window, node)
             .ok_or_else(|| {
                 CleanGeometrySolveSkipRejection::new(
                     CleanGeometrySolveSkipRejectionReason::MissingElementRecord,
                 )
                 .at_node(node)
             })?;
+        let (record_snapshot, contract_eval_elapsed) =
+            Self::clean_geometry_record_snapshot(&record, &node_state.children, self.debug_enabled);
         if let Some(record_started) = record_started {
             let elapsed = record_started.elapsed();
             self.debug_stats.layout_clean_geometry_proof_record_time +=
@@ -770,7 +765,7 @@ impl UiTree {
                 prev_bounds,
                 scale_factor,
                 kind,
-                record_snapshot.text_instance.as_ref(),
+                Some(&record),
                 &contract,
             )
             .map_err(|rejection| rejection.at_node_if_missing(node))?;
@@ -1309,7 +1304,7 @@ impl UiTree {
             prev_bounds,
             scale_factor,
             kind,
-            Some(&record.instance),
+            Some(&record),
             &contract,
         )
     }
@@ -1326,7 +1321,7 @@ impl UiTree {
         prev_bounds: Rect,
         scale_factor: f32,
         kind: &'static str,
-        text_instance: Option<&crate::declarative::frame::ElementInstance>,
+        text_record: Option<&crate::declarative::frame::FrameElementRecord>,
         contract: &CleanGeometryNodeContract,
     ) -> Result<Vec<(NodeId, Rect)>, CleanGeometrySolveSkipRejection> {
         match contract.layout_effect {
@@ -1352,7 +1347,7 @@ impl UiTree {
         match contract.size_stability {
             CleanGeometryWidthDeltaSizeStability::Propagated => {}
             CleanGeometryWidthDeltaSizeStability::TextCachedMetrics => {
-                let Some(text_instance) = text_instance else {
+                let Some(text_record) = text_record else {
                     return Err(CleanGeometrySolveSkipRejection::for_kind(
                         CleanGeometrySolveSkipRejectionReason::TextReflow,
                         kind,
@@ -1367,7 +1362,7 @@ impl UiTree {
                     node,
                     bounds,
                     prev_bounds,
-                    text_instance,
+                    text_record,
                     kind,
                     scale_factor,
                 )?;
@@ -1587,13 +1582,6 @@ impl UiTree {
             .unwrap_or_default();
         let apply_element_after_checked_child_bounds =
             Self::clean_geometry_apply_element_after_checked_child_bounds(record, children);
-        let text_instance = matches!(
-            record.instance,
-            crate::declarative::frame::ElementInstance::Text(_)
-                | crate::declarative::frame::ElementInstance::StyledText(_)
-                | crate::declarative::frame::ElementInstance::SelectableText(_)
-        )
-        .then(|| record.instance.clone());
 
         (
             CleanGeometryRecordSnapshot {
@@ -1602,7 +1590,6 @@ impl UiTree {
                 explicit_zero_driver_leaf,
                 contract,
                 apply_element_after_checked_child_bounds,
-                text_instance,
             },
             contract_eval_elapsed,
         )
@@ -1612,14 +1599,15 @@ impl UiTree {
         &mut self,
         app: &mut fret_runtime::Application,
         phase: &crate::window_phase::WindowUiPhase<'_>,
-        window: AppWindowId,
+        _window: AppWindowId,
         node: NodeId,
         bounds: Rect,
         prev_bounds: Rect,
-        instance: &crate::declarative::frame::ElementInstance,
+        record: &crate::declarative::frame::FrameElementRecord,
         element_kind: &'static str,
         scale_factor: f32,
     ) -> Result<(), CleanGeometrySolveSkipRejection> {
+        let instance = &record.instance;
         let started = self.debug_enabled.then(Instant::now);
         if Self::clean_size_matches(bounds.size, prev_bounds.size) {
             if let Some(started) = started {
@@ -1638,7 +1626,7 @@ impl UiTree {
                 .at_node(node));
             }
             let theme = phase.theme(app).snapshot();
-            let inherited_text_style = phase.inherited_text_style_for_node(app, window, node);
+            let inherited_text_style = record.inherited_text_style.as_ref();
             let font_stack_key = phase.text_font_stack_key(app);
             let fingerprint = match instance {
                 crate::declarative::frame::ElementInstance::Text(props) => {
@@ -1658,8 +1646,8 @@ impl UiTree {
                         .with_detail(CleanGeometrySolveSkipRejectionDetail::TextAlignNotStart)
                         .at_node(node));
                     }
-                    let resolved_style = props
-                        .resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());
+                    let resolved_style =
+                        props.resolved_text_style_with_inherited(theme, inherited_text_style);
                     match props.wrap {
                         TextWrap::None => {
                             crate::text_props::text_wrap_none_measure_fingerprint_plain(
@@ -1727,8 +1715,8 @@ impl UiTree {
                         .with_detail(CleanGeometrySolveSkipRejectionDetail::TextAlignNotStart)
                         .at_node(node));
                     }
-                    let resolved_style = props
-                        .resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());
+                    let resolved_style =
+                        props.resolved_text_style_with_inherited(theme, inherited_text_style);
                     crate::text_props::text_wrap_none_measure_fingerprint_rich(
                         &props.rich,
                         &resolved_style,
@@ -1763,8 +1751,8 @@ impl UiTree {
                         .with_detail(CleanGeometrySolveSkipRejectionDetail::TextAlignNotStart)
                         .at_node(node));
                     }
-                    let resolved_style = props
-                        .resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());
+                    let resolved_style =
+                        props.resolved_text_style_with_inherited(theme, inherited_text_style);
                     crate::text_props::text_wrap_none_measure_fingerprint_rich(
                         &props.rich,
                         &resolved_style,
@@ -1923,7 +1911,7 @@ impl UiTree {
         record: &crate::declarative::frame::FrameElementRecord,
     ) -> bool {
         matches!(
-            record.instance,
+            &record.instance,
             crate::declarative::frame::ElementInstance::InteractivityGate(props)
                 if !props.present
         )
@@ -1956,13 +1944,13 @@ impl UiTree {
         if !children_is_empty {
             return false;
         }
-        match record.instance {
+        match &record.instance {
             crate::declarative::frame::ElementInstance::Spacer(props) => {
                 props.min.0.abs() <= 0.01
                     && Self::clean_explicit_zero_driver_layout_supported(props.layout)
             }
             crate::declarative::frame::ElementInstance::Container(props) => {
-                Self::clean_zero_driver_container_chrome_is_empty(props)
+                Self::clean_zero_driver_container_chrome_is_empty(*props)
                     && Self::clean_explicit_zero_driver_layout_supported(props.layout)
             }
             _ => false,
@@ -3525,7 +3513,7 @@ impl UiTree {
                             node,
                             bounds,
                             prev_bounds,
-                            &record.instance,
+                            &record,
                             record.instance.kind_name(),
                             scale_factor,
                         )
@@ -3587,7 +3575,7 @@ impl UiTree {
         phase
             .with_frame_record(app, window, node, |record| {
                 matches!(
-                    record.instance,
+                    &record.instance,
                     crate::declarative::frame::ElementInstance::Container(_)
                         | crate::declarative::frame::ElementInstance::Grid(_)
                 )

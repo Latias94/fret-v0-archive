@@ -85,6 +85,7 @@ fn text(value: impl Into<Arc<str>>) -> TextProps {
 struct TrackedServices {
     next_blob: u64,
     live: HashSet<TextBlobId>,
+    released: HashSet<TextBlobId>,
 }
 
 impl fret_core::TextService for TrackedServices {
@@ -107,6 +108,7 @@ impl fret_core::TextService for TrackedServices {
 
     fn release(&mut self, blob: TextBlobId) {
         assert!(self.live.remove(&blob), "a text blob has one cleanup owner");
+        assert!(self.released.insert(blob), "a text blob is released once");
     }
 }
 
@@ -338,6 +340,7 @@ fn assert_partial_failure_preserves_current_custody(failure: CandidateFailure) {
         .unwrap();
     assert!(!before_scene.text_blob_ids().is_empty());
     let before_live = services.live.clone();
+    let before_released = services.released.clone();
     let before_prepares = services.next_blob;
     let before_snapshot = windows.current_snapshot(&app, window).unwrap().unwrap();
     let before_measure = windows
@@ -385,6 +388,8 @@ fn assert_partial_failure_preserves_current_custody(failure: CandidateFailure) {
         &draft,
         &mut frame,
     );
+    let candidate_blobs;
+    let before_candidate_cleanup_releases;
     {
         let detached = candidate.build.product_mut();
         assert_eq!(detached.candidate.tree.captured_for(POINTER), None);
@@ -411,6 +416,55 @@ fn assert_partial_failure_preserves_current_custody(failure: CandidateFailure) {
                 Size::new(Px(333.0), Px(444.0)),
             );
         detached.candidate.tree.set_focus(None);
+        // Exercise detached kernel resource ownership directly. This is not an admitted
+        // current-head phase and does not authorize candidate input or presentation.
+        let mut dispatch_error = None;
+        let mut phase = crate::window_phase::WindowUiPhase::published_with_virtual_windows(
+            window,
+            target,
+            &detached.candidate.frame,
+            &detached.candidate.virtual_windows,
+            &detached.candidate.view_placement_elements,
+            &mut detached.element_state,
+            &mut dispatch_error,
+            None,
+        );
+        detached.candidate.tree.layout_all_in_phase(
+            &mut app,
+            &mut services,
+            &mut phase,
+            bounds,
+            1.0,
+        );
+        let mut candidate_scene = Scene::default();
+        detached.candidate.tree.paint_all_in_phase(
+            &mut app,
+            &mut services,
+            &mut phase,
+            bounds,
+            &mut candidate_scene,
+            1.0,
+        );
+        assert!(dispatch_error.is_none());
+        assert!(services.next_blob > before_prepares);
+        candidate_blobs = services
+            .live
+            .difference(&before_live)
+            .copied()
+            .collect::<HashSet<_>>();
+        assert!(!candidate_blobs.is_empty());
+        assert!(!candidate_scene.text_blob_ids().is_empty());
+        assert!(
+            candidate_scene
+                .text_blob_ids()
+                .iter()
+                .all(|blob| candidate_blobs.contains(blob)),
+            "candidate paint uses its own prepared resources",
+        );
+        assert!(before_live.is_subset(&services.live));
+        assert!(before_released.is_subset(&services.released));
+        assert!(before_live.is_disjoint(&services.released));
+        before_candidate_cleanup_releases = services.released.clone();
         detached
             .candidate
             .tree
@@ -420,6 +474,17 @@ fn assert_partial_failure_preserves_current_custody(failure: CandidateFailure) {
         services.live, before_live,
         "candidate cleanup cannot release current text blobs"
     );
+    assert_eq!(
+        services
+            .released
+            .difference(&before_candidate_cleanup_releases)
+            .copied()
+            .collect::<HashSet<_>>(),
+        candidate_blobs,
+        "candidate cleanup releases exactly its still-live prepared blobs",
+    );
+    assert!(before_candidate_cleanup_releases.is_subset(&services.released));
+    let after_candidate_prepares = services.next_blob;
     let mut recovery_reporters = Vec::new();
     let expected_resource = match failure {
         CandidateFailure::Abort => {
@@ -550,7 +615,7 @@ fn assert_partial_failure_preserves_current_custody(failure: CandidateFailure) {
         .unwrap();
     assert_eq!(after_scene.text_blob_ids(), before_scene.text_blob_ids());
     assert_eq!(
-        services.next_blob, before_prepares,
+        services.next_blob, after_candidate_prepares,
         "current kernels retain their prepared text"
     );
     assert_eq!(services.live, before_live);
@@ -572,12 +637,23 @@ fn assert_partial_failure_preserves_current_custody(failure: CandidateFailure) {
     );
 
     // Only the current owner releases the warmed resources, exactly once, before replacement.
+    let before_current_cleanup_releases = services.released.clone();
     let current = windows.publications.get_mut(&source).unwrap();
     current
         .candidate
         .tree
         .cleanup_subtree(&mut services, current.root);
     assert!(services.live.is_empty());
+    assert_eq!(
+        services
+            .released
+            .difference(&before_current_cleanup_releases)
+            .copied()
+            .collect::<HashSet<_>>(),
+        before_live,
+        "current cleanup releases exactly the current warmed blobs",
+    );
+    assert!(before_current_cleanup_releases.is_subset(&services.released));
     // The caller keeps the strong Entity owner alive through preparation and commit.
     let replacement = windows
         .publish_window(&mut app, window, bounds, ROOT_NAME, root.clone())

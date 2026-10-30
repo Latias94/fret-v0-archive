@@ -117,6 +117,9 @@ impl From<WindowUiConstructionWork> for ConstructionWork {
 #[derive(Debug, Serialize)]
 struct FrameStorage {
     records: u64,
+    retained_records: u64,
+    shared_records: u64,
+    shared_blocks: u64,
     record_slots_capacity: u64,
     element_identities: u64,
     element_identity_capacity: u64,
@@ -130,6 +133,9 @@ impl From<WindowUiFrameStorage> for FrameStorage {
     fn from(storage: WindowUiFrameStorage) -> Self {
         Self {
             records: storage.records.records,
+            retained_records: storage.records.retained_records,
+            shared_records: storage.records.shared_records,
+            shared_blocks: storage.records.shared_blocks,
             record_slots_capacity: storage.records.record_slots_capacity,
             element_identities: storage.records.element_identities,
             element_identity_capacity: storage.records.element_identity_capacity,

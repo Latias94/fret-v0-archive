@@ -83,7 +83,7 @@ pub(super) fn handle_pressable(
     this: &mut ElementKernelState,
     cx: &mut EventCx<'_>,
     window: AppWindowId,
-    props: PressableProps,
+    props: &PressableProps,
     event: &Event,
     activation_handler: Option<crate::authoring::UiHandlerBinding>,
 ) {
@@ -406,7 +406,7 @@ pub(super) fn handle_pressable(
                         this,
                         cx,
                         window,
-                        &props,
+                        props,
                         ActivateReason::Pointer,
                         activation_handler,
                     );
@@ -493,7 +493,7 @@ pub(super) fn handle_pressable(
                 this,
                 cx,
                 window,
-                &props,
+                props,
                 ActivateReason::Keyboard,
                 activation_handler,
             );

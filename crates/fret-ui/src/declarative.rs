@@ -19,8 +19,8 @@ pub(crate) use mount::node_contains_in_window_frame;
 pub(crate) use mount::node_for_element_in_window_frame;
 pub(crate) use mount::with_window_frame;
 pub(crate) use mount::{
-    AccessibilityHookKinds, DetachedOverlayRootKind, mount_detached_overlay_root,
-    mount_detached_root,
+    AccessibilityHookKinds, DetachedMountElement, DetachedOverlayRootKind, SharedDescriptionParent,
+    mount_detached_description_root, mount_detached_overlay_root,
 };
 pub use mount::{RenderRootContext, render_layer_interaction_root_with_hooks, render_root};
 

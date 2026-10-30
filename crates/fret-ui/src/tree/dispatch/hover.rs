@@ -132,7 +132,7 @@ impl UiTree {
         let mut node = hit;
         while let Some(id) = node {
             if let Some(record) = phase.frame_record_for_node(app, window, id)
-                && matches!(record.instance, declarative::ElementInstance::Pressable(_))
+                && matches!(&record.instance, declarative::ElementInstance::Pressable(_))
             {
                 return Some((record.element, id));
             }
@@ -376,7 +376,7 @@ impl UiTree {
             while let Some(id) = node {
                 if let Some(record) = phase.frame_record_for_node(app, window, id)
                     && matches!(
-                        record.instance,
+                        &record.instance,
                         declarative::ElementInstance::HoverRegion(_)
                     )
                 {

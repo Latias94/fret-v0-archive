@@ -596,9 +596,9 @@ impl ElementKernelState {
             return Size::new(Px(0.0), Px(0.0));
         };
 
-        let inherited_text_style = record.inherited_text_style;
+        let inherited_text_style = record.inherited_text_style.as_ref();
 
-        match record.instance {
+        match &record.instance {
             ElementInstance::InteractivityGate(props) if !props.present => {
                 // When `present == false`, this subtree is treated like `display: none`. The layout
                 // engine may skip calling `layout_impl`, so we must eagerly update the widget-level
@@ -644,7 +644,7 @@ impl ElementKernelState {
             ElementInstance::Semantics(props) => {
                 self.measure_passthrough_box(cx, window, props.layout)
             }
-            ElementInstance::SemanticFlex(props) => self.measure_flex(cx, window, props.flex),
+            ElementInstance::SemanticFlex(props) => self.measure_flex(cx, window, &props.flex),
             ElementInstance::ViewCache(props) => {
                 self.measure_passthrough_box(cx, window, props.layout)
             }
@@ -738,14 +738,12 @@ impl ElementKernelState {
             ),
             ElementInstance::Scroll(props) => self.measure_scroll(cx, window, props),
             ElementInstance::VirtualList(props) => self.measure_virtual_list(cx, window, props),
-            ElementInstance::Text(props) => {
-                self.measure_text(cx, props, inherited_text_style.as_ref())
-            }
+            ElementInstance::Text(props) => self.measure_text(cx, props, inherited_text_style),
             ElementInstance::StyledText(props) => {
-                self.measure_styled_text(cx, props, inherited_text_style.as_ref())
+                self.measure_styled_text(cx, props, inherited_text_style)
             }
             ElementInstance::SelectableText(props) => {
-                self.measure_selectable_text(cx, props, inherited_text_style.as_ref())
+                self.measure_selectable_text(cx, props, inherited_text_style)
             }
             ElementInstance::TextInput(props) => self.measure_text_input(cx, props),
             ElementInstance::TextArea(props) => self.measure_text_area(cx, props),
@@ -755,7 +753,7 @@ impl ElementKernelState {
                 cx.constraints,
             ),
             ElementInstance::Flex(props) => self.measure_flex(cx, window, props),
-            ElementInstance::RovingFlex(props) => self.measure_flex(cx, window, props.flex),
+            ElementInstance::RovingFlex(props) => self.measure_flex(cx, window, &props.flex),
             ElementInstance::Grid(props) => self.measure_grid(cx, window, props),
         }
     }
@@ -884,7 +882,7 @@ impl ElementKernelState {
         &mut self,
         cx: &mut MeasureCx<'_>,
         window: AppWindowId,
-        props: ContainerProps,
+        props: &ContainerProps,
     ) -> Size {
         let measure_constraints =
             normalize_auto_layout_intrinsic_constraints(cx.constraints, props.layout.size);
@@ -1104,7 +1102,7 @@ impl ElementKernelState {
     fn measure_text(
         &mut self,
         cx: &mut MeasureCx<'_>,
-        props: TextProps,
+        props: &TextProps,
         inherited_text_style: Option<&fret_core::TextStyleRefinement>,
     ) -> Size {
         let layout_constraints =
@@ -1266,7 +1264,7 @@ impl ElementKernelState {
     fn measure_styled_text(
         &mut self,
         cx: &mut MeasureCx<'_>,
-        props: crate::element::StyledTextProps,
+        props: &crate::element::StyledTextProps,
         inherited_text_style: Option<&fret_core::TextStyleRefinement>,
     ) -> Size {
         let layout_constraints =
@@ -1384,7 +1382,7 @@ impl ElementKernelState {
     fn measure_selectable_text(
         &mut self,
         cx: &mut MeasureCx<'_>,
-        props: crate::element::SelectableTextProps,
+        props: &crate::element::SelectableTextProps,
         inherited_text_style: Option<&fret_core::TextStyleRefinement>,
     ) -> Size {
         let layout_constraints =
@@ -1502,9 +1500,9 @@ impl ElementKernelState {
     fn measure_text_input(
         &mut self,
         cx: &mut MeasureCx<'_>,
-        props: crate::element::TextInputProps,
+        props: &crate::element::TextInputProps,
     ) -> Size {
-        let text_change_invalidation = super::text_input_text_change_invalidation(&props);
+        let text_change_invalidation = super::text_input_text_change_invalidation(props);
         if text_change_invalidation == Invalidation::Layout {
             cx.observe_model_id(props.model_id(), Invalidation::Layout);
         }
@@ -1561,7 +1559,7 @@ impl ElementKernelState {
     fn measure_text_area(
         &mut self,
         cx: &mut MeasureCx<'_>,
-        props: crate::element::TextAreaProps,
+        props: &crate::element::TextAreaProps,
     ) -> Size {
         let max_width = cx
             .constraints
@@ -1605,7 +1603,7 @@ impl ElementKernelState {
         &mut self,
         cx: &mut MeasureCx<'_>,
         window: AppWindowId,
-        props: crate::element::ScrollProps,
+        props: &crate::element::ScrollProps,
     ) -> Size {
         let _span = tracing::trace_span!(
             "fret_ui.measure_scroll",
@@ -1734,7 +1732,7 @@ impl ElementKernelState {
         &mut self,
         cx: &mut MeasureCx<'_>,
         window: AppWindowId,
-        props: crate::element::VirtualListProps,
+        props: &crate::element::VirtualListProps,
     ) -> Size {
         let content_extent = cx.phase.with_window_state(&mut *cx.app, window, |state| {
             state.with_virtual_list_state(self.record.element(), |list| {
@@ -1813,7 +1811,7 @@ impl ElementKernelState {
         &mut self,
         cx: &mut MeasureCx<'_>,
         window: AppWindowId,
-        props: FlexProps,
+        props: &FlexProps,
     ) -> Size {
         let constraints =
             normalize_auto_layout_intrinsic_constraints(cx.constraints, props.layout.size);
@@ -1890,7 +1888,7 @@ impl ElementKernelState {
                 cx,
                 window,
                 inner_available,
-                &props,
+                props,
                 ordered_children,
                 gap_main,
                 pad_w,
@@ -1981,7 +1979,7 @@ impl ElementKernelState {
                 return fallback_measure_flex(
                     cx,
                     inner_available,
-                    &props,
+                    props,
                     ordered_children,
                     gap_main,
                     pad_w,
@@ -1998,7 +1996,7 @@ impl ElementKernelState {
                 .phase
                 .frame_record_for_node(cx.app, window, child)
                 .and_then(|r| {
-                    if let ElementInstance::Spacer(p) = r.instance {
+                    if let ElementInstance::Spacer(p) = &r.instance {
                         Some(p.min)
                     } else {
                         None
@@ -2137,7 +2135,7 @@ impl ElementKernelState {
                     return fallback_measure_flex(
                         cx,
                         inner_available,
-                        &props,
+                        props,
                         ordered_children,
                         gap_main,
                         pad_w,
@@ -2152,7 +2150,7 @@ impl ElementKernelState {
             return fallback_measure_flex(
                 cx,
                 inner_available,
-                &props,
+                props,
                 ordered_children,
                 gap_main,
                 pad_w,
@@ -2207,7 +2205,7 @@ impl ElementKernelState {
             return fallback_measure_flex(
                 cx,
                 inner_available,
-                &props,
+                props,
                 ordered_children,
                 gap_main,
                 pad_w,
@@ -2222,7 +2220,7 @@ impl ElementKernelState {
                 return fallback_measure_flex(
                     cx,
                     inner_available,
-                    &props,
+                    props,
                     ordered_children,
                     gap_main,
                     pad_w,
@@ -2245,7 +2243,7 @@ impl ElementKernelState {
         &mut self,
         cx: &mut MeasureCx<'_>,
         window: AppWindowId,
-        props: crate::element::GridProps,
+        props: &crate::element::GridProps,
     ) -> Size {
         let constraints =
             normalize_auto_layout_intrinsic_constraints(cx.constraints, props.layout.size);
@@ -2345,7 +2343,7 @@ impl ElementKernelState {
             Ok(root) => root,
             Err(err) => {
                 warn_taffy_error_once("new_leaf(root)", err);
-                return fallback_measure_grid(cx, inner_available, &props, pad_w, pad_h);
+                return fallback_measure_grid(cx, inner_available, props, pad_w, pad_h);
             }
         };
 
@@ -2414,14 +2412,14 @@ impl ElementKernelState {
                 Ok(node) => node,
                 Err(err) => {
                     warn_taffy_error_once("new_leaf_with_context(child)", err);
-                    return fallback_measure_grid(cx, inner_available, &props, pad_w, pad_h);
+                    return fallback_measure_grid(cx, inner_available, props, pad_w, pad_h);
                 }
             };
             child_nodes.push(node);
         }
         if let Err(err) = taffy.set_children(root, &child_nodes) {
             warn_taffy_error_once("set_children(root)", err);
-            return fallback_measure_grid(cx, inner_available, &props, pad_w, pad_h);
+            return fallback_measure_grid(cx, inner_available, props, pad_w, pad_h);
         }
 
         let mut measure_cache: std::collections::HashMap<
@@ -2468,14 +2466,14 @@ impl ElementKernelState {
             })
         {
             warn_taffy_error_once("compute_layout_with_measure(root)", err);
-            return fallback_measure_grid(cx, inner_available, &props, pad_w, pad_h);
+            return fallback_measure_grid(cx, inner_available, props, pad_w, pad_h);
         }
 
         let root_layout = match taffy.layout(root) {
             Ok(layout) => layout,
             Err(err) => {
                 warn_taffy_error_once("layout(root)", err);
-                return fallback_measure_grid(cx, inner_available, &props, pad_w, pad_h);
+                return fallback_measure_grid(cx, inner_available, props, pad_w, pad_h);
             }
         };
         let inner_size = Size::new(

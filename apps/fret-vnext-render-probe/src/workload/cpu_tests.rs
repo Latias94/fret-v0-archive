@@ -387,9 +387,24 @@ fn run_workload_cycle(
             assert_eq!(costs.full_rebuild_frame_elements, 0);
             assert_eq!(signals.root_renders.get(), authored_before.0);
             assert_eq!(signals.local_renders.get(), authored_before.1 + 1);
-            // Admission now uses the nested placement, but physical shell reconstruction remains
-            // U27 work: the unchanged records are still cloned and every record is mounted.
-            assert!(costs.construction.preserved_record_clones > 0);
+            // Every non-synthetic description in this fixture is admitted for sharing. The
+            // candidate still constructs a new tree/kernel and writes every directory entry.
+            assert_eq!(costs.construction.preserved_record_clones, 0);
+            assert_eq!(costs.construction.shell_probe_kind_clones, 0);
+            assert_eq!(costs.construction.shell_lower_kind_clones, 0);
+            let committed = costs
+                .storage
+                .current_at_commit
+                .expect("the local update must observe its accepted publication");
+            assert_eq!(
+                committed.frame.records.shared_records,
+                costs.mounted_frame_elements - 1,
+                "only the synthetic Window root remains an owned description",
+            );
+            assert_eq!(
+                committed.frame.records.retained_records, costs.mounted_frame_elements,
+                "this unchanged shape retains no unindexed block payloads",
+            );
             assert_eq!(
                 costs.construction.frame_record_writes,
                 costs.mounted_frame_elements

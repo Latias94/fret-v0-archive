@@ -354,7 +354,7 @@ fn environment_viewport_resize_rerender_updates_flow_layout_during_interactive_r
     let card_node = ui.children(page_node)[0];
     let page_instance =
         crate::declarative::frame::frame_element_record_for_node(&mut app, window, page_node)
-            .map(|r| r.instance)
+            .map(|r| r.instance.clone())
             .expect("page instance after compact rerender");
     match page_instance {
         crate::declarative::frame::ElementInstance::Flex(props) => {

@@ -181,11 +181,12 @@ impl ElementKernelState {
             }
             _ => {}
         }
-        let Some(instance) =
+        let Some(record) =
             self.universal_element_instance_in_phase(&cx.phase, cx.app, cx.window, cx.node)
         else {
             return;
         };
+        let instance = &record.instance;
         match (instance, action) {
             (ElementInstance::TextInput(_), _) => {
                 if let Some(input) = self.local.text_input.as_mut() {
@@ -246,7 +247,7 @@ impl ElementKernelState {
                 }
             }
             (ElementInstance::SelectableText(props), SemanticsAction::SetTextSelection(range)) => {
-                let text = props.rich.text;
+                let text = &props.rich.text;
                 let mut anchor = range.anchor() as usize;
                 let mut caret = range.focus() as usize;
                 crate::text_edit::utf8::clamp_selection_to_grapheme_boundaries(

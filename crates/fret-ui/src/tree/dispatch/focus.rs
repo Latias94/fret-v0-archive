@@ -16,7 +16,7 @@ impl UiTree {
         loop {
             if let Some(record) = phase.frame_record_for_node(app, window, node)
                 && matches!(
-                    record.instance,
+                    &record.instance,
                     declarative::ElementInstance::FocusScope(p) if p.trap_focus
                 )
             {
@@ -38,7 +38,7 @@ impl UiTree {
         loop {
             if let Some(record) = phase.frame_record_for_node(app, window, node)
                 && matches!(
-                    record.instance,
+                    &record.instance,
                     declarative::ElementInstance::FocusScope(p) if p.trap_focus
                 )
             {

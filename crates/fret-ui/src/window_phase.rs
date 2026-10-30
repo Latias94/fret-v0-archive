@@ -7,7 +7,9 @@ use fret_runtime::window_publication::WindowPublicationId;
 use fret_runtime::{Application, LegacyGlobalId, ModelId};
 use slotmap::SecondaryMap;
 
-use crate::declarative::frame::{AccessibilityHookStamp, FrameElementRecord, WindowFrame};
+use crate::declarative::frame::{
+    AccessibilityHookStamp, FrameElementRecord, FrameRecordHandle, WindowFrame,
+};
 use crate::element::LayoutStyle;
 use crate::elements::{GlobalElementId, WindowElementState};
 use crate::widget::Invalidation;
@@ -387,8 +389,26 @@ impl<'a> WindowUiPhase<'a> {
         app: &mut Application,
         window: AppWindowId,
         node: NodeId,
-    ) -> Option<FrameElementRecord> {
-        self.with_frame_record(app, window, node, Clone::clone)
+    ) -> Option<FrameRecordHandle> {
+        match self {
+            Self::Published {
+                window: phase_window,
+                frame,
+                ..
+            } => {
+                assert_eq!(
+                    *phase_window, window,
+                    "a published UI phase cannot access another Window's frame"
+                );
+                frame.instances.pin(node)
+            }
+            Self::Legacy {
+                window: phase_window,
+            } => {
+                assert!(phase_window.is_none_or(|phase_window| phase_window == window));
+                crate::declarative::frame::frame_element_record_for_node(app, window, node)
+            }
+        }
     }
 
     pub(crate) fn layout_style_for_node(
@@ -401,18 +421,6 @@ impl<'a> WindowUiPhase<'a> {
             crate::declarative::frame::layout_style_for_instance(&record.instance)
         })
         .unwrap_or_default()
-    }
-
-    pub(crate) fn inherited_text_style_for_node(
-        &self,
-        app: &mut Application,
-        window: AppWindowId,
-        node: NodeId,
-    ) -> Option<fret_core::TextStyleRefinement> {
-        self.with_frame_record(app, window, node, |record| {
-            record.inherited_text_style.clone()
-        })
-        .flatten()
     }
 
     pub(crate) fn layout_direction_for_node(

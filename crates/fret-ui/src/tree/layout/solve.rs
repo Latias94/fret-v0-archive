@@ -85,11 +85,11 @@ impl UiTree {
         if trace_fallback_solves {
             let label = phase
                 .frame_record_for_node(app, window, node)
-                .map(|r| r.instance);
+                .map(|r| format!("{:?}", r.instance));
             let missing_label = missing_child.and_then(|child| {
                 phase
                     .frame_record_for_node(app, window, child)
-                    .map(|r| r.instance)
+                    .map(|r| format!("{:?}", r.instance))
             });
             let miss_debug = missing_child
                 .map(|child| self.layout_engine.debug_child_layout_rect_miss(node, child));

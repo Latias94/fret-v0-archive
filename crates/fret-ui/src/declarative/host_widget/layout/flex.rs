@@ -9,7 +9,7 @@ impl ElementKernelState {
         &mut self,
         cx: &mut LayoutCx<'_>,
         window: AppWindowId,
-        props: FlexProps,
+        props: &FlexProps,
     ) -> Size {
         self.layout_flex_impl_engine(cx, window, props)
     }
@@ -18,7 +18,7 @@ impl ElementKernelState {
         &mut self,
         cx: &mut LayoutCx<'_>,
         window: AppWindowId,
-        props: FlexProps,
+        props: &FlexProps,
     ) -> Size {
         if cx.pass_kind == crate::layout_pass::LayoutPassKind::Probe {
             let mut constraints = cx.probe_constraints_for_size(cx.available);

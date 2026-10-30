@@ -4,7 +4,7 @@
 {
   "schema_version": 1,
   "status": "accepted-vnext-contract-freeze",
-  "alignment": "not-implemented",
+  "alignment": "partially-aligned",
   "vnext_contract_domains": [],
   "supersedes": [],
   "amends": ["0009", "0088", "0116", "0327", "0336", "0344"]
@@ -13,7 +13,7 @@
 
 Status: Accepted (vNext contract freeze)
 
-Alignment: Not implemented
+Alignment: Partially aligned
 
 Date: 2026-10-29
 

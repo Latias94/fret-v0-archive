@@ -1,12 +1,20 @@
-use super::{ElementInstance, FrameElementRecord};
+use super::shared_descriptions::PlacementDescriptions;
+use super::{ElementInstance, FrameElementRecord, FrameRecordHandle};
 use crate::elements::GlobalElementId;
 use crate::publication::WindowUiFrameRecordStorage;
 use fret_core::NodeId;
 use slotmap::SecondaryMap;
 use smallvec::SmallVec;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 type ElementCandidates = SmallVec<[NodeId; 1]>;
+
+#[derive(Debug)]
+pub(crate) enum DescriptionSealError {
+    Capacity,
+    Membership,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ElementRecordLookup {
@@ -23,13 +31,33 @@ enum ElementRecordLookup {
 /// stale reverse binding behind.
 #[derive(Default)]
 pub(crate) struct FrameElementRecordStore {
-    by_node: SecondaryMap<NodeId, FrameElementRecord>,
+    by_node: SecondaryMap<NodeId, FrameRecordHandle>,
     by_element: HashMap<GlobalElementId, ElementCandidates>,
 }
 
 impl FrameElementRecordStore {
     pub(crate) fn storage_measurements(&self) -> WindowUiFrameRecordStorage {
+        let mut blocks = HashSet::new();
+        let mut retained_records = 0_u64;
+        let mut shared_records = 0_u64;
+        for (_, record) in &self.by_node {
+            match record {
+                FrameRecordHandle::Owned(_) => {
+                    retained_records = retained_records.saturating_add(1)
+                }
+                FrameRecordHandle::Shared { block, .. } => {
+                    if blocks.insert(Arc::as_ptr(block)) {
+                        let records = u64::try_from(block.records.len()).unwrap_or(u64::MAX);
+                        retained_records = retained_records.saturating_add(records);
+                        shared_records = shared_records.saturating_add(records);
+                    }
+                }
+            }
+        }
         WindowUiFrameRecordStorage {
+            retained_records,
+            shared_records,
+            shared_blocks: u64::try_from(blocks.len()).unwrap_or(u64::MAX),
             records: u64::try_from(self.by_node.len()).unwrap_or(u64::MAX),
             record_slots_capacity: u64::try_from(self.by_node.capacity()).unwrap_or(u64::MAX),
             element_identities: u64::try_from(self.by_element.len()).unwrap_or(u64::MAX),
@@ -47,12 +75,36 @@ impl FrameElementRecordStore {
             by_element,
         } = self;
 
-        by_node.iter().all(|(node, record)| {
+        let mut visited_blocks = HashSet::new();
+        by_node.iter().all(|(node, handle)| {
             let _ = node;
-            if let Some(visits) = record_visits.as_deref_mut() {
-                *visits = visits.saturating_add(1);
+            match handle {
+                FrameRecordHandle::Owned(record) => {
+                    if let Some(visits) = record_visits.as_deref_mut() {
+                        *visits = visits.saturating_add(1);
+                    }
+                    record.retained_product_is_code_free()
+                }
+                FrameRecordHandle::Shared { block, index } => {
+                    if *index >= block.records.len() {
+                        return false;
+                    }
+                    if !visited_blocks.insert(Arc::as_ptr(block)) {
+                        return true;
+                    }
+                    let PlacementDescriptions {
+                        placement: _,
+                        records,
+                    } = block.as_ref();
+                    records.iter().all(|record| {
+                        if let Some(visits) = record_visits.as_deref_mut() {
+                            *visits = visits.saturating_add(1);
+                        }
+                        record.supports_shared_description()
+                            && record.retained_product_is_code_free()
+                    })
+                }
             }
-            record.retained_product_is_code_free()
         }) && by_element.iter().all(|(element, candidates)| {
             let _ = element;
             candidates.iter().all(|node| {
@@ -67,7 +119,17 @@ impl FrameElementRecordStore {
     }
 
     pub(crate) fn get(&self, node: NodeId) -> Option<&FrameElementRecord> {
-        self.by_node.get(node)
+        self.by_node.get(node).map(std::ops::Deref::deref)
+    }
+
+    pub(crate) fn is_shared(&self, node: NodeId) -> bool {
+        self.by_node
+            .get(node)
+            .is_some_and(FrameRecordHandle::is_shared)
+    }
+
+    pub(crate) fn pin(&self, node: NodeId) -> Option<FrameRecordHandle> {
+        self.by_node.get(node).cloned()
     }
 
     #[cfg(feature = "diagnostics")]
@@ -76,14 +138,15 @@ impl FrameElementRecordStore {
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = (NodeId, &FrameElementRecord)> {
-        self.by_node.iter()
+        self.by_node.iter().map(|(node, record)| (node, &**record))
     }
 
     pub(crate) fn insert(
         &mut self,
         node: NodeId,
-        record: FrameElementRecord,
-    ) -> Option<FrameElementRecord> {
+        record: impl Into<FrameRecordHandle>,
+    ) -> Option<FrameRecordHandle> {
+        let record = record.into();
         let element = record.element;
         let replaced = self.by_node.insert(node, record);
 
@@ -99,7 +162,7 @@ impl FrameElementRecordStore {
         replaced
     }
 
-    pub(crate) fn remove(&mut self, node: NodeId) -> Option<FrameElementRecord> {
+    pub(crate) fn remove(&mut self, node: NodeId) -> Option<FrameRecordHandle> {
         let removed = self.by_node.remove(node)?;
         self.remove_reverse_binding(removed.element, node);
         Some(removed)
@@ -108,7 +171,64 @@ impl FrameElementRecordStore {
     pub(crate) fn instance_mut(&mut self, node: NodeId) -> Option<&mut ElementInstance> {
         self.by_node
             .get_mut(node)
-            .map(|record| &mut record.instance)
+            .map(FrameRecordHandle::owned_instance_mut)
+    }
+
+    /// Seal only fresh data. Existing clean blocks remain byte-for-byte and allocation identical.
+    pub(crate) fn seal_placement_descriptions(
+        &mut self,
+        membership: &crate::interaction_snapshot::ViewPlacementElementIndex,
+        admitted: &HashSet<NodeId>,
+    ) -> Result<(), DescriptionSealError> {
+        let mut groups = HashMap::<_, Vec<NodeId>>::new();
+        groups
+            .try_reserve(self.by_node.len())
+            .map_err(|_| DescriptionSealError::Capacity)?;
+        for (node, record) in &self.by_node {
+            if let FrameRecordHandle::Shared { block, .. } = record {
+                if !admitted.contains(&node)
+                    || membership.placement_for_element(record.element) != Some(block.placement)
+                {
+                    return Err(DescriptionSealError::Membership);
+                }
+                continue;
+            }
+            if !admitted.contains(&node) || !record.supports_shared_description() {
+                continue;
+            }
+            let Some(placement) = membership.placement_for_element(record.element) else {
+                continue;
+            };
+            let nodes = groups.entry(placement).or_default();
+            nodes
+                .try_reserve(1)
+                .map_err(|_| DescriptionSealError::Capacity)?;
+            nodes.push(node);
+        }
+        for (placement, nodes) in groups {
+            let mut records = Vec::new();
+            records
+                .try_reserve_exact(nodes.len())
+                .map_err(|_| DescriptionSealError::Capacity)?;
+            for &node in &nodes {
+                let record = self
+                    .by_node
+                    .remove(node)
+                    .expect("a grouped fresh record exists");
+                records.push(record.into_owned());
+            }
+            let block = Arc::new(PlacementDescriptions { placement, records });
+            for (index, node) in nodes.into_iter().enumerate() {
+                self.by_node.insert(
+                    node,
+                    FrameRecordHandle::Shared {
+                        block: Arc::clone(&block),
+                        index,
+                    },
+                );
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn node_for_element(&self, element: GlobalElementId) -> Option<NodeId> {

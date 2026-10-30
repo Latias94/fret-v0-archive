@@ -466,10 +466,8 @@ fn build_flow_subtree_impl(
         return;
     }
 
-    let instance = phase
-        .frame_record_for_node(app, window, node)
-        .map(|r| r.instance);
-    match instance {
+    let record = phase.frame_record_for_node(app, window, node);
+    match record.as_ref().map(|record| &record.instance) {
         Some(ElementInstance::InteractivityGate(props)) if !props.present => {
             let style = style_for_item_in_parent(
                 app,
@@ -523,7 +521,7 @@ fn build_flow_subtree_impl(
                 root_override_size,
             );
 
-            if let ElementInstance::Container(p) = &instance {
+            if let ElementInstance::Container(p) = instance {
                 apply_container_insets(&mut style, p, sf);
             }
 
@@ -933,9 +931,11 @@ fn build_flow_subtree_impl(
                 && cached_size != Size::default()
             {
                 let theme = phase.theme(app).snapshot();
-                let inherited_text_style = phase.inherited_text_style_for_node(app, window, node);
+                let inherited_text_style = record
+                    .as_ref()
+                    .and_then(|record| record.inherited_text_style.as_ref());
                 let resolved_style =
-                    props.resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());
+                    props.resolved_text_style_with_inherited(theme, inherited_text_style);
                 let font_stack_key = phase.text_font_stack_key(app);
                 let fingerprint = crate::text_props::text_wrap_none_measure_fingerprint_plain(
                     &props.text,
@@ -999,9 +999,11 @@ fn build_flow_subtree_impl(
                 && cached_size != Size::default()
             {
                 let theme = phase.theme(app).snapshot();
-                let inherited_text_style = phase.inherited_text_style_for_node(app, window, node);
+                let inherited_text_style = record
+                    .as_ref()
+                    .and_then(|record| record.inherited_text_style.as_ref());
                 let resolved_style =
-                    props.resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());
+                    props.resolved_text_style_with_inherited(theme, inherited_text_style);
                 let font_stack_key = phase.text_font_stack_key(app);
                 let fingerprint = crate::text_props::text_wrap_none_measure_fingerprint_rich(
                     &props.rich,
@@ -1065,9 +1067,11 @@ fn build_flow_subtree_impl(
                 && cached_size != Size::default()
             {
                 let theme = phase.theme(app).snapshot();
-                let inherited_text_style = phase.inherited_text_style_for_node(app, window, node);
+                let inherited_text_style = record
+                    .as_ref()
+                    .and_then(|record| record.inherited_text_style.as_ref());
                 let resolved_style =
-                    props.resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());
+                    props.resolved_text_style_with_inherited(theme, inherited_text_style);
                 let font_stack_key = phase.text_font_stack_key(app);
                 let fingerprint = crate::text_props::text_wrap_none_measure_fingerprint_rich(
                     &props.rich,

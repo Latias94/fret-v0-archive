@@ -76,11 +76,12 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return;
         };
-        let Some(instance) =
+        let Some(record) =
             self.universal_element_instance_in_phase(&cx.phase, cx.app, window, cx.node)
         else {
             return;
         };
+        let instance = &record.instance;
         match instance {
             ElementInstance::Text(props) => {
                 cx.set_role(SemanticsRole::Text);
@@ -231,13 +232,13 @@ impl ElementKernelState {
                 input.set_focusable(props.focusable);
                 input.set_read_only(props.read_only);
                 input.set_a11y_role(props.a11y_role.unwrap_or(SemanticsRole::TextField));
-                input.set_chrome_style(props.chrome);
-                input.set_text_style(props.text_style);
-                input.set_placeholder(props.placeholder);
+                input.set_chrome_style(props.chrome.clone());
+                input.set_text_style(props.text_style.clone());
+                input.set_placeholder(props.placeholder.clone());
                 input.set_obscure_text(props.obscure_text);
                 input.set_insert_filter(props.insert_filter);
-                input.set_submit_command(props.submit_command);
-                input.set_cancel_command(props.cancel_command);
+                input.set_submit_command(props.submit_command.clone());
+                input.set_cancel_command(props.cancel_command.clone());
                 if let Some(label) = props.a11y_label.as_ref() {
                     cx.set_label(label.as_ref().to_string());
                 }
@@ -282,8 +283,8 @@ impl ElementKernelState {
                 area.set_focusable(props.focusable);
                 area.set_read_only(props.read_only);
                 area.set_allow_tab_input(props.allow_tab_input);
-                area.set_style(props.chrome);
-                area.set_text_style(props.text_style);
+                area.set_style(props.chrome.clone());
+                area.set_text_style(props.text_style.clone());
                 area.set_min_height(props.min_height);
                 area.set_max_height(props.max_height);
                 if let Some(label) = props.a11y_label.as_ref() {
@@ -538,12 +539,7 @@ impl ElementKernelState {
             _ => {}
         }
 
-        if let Some(Some(decoration)) =
-            cx.phase
-                .with_frame_record(cx.app, window, cx.node, |record| {
-                    record.semantics_decoration.clone()
-                })
-        {
+        if let Some(decoration) = record.semantics_decoration.as_ref() {
             if let Some(role) = decoration.role {
                 cx.set_role(role);
             }

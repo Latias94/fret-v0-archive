@@ -94,8 +94,6 @@ mod environment_tests;
 mod epoch_participant;
 mod measurements;
 #[cfg(test)]
-mod storage_experiment_tests;
-#[cfg(test)]
 mod storage_safety_tests;
 use measurements::FrameMeasurements;
 pub use measurements::{
@@ -324,7 +322,8 @@ struct PreparedPreservedWindowUiShell {
 enum PreservedWindowElementShell {
     Hole,
     Element {
-        record: crate::declarative::frame::FrameElementRecord,
+        record: crate::declarative::frame::FrameRecordHandle,
+        parent: Option<crate::declarative::SharedDescriptionParent>,
         children: Vec<PreservedWindowElementShell>,
     },
 }
@@ -722,14 +721,34 @@ impl PreservedWindowElementShell {
         self,
         replacement: &mut Option<crate::element::AnyElement>,
         mut construction: Option<&mut WindowUiConstructionWork>,
-    ) -> Result<crate::element::AnyElement, AuthoringError> {
+    ) -> Result<crate::declarative::DetachedMountElement, AuthoringError> {
         match self {
             Self::Hole => replacement
                 .take()
+                .map(crate::declarative::DetachedMountElement::Authored)
                 .ok_or(AuthoringError::InvalidVirtualListSpec {
                     reason: "a placement shell consumed its replacement more than once",
                 }),
-            Self::Element { record, children } => {
+            Self::Element {
+                record,
+                parent,
+                children,
+            } => {
+                if record.is_shared() {
+                    let mut mounted = Vec::new();
+                    mounted
+                        .try_reserve_exact(children.len())
+                        .map_err(|_| AuthoringError::PublicationCapacity)?;
+                    for child in children {
+                        mounted.push(child.into_element(replacement, construction.as_deref_mut())?);
+                    }
+                    return Ok(crate::declarative::DetachedMountElement::Shared {
+                        record,
+                        parent: parent.expect("a shared shell captures its enclosing data"),
+                        children: mounted,
+                    });
+                }
+                let record = record.into_owned();
                 let kind = record.instance.clone_publication_shell_kind().ok_or(
                     AuthoringError::InvalidVirtualListSpec {
                         reason: "an internal overlay root cannot enter the base publication shell",
@@ -745,16 +764,19 @@ impl PreservedWindowElementShell {
                 for child in children {
                     lowered.push(child.into_element(replacement, construction.as_deref_mut())?);
                 }
-                Ok(crate::element::AnyElement {
-                    id: record.element,
-                    kind,
+                Ok(crate::declarative::DetachedMountElement::OwnedShell {
+                    element: crate::element::AnyElement {
+                        id: record.element,
+                        kind,
+                        children: Vec::new(),
+                        inherited_foreground: record.inherited_foreground,
+                        inherited_text_style: record.inherited_text_style,
+                        semantics_decoration: record.semantics_decoration,
+                        key_context: record.key_context,
+                        component_slot: None,
+                        layout_direction: record.layout_direction,
+                    },
                     children: lowered,
-                    inherited_foreground: record.inherited_foreground,
-                    inherited_text_style: record.inherited_text_style,
-                    semantics_decoration: record.semantics_decoration,
-                    key_context: record.key_context,
-                    component_slot: None,
-                    layout_direction: record.layout_direction,
                 })
             }
         }
@@ -2008,7 +2030,10 @@ impl WindowUiPublication {
                 self.root_name.as_ref(),
                 frame_id,
                 accessibility_hook_kinds,
-                lowered_elements,
+                lowered_elements
+                    .into_iter()
+                    .map(crate::declarative::DetachedMountElement::Authored)
+                    .collect(),
                 overlays,
                 &theme,
                 construction,
@@ -2428,15 +2453,17 @@ impl DetachedWindowUiCandidate {
             }
             return Ok(PreservedWindowElementShell::Hole);
         }
-        if record
-            .instance
-            .clone_publication_shell_kind()
-            .inspect(|_| {
-                if let Some(work) = construction.as_deref_mut() {
-                    work.shell_probe_kind_clones = work.shell_probe_kind_clones.saturating_add(1);
-                }
-            })
-            .is_none()
+        if (!self.frame.instances.is_shared(node)
+            && record
+                .instance
+                .clone_publication_shell_kind()
+                .inspect(|_| {
+                    if let Some(work) = construction.as_deref_mut() {
+                        work.shell_probe_kind_clones =
+                            work.shell_probe_kind_clones.saturating_add(1);
+                    }
+                })
+                .is_none())
             || !preserved_elements.insert(record.element)
         {
             return Err(AuthoringError::InvalidVirtualListSpec {
@@ -2464,11 +2491,68 @@ impl DetachedWindowUiCandidate {
                 construction.as_deref_mut(),
             )?);
         }
-        let record = record.clone();
-        if let Some(work) = construction {
+        let record = self
+            .frame
+            .instances
+            .pin(node)
+            .expect("the captured frame record remains present");
+        if !record.is_shared()
+            && let Some(work) = construction
+        {
             work.preserved_record_clones = work.preserved_record_clones.saturating_add(1);
         }
-        Ok(PreservedWindowElementShell::Element { record, children })
+        let parent = if record.is_shared() {
+            let parent_node = self.tree.node_parent_in_layer_tree(node).ok_or(
+                AuthoringError::InvalidVirtualListSpec {
+                    reason: "a shared description has no enclosing context",
+                },
+            )?;
+            if self.tree.base_root() == Some(parent_node) {
+                let parent_record = self.frame.instances.get(parent_node).ok_or(
+                    AuthoringError::InvalidVirtualListSpec {
+                        reason: "the enclosing Window root has no record",
+                    },
+                )?;
+                let mut expected = crate::element::StackProps::default();
+                expected.layout.size.width = crate::element::Length::Fill;
+                expected.layout.size.height = crate::element::Length::Fill;
+                if !matches!(&parent_record.instance, crate::declarative::ElementInstance::Stack(props) if *props == expected)
+                    || parent_record.inherited_foreground.is_some()
+                    || parent_record.inherited_text_style.is_some()
+                    || parent_record.semantics_decoration.is_some()
+                    || parent_record.key_context.is_some()
+                    || parent_record.layout_direction != fret_core::LayoutDirection::default()
+                {
+                    return Err(AuthoringError::InvalidVirtualListSpec {
+                        reason: "a shared description requires the unchanged synthetic Window root",
+                    });
+                }
+                Some(crate::declarative::SharedDescriptionParent::WindowRoot(
+                    parent_record.element,
+                ))
+            } else {
+                let parent = self.frame.instances.pin(parent_node).ok_or(
+                    AuthoringError::InvalidVirtualListSpec {
+                        reason: "the enclosing shared description is missing",
+                    },
+                )?;
+                if !parent.is_shared() {
+                    return Err(AuthoringError::InvalidVirtualListSpec {
+                        reason: "a shared description cannot cross an owned enclosing context",
+                    });
+                }
+                Some(crate::declarative::SharedDescriptionParent::Description(
+                    parent,
+                ))
+            }
+        } else {
+            None
+        };
+        Ok(PreservedWindowElementShell::Element {
+            record,
+            parent,
+            children,
+        })
     }
 
     fn collect_attached_subtree_elements(
@@ -4519,13 +4603,13 @@ fn mount_detached_window_lowering(
     root_name: &str,
     frame_id: FrameId,
     accessibility_hook_kinds: crate::declarative::AccessibilityHookKinds,
-    lowered_elements: Vec<crate::element::AnyElement>,
+    lowered_elements: Vec<crate::declarative::DetachedMountElement>,
     overlays: Vec<WindowOverlayLowering>,
     theme: &crate::ThemeSnapshot,
     mut construction: Option<&mut WindowUiConstructionWork>,
 ) -> Result<(NodeId, Vec<OverlayFocusRestore>, Vec<ScrollHandleBinding>), AuthoringError> {
     let (candidate, element_state) = build.mount_parts();
-    let (mounted_root, mut scroll_bindings) = crate::declarative::mount_detached_root(
+    let (mounted_root, mut scroll_bindings) = crate::declarative::mount_detached_description_root(
         &mut candidate.tree,
         window,
         bounds,
@@ -4606,6 +4690,44 @@ fn mount_detached_window_lowering(
             .set_focus_unchecked(focus, "publication overlay initial focus");
     }
 
+    // Only paths made entirely of immutable eligible descriptions enter this first slice.
+    // An unsupported ancestor (in particular VirtualList) keeps its complete subtree owned.
+    let mut admitted = HashSet::new();
+    admitted
+        .try_reserve(candidate.frame.instances.len())
+        .map_err(|_| AuthoringError::PublicationCapacity)?;
+    let mut pending = Vec::new();
+    pending
+        .try_reserve_exact(candidate.frame.instances.len())
+        .map_err(|_| AuthoringError::PublicationCapacity)?;
+    pending.extend(candidate.tree.children_ref(mounted_root).iter().copied());
+    while let Some(node) = pending.pop() {
+        let record =
+            candidate
+                .frame
+                .instances
+                .get(node)
+                .ok_or(AuthoringError::InvalidVirtualListSpec {
+                    reason: "candidate topology is missing its description before sealing",
+                })?;
+        if !record.supports_shared_description()
+            || candidate
+                .view_placement_elements
+                .placement_for_element(record.element)
+                .is_none()
+        {
+            continue;
+        }
+        admitted.insert(node);
+        pending.extend(candidate.tree.children_ref(node).iter().copied());
+    }
+    candidate.frame.instances.seal_placement_descriptions(&candidate.view_placement_elements, &admitted)
+        .map_err(|error| match error {
+            crate::declarative::frame::DescriptionSealError::Capacity => AuthoringError::PublicationCapacity,
+            crate::declarative::frame::DescriptionSealError::Membership => AuthoringError::InvalidVirtualListSpec {
+                reason: "a preserved description lost its exact candidate occurrence membership",
+            },
+        })?;
     Ok((mounted_root, focus_restores, scroll_bindings))
 }
 
@@ -4689,7 +4811,10 @@ where
         root_name,
         frame_id,
         accessibility_hook_kinds,
-        lowered_elements,
+        lowered_elements
+            .into_iter()
+            .map(crate::declarative::DetachedMountElement::Authored)
+            .collect(),
         overlays,
         &theme,
         construction,
@@ -4776,7 +4901,10 @@ where
         root_name,
         frame_id,
         accessibility_hook_kinds,
-        lowered_elements,
+        lowered_elements
+            .into_iter()
+            .map(crate::declarative::DetachedMountElement::Authored)
+            .collect(),
         overlays,
         &theme,
         None,
@@ -10376,7 +10504,7 @@ mod tests {
                                 .iter()
                                 .find_map(|(node, record)| {
                                     (matches!(
-                                        record.instance,
+                                        &record.instance,
                                         crate::declarative::frame::ElementInstance::Pressable(_)
                                     ) && current
                                         .interaction_targets

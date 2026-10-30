@@ -1328,7 +1328,7 @@ impl UiTree {
                                     })
                                     .is_some_and(|record| {
                                         matches!(
-                                            record.instance,
+                                            &record.instance,
                                             crate::declarative::ElementInstance::Pressable(_)
                                         )
                                     });
@@ -1366,7 +1366,7 @@ impl UiTree {
                                     if phase.frame_record_for_node(app, window, node).is_some_and(
                                         |record| {
                                             matches!(
-                                                record.instance,
+                                                &record.instance,
                                                 crate::declarative::ElementInstance::InternalDragRegion(p)
                                                     if p.enabled
                                             )
@@ -1402,7 +1402,7 @@ impl UiTree {
                                                 phase.frame_record_for_node(app, window, node);
                                             if let Some(record) = record
                                                 && matches!(
-                                                    record.instance,
+                                                    &record.instance,
                                                     crate::declarative::ElementInstance::Scroll(_)
                                                         | crate::declarative::ElementInstance::VirtualList(_)
                                                 )
@@ -2886,7 +2886,7 @@ impl UiTree {
                     let is_scroll_target = phase
                         .with_frame_record(app, window, scroll_target, |record| {
                             matches!(
-                                record.instance,
+                                &record.instance,
                                 declarative::ElementInstance::Scroll(_)
                                     | declarative::ElementInstance::VirtualList(_)
                                     | declarative::ElementInstance::WheelRegion(_)

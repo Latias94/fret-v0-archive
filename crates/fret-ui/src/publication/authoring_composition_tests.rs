@@ -26,6 +26,9 @@ use crate::{
 
 const WINDOW_KEY: ScopeKey = ScopeKey::from_u128(0x8a_c11d_0001);
 
+#[path = "shared_description_tests.rs"]
+mod shared_description_tests;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ViewCoordinate {
     element: GlobalElementId,
@@ -1986,13 +1989,14 @@ fn nested_placement_patch_composes_one_detached_window_with_preserved_siblings()
     app.bind_window_publication_frame_scope(authority, &draft, &mut frame_scope)
         .unwrap();
     let mut construction = super::WindowUiConstructionWork::default();
-    let expected_preserved = current
+    let expected_owned_preserved = current
         .candidate
         .frame
         .instances
         .iter()
-        .filter(|(_, record)| {
+        .filter(|(node, record)| {
             record.element != crate::elements::global_root(window, "nested-placement-patch")
+                && !current.candidate.frame.instances.is_shared(*node)
                 && !source_placements.iter().any(|placement| {
                     current
                         .candidate
@@ -2001,7 +2005,10 @@ fn nested_placement_patch_composes_one_detached_window_with_preserved_siblings()
                 })
         })
         .count() as u64;
-    assert!(expected_preserved > 0);
+    assert!(
+        expected_owned_preserved > 0,
+        "the VirtualList subtree remains owned"
+    );
     let shell = current
         .prepare_preserved_window_ui_shell(
             &app,
@@ -2025,9 +2032,18 @@ fn nested_placement_patch_composes_one_detached_window_with_preserved_siblings()
     let candidate = shell
         .compose(&app, &mut frame_scope, patch, Some(&mut construction))
         .unwrap();
-    assert_eq!(construction.preserved_record_clones, expected_preserved);
-    assert_eq!(construction.shell_probe_kind_clones, expected_preserved);
-    assert_eq!(construction.shell_lower_kind_clones, expected_preserved);
+    assert_eq!(
+        construction.preserved_record_clones,
+        expected_owned_preserved
+    );
+    assert_eq!(
+        construction.shell_probe_kind_clones,
+        expected_owned_preserved
+    );
+    assert_eq!(
+        construction.shell_lower_kind_clones,
+        expected_owned_preserved
+    );
     assert_eq!(
         construction.frame_record_writes,
         candidate

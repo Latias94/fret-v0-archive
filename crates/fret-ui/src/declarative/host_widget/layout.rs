@@ -48,21 +48,22 @@ impl ElementKernelState {
             },
         );
 
-        let Some(instance) =
+        let Some(record) =
             self.universal_element_instance_in_phase(&cx.phase, cx.app, window, cx.node)
         else {
             return Size::new(Px(0.0), Px(0.0));
         };
+        let instance = &record.instance;
 
         if cx.pass_kind == crate::layout_pass::LayoutPassKind::Final {
-            super::sync_internal_drag_region_route(cx.app, window, cx.node, &instance);
+            super::sync_internal_drag_region_route(cx.app, window, cx.node, instance);
         }
 
         self.products.render_transform = None;
         self.products.scroll_child_transform = None;
         self.products.managed_surface_hit_test_mask = None;
 
-        self.products.hit_testable = match &instance {
+        self.products.hit_testable = match instance {
             ElementInstance::Pressable(_) => true,
             ElementInstance::PointerRegion(p) => p.enabled,
             ElementInstance::TextInputRegion(p) => p.enabled,
@@ -92,7 +93,7 @@ impl ElementKernelState {
             ElementInstance::Spinner(_) => false,
             _ => true,
         };
-        self.products.hit_test_children = match &instance {
+        self.products.hit_test_children = match instance {
             ElementInstance::Pressable(_) => true,
             ElementInstance::PointerRegion(_) => true,
             ElementInstance::TextInputRegion(_) => true,
@@ -120,11 +121,11 @@ impl ElementKernelState {
             ElementInstance::Spinner(_) => false,
             _ => true,
         };
-        self.products.semantics_present = match &instance {
+        self.products.semantics_present = match instance {
             ElementInstance::InteractivityGate(p) => p.present,
             _ => true,
         };
-        self.products.semantics_children = match &instance {
+        self.products.semantics_children = match instance {
             ElementInstance::InteractivityGate(p) => p.present,
             _ => true,
         };
@@ -137,16 +138,16 @@ impl ElementKernelState {
         self.products.semantics_hook = if has_semantics_decoration {
             super::SemanticsHookKind::Full
         } else {
-            Self::classify_semantics_hook(&instance)
+            Self::classify_semantics_hook(instance)
         };
-        self.products.focus_traversal_children = match &instance {
+        self.products.focus_traversal_children = match instance {
             ElementInstance::Pressable(p) => p.enabled,
             ElementInstance::InteractivityGate(p) => p.present && p.interactive,
             ElementInstance::FocusTraversalGate(p) => p.traverse,
             ElementInstance::Spinner(_) => false,
             _ => true,
         };
-        self.products.is_focusable = match &instance {
+        self.products.is_focusable = match instance {
             ElementInstance::TextInput(_)
             | ElementInstance::TextArea(_)
             | ElementInstance::TextInputRegion(_) => true,
@@ -156,10 +157,10 @@ impl ElementKernelState {
             _ => false,
         };
         self.products.can_scroll_descendant = matches!(
-            &instance,
+            instance,
             ElementInstance::Scroll(_) | ElementInstance::VirtualList(_)
         );
-        self.products.clips_hit_test = match &instance {
+        self.products.clips_hit_test = match instance {
             ElementInstance::Container(p) => matches!(p.layout.overflow, Overflow::Clip),
             ElementInstance::Semantics(p) => matches!(p.layout.overflow, Overflow::Clip),
             ElementInstance::SemanticFlex(p) => matches!(p.flex.layout.overflow, Overflow::Clip),
@@ -216,7 +217,7 @@ impl ElementKernelState {
             | ElementInstance::SelectableText(_) => true,
             ElementInstance::Spacer(_) => true,
         };
-        self.products.clip_hit_test_corner_radii = match &instance {
+        self.products.clip_hit_test_corner_radii = match instance {
             ElementInstance::Container(p) if matches!(p.layout.overflow, Overflow::Clip) => {
                 if p.corner_radii.top_left.0 > 0.0
                     || p.corner_radii.top_right.0 > 0.0
@@ -856,8 +857,8 @@ impl ElementKernelState {
                         self.products.render_transform =
                             Some(fret_core::Transform2D::translation(delta));
 
-                        if let Some(out) = props.layout_out {
-                            let _ = cx.app.models_mut().update(&out, |v| {
+                        if let Some(out) = props.layout_out.as_ref() {
+                            let _ = cx.app.models_mut().update(out, |v| {
                                 if *v != layout {
                                     *v = layout;
                                 }
@@ -926,8 +927,8 @@ impl ElementKernelState {
                 );
                 self.products.render_transform = Some(fret_core::Transform2D::translation(delta));
 
-                if let Some(out) = props.layout_out {
-                    let _ = cx.app.models_mut().update(&out, |v| {
+                if let Some(out) = props.layout_out.as_ref() {
+                    let _ = cx.app.models_mut().update(out, |v| {
                         if *v != layout {
                             *v = layout;
                         }
@@ -996,12 +997,10 @@ impl ElementKernelState {
                 }
 
                 let font_stack_key = cx.text_font_stack_key();
-                let inherited_text_style = cx
-                    .phase
-                    .inherited_text_style_for_node(cx.app, window, cx.node);
+                let inherited_text_style = record.inherited_text_style.as_ref();
                 let style = props.resolved_text_style_with_inherited(
                     cx.theme().snapshot(),
-                    inherited_text_style.as_ref(),
+                    inherited_text_style,
                 );
                 let mut measure_width = match props.layout.size.width {
                     Length::Px(px) => Px(px.0.max(0.0)),
@@ -1154,12 +1153,10 @@ impl ElementKernelState {
                 }
 
                 let font_stack_key = cx.text_font_stack_key();
-                let inherited_text_style = cx
-                    .phase
-                    .inherited_text_style_for_node(cx.app, window, cx.node);
+                let inherited_text_style = record.inherited_text_style.as_ref();
                 let style = props.resolved_text_style_with_inherited(
                     cx.theme().snapshot(),
-                    inherited_text_style.as_ref(),
+                    inherited_text_style,
                 );
                 let mut measure_width = match props.layout.size.width {
                     Length::Px(px) => Px(px.0.max(0.0)),
@@ -1325,12 +1322,10 @@ impl ElementKernelState {
                 }
 
                 let font_stack_key = cx.text_font_stack_key();
-                let inherited_text_style = cx
-                    .phase
-                    .inherited_text_style_for_node(cx.app, window, cx.node);
+                let inherited_text_style = record.inherited_text_style.as_ref();
                 let style = props.resolved_text_style_with_inherited(
                     cx.theme().snapshot(),
-                    inherited_text_style.as_ref(),
+                    inherited_text_style,
                 );
                 let mut measure_width = match props.layout.size.width {
                     Length::Px(px) => Px(px.0.max(0.0)),
@@ -1470,16 +1465,16 @@ impl ElementKernelState {
             }
             ElementInstance::TextInput(props) => {
                 let input = self.text_input_for_model(cx.app, cx.window, props.model_id());
-                let text_change_invalidation = super::text_input_text_change_invalidation(&props);
+                let text_change_invalidation = super::text_input_text_change_invalidation(props);
                 input.set_read_only(props.read_only);
-                input.set_chrome_style(props.chrome);
-                input.set_text_style(props.text_style);
-                input.set_placeholder(props.placeholder);
+                input.set_chrome_style(props.chrome.clone());
+                input.set_text_style(props.text_style.clone());
+                input.set_placeholder(props.placeholder.clone());
                 input.set_obscure_text(props.obscure_text);
                 input.set_insert_filter(props.insert_filter);
                 input.set_text_change_invalidation(text_change_invalidation);
-                input.set_submit_command(props.submit_command);
-                input.set_cancel_command(props.cancel_command);
+                input.set_submit_command(props.submit_command.clone());
+                input.set_cancel_command(props.cancel_command.clone());
 
                 let desired = if let Some(height) =
                     super::measure::fixed_text_input_height_px(props.layout.size.height)
@@ -1499,9 +1494,9 @@ impl ElementKernelState {
                 let area = self.text_area_for_model(cx.app, cx.window, props.model_id());
                 area.set_read_only(props.read_only);
                 area.set_allow_tab_input(props.allow_tab_input);
-                area.set_style(props.chrome);
-                area.set_text_style(props.text_style);
-                area.set_placeholder(props.placeholder);
+                area.set_style(props.chrome.clone());
+                area.set_text_style(props.text_style.clone());
+                area.set_placeholder(props.placeholder.clone());
                 area.set_min_height(props.min_height);
                 area.set_max_height(props.max_height);
 
@@ -1529,8 +1524,8 @@ impl ElementKernelState {
             }
             ElementInstance::VirtualList(props) => self.layout_virtual_list_impl(cx, window, props),
             ElementInstance::Flex(props) => self.layout_flex_impl(cx, window, props),
-            ElementInstance::SemanticFlex(props) => self.layout_flex_impl(cx, window, props.flex),
-            ElementInstance::RovingFlex(props) => self.layout_flex_impl(cx, window, props.flex),
+            ElementInstance::SemanticFlex(props) => self.layout_flex_impl(cx, window, &props.flex),
+            ElementInstance::RovingFlex(props) => self.layout_flex_impl(cx, window, &props.flex),
             ElementInstance::Grid(props) => self.layout_grid_impl(cx, window, props),
             ElementInstance::Image(props) => {
                 clamp_to_constraints(cx.available, props.layout, cx.available)
@@ -1640,7 +1635,7 @@ impl ElementKernelState {
                 ) {
                     self.products.scroll_child_transform = Some(super::ScrollChildTransform {
                         source: super::ScrollChildTransformSource::SharedHandle(
-                            props.scroll_handle,
+                            props.scroll_handle.clone(),
                         ),
                         axis: props.axis,
                     });
@@ -1648,7 +1643,9 @@ impl ElementKernelState {
                 }
                 let size = self.layout_positioned_container_impl(cx, window, props.layout);
                 self.products.scroll_child_transform = Some(super::ScrollChildTransform {
-                    source: super::ScrollChildTransformSource::SharedHandle(props.scroll_handle),
+                    source: super::ScrollChildTransformSource::SharedHandle(
+                        props.scroll_handle.clone(),
+                    ),
                     axis: props.axis,
                 });
                 size

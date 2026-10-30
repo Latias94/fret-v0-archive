@@ -170,7 +170,9 @@
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U28_PROGRESS_2026-10-30_TEXT_BATCH.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u28-text-batch-2026-10-30/README.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-30_S2_ATTEMPT5.md",
-    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-source-author-s2-2026-10-30-attempt5/README.md"
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-source-author-s2-2026-10-30-attempt5/README.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/U27_PROGRESS_2026-10-30_SHARED_DESCRIPTIONS.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u27-shared-descriptions-2026-10-30/README.md"
   ],
   "adr_refs": [
     "docs/adr/0334-public-authoring-and-element-lowering-v2.md",

@@ -241,6 +241,22 @@ The [raw bundle](evidence/u27-storage-experiment-2026-10-30/README.md) retains f
 diagnostic checks, the three-scale manual output, earlier fixture failures and independent review.
 These test-profile observations establish neither U26 release campaign admission nor U27 completion.
 
+### U27 first production description sharing
+
+The [shared-description slice](U27_PROGRESS_2026-10-30_SHARED_DESCRIPTIONS.md) replaces the sole
+record store, clean shell materialization and owned phase escape with exact-placement blocks and
+borrowed pins, while retaining new UiTree/kernels and full audits. Six focused owner tests and
+1,615 non-diagnostics UI library tests pass; probe default/heap suites each pass 15. One exact
+prebuilt 1,000-row profile requests 71,085,504 bytes / 77,156 events with zero preserved clones,
+4,007 shared payloads and two blocks. The corresponding older isolated profile is 86,955,512
+bytes / 77,129 events. The [receipt](evidence/u27-shared-descriptions-2026-10-30/README.md) retains
+all original compiler/import/fixture failures and records the stronger new binary/source custody.
+Tracked-only peak/end exclude the preexisting shared root; no live-set or timing improvement is
+inferred. The diagnostics suite adds 1,624 passes; both strict UI lint modes, strict probe lint
+and document/layering/format checks pass. A separate three-scale full-cycle run preserves the
+1,000-row all-dirty requested-byte/event increase alongside the local improvement; no budget is
+retroactively admitted. Final source, raw archive and comparison identities belong to the receipt.
+
 ### Planning review and checks
 
 Six native Codex review lenses covered coherence, feasibility, scope, product value, interaction design, and adversarial cost assumptions.

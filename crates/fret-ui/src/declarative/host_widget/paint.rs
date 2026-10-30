@@ -187,30 +187,17 @@ impl ElementKernelState {
         }
 
         let instance_started = cx.tree.debug_enabled().then(Instant::now);
-        let record = cx
-            .phase
-            .with_frame_record(cx.app, window, cx.node, |record| {
-                let inherited_text_style = match &record.instance {
-                    ElementInstance::Text(_)
-                    | ElementInstance::StyledText(_)
-                    | ElementInstance::SelectableText(_) => record.inherited_text_style.clone(),
-                    _ => None,
-                };
-                (
-                    record.inherited_foreground,
-                    inherited_text_style,
-                    record.instance.clone(),
-                )
-            });
+        let record = cx.phase.frame_record_for_node(cx.app, window, cx.node);
         if let Some(instance_started) = instance_started {
             cx.tree
                 .debug_record_paint_host_widget_instance_lookup(instance_started.elapsed());
         }
-        let Some((inherited_foreground, inherited_text_style, instance)) = record else {
+        let Some(record) = record else {
             return;
         };
-
-        with_scoped_foreground(cx, inherited_foreground, |cx| match instance {
+        let inherited_foreground = record.inherited_foreground;
+        let inherited_text_style = record.inherited_text_style.as_ref();
+        with_scoped_foreground(cx, inherited_foreground, |cx| match &record.instance {
             ElementInstance::Container(props) => {
                 let bounds = if props.snap_to_device_pixels {
                     crate::pixel_snap::snap_rect_edges_round(cx.bounds, cx.scale_factor)
@@ -618,8 +605,7 @@ impl ElementKernelState {
             ElementInstance::Text(props) => {
                 let font_stack_key = cx.text_font_stack_key();
                 let theme = cx.theme().snapshot();
-                let style =
-                    props.resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());
+                let style = props.resolved_text_style_with_inherited(theme, inherited_text_style);
                 let input = props.build_text_input_with_style(style.clone());
                 let color = props
                     .color
@@ -884,8 +870,7 @@ impl ElementKernelState {
             ElementInstance::StyledText(props) => {
                 let font_stack_key = cx.text_font_stack_key();
                 let theme = cx.theme().snapshot();
-                let style =
-                    props.resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());
+                let style = props.resolved_text_style_with_inherited(theme, inherited_text_style);
                 let input = props.build_text_input_with_style(style.clone());
                 let color = props
                     .color
@@ -1164,8 +1149,7 @@ impl ElementKernelState {
             ElementInstance::SelectableText(props) => {
                 let font_stack_key = cx.text_font_stack_key();
                 let theme = cx.theme().snapshot();
-                let style =
-                    props.resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());
+                let style = props.resolved_text_style_with_inherited(theme, inherited_text_style);
                 let input = props.build_text_input_with_style(style.clone());
                 let color = props
                     .color
@@ -1596,7 +1580,7 @@ impl ElementKernelState {
                             continue;
                         };
 
-                        let (handle, handle_key, scroll_x, scroll_y) = match record.instance {
+                        let (handle, handle_key, scroll_x, scroll_y) = match &record.instance {
                             ElementInstance::Scroll(props) => {
                                 let handle = if let Some(handle) = props.scroll_handle.as_ref() {
                                     handle.clone()
@@ -1703,17 +1687,17 @@ impl ElementKernelState {
             }
             ElementInstance::TextInput(props) => {
                 let input = self.text_input_for_model(cx.app, cx.window, props.model_id());
-                let text_change_invalidation = super::text_input_text_change_invalidation(&props);
+                let text_change_invalidation = super::text_input_text_change_invalidation(props);
                 input.set_read_only(props.read_only);
                 input.set_focus_ring_always_paint(props.focus_ring_always_paint);
-                input.set_chrome_style(props.chrome);
-                input.set_text_style(props.text_style);
-                input.set_placeholder(props.placeholder);
+                input.set_chrome_style(props.chrome.clone());
+                input.set_text_style(props.text_style.clone());
+                input.set_placeholder(props.placeholder.clone());
                 input.set_obscure_text(props.obscure_text);
                 input.set_insert_filter(props.insert_filter);
                 input.set_text_change_invalidation(text_change_invalidation);
-                input.set_submit_command(props.submit_command);
-                input.set_cancel_command(props.cancel_command);
+                input.set_submit_command(props.submit_command.clone());
+                input.set_cancel_command(props.cancel_command.clone());
                 input.paint(cx);
             }
             ElementInstance::TextArea(props) => {
@@ -1721,9 +1705,9 @@ impl ElementKernelState {
                 area.set_read_only(props.read_only);
                 area.set_allow_tab_input(props.allow_tab_input);
                 area.set_focus_ring_always_paint(props.focus_ring_always_paint);
-                area.set_style(props.chrome);
-                area.set_text_style(props.text_style);
-                area.set_placeholder(props.placeholder);
+                area.set_style(props.chrome.clone());
+                area.set_text_style(props.text_style.clone());
+                area.set_placeholder(props.placeholder.clone());
                 area.set_min_height(props.min_height);
                 area.set_max_height(props.max_height);
                 area.paint(cx);

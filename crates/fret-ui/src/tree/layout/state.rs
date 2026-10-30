@@ -12,7 +12,7 @@ impl UiTree {
         let mut anchored_nodes = Vec::new();
         phase.for_each_frame_record(app, window, |node, record| {
             if matches!(
-                record.instance,
+                &record.instance,
                 crate::declarative::frame::ElementInstance::Anchored(_)
             ) && self.node_is_attached_to_layer_tree(node)
             {
@@ -226,7 +226,7 @@ impl UiTree {
             };
             let inv = phase
                 .frame_record_for_node(app, window, node)
-                .map(|record| match record.instance {
+                .map(|record| match &record.instance {
                     crate::declarative::frame::ElementInstance::VirtualList(_) => {
                         Invalidation::Layout
                     }
