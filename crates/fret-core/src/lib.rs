@@ -116,9 +116,9 @@ pub use svg::{SvgFit, SvgService};
 pub use text::{
     AttributedText, CaretAffinity, DecorationLineStyle, FontWeight, HitTestResult,
     StrikethroughStyle, TextAlign, TextCommonFallbackInjection, TextConstraints,
-    TextFontAxisSetting, TextFontFamilyConfig, TextFontFeatureSetting, TextInkMetrics, TextInput,
-    TextInputRef, TextLeadingDistribution, TextLineHeightPolicy, TextLineMetrics, TextMetrics,
-    TextOverflow, TextPaintStyle, TextService, TextShapingStyle, TextSlant, TextSpan,
+    TextFontAxisSetting, TextFontFamilyConfig, TextFontFeatureSetting, TextFontTag, TextInkMetrics,
+    TextInput, TextInputRef, TextLeadingDistribution, TextLineHeightPolicy, TextLineMetrics,
+    TextMetrics, TextOverflow, TextPaintStyle, TextService, TextShapingStyle, TextSlant, TextSpan,
     TextStrutStyle, TextStyle, TextStyleRefinement, TextVerticalPlacement, TextWrap,
     UnderlineStyle,
 };

@@ -1,61 +1,16 @@
-//! Sealed immutable Theme capture and retained-data classification.
+//! Exhaustive retained-data classification for Theme and its nested text values.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fret_core::{Color, Corners, Px, TextStyle, window::ColorScheme};
+use fret_core::{Color, Corners, FontId, Px, TextStrutStyle, TextStyle, window::ColorScheme};
 
 use super::{CubicBezier, Theme, ThemeColors, ThemeMetrics};
 
-/// A Theme capture whose pointer-bearing text tags have been copied into owned storage.
-///
-/// Construction is private to this module, and callers receive no mutable Theme access.
-#[derive(Clone)]
-pub(crate) struct RetainedTheme {
-    theme: Theme,
-}
-
-impl RetainedTheme {
-    pub(crate) fn capture(theme: &Theme) -> Self {
-        let mut theme = theme.clone();
-        for style in theme.extra_text_styles.values_mut() {
-            let TextStyle {
-                font: _,
-                size: _,
-                weight: _,
-                slant: _,
-                line_height: _,
-                line_height_em: _,
-                line_height_policy: _,
-                letter_spacing_em: _,
-                features,
-                axes,
-                vertical_placement: _,
-                leading_distribution: _,
-                strut_style: _,
-            } = style;
-            // SmolStr::clone preserves new_static pointers. Collecting chars constructs only
-            // inline/heap storage, including long whitespace strings that SmolStr::new interns.
-            for feature in features {
-                let fret_core::TextFontFeatureSetting { tag, value: _ } = feature;
-                *tag = tag.chars().collect();
-            }
-            for axis in axes {
-                let fret_core::TextFontAxisSetting { tag, value: _ } = axis;
-                *tag = tag.chars().collect();
-            }
-        }
-        Self { theme }
-    }
-
-    pub(crate) fn theme(&self) -> &Theme {
-        &self.theme
-    }
-
+impl Theme {
     /// Classify the complete owned Theme payload retained by a kernel environment snapshot.
     pub(crate) fn retained_product_is_code_free(&self) -> bool {
-        let Self { theme } = self;
-        let Theme {
+        let Self {
             name,
             author,
             url,
@@ -77,7 +32,7 @@ impl RetainedTheme {
             configured_easings,
             configured_text_styles,
             revision,
-        } = theme;
+        } = self;
 
         // Metadata strings, including URLs, are owned data, not executable authority.
         let _: (&String, &Option<String>, &Option<String>) = (name, author, url);
@@ -92,10 +47,6 @@ impl RetainedTheme {
         let _: &HashMap<String, f32> = extra_numbers;
         let _: &HashMap<String, u32> = extra_durations_ms;
         let _: &HashMap<String, CubicBezier> = extra_easings;
-        // The sealed constructor copied features/axes tags into inline/heap storage. The other
-        // TextStyle fields, including optional strut style and FontId::Family(String), contain
-        // only closed data with owned family names.
-        let _: &HashMap<String, TextStyle> = extra_text_styles;
         let _: [&HashSet<String>; 7] = [
             configured_colors,
             configured_metrics,
@@ -105,6 +56,56 @@ impl RetainedTheme {
             configured_easings,
             configured_text_styles,
         ];
-        true
+        extra_text_styles.values().all(text_style_is_code_free)
     }
+}
+
+fn font_id_is_code_free(font: &FontId) -> bool {
+    match font {
+        FontId::Ui | FontId::Serif | FontId::Monospace => true,
+        FontId::Family(name) => {
+            let _: &String = name;
+            true
+        }
+    }
+}
+
+fn text_style_is_code_free(style: &TextStyle) -> bool {
+    let TextStyle {
+        font,
+        size: _,
+        weight: _,
+        slant: _,
+        line_height: _,
+        line_height_em: _,
+        line_height_policy: _,
+        letter_spacing_em: _,
+        features,
+        axes,
+        vertical_placement: _,
+        leading_distribution: _,
+        strut_style,
+    } = style;
+    // The core TextFontTag constructor guarantees owned/inline storage at every ingress,
+    // including non-Theme text styles. Cloning these tags cannot retain an Extension address.
+    for feature in features {
+        let fret_core::TextFontFeatureSetting { tag, value: _ } = feature;
+        let _: &fret_core::TextFontTag = tag;
+    }
+    for axis in axes {
+        let fret_core::TextFontAxisSetting { tag, value: _ } = axis;
+        let _: &fret_core::TextFontTag = tag;
+    }
+    font_id_is_code_free(font)
+        && strut_style.as_ref().is_none_or(|strut| {
+            let TextStrutStyle {
+                font,
+                size: _,
+                line_height: _,
+                line_height_em: _,
+                leading_distribution: _,
+                force: _,
+            } = strut;
+            font.as_ref().is_none_or(font_id_is_code_free)
+        })
 }

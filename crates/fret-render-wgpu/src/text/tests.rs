@@ -2843,7 +2843,7 @@ fn variable_font_axis_overrides_participate_in_face_key_and_raster_output() {
     let rich_heavy = rich_with_wght(900.0);
     assert_eq!(rich_light.spans.len(), 1);
     assert_eq!(rich_light.spans[0].shaping.axes.len(), 1);
-    assert_eq!(rich_light.spans[0].shaping.axes[0].tag, "wght");
+    assert_eq!(rich_light.spans[0].shaping.axes[0].tag.as_str(), "wght");
 
     let (blob_light, _) = text.prepare_attributed(&rich_light, &base_style, constraints);
     let key_light = first_glyph_key_for_blob(&text, blob_light);

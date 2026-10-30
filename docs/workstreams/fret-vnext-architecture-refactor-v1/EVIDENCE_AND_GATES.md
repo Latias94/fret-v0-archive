@@ -81,6 +81,10 @@ Resource declarations, nearest scoped resolution, immutable capture and exact de
 Its sealed Theme capture copies static OpenType labels into inline/heap storage after independent
 review exposed the original Clone provenance error. Nine environment tests and the adjacent Theme
 and fallback checks pass. This is not phase/cache cutover or selective-publication admission.
+The [owned font-tag follow-up](U26_PROGRESS_2026-10-30_TEXT_TAG_OWNERSHIP.md) replaces raw labels in
+both portable settings with sealed inline/heap-owned values. It removes the intermediate
+Theme-only copier and preserves the string wire format and renderer's best-effort interpretation.
+This proof concerns nested label data, not complete UI, Resource invalidation or backend lifetime.
 The [measurement protocol v1 draft](evidence/U26_MEASUREMENT_PROTOCOL_V1.md) predeclares sampling,
 accounting, reference-device latency, directory/byte, and live-storage targets. Its admission tuple,
 complete counters/workloads and actual comparison runs remain open.

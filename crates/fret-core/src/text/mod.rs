@@ -1,10 +1,13 @@
+mod font_tag;
+
+pub use font_tag::TextFontTag;
+
 use crate::{
     TextBlobId,
     geometry::{Point, Px, Rect},
     ids::FontId,
 };
 use serde::{Deserialize, Serialize};
-use smol_str::SmolStr;
 use std::sync::Arc;
 
 use crate::scene::Color;
@@ -548,7 +551,7 @@ pub struct TextShapingStyle {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextFontFeatureSetting {
     /// 4-byte OpenType feature tag (e.g. "liga", "calt", "ss01").
-    pub tag: SmolStr,
+    pub tag: TextFontTag,
     /// OpenType feature value (best-effort). Conventionally 0=off, 1=on.
     pub value: u32,
 }
@@ -556,7 +559,7 @@ pub struct TextFontFeatureSetting {
 /// A single variable font axis setting, identified by a 4-byte OpenType axis tag.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TextFontAxisSetting {
-    pub tag: SmolStr,
+    pub tag: TextFontTag,
     pub value: f32,
 }
 
@@ -719,6 +722,19 @@ mod tests {
             tag: tag.into(),
             value,
         }
+    }
+
+    #[test]
+    fn font_settings_preserve_the_string_tag_wire_format() {
+        let feature_json = r#"{"tag":"liga","value":1}"#;
+        let feature: TextFontFeatureSetting = serde_json::from_str(feature_json).unwrap();
+        assert_eq!(feature, font_feature("liga", 1));
+        assert_eq!(serde_json::to_string(&feature).unwrap(), feature_json);
+
+        let axis_json = r#"{"tag":"wght","value":450.0}"#;
+        let axis: TextFontAxisSetting = serde_json::from_str(axis_json).unwrap();
+        assert_eq!(axis, font_axis("wght", 450.0));
+        assert_eq!(serde_json::to_string(&axis).unwrap(), axis_json);
     }
 
     #[test]

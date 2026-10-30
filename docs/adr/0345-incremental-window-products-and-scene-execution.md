@@ -89,6 +89,8 @@ default must not silently read a legacy Application global. A published capture 
 Theme/font data, the request scope, and the exact Resource dependencies. It retains no typed
 observation, callback, or runtime weak reference. Theme's nested payload must be exhaustively
 classified as closed data before that capture is admitted as a retained product.
+Font feature/axis labels satisfy their data-ownership rule at the portable `TextFontTag` value
+boundary defined by ADR 0336, so Theme capture need not maintain a second normalization policy.
 
 Declaring these Resources or comparing their dependencies is not the invalidation cutover.
 Every applicable View/publication must subscribe through the existing Resource graph, and all

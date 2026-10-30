@@ -47,7 +47,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-10-29
+Last amended: 2026-10-30
 
 Decision owner: runtime code ownership, owner/epoch carrier accounting, code-free retained zones,
 origin rejection, safe points, quiescence, reverse teardown, and old-epoch census proof.
@@ -147,6 +147,17 @@ compilation. A sealed default product may publish a complete inventory only afte
 Products containing behavior trait objects, unclassified typed state, application-wide observation
 or model-backed bindings, static code pointers, or author callsite pointers remain explicitly
 incomplete and block every Extension departure.
+
+Portable text DTOs must not retain an unclassified external image address through a short-string
+optimization. Font feature and variation-axis labels use the owned core `TextFontTag` value at
+their public construction/deserialization boundary. Its private storage can be inline or owned
+heap data; accepting an input backed by a static string must copy its contents. Ordinary Clone
+then preserves ownership for Theme tokens, base/refined styles and attributed spans alike.
+Runtime provider authority does not prove the provenance of nested allocations. Do not add
+per-consumer string copying or special-case a Theme as safe while raw text styles retain the
+same unproven pointer. This ownership rule preserves the existing string wire format and
+best-effort tag interpretation; it does not establish font/backend resource lifetime or prove
+complete retained-UI departure.
 
 Compiling diagnostics support is not itself retained provenance and must not change lifecycle,
 replacement, or reconstruction eligibility. An empty diagnostics store, or a store containing only

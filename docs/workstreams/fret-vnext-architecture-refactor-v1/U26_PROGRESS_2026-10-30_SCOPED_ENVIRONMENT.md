@@ -2,6 +2,11 @@
 
 Status: Value and identity foundation verified; published UI migration remains open.
 
+Subsequent implementation: [owned text tag values](U26_PROGRESS_2026-10-30_TEXT_TAG_OWNERSHIP.md)
+move copying to the portable text ingress and remove the Theme-specific `RetainedTheme` wrapper.
+The implementation and validation below describe commit `dbbf0b5891`; they remain the historical
+foundation receipt, not a claim about the later source layout.
+
 ## Contract and implementation
 
 `crates/fret-ui/src/environment.rs` declares `THEME` and `TEXT_FONT_STACK` using the existing

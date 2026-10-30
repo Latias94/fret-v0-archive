@@ -2044,7 +2044,7 @@ mod tests {
                 .shaping
                 .features
                 .iter()
-                .any(|f| f.tag == "liga" && f.value == 0)),
+                .any(|f| f.tag.as_str() == "liga" && f.value == 0)),
             "expected `liga=0` to be applied to every span"
         );
         assert!(
@@ -2052,7 +2052,7 @@ mod tests {
                 .shaping
                 .features
                 .iter()
-                .any(|f| f.tag == "calt" && f.value == 0)),
+                .any(|f| f.tag.as_str() == "calt" && f.value == 0)),
             "expected `calt=0` to be applied to every span"
         );
     }

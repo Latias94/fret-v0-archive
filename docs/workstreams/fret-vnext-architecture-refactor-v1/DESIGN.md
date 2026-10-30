@@ -2,7 +2,7 @@
 
 Status: Active execution lane
 
-Last updated: 2026-10-29
+Last updated: 2026-10-30
 
 ## Authority and purpose
 
@@ -67,6 +67,9 @@ finish the kernel Theme/font ownership and invalidation path before choosing U27
 Current ordinary layout creates legacy observation indexes that force the verified full-root
 fallback. Clearing those indexes or declaring numeric IDs sufficient would lose the contract;
 replace their owner and notification path, then repeat eligibility and physical-work observations.
+The scoped capture foundation and owned portable font-tag value now establish the replacement's
+data ownership and exact Resource identity. The ordinary published phases, dependency delivery
+and cache validation still use their legacy path; these foundations do not admit local sharing.
 
 ## Evidence rules
 

@@ -16,7 +16,7 @@ use fret_runtime::resource::{
 };
 use fret_runtime::{Application, TextFontStackKey};
 
-use crate::theme::{RetainedTheme, Theme};
+use crate::theme::Theme;
 
 /// Application-configured kernel Theme, with nearest scoped provider shadowing.
 ///
@@ -48,7 +48,7 @@ pub const TEXT_FONT_STACK: Resource<TextFontStackKey> = Resource::transient(
     )
 )]
 pub(crate) struct PublishedEnvironment {
-    theme: Arc<RetainedTheme>,
+    theme: Arc<Theme>,
     font_stack_key: u64,
     dependencies: [ResourceDependency; 2],
     scope: ScopeId,
@@ -98,7 +98,7 @@ impl PublishedEnvironment {
         }
 
         Ok(Self {
-            theme: Arc::new(RetainedTheme::capture(&theme)),
+            theme: Arc::new(theme),
             font_stack_key,
             dependencies: [
                 theme_observation.dependency(),
@@ -109,7 +109,7 @@ impl PublishedEnvironment {
     }
 
     pub(crate) fn theme(&self) -> &Theme {
-        self.theme.theme()
+        &self.theme
     }
 
     pub(crate) fn font_stack_key(&self) -> u64 {
@@ -233,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn capture_owns_static_text_tags_including_long_and_whitespace_values() {
+    fn public_font_tags_and_captured_theme_own_their_data() {
         use smol_str::SmolStr;
 
         const FEATURE: &str = "liga";
@@ -246,12 +246,12 @@ mod tests {
                 .iter()
                 .enumerate()
                 .map(|(index, tag)| TextFontFeatureSetting {
-                    tag: SmolStr::new_static(tag),
+                    tag: fret_core::TextFontTag::new(SmolStr::new_static(tag)),
                     value: index as u32,
                 })
                 .collect(),
             axes: vec![TextFontAxisSetting {
-                tag: SmolStr::new_static(AXIS),
+                tag: fret_core::TextFontTag::new(SmolStr::new_static(AXIS)),
                 value: 650.0,
             }],
             ..TextStyle::default()
@@ -261,12 +261,12 @@ mod tests {
             text_styles: HashMap::from([("environment.static".to_owned(), style.clone())]),
             ..ThemeConfig::default()
         });
-        // The incoming Theme really contains static pointers; plain Clone cannot certify it.
+        // The core value boundary already copies static inputs before Theme receives a style.
         let incoming = theme.text_style_by_key("environment.static").unwrap();
         for (feature, input) in incoming.features.iter().zip(inputs) {
-            assert_eq!(feature.tag.as_ptr(), input.as_ptr());
+            assert_ne!(feature.tag.as_ptr(), input.as_ptr());
         }
-        assert_eq!(incoming.axes[0].tag.as_ptr(), AXIS.as_ptr());
+        assert_ne!(incoming.axes[0].tag.as_ptr(), AXIS.as_ptr());
 
         let mut app = Application::new();
         let scope = app.app_scope();
@@ -282,9 +282,6 @@ mod tests {
         assert_eq!(owned, style);
         for (feature, input) in owned.features.iter().zip(inputs) {
             assert_ne!(feature.tag.as_ptr(), input.as_ptr());
-            if input.len() > 23 {
-                assert!(feature.tag.is_heap_allocated());
-            }
         }
         assert_ne!(owned.axes[0].tag.as_ptr(), AXIS.as_ptr());
         assert!(environment.retained_product_is_code_free());

@@ -1,7 +1,6 @@
 pub mod keys;
 pub(crate) mod registry;
 mod retention;
-pub(crate) use retention::RetainedTheme;
 
 use fret_core::{Color, Corners, Px, TextStyle, window::ColorScheme};
 use serde::{Deserialize, Serialize};
