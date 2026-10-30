@@ -148,6 +148,8 @@
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-30_DEFAULT_ENVIRONMENT.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-default-environment-2026-10-30/README.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-30_PUBLISHED_ENVIRONMENT.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-30_SCOPED_CPU_SCALING.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-scoped-cpu-scaling-2026-10-30/README.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-memory-tools-2026-10-30/fret-dhat-pilot-manifest.json"
   ],
   "adr_refs": [

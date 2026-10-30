@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "source_commit": "c32c191ab0fabef04e46f5df0bff47ac8cafcba8",
+  "recorded_utc": "2026-10-30T05:30:34.586042+00:00",
+  "archive_sha256": "af47b6e761fb1e4101cc643010125788c6677034610ea0d902097c22b9dae4a1",
+  "entries": [
+    {
+      "path": "cli-rejected/01-list.stderr",
+      "bytes": 197,
+      "sha256": "d52bec90370fea2c3b7ce495e4b43acdb9b56b4c6b26568400405fafac766b4e"
+    },
+    {
+      "path": "cli-rejected/01-list.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "cli-rejected/commands.json",
+      "bytes": 568,
+      "sha256": "a183710c22d4bec01104693859cf30b82d2d1bcab7ce061367c425b5dc16d7b2"
+    },
+    {
+      "path": "cli-rejected/provenance.json",
+      "bytes": 790,
+      "sha256": "5ab63b06505a9b5dcf6a798d2be9152f8abb1abe9aaae35b3ff8315c4e50ef5c"
+    },
+    {
+      "path": "source/Cargo.lock",
+      "bytes": 259052,
+      "sha256": "59821bedeba60ee0b34f488c0dd3f7e118add6505766a0051773069aafff418f"
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/Cargo.toml",
+      "bytes": 1009,
+      "sha256": "dd06a09d53581fe57a0af868a48073021b6d9c93627de192bb398d371fa7c6c4"
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/workload.rs",
+      "bytes": 5510,
+      "sha256": "8acd65ff2a1b7720d23e66234794e6fde30ff69cf6ca75a6f96e2320b64f3814"
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/workload/cpu_tests.rs",
+      "bytes": 20523,
+      "sha256": "2d895bb5c2d213fbf37c22529f64800d2cbe185cd5e682cf821c2cafe916651e"
+    },
+    {
+      "path": "source/crates/fret-ui/src/declarative/host_widget.rs",
+      "bytes": 44523,
+      "sha256": "9c82da38d1703bf85bac4837e00426c6144b13729df683f7ace7787603bb33ad"
+    },
+    {
+      "path": "source/crates/fret-ui/src/environment.rs",
+      "bytes": 24082,
+      "sha256": "597f154504cc9061e46eea07f7f97bbd79986aa525ecd79b0c585cd4448ae454"
+    },
+    {
+      "path": "source/crates/fret-ui/src/tree/paint_cache.rs",
+      "bytes": 14184,
+      "sha256": "232359e210a5e658e0f3e3406a13ee1899db354bcab00de1d39a933052c64573"
+    },
+    {
+      "path": "source/rust-toolchain.toml",
+      "bytes": 49,
+      "sha256": "9b2f1fb566d2d10e185a0fa911233f61cdebf2edd29ab6975a31ea65cc76b860"
+    },
+    {
+      "path": "summary.json",
+      "bytes": 5354,
+      "sha256": "5a78f76438f6f2b75c9287f511edd92897bfb68b2324729e3b4eb2f3733b78cc"
+    },
+    {
+      "path": "trial/01-list.stderr",
+      "bytes": 274,
+      "sha256": "4fa8cc8d949f567cc5d76e0ffc9b40f24bdda7d79aa4721a0e05d6d576891da0"
+    },
+    {
+      "path": "trial/01-list.stdout",
+      "bytes": 3426,
+      "sha256": "79885480528b7ae41c4e55f8d54574994795563456b942bf2cd358610e23dc4a"
+    },
+    {
+      "path": "trial/02-scaling.stderr",
+      "bytes": 1218,
+      "sha256": "6771147940aa776a40d68f070bb9e1f67c7b6efab3c09837d82c00698414791f"
+    },
+    {
+      "path": "trial/02-scaling.stdout",
+      "bytes": 58977,
+      "sha256": "6a3305da874345144f292cf302dab6e65546afa80574b8eead39f7426af7fbc5"
+    },
+    {
+      "path": "trial/commands.json",
+      "bytes": 1205,
+      "sha256": "5bc2d8494d688b9864b95fbcf6c8fb539e6820670d61f119211678642ee3dd4d"
+    },
+    {
+      "path": "trial/dhat-heap.json",
+      "bytes": 632718,
+      "sha256": "4d402ceb5f168c16dde9475cd0a338de792a261add8ed0412a83c19c2688ec3d"
+    },
+    {
+      "path": "trial/provenance.json",
+      "bytes": 1207,
+      "sha256": "500ea4ac0361de228c0a2b31314766a5037bd76a6af57e8ab380b5f2f74d4254"
+    },
+    {
+      "path": "trial/scaling-receipt.json",
+      "bytes": 103409,
+      "sha256": "ba4735bd7fa59e34995087dd0b1228364793e958dbc02c2dbe5ada5030f0fd34"
+    }
+  ]
+}
