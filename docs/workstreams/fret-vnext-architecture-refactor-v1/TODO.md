@@ -56,6 +56,7 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 - [x] U27: compare two bounded immutable-description layouts over the same real authored records and nested placement edges. [Fixed-shape scale observations](U27_PROGRESS_2026-10-30_STORAGE_EXPERIMENT.md#observed-description-operations) distinguish placement-block sharing from 64-record-page clean copying. Neither is a production product, a complete cost comparison or a final representation selection.
 - [ ] U27: land one versioned product representation and mutation-boundary validation; remove its replaced code and losing experiments.
 - [ ] U28: correct cache lookup ordering and artificial text batch boundaries; measure compact full assembly versus CPU-fragment reuse.
+  The [private complete-frame lookup correction](U28_PROGRESS_2026-10-30_CACHE_ORDER.md) passes a real-adapter owner red/green regression, 259 renderer unit tests and strict all-target Clippy. It skips assembly on an existing complete hit; net workload cost, text batching and the remaining U28 gate are unverified.
 - [ ] U28: enable any non-adjacent scheduling only after pixel equivalence and net-cost evidence.
 - [ ] U18a: integrate the complete shared scene/resource contract through actual native frames for U29; U18b separately closes browser integration and final legacy input deletion before U23/U24b.
 

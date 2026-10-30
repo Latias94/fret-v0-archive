@@ -76,21 +76,32 @@ impl Renderer {
         render_scene_span: &tracing::Span,
         frame_perf: &mut RenderPerfStats,
     ) -> Option<(SceneEncoding, bool)> {
+        // The sole production caller, render_scene_execute, supplies the same selected manifest
+        // and its admitted stream class. Its key/context use one current renderer state and
+        // matching format/viewport/scale; resource/payload preparation precedes this acquire.
+        // Key equality alone does not validate independent manifest/context/stream arguments.
+        if let Some(encoding) = self.scene_encoding_state.try_begin_cached_frame(
+            key,
+            perf_enabled,
+            trace_enabled,
+            render_scene_span,
+            frame_perf,
+        ) {
+            return Some((encoding, true));
+        }
+
         let assembled = self.frame_assembler.assemble_supported_frame_encoding(
             scene_chunks,
             context,
             stream_class,
         )?;
-        let (cached_encoding, cache_hit) = self.scene_encoding_state.begin_frame(
+        let (_scratch_encoding, _) = self.scene_encoding_state.begin_frame(
             key,
             perf_enabled,
             trace_enabled,
             render_scene_span,
             frame_perf,
         );
-        if cache_hit {
-            return Some((cached_encoding, true));
-        }
 
         self.scene_encoding_state.note_miss(key);
         Some((assembled, false))
@@ -155,3 +166,7 @@ fn chunk_native_scene_fingerprint(scene_chunks: &fret_core::SceneChunkManifest) 
         .wrapping_add(0x41c6_4e6d_37a1_91f5)
         .rotate_left(17)
 }
+
+#[cfg(test)]
+#[path = "encoding_cache_tests.rs"]
+mod tests;

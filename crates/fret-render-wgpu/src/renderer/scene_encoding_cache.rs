@@ -43,6 +43,28 @@ impl SceneEncodingState {
         }
     }
 
+    pub(super) fn try_begin_cached_frame(
+        &mut self,
+        key: SceneEncodingCacheKey,
+        perf_enabled: bool,
+        trace_enabled: bool,
+        render_scene_span: &tracing::Span,
+        frame_perf: &mut RenderPerfStats,
+    ) -> Option<SceneEncoding> {
+        if !self.is_hit(key) {
+            return None;
+        }
+
+        let (encoding, _) = self.begin_frame(
+            key,
+            perf_enabled,
+            trace_enabled,
+            render_scene_span,
+            frame_perf,
+        );
+        Some(encoding)
+    }
+
     pub(super) fn begin_frame(
         &mut self,
         key: SceneEncodingCacheKey,

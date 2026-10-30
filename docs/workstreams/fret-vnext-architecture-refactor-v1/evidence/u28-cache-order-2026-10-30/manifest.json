@@ -1,0 +1,270 @@
+{
+  "schema_version": 1,
+  "recorded_utc": "2026-10-30T11:32:23.610200+00:00",
+  "base_commit": "6675669da17ce2cba34bfbad1540a3554f05941b",
+  "scope": "private complete-frame cache lookup before assembly; correctness only",
+  "outcomes": {
+    "old_order_owner": "expected runtime failure, exit 100",
+    "fixed_order_owner": "1 passed",
+    "renderer_library": "259 passed",
+    "selected_flat_conformance": "9 passed, 4 binaries; existing no-adapter returns retained",
+    "strict_all_target_clippy": "pass",
+    "format_check": "pass",
+    "workstream": "pass",
+    "adr": "pass",
+    "layering_python313": "pass"
+  },
+  "limitations": [
+    "No net-performance or release timing result",
+    "No new chunk pixel readback oracle or complete mixed-stream admission",
+    "No U28/U26/U29 completion"
+  ],
+  "archive_sha256": "11ad1317a40d6d6407df72cc083301e0ce1750d8bf51d37b89996fba69299f45",
+  "entries": [
+    {
+      "path": "adr.json",
+      "bytes": 667,
+      "sha256": "56f4279c75e4db06827aefaa29054fcd7caf1b1674e8fa055db4510ff16d2187"
+    },
+    {
+      "path": "adr.log",
+      "bytes": 104,
+      "sha256": "e373f283e4e11bc5a82743ce3435a12c49883dc139971f601b2d1ac993d22b78"
+    },
+    {
+      "path": "applied-production.json",
+      "bytes": 279,
+      "sha256": "d28c925f4dc83736c90d82ad8577f2d6a957bc5f055c65be7c18aa97340227da"
+    },
+    {
+      "path": "baseline/crates/fret-render-wgpu/src/renderer/render_scene/encoding_cache.rs",
+      "bytes": 5883,
+      "sha256": "c9dc5907b1da908a79dadc7d06e4cc0ee0949720725455335ef47c1506290848"
+    },
+    {
+      "path": "baseline/crates/fret-render-wgpu/src/renderer/scene_encoding_cache.rs",
+      "bytes": 3613,
+      "sha256": "7aa191aff8d97859ec6d39abd94bd64ff098a14c1f8d08f02c46d00f3d56864f"
+    },
+    {
+      "path": "baseline/crates/fret-render-wgpu/src/renderer/tests.rs",
+      "bytes": 83061,
+      "sha256": "0a1fd31ab563533502c1668c93d601c3b98f65f4c54617ad055690b323211b49"
+    },
+    {
+      "path": "clippy.json",
+      "bytes": 794,
+      "sha256": "5a26fc82b52eefc60eff65ab88486f50136c44f261910bfc3c3aed61a0d0ec04"
+    },
+    {
+      "path": "clippy.log",
+      "bytes": 4181,
+      "sha256": "e65cf0f6236157b4603b88fe0714aab74e9b4bd2d9a2733e5f1c1234796ef631"
+    },
+    {
+      "path": "failed-test-placement/tests.rs",
+      "bytes": 91230,
+      "sha256": "347efcf400086cf62ddb2d821f5eb2a29924970aa51e94c0013954530699e44b"
+    },
+    {
+      "path": "final-source/.cargo/config.toml",
+      "bytes": 395,
+      "sha256": "b5cffea8291624659ebbc4eb52fd3c0fbfcf29c395cc8a6909b84741d462c6b5"
+    },
+    {
+      "path": "final-source/Cargo.lock",
+      "bytes": 259052,
+      "sha256": "59821bedeba60ee0b34f488c0dd3f7e118add6505766a0051773069aafff418f"
+    },
+    {
+      "path": "final-source/Cargo.toml",
+      "bytes": 7230,
+      "sha256": "8c2d41d8e7198d36f6697ff751cae5d3b2d7d115ab1e5c8e4a41df42543d17c8"
+    },
+    {
+      "path": "final-source/crates/fret-render-wgpu/src/renderer/render_scene/encoding_cache.rs",
+      "bytes": 6508,
+      "sha256": "9a7dbf0fb4c14377950a5b3869100a95a90603aa4c7b30cccfe26977328515e1"
+    },
+    {
+      "path": "final-source/crates/fret-render-wgpu/src/renderer/render_scene/encoding_cache_tests.rs",
+      "bytes": 8451,
+      "sha256": "3a71a1e07285cca860ef76295c504f03f8fab7e1384468b3dfa8b665fccc0831"
+    },
+    {
+      "path": "final-source/crates/fret-render-wgpu/src/renderer/scene_encoding_cache.rs",
+      "bytes": 4164,
+      "sha256": "85cf9f209e8c6ef254af0909b9bca8fab182afb2a84d8af32ae78268ea41af09"
+    },
+    {
+      "path": "final-source/rust-toolchain.toml",
+      "bytes": 49,
+      "sha256": "9b2f1fb566d2d10e185a0fa911233f61cdebf2edd29ab6975a31ea65cc76b860"
+    },
+    {
+      "path": "final-source.patch",
+      "bytes": 12093,
+      "sha256": "d14ecc6db350db1668131d5ee080feaa96b8f36ad857e753f78c95e1954c25fd"
+    },
+    {
+      "path": "format-check.json",
+      "bytes": 708,
+      "sha256": "60af7403cc377db0988322f10fa092d17124055d6b9958afa5a6635515db7e12"
+    },
+    {
+      "path": "format-check.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "format.json",
+      "bytes": 685,
+      "sha256": "ae48c491589feca15c308cdc405f424b64e5abb88e0808dc340534cdb434f62a"
+    },
+    {
+      "path": "format.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fret-u28-cache-order-implementation-review-20261030.md",
+      "bytes": 5974,
+      "sha256": "30054d121d2a463a75ccd90addedf7954c37c44804454bac8bf8959c1ebc688d"
+    },
+    {
+      "path": "fret-u28-cache-order-production.patch",
+      "bytes": 2846,
+      "sha256": "a65586eedf83a15c66f0329d0497750239a0122229f3b758730bd3b6280e2d94"
+    },
+    {
+      "path": "fret-u28-cache-order-regression-only.patch",
+      "bytes": 8932,
+      "sha256": "7e23b03944f063fb61c2c31422e3d6c21a20636f5a80ae5cecb29fdc75b12fd5"
+    },
+    {
+      "path": "fret-u28-cache-order-relocated-review-20261030.md",
+      "bytes": 3875,
+      "sha256": "3c913c436da9cbf2a7c7fa8f4463f6768800af00c2580f90d28aef6a031486e4"
+    },
+    {
+      "path": "fret-u28-cache-order-review-20261030.md",
+      "bytes": 7712,
+      "sha256": "2aab9aff888c94379d360d394e03e88687999f07e51d2479f8101eb7b6e7ce9f"
+    },
+    {
+      "path": "fret-u28-chunk-cache-intake-20261030.md",
+      "bytes": 2483,
+      "sha256": "5a7e3dcecf0e40bdb4fd9d6a3c55e4f865e82eaeb3c4545550c9ef74128a8803"
+    },
+    {
+      "path": "green-owner.json",
+      "bytes": 862,
+      "sha256": "7bebb840ffbbb5e04e90aa92d03ea4104f7aefa46f9b487f25146160e57cda06"
+    },
+    {
+      "path": "green-owner.log",
+      "bytes": 606,
+      "sha256": "45ec8b6547ec4815171e17690abbb397b081962f3ffb723b6b809fd9e062156c"
+    },
+    {
+      "path": "layering.json",
+      "bytes": 663,
+      "sha256": "7f0530b5c2be7c5e166505091f2de505d520f73ba98c5eba14dc3d37e6698e9b"
+    },
+    {
+      "path": "layering.log",
+      "bytes": 188,
+      "sha256": "6aab84493e9f6078b5691c0f20a5fb8e7de344695be87d396526df95d475414b"
+    },
+    {
+      "path": "layering313.json",
+      "bytes": 688,
+      "sha256": "665d319f782cc744c263b6546d8eebfed8f1b79fb7e60761dd9cd74fcc082150"
+    },
+    {
+      "path": "layering313.log",
+      "bytes": 72,
+      "sha256": "7b2406fac67e8c91b252d8f7b5e0b7978b2a497f3f65270783d0bb79fdf026f8"
+    },
+    {
+      "path": "offscreen-conformance.json",
+      "bytes": 971,
+      "sha256": "f2c66571e10961eee28133c098f29f3e1de6c62050ba7fd4aac1573447714298"
+    },
+    {
+      "path": "offscreen-conformance.log",
+      "bytes": 1591,
+      "sha256": "c40adb04aba165d5434c7f9a1adaad390dc4c8bca81adddcd181b2c8f682654c"
+    },
+    {
+      "path": "record.py",
+      "bytes": 1840,
+      "sha256": "979bfe56a0dcbc659d823abb4273587754986fad9591b067852f36eab00a4d06"
+    },
+    {
+      "path": "red-owner.json",
+      "bytes": 862,
+      "sha256": "9a5320657818a2e722e141e4af294e3b8a60d38fe0f46d138bd20b9f20f78981"
+    },
+    {
+      "path": "red-owner.log",
+      "bytes": 1698,
+      "sha256": "a48ca764b105ed5fa2c4ce66bfb360fc80a5530f676dae99be25a184b36fe6b6"
+    },
+    {
+      "path": "red-runtime.json",
+      "bytes": 863,
+      "sha256": "7a592d178d2908d1c80b76f59c01a2c04fc38a31a325fbffb50ccbab5ccde6c2"
+    },
+    {
+      "path": "red-runtime.log",
+      "bytes": 5950,
+      "sha256": "92f8371256951c22485951257bc35a640c383c32278ee72b887344ce7af81d4c"
+    },
+    {
+      "path": "red.json",
+      "bytes": 874,
+      "sha256": "4ad0052d12a4abe5e32bec3986436c4631471807e05424f25d6415f3bb0b68d2"
+    },
+    {
+      "path": "red.log",
+      "bytes": 184,
+      "sha256": "9d3b897e8b959ba8448962ae85e424f5ce5d53630f19b7306b8565ebe2f30c42"
+    },
+    {
+      "path": "relocated-regression-only.patch",
+      "bytes": 9479,
+      "sha256": "0298a4652fabcaafd4c92766344d28282403c01704bc09beffa447698b3d6561"
+    },
+    {
+      "path": "renderer-lib.json",
+      "bytes": 805,
+      "sha256": "2e1c41f8296ea07b6d567ca8c46ff40fc7725be6c6d0dbbe1984912fbdd67e9c"
+    },
+    {
+      "path": "renderer-lib.log",
+      "bytes": 135037,
+      "sha256": "fc8b986f1b3a6dd56b1050b3231130c9e77127a813ce34b5b91041362ce58938"
+    },
+    {
+      "path": "source-tuple.json",
+      "bytes": 1861,
+      "sha256": "b57f03b42c071a04ed0f18bd1625988398be3e25c859f2bedfbbbea610eb9e58"
+    },
+    {
+      "path": "start.json",
+      "bytes": 363,
+      "sha256": "20901f4e07197ef07d002bfeb8b931b1043d5c2a3d047dc5e1369878e00d9f0f"
+    },
+    {
+      "path": "workstream.json",
+      "bytes": 673,
+      "sha256": "808a0c406daca9b7df11e02d6b5a7ecb8ad7a43ad289703d2a8eaf519dcb14fd"
+    },
+    {
+      "path": "workstream.log",
+      "bytes": 37,
+      "sha256": "8a31dc1afe92cb31b98545d81b76a28b031c8a75e7d7435ab87b8ad818bdc006"
+    }
+  ]
+}

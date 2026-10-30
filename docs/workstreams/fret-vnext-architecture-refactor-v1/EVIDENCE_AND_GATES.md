@@ -167,6 +167,15 @@ builds from clean `acaf6b25a4` but fails surface acquisition before any frame. P
 an unlocked console, while invocation observed it locked. That transition permits no successful
 native/GPU or timing claim; the failure receipt is retained without a repeated locked-state run.
 
+### U28 complete-frame cache ordering
+
+The [cache-order receipt](U28_PROGRESS_2026-10-30_CACHE_ORDER.md) retains the old-order runtime
+failure and the corrected real-adapter owner regression. The focused command is
+`cargo +1.92 nextest run -j1 --locked --offline -p fret-render-wgpu --lib -E 'test(chunk_frame_cache_hit_precedes_assembly_and_failed_miss_preserves_cache)'`
+with `CARGO_BUILD_JOBS=1`. The final 259-test renderer library suite and strict all-target Clippy
+pass; nine existing FlatCompat conformance results remain distinct from chunk pixel and timing
+evidence. This closes one redundant cache operation, not U28 or a performance budget.
+
 ### U27 initial custody and description experiment
 
 The [test-only U27 receipt](U27_PROGRESS_2026-10-30_STORAGE_EXPERIMENT.md) distinguishes current

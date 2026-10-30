@@ -39,6 +39,10 @@ The first U27 [test-only storage experiment](U27_PROGRESS_2026-10-30_STORAGE_EXP
 current candidate-failure custody and description-copy amplification in two fixed layouts. It does
 not install sharing, transfer mutable kernels or select the final representation.
 
+The initial U28 [cache-order correction](U28_PROGRESS_2026-10-30_CACHE_ORDER.md) moves a valid
+complete-frame hit ahead of redundant assembly with owner red/green and renderer correctness
+checks. It does not establish measured net cost, mixed input or batching acceptance.
+
 Exit requires safe physical product reuse, mutation-boundary proof maintenance, complete mixed scene coverage, equivalent batching, and measured costs through the actual host.
 No clean physical-node remount or repeated stable-phase inventory is allowed in the covered local-update workload.
 Compact full-frame assembly/upload remains valid under ADR 0345 and the cost budgets.
