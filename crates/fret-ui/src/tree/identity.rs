@@ -120,7 +120,7 @@ impl LiveTopologyIndex {
         self.live_layer_nodes.contains(&node)
     }
 
-    fn child_parent(&self, child: NodeId) -> Option<NodeId> {
+    pub(in crate::tree) fn child_parent(&self, child: NodeId) -> Option<NodeId> {
         self.child_parent.get(&child).copied()
     }
 
@@ -184,6 +184,10 @@ pub(crate) struct ElementNodeIndex {
 }
 
 impl ElementNodeIndex {
+    pub(in crate::tree) fn len(&self) -> usize {
+        self.by_element.len()
+    }
+
     pub(super) fn retained_product_is_code_free(&self) -> bool {
         let Self { by_element } = self;
         by_element.iter().all(|(element, handles)| {

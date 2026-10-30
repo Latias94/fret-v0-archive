@@ -1671,9 +1671,41 @@ pub(crate) fn mount_detached_description_root(
     window_state: &mut crate::elements::WindowElementState,
     accessibility_hook_kinds: AccessibilityHookKinds,
     window_frame: &mut WindowFrame,
+    children: Vec<DetachedMountElement>,
+    theme: &crate::ThemeSnapshot,
+    construction: Option<&mut crate::publication::WindowUiConstructionWork>,
+) -> Result<(NodeId, Vec<crate::declarative::frame::ScrollHandleBinding>), DetachedMountIdentityError>
+{
+    mount_detached_description_root_with_context(
+        ui,
+        window,
+        bounds,
+        root_name,
+        frame_id,
+        window_state,
+        accessibility_hook_kinds,
+        window_frame,
+        children,
+        theme,
+        construction,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mount_detached_description_root_with_context(
+    ui: &mut UiTree,
+    window: AppWindowId,
+    bounds: Rect,
+    root_name: &str,
+    frame_id: FrameId,
+    window_state: &mut crate::elements::WindowElementState,
+    accessibility_hook_kinds: AccessibilityHookKinds,
+    window_frame: &mut WindowFrame,
     mut children: Vec<DetachedMountElement>,
     theme: &crate::ThemeSnapshot,
     mut construction: Option<&mut crate::publication::WindowUiConstructionWork>,
+    inherited_text_style: Option<fret_core::TextStyleRefinement>,
 ) -> Result<(NodeId, Vec<crate::declarative::frame::ScrollHandleBinding>), DetachedMountIdentityError>
 {
     let root_id = crate::elements::global_root(window, root_name);
@@ -1685,6 +1717,9 @@ pub(crate) fn mount_detached_description_root(
 
     let root_record = ElementRecord::new(root_id, KernelElementKind::Stack);
     let root_node = ui.create_element_node(root_record);
+    if let Some(work) = construction.as_deref_mut() {
+        work.node_constructions = work.node_constructions.saturating_add(1);
+    }
     window_state.set_node_entry(
         root_id,
         NodeEntry {
@@ -1742,7 +1777,7 @@ pub(crate) fn mount_detached_description_root(
             accessibility_hook_kinds,
             window_frame,
             child,
-            None,
+            inherited_text_style.clone(),
             1.0,
             theme,
             &mut scroll_bindings,
@@ -1815,6 +1850,9 @@ pub(crate) fn mount_detached_overlay_root(
     };
     let root_record = ElementRecord::new(root_id, record_kind);
     let root_node = ui.create_element_node(root_record);
+    if let Some(work) = construction.as_deref_mut() {
+        work.node_constructions = work.node_constructions.saturating_add(1);
+    }
     window_state.set_node_entry(
         root_id,
         NodeEntry {
@@ -1979,6 +2017,12 @@ fn mount_publication_element(
     } else {
         ui.create_element_node(identity)
     };
+    if let Some(work) = construction.as_deref_mut() {
+        work.node_constructions = work.node_constructions.saturating_add(1);
+        work.pending_kernel_constructions = work
+            .pending_kernel_constructions
+            .saturating_add(u64::from(pending_kernel));
+    }
     ui.set_node_widget_prepaint_enabled(node, false);
     ui.set_node_inherited_text_style_fingerprint(
         node,
@@ -2203,6 +2247,9 @@ fn mount_element_with_descriptions(
         .resolve_reusable_node_for_element_seeded(id, seeded)
         .unwrap_or_else(|| {
             let node = ui.create_element_node(retained_record);
+            if let Some(work) = construction.as_deref_mut() {
+                work.node_constructions = work.node_constructions.saturating_add(1);
+            }
             window_state.set_node_entry(
                 id,
                 NodeEntry {

@@ -30,6 +30,14 @@ manifested mandatory generic Rust skill as operational input, with its reading t
 It changes no task, budget, Fret source/assistance boundary, or historical verdict; a fresh
 independent v2 trial remains required.
 
+The [fixed-topology physical-owner slice](U27_PROGRESS_2026-10-31_PHYSICAL_OWNER.md) connects cold
+dirty staging, complete frame projection and actual Node/child/Taffy ownership reuse through the
+real partial-publication head swap. The source/abort/stale, exact new-input/focus, foreign pin,
+post-move panic and completed-release-panic gates pass. A newly Owned Pressable regression first
+fails and then follows the existing one-render detached fallback. Complete inventories and target
+directory writes remain; final measurement and bounded validation receipts are recorded in that
+slice, without admitting U26/U27/U29 or a new cold-author result.
+
 ## Current planning checkpoint — 2026-10-29
 
 Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.

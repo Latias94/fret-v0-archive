@@ -156,7 +156,7 @@ fn inspect_aborted_patch<T>(
     )
     .unwrap();
     let candidate = shell
-        .compose(app, &mut frame_scope, patch, Some(&mut construction))
+        .compose(app, &mut frame_scope, patch, None, Some(&mut construction))
         .unwrap();
     let product = candidate.build.product.as_ref().unwrap();
     assert_eq!(

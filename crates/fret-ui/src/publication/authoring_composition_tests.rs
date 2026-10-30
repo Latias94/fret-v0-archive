@@ -1692,6 +1692,7 @@ fn one_list_entity_has_independent_code_free_products_in_two_placements() {
             &product._element_state,
             &product.scroll_bindings,
             None,
+            None,
         ),
         super::WindowUiProductInventory::Incomplete(
             super::WindowUiProductInventoryGap::PublicationField
@@ -2116,7 +2117,7 @@ fn nested_placement_patch_composes_one_detached_window_with_preserved_siblings()
     )
     .unwrap();
     let candidate = shell
-        .compose(&app, &mut frame_scope, patch, Some(&mut construction))
+        .compose(&app, &mut frame_scope, patch, None, Some(&mut construction))
         .unwrap();
     assert_eq!(
         construction.preserved_record_clones,
@@ -2420,7 +2421,7 @@ fn nested_placement_patch_introduces_first_overlay_without_reexecuting_views() {
     }
 
     // Preserve the concrete compose error until abort checks and normal teardown have completed.
-    let compose_error = match shell.compose(&app, &mut frame_scope, patch, None) {
+    let compose_error = match shell.compose(&app, &mut frame_scope, patch, None, None) {
         Ok(candidate) => {
             assert_eq!(candidate.source_publication, source_publication);
             assert_eq!(candidate.target_publication, target_publication);

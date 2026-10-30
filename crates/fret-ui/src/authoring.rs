@@ -116,6 +116,9 @@ pub enum AuthoringError {
     #[doc(hidden)]
     #[error("the kernel environment for Window {window:?} is stale")]
     StaleWindowEnvironment { window: AppWindowId },
+    #[doc(hidden)]
+    #[error("the physical publication for Window {window:?} requires current layout")]
+    PhysicalWindowLayoutPending { window: AppWindowId },
     #[error("unable to reserve storage for another Window UI publication")]
     PublicationCapacity,
     #[error("this Window UI runtime has already shut down")]

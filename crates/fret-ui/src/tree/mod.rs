@@ -33,6 +33,8 @@ pub(crate) use detached::{
 };
 mod dispatch;
 mod dispatch_snapshot;
+mod fixed_topology_patch;
+pub(crate) use fixed_topology_patch::{PreparedFixedTopologyPatch, RetiredKernelFragment};
 mod frame_arena;
 mod hit_test;
 mod identity;
@@ -49,6 +51,7 @@ mod observation;
 mod paint;
 mod paint_cache;
 pub(crate) mod paint_style;
+mod physical_owner;
 mod pointer_gesture;
 mod prepaint;
 pub(crate) use prepaint::PrepaintAfterLayoutInputs;

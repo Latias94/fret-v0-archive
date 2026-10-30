@@ -91,6 +91,11 @@ impl From<WindowUiNodeWork> for NodeWork {
 struct ConstructionWork {
     frame_record_writes: u64,
     frame_record_replacements: u64,
+    node_constructions: u64,
+    pending_kernel_constructions: u64,
+    physical_owner_handoffs: u64,
+    physical_reused_nodes: u64,
+    physical_dirty_kernel_replacements: u64,
     preserved_record_clones: u64,
     shell_probe_kind_clones: u64,
     shell_lower_kind_clones: u64,
@@ -104,6 +109,11 @@ impl From<WindowUiConstructionWork> for ConstructionWork {
         Self {
             frame_record_writes: work.frame_record_writes,
             frame_record_replacements: work.frame_record_replacements,
+            node_constructions: work.node_constructions,
+            pending_kernel_constructions: work.pending_kernel_constructions,
+            physical_owner_handoffs: work.physical_owner_handoffs,
+            physical_reused_nodes: work.physical_reused_nodes,
+            physical_dirty_kernel_replacements: work.physical_dirty_kernel_replacements,
             preserved_record_clones: work.preserved_record_clones,
             shell_probe_kind_clones: work.shell_probe_kind_clones,
             shell_lower_kind_clones: work.shell_lower_kind_clones,

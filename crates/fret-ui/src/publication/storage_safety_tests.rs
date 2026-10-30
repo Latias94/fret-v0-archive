@@ -44,16 +44,21 @@ impl Drop for Counter {
 struct ButtonView {
     generation: u32,
     activations: u32,
+    active_descendant: Option<NodeId>,
+    renders: Cell<usize>,
 }
 
 impl View for ButtonView {
     fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        self.renders.set(self.renders.get() + 1);
         cx.read_resource(COUNTER, |counter| counter.value)
             .map(|value| {
                 let mut props = PressableProps::default();
                 props.layout.size.width = Length::Px(Px(160.0));
                 props.layout.size.height = Length::Px(Px(40.0));
+                props.layout.flex.shrink = 0.0;
                 props.a11y.test_id = Some(Arc::from("storage-button"));
+                props.a11y.active_descendant = self.active_descendant;
                 pressable(props)
                     .on_activate(cx.listener(|view, _reason, cx| {
                         cx.update_resource(COUNTER, |counter| counter.value += 1)
@@ -68,10 +73,12 @@ impl View for ButtonView {
 
 struct RootView {
     child: Entity<ButtonView>,
+    renders: Cell<usize>,
 }
 
 impl View for RootView {
     fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        self.renders.set(self.renders.get() + 1);
         ElementNode::new(ElementKind::Stack(StackProps::default()))
             .child(self.child.clone())
             .child(text("preserved resource"))
@@ -168,6 +175,29 @@ fn prepare_partial<'route, 'draft>(
     draft: &'draft WindowPublicationDraft,
     frame: &mut WindowPublicationFrameScope,
 ) -> PreparedPartialPlacementWindowUiBuild<'route, 'draft> {
+    prepare_partial_storage(current, route, app, draft, frame, false)
+}
+
+fn prepare_partial_storage<'route, 'draft>(
+    current: &WindowUiPublication,
+    route: &'route mut CountedViewPlacementAuthoringRoute,
+    app: &mut Application,
+    draft: &'draft WindowPublicationDraft,
+    frame: &mut WindowPublicationFrameScope,
+    physical: bool,
+) -> PreparedPartialPlacementWindowUiBuild<'route, 'draft> {
+    prepare_partial_storage_measured(current, route, app, draft, frame, physical, None)
+}
+
+fn prepare_partial_storage_measured<'route, 'draft>(
+    current: &WindowUiPublication,
+    route: &'route mut CountedViewPlacementAuthoringRoute,
+    app: &mut Application,
+    draft: &'draft WindowPublicationDraft,
+    frame: &mut WindowPublicationFrameScope,
+    physical: bool,
+    mut construction: Option<&mut WindowUiConstructionWork>,
+) -> PreparedPartialPlacementWindowUiBuild<'route, 'draft> {
     let placement = route.placement_id();
     let binding = current.placement_authoring_seeds[&placement].binding;
     let snapshot = current.capture_placement_authoring_snapshot().unwrap();
@@ -178,7 +208,7 @@ fn prepare_partial<'route, 'draft>(
             draft.id(),
             binding,
             snapshot.source_placement_ids(placement).unwrap(),
-            None,
+            construction.as_deref_mut(),
         )
         .unwrap()
         .expect("the real authored source admits a partial placement shell");
@@ -193,18 +223,20 @@ fn prepare_partial<'route, 'draft>(
         &snapshot,
     )
     .unwrap();
-    let candidate = shell.compose(app, frame, patch, None).unwrap();
+    let candidate = shell
+        .compose(app, frame, patch, physical.then_some(current), construction)
+        .unwrap();
     assert!(!candidate.preserved.is_empty());
     assert_eq!(candidate.rebuilt, [placement]);
-    assert_eq!(
-        candidate
-            .build
-            .product
-            .as_ref()
-            .unwrap()
-            .retained_field_inventory(None),
-        WindowUiProductInventory::Complete
-    );
+    let product = candidate.build.product.as_ref().unwrap();
+    let inventory = if candidate.physical.is_some() {
+        product.retained_field_inventory_with_physical_source(current)
+    } else {
+        product.retained_field_inventory(None)
+    };
+    assert_eq!(inventory, WindowUiProductInventory::Complete);
+    assert_eq!(candidate.physical.is_some(), physical);
+
     candidate
 }
 
@@ -237,11 +269,14 @@ fn assert_partial_failure_preserves_current_custody(failure: CandidateFailure) {
         .new_entity(ButtonView {
             generation: 0,
             activations: 0,
+            active_descendant: None,
+            renders: Cell::new(0),
         })
         .unwrap();
     let root = app
         .new_entity(RootView {
             child: child.clone(),
+            renders: Cell::new(0),
         })
         .unwrap();
     let mut windows = WindowUiRuntime::attach(&mut app).unwrap();

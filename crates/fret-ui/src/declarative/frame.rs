@@ -6,6 +6,8 @@ use std::sync::Arc;
 #[path = "frame/frame_element_record_store.rs"]
 mod frame_element_record_store;
 pub(crate) use frame_element_record_store::{DescriptionSealError, FrameElementRecordStore};
+#[path = "frame/fixed_topology_projection.rs"]
+mod fixed_topology_projection;
 mod shared_descriptions;
 pub(crate) use shared_descriptions::FrameRecordHandle;
 

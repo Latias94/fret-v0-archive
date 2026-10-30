@@ -472,6 +472,14 @@ mod native_lifecycle_resources {
             assert_eq!(costs.layout.calls, 1, "{action}");
             assert_eq!(costs.paint.calls, 1, "{action}");
             if action == "local-update" {
+                assert_eq!(costs.construction.node_constructions, 3);
+                assert_eq!(costs.construction.pending_kernel_constructions, 0);
+                assert_eq!(costs.construction.physical_owner_handoffs, 1);
+                assert_eq!(
+                    costs.construction.physical_reused_nodes,
+                    costs.mounted_frame_elements
+                );
+                assert_eq!(costs.construction.physical_dirty_kernel_replacements, 2);
                 assert_eq!(signals.root_renders.get(), authored_before.0);
                 assert_eq!(signals.local_renders.get(), authored_before.1 + 1);
                 assert_eq!(costs.full_rebuild_lower_mount.calls, 0);

@@ -93,6 +93,8 @@ mod environment_tests;
 #[cfg_attr(not(test), allow(dead_code))]
 mod epoch_participant;
 mod kernel_handoff;
+mod physical_reuse;
+use physical_reuse::PreparedPhysicalPublication;
 mod measurements;
 #[cfg(test)]
 mod storage_safety_tests;
@@ -310,6 +312,7 @@ struct PreparedPreservedWindowUiShell {
     preserved_key_identities:
         HashMap<crate::GlobalElementId, crate::element_key::CanonicalElementKeyIdentity>,
     base_children: Vec<PreservedWindowElementShell>,
+    hole_node: NodeId,
     placements: HashMap<crate::GlobalElementId, ViewPlacementBinding>,
     placement_authoring_seeds: HashMap<ViewPlacementId, ViewPlacementAuthoringSeed>,
     interaction_targets: InteractionTargetCatalog,
@@ -350,6 +353,7 @@ struct PreparedPartialPlacementWindowUiBuild<'route, 'draft> {
     overlay_dismiss_handlers: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
     root_route: &'route mut CountedViewPlacementAuthoringRoute,
     kernel_sources: Vec<SharedKernelSource>,
+    physical: Option<PreparedPhysicalPublication>,
     _draft: &'draft WindowPublicationDraft,
     build: DetachedWindowUiBuild,
 }
@@ -369,6 +373,7 @@ struct PreparedPartialPlacementWindowUiParts<'route> {
     overlay_dismiss_handlers: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
     root_route: &'route mut CountedViewPlacementAuthoringRoute,
     kernel_sources: Vec<SharedKernelSource>,
+    physical: Option<PreparedPhysicalPublication>,
     build: DetachedWindowUiBuild,
 }
 
@@ -389,6 +394,7 @@ impl<'route> PreparedPartialPlacementWindowUiBuild<'route, '_> {
             overlay_dismiss_handlers: self.overlay_dismiss_handlers,
             root_route: self.root_route,
             kernel_sources: self.kernel_sources,
+            physical: self.physical,
             build: self.build,
         }
     }
@@ -400,6 +406,7 @@ impl PreparedPreservedWindowUiShell {
         app: &Application,
         frame_scope: &mut WindowPublicationFrameScope,
         patch: PreparedPlacementAuthoringPatch<'route, 'draft>,
+        physical_source: Option<&WindowUiPublication>,
         mut construction: Option<&mut WindowUiConstructionWork>,
     ) -> Result<PreparedPartialPlacementWindowUiBuild<'route, 'draft>, AuthoringError> {
         let partial = patch.into_partial_window_lowering(&self.source_placements)?;
@@ -440,6 +447,7 @@ impl PreparedPreservedWindowUiShell {
             preserved_elements,
             preserved_key_identities,
             base_children,
+            hole_node,
             placements: mut complete_placements,
             placement_authoring_seeds: mut complete_seeds,
             interaction_targets: mut complete_interaction_targets,
@@ -616,29 +624,6 @@ impl PreparedPreservedWindowUiShell {
                     publication: target_publication,
                 })?;
         }
-        let mut replacement = elements.pop();
-        let mut kernel_sources = Vec::new();
-        kernel_sources
-            .try_reserve_exact(preserved_elements.len())
-            .map_err(|_| AuthoringError::PublicationCapacity)?;
-        let mut lowered_elements = Vec::new();
-        lowered_elements
-            .try_reserve_exact(base_children.len())
-            .map_err(|_| AuthoringError::PublicationCapacity)?;
-        for child in base_children {
-            lowered_elements.push(child.into_element(
-                &mut replacement,
-                &mut kernel_sources,
-                construction.as_deref_mut(),
-            )?);
-        }
-        if replacement.is_some() {
-            return Err(WindowPublicationError::PlacementPlanMismatch {
-                publication: target_publication,
-            }
-            .into());
-        }
-
         let frame_id = app.frame_id();
         let theme = environment.theme().snapshot();
         let mut build =
@@ -655,7 +640,60 @@ impl PreparedPreservedWindowUiShell {
         validate_publication_environment(app, platform_window, draft, &environment)?;
         build.install_environment(environment);
         let accessibility_hook_kinds = crate::declarative::AccessibilityHookKinds::from_app(app);
-        let (mounted_root, overlay_focus_restores, scroll_bindings) =
+        let mut replacement = elements.pop();
+        let mut kernel_sources = Vec::new();
+        let physical =
+            if overlays.is_empty() && rebuilt.len() == 1 && new.is_empty() && retired.is_empty() {
+                if let (Some(source), Some(_)) = (physical_source, replacement.as_ref()) {
+                    PreparedPhysicalPublication::prepare(
+                        source,
+                        target_publication,
+                        &mut build,
+                        hole_node,
+                        &mut replacement,
+                        frame_id,
+                        accessibility_hook_kinds,
+                        &theme,
+                        construction.as_deref_mut(),
+                    )?
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+        let (mounted_root, overlay_focus_restores, scroll_bindings) = if physical.is_some() {
+            // The independent cold dirty build consumed no source state. Its projected target
+            // directory uses the source physical IDs, while phases remain explicitly closed.
+            drop(replacement.take());
+            (
+                physical_source
+                    .expect("physical preparation authenticates its source")
+                    .root,
+                Vec::new(),
+                Vec::new(),
+            )
+        } else {
+            kernel_sources
+                .try_reserve_exact(preserved_elements.len())
+                .map_err(|_| AuthoringError::PublicationCapacity)?;
+            let mut lowered_elements = Vec::new();
+            lowered_elements
+                .try_reserve_exact(base_children.len())
+                .map_err(|_| AuthoringError::PublicationCapacity)?;
+            for child in base_children {
+                lowered_elements.push(child.into_element(
+                    &mut replacement,
+                    &mut kernel_sources,
+                    construction.as_deref_mut(),
+                )?);
+            }
+            if replacement.is_some() {
+                return Err(WindowPublicationError::PlacementPlanMismatch {
+                    publication: target_publication,
+                }
+                .into());
+            }
             mount_detached_window_lowering(
                 &mut build,
                 platform_window,
@@ -667,7 +705,8 @@ impl PreparedPreservedWindowUiShell {
                 overlays,
                 &theme,
                 construction,
-            )?;
+            )?
+        };
         for (element, seed) in virtual_window_seeds {
             let state = build
                 .element_state_mut()
@@ -698,8 +737,16 @@ impl PreparedPreservedWindowUiShell {
             overlay_focus_restores,
             scroll_bindings,
         );
-        if build.product_mut().retained_field_inventory(None) != WindowUiProductInventory::Complete
-        {
+        let inventory = if physical.is_some() {
+            build
+                .product_mut()
+                .retained_field_inventory_with_physical_source(
+                    physical_source.expect("the prepared physical plan has one exact source"),
+                )
+        } else {
+            build.product_mut().retained_field_inventory(None)
+        };
+        if inventory != WindowUiProductInventory::Complete {
             return Err(WindowPublicationError::PublicationRetentionFailed {
                 publication: target_publication,
             }
@@ -727,6 +774,7 @@ impl PreparedPreservedWindowUiShell {
             overlay_dismiss_handlers,
             root_route,
             kernel_sources,
+            physical,
             _draft: draft,
             build,
         })
@@ -884,13 +932,38 @@ fn retained_product_inventory(
     element_state: &WindowElementState,
     scroll_bindings: &[ScrollHandleBinding],
     mut visits: Option<&mut WindowUiInventoryVisits>,
+    physical_source: Option<&WindowUiPublication>,
 ) -> WindowUiProductInventory {
     let DetachedWindowUiCandidate {
         tree,
         frame,
         virtual_windows,
         view_placement_elements,
+        physical_pending,
+        physical_geometry_pending: _,
     } = candidate;
+    if *physical_pending {
+        let Some(source) = physical_source else {
+            return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField);
+        };
+        if source.id == publication
+            || source.window_scope != window_scope
+            || source.candidate.physical_pending
+            || source.retained_field_inventory(None) != WindowUiProductInventory::Complete
+            || source
+                .candidate
+                .frame
+                .environment
+                .as_ref()
+                .map(PublishedEnvironment::cache_key)
+                != frame
+                    .environment
+                    .as_ref()
+                    .map(PublishedEnvironment::cache_key)
+        {
+            return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField);
+        }
+    }
     if !tree
         .retained_product_is_code_free(visits.as_deref_mut().map(|visits| &mut visits.tree_nodes))
     {
@@ -983,6 +1056,7 @@ impl DetachedWindowUiPublication {
             element_state,
             scroll_bindings,
             visits,
+            None,
         )
     }
 
@@ -1222,6 +1296,8 @@ impl DetachedWindowUiBuild {
                     frame,
                     virtual_windows,
                     view_placement_elements,
+                    physical_pending: _,
+                    physical_geometry_pending: _,
                 } = candidate;
                 drop_ui_publication_field(tree, &mut panicked);
                 drop_ui_publication_field(virtual_windows, &mut panicked);
@@ -1358,6 +1434,8 @@ struct DetachedWindowUiCandidate {
     frame: WindowFrame,
     virtual_windows: HashMap<crate::GlobalElementId, VirtualWindowProduct>,
     view_placement_elements: ViewPlacementElementIndex,
+    physical_pending: bool,
+    physical_geometry_pending: bool,
 }
 
 #[derive(Default)]
@@ -1438,12 +1516,16 @@ impl PreparedVirtualRowHandoff {
             frame: retired_frame,
             virtual_windows: retired_windows,
             view_placement_elements: _,
+            physical_pending: _,
+            physical_geometry_pending: _,
         } = &retired.candidate;
         let DetachedWindowUiCandidate {
             tree: replacement_tree,
             frame: replacement_frame,
             virtual_windows: replacement_windows,
             view_placement_elements: _,
+            physical_pending: _,
+            physical_geometry_pending: _,
         } = &mut replacement.candidate;
         let mut elements = Vec::new();
         elements
@@ -1590,12 +1672,16 @@ impl PreparedVirtualRowHandoff {
             frame: retired_frame,
             virtual_windows: retired_windows,
             view_placement_elements: _,
+            physical_pending: _,
+            physical_geometry_pending: _,
         } = &mut retired.candidate;
         let DetachedWindowUiCandidate {
             tree: replacement_tree,
             frame: replacement_frame,
             virtual_windows: replacement_windows,
             view_placement_elements: _,
+            physical_pending: _,
+            physical_geometry_pending: _,
         } = &mut replacement.candidate;
         for prepared in self.lists {
             let retired_window = retired_windows
@@ -1937,6 +2023,7 @@ impl WindowUiPublication {
             preserved_elements,
             preserved_key_identities,
             base_children,
+            hole_node,
             placements,
             placement_authoring_seeds,
             interaction_targets,
@@ -2257,6 +2344,7 @@ impl WindowUiPublication {
             element_state,
             scroll_bindings,
             visits,
+            None,
         )
     }
 
@@ -5888,6 +5976,7 @@ impl LifecycleWindowUiStore {
                         app,
                         &mut frame_scope,
                         patch,
+                        Some(current),
                         self.frame_measurements
                             .as_mut()
                             .filter(|sample| sample.window == window)
@@ -6889,6 +6978,16 @@ fn run_current_product_phase<R>(
     let Some(publication) = app.window_publication_head(window_scope)? else {
         return Ok(None);
     };
+    let candidate = &publications
+        .get(&publication)
+        .ok_or(AuthoringError::MissingWindowPublication { publication })?
+        .candidate;
+    if candidate.physical_pending
+        || (candidate.physical_geometry_pending
+            && execution_phase != UiWindowExecutionPhase::Layout)
+    {
+        return Err(AuthoringError::PhysicalWindowLayoutPending { window });
+    }
     let environment = publications
         .get(&publication)
         .ok_or(AuthoringError::MissingWindowPublication { publication })?
@@ -6926,6 +7025,8 @@ fn run_current_product_phase<R>(
             frame,
             virtual_windows,
             view_placement_elements,
+            physical_pending: _,
+            physical_geometry_pending,
         } = candidate;
         debug_assert_eq!(*id, publication);
         debug_assert_eq!(*product_window_scope, window_scope);
@@ -6950,6 +7051,8 @@ fn run_current_product_phase<R>(
         };
         if result.is_err() {
             first_fault.commit_captured_primary();
+        } else if execution_phase == UiWindowExecutionPhase::Layout && dispatch_error.is_none() {
+            *physical_geometry_pending = false;
         }
         (result, dispatch_error, first_fault)
     };
@@ -7374,6 +7477,7 @@ fn publish_partial_placement_patch_into(
         overlay_dismiss_handlers,
         root_route,
         kernel_sources,
+        mut physical,
         mut build,
     } = parts;
     if draft.id() != target_publication
@@ -7470,57 +7574,84 @@ fn publish_partial_placement_patch_into(
         )?;
     let mut prepared = PreparedDetachedWindowUiBuild::from_parts(build, runtime, cleanup_guard);
     prepared.flush_owner_reaping()?;
-    {
+    let (virtual_row_handoff, kernel_handoff) = if let Some(plan) = physical.as_mut() {
         let (build, runtime) = prepared.split_mut();
-        build
-            .product_mut()
-            .candidate
-            .tree
-            .seal_handler_bindings(handler_advertisements, runtime.handler_bindings())?;
-        build
-            .product_mut()
-            .candidate
-            .tree
-            .install_rebound_handler_bindings(
-                target_publication,
-                activation_handlers,
-                overlay_dismiss_handlers,
-                runtime.handler_binding_replacements(),
-            )?;
-    }
-    if let Some(patch) = PreparedInteractionPatch::prepare(
-        &interaction_snapshot,
-        source_publication,
-        window,
-        window_scope,
-        target_publication,
-        prepared.build_mut().product_mut(),
-    ) {
-        patch.apply();
-    }
-    let virtual_row_handoff = PreparedVirtualRowHandoff::prepare(
-        source_transfer.source(),
-        prepared.build_mut().product_mut(),
-    )?;
+        plan.prepare_interaction(
+            source_transfer.source(),
+            build.product_mut(),
+            &interaction_snapshot,
+            handler_advertisements,
+            runtime.handler_bindings(),
+            activation_handlers,
+            overlay_dismiss_handlers,
+            runtime.handler_binding_replacements(),
+        )?;
+        (None, None)
+    } else {
+        {
+            let (build, runtime) = prepared.split_mut();
+            build
+                .product_mut()
+                .candidate
+                .tree
+                .seal_handler_bindings(handler_advertisements, runtime.handler_bindings())?;
+            build
+                .product_mut()
+                .candidate
+                .tree
+                .install_rebound_handler_bindings(
+                    target_publication,
+                    activation_handlers,
+                    overlay_dismiss_handlers,
+                    runtime.handler_binding_replacements(),
+                )?;
+        }
+        if let Some(patch) = PreparedInteractionPatch::prepare(
+            &interaction_snapshot,
+            source_publication,
+            window,
+            window_scope,
+            target_publication,
+            prepared.build_mut().product_mut(),
+        ) {
+            patch.apply();
+        }
+        let virtual_row_handoff = PreparedVirtualRowHandoff::prepare(
+            source_transfer.source(),
+            prepared.build_mut().product_mut(),
+        )?;
 
-    let kernel_handoff = PreparedSharedKernelHandoff::prepare(
-        source_transfer.source(),
-        prepared.build_mut().product_mut(),
-        kernel_sources,
-        &preserved_set,
-    )?;
+        let kernel_handoff = PreparedSharedKernelHandoff::prepare(
+            source_transfer.source(),
+            prepared.build_mut().product_mut(),
+            kernel_sources,
+            &preserved_set,
+        )?;
 
+        (Some(virtual_row_handoff), Some(kernel_handoff))
+    };
     let mut attribution = prepared
         .split_mut()
         .1
         .take_external_ui_product_attribution()?;
-    if prepared
-        .build_mut()
-        .product_mut()
-        .retained_field_inventory(None)
-        == WindowUiProductInventory::Complete
+    let inventory = if physical.is_some() {
+        prepared
+            .build_mut()
+            .product_mut()
+            .retained_field_inventory_with_physical_source(source_transfer.source())
+    } else {
+        prepared
+            .build_mut()
+            .product_mut()
+            .retained_field_inventory(None)
+    };
+    if inventory == WindowUiProductInventory::Complete
+        && physical
+            .as_ref()
+            .is_none_or(PreparedPhysicalPublication::retained_product_is_code_free)
     {
-        // SAFETY: the inventory exhaustively classifies every field in this detached product.
+        // SAFETY: the composite census covers the exact source physical owner and all staged
+        // fields. No execution can reach the explicitly pending target before installation.
         unsafe { attribution.mark_complete() };
     }
     // SAFETY: the attribution and cleanup guard belong to this exact prepared publication.
@@ -7711,20 +7842,38 @@ fn publish_partial_placement_patch_into(
             let replacement = publications
                 .get_mut(&target_publication)
                 .expect("the committed head retains its exact UI sibling product");
-            if kernel_handoff
-                .apply(&mut retired_product, replacement)
-                .is_err()
-            {
+            let installed = if let Some(plan) = physical.as_mut() {
+                catch_unwind(AssertUnwindSafe(|| {
+                    plan.apply(&mut retired_product, replacement)
+                }))
+            } else {
+                catch_unwind(AssertUnwindSafe(|| {
+                    kernel_handoff
+                        .expect("the detached branch prepared kernel custody")
+                        .apply(&mut retired_product, replacement)?;
+                    virtual_row_handoff
+                        .expect("the detached branch prepared row custody")
+                        .apply(&mut retired_product, replacement);
+                    Ok(())
+                }))
+            };
+            if !matches!(installed, Ok(Ok(()))) {
                 runtime.fail_missing_external_ui_retirement();
-                // The head already changed. Retain the remaining old custody for forward
-                // recovery; neither a partial installation nor its resources can be rolled back.
+                // A fault may occur after dirty Boxes moved. Preserve every remaining owner;
+                // never drop an ambiguous fragment or restore a pre-swap physical product.
+                std::mem::forget(physical.take());
                 std::mem::forget(retired_product);
+                if let Err(payload) = installed {
+                    crate::elements::drop_panic_payload_isolated(payload);
+                }
                 return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
                     publication: target_publication,
                     retired: retired_id,
                 });
             }
-            virtual_row_handoff.apply(&mut retired_product, replacement);
+            if let (Some(plan), Some(costs)) = (physical.as_ref(), measurements.as_deref_mut()) {
+                plan.record_installed_work(replacement, &mut costs.construction);
+            }
             let retired_reporter = take_initial_window_ui_reporter(recovery_reporters, retired_id);
             let Some(retired_reporter) = retired_reporter else {
                 runtime.fail_missing_external_ui_retirement();
@@ -9048,6 +9197,8 @@ fn destroy_detached_ui_publication(publication: DetachedWindowUiPublication) -> 
         frame,
         virtual_windows,
         view_placement_elements,
+        physical_pending: _,
+        physical_geometry_pending: _,
     } = candidate;
     let mut panicked = false;
     drop_ui_publication_field(tree, &mut panicked);
@@ -9216,6 +9367,8 @@ mod tests {
                 frame: Default::default(),
                 virtual_windows: Default::default(),
                 view_placement_elements: Default::default(),
+                physical_pending: false,
+                physical_geometry_pending: false,
             },
             root: NodeId::default(),
             placements: HashMap::new(),

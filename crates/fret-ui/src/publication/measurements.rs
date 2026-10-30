@@ -69,6 +69,11 @@ pub struct WindowUiNodeWork {
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WindowUiConstructionWork {
+    pub node_constructions: u64,
+    pub pending_kernel_constructions: u64,
+    pub physical_owner_handoffs: u64,
+    pub physical_reused_nodes: u64,
+    pub physical_dirty_kernel_replacements: u64,
     pub frame_record_writes: u64,
     pub frame_record_replacements: u64,
     pub preserved_record_clones: u64,

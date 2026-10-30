@@ -5,7 +5,7 @@ use crate::publication::WindowUiFrameRecordStorage;
 use fret_core::NodeId;
 use slotmap::SecondaryMap;
 use smallvec::SmallVec;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, TryReserveError};
 use std::sync::Arc;
 
 type ElementCandidates = SmallVec<[NodeId; 1]>;
@@ -36,6 +36,11 @@ pub(crate) struct FrameElementRecordStore {
 }
 
 impl FrameElementRecordStore {
+    pub(crate) fn try_reserve_like(&mut self, source: &Self) -> Result<(), TryReserveError> {
+        self.by_node.try_set_capacity(source.by_node.capacity())?;
+        self.by_element.try_reserve(source.by_element.len())
+    }
+
     pub(crate) fn storage_measurements(&self) -> WindowUiFrameRecordStorage {
         let mut blocks = HashSet::new();
         let mut retained_records = 0_u64;
@@ -130,6 +135,21 @@ impl FrameElementRecordStore {
 
     pub(crate) fn pin(&self, node: NodeId) -> Option<FrameRecordHandle> {
         self.by_node.get(node).cloned()
+    }
+
+    pub(crate) fn shared_description_matches(
+        &self,
+        node: NodeId,
+        other: &Self,
+        other_node: NodeId,
+        placement: fret_runtime::window_publication::ViewPlacementId,
+    ) -> bool {
+        match (self.by_node.get(node), other.by_node.get(other_node)) {
+            (Some(handle @ FrameRecordHandle::Shared { block, .. }), Some(other)) => {
+                block.placement == placement && handle.same_shared_description(other)
+            }
+            _ => false,
+        }
     }
 
     #[cfg(feature = "diagnostics")]

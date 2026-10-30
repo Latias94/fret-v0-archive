@@ -450,6 +450,11 @@ impl ScrollChildTransform {
 }
 
 impl ElementKernelState {
+    pub(crate) fn is_cold_shared_description_kernel(&self) -> bool {
+        self.can_transfer_shared_description_kernel()
+            && self.products.is_resource_free_for_virtual_row_custody()
+    }
+
     /// Checks local custody only; the publication owner must authenticate shared description,
     /// occurrence, environment, Window, and exact source/target heads before transferring it.
     pub(crate) fn can_transfer_shared_description_kernel(&self) -> bool {

@@ -115,6 +115,26 @@ failure contract and cannot revoke already accepted retirement. Neither failure 
 head or retries an ambiguous release. This design boundary does not claim that physical locality
 or its cost budget is implemented.
 
+The first bounded implementation stages the dirty subtree and a synthetic scaffold in cold
+independent storage, preserves effective parent typography, and projects a complete target frame
+over the source physical NodeIds. It requires all nonsynthetic source and dirty descriptions to
+be Shared, with exact occurrence-owned block/index pins and source child Arc identity. The target
+has explicit installation/geometry gates and cannot independently claim a complete physical
+inventory before installation; attribution composes the exact source, staged kernels, frame and
+new handler plan. The full batch is revalidated before its first destructive move. It moves only
+the actual Node/topology/layer/Taffy core into a fresh publication shell, replaces dirty kernels
+and Node projections, and retires displaced kernels through the existing old-tree cleanup owner.
+The fresh shell discards old gestures and derived snapshots while preparing exact new bindings
+and programmatic focus. Ordinary layout must complete before geometry consumers enter. A newly
+authored description that loses sharing eligibility must reject this optimization before consuming
+the authored value, allowing the existing detached composition to use that same result once.
+
+This admission retains full source/dirty/target and per-phase inventories, whole target directory
+writes and ordinary layout/prepaint/paint work. Its explicit constructor and successful-installation
+counters do not establish O(dirty) total work, complete live-memory/copy budgets or U27 completion.
+The [implementation receipt](../workstreams/fret-vnext-architecture-refactor-v1/U27_PROGRESS_2026-10-31_PHYSICAL_OWNER.md)
+records the accepted shape, regressions, preserved failures and remaining measurement obligations.
+
 The first internal description-store migration uses indexed immutable placement blocks inside
 the existing authoritative frame-record store, with an owned path for unsupported descriptions.
 The [bounded block/page experiment](../workstreams/fret-vnext-architecture-refactor-v1/U27_PROGRESS_2026-10-30_STORAGE_EXPERIMENT.md)

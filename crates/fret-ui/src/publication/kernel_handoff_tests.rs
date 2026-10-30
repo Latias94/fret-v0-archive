@@ -5,6 +5,9 @@ use super::*;
 use crate::declarative::frame::FrameRecordHandle;
 use fret_runtime::resource::ScopeId;
 
+#[path = "physical_publication_tests.rs"]
+mod physical_publication_tests;
+
 // This only wires the existing concrete fixtures to the real publication/reporter path.
 // The root Entity stays strongly owned until its test has finished publication and shutdown.
 struct KernelPublicationSource {
@@ -39,11 +42,14 @@ fn warm_kernel_publication_source(bounds: Rect) -> KernelPublicationSource {
         .new_entity(ButtonView {
             generation: 0,
             activations: 0,
+            active_descendant: None,
+            renders: Cell::new(0),
         })
         .unwrap();
     let root = app
         .new_entity(RootView {
             child: child.clone(),
+            renders: Cell::new(0),
         })
         .unwrap();
     let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
@@ -1192,4 +1198,555 @@ fn failed_two_window_shutdown_stays_failed_without_retrying_ambiguous_resource_r
         "failed shutdown cannot report authority disposal complete"
     );
     assert_eq!(app.restart_reason(), Some(reason));
+}
+
+#[test]
+fn fixed_physical_publication_keeps_clean_nodes_and_retires_only_displaced_resources() {
+    let window = AppWindowId::default();
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(640.0), Px(480.0)),
+    );
+    let KernelPublicationSource {
+        mut app,
+        mut windows,
+        mut services,
+        mut reporters,
+        child,
+        _root,
+        scope,
+        source,
+    } = warm_kernel_publication_source(bounds);
+    let original = &windows.publications[&source];
+    let physical_identities = original
+        .candidate
+        .frame
+        .instances
+        .iter()
+        .map(|(node, _)| {
+            (
+                node,
+                original
+                    .candidate
+                    .tree
+                    .fixed_physical_storage_identity_for_test(node)
+                    .expect("a warmed source owns real Node, child storage and Taffy mappings"),
+            )
+        })
+        .collect::<Vec<_>>();
+    let nodes = original
+        .candidate
+        .frame
+        .instances
+        .iter()
+        .map(|(node, record)| {
+            (
+                record.element,
+                node,
+                original
+                    .candidate
+                    .tree
+                    .installed_element_kernel_address(node)
+                    .unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let clean_text = original.candidate.frame.instances.iter().find_map(|(node, record)| {
+        matches!(&record.instance,ElementInstance::Text(props) if props.text.as_ref()=="preserved resource").then_some(node)
+    }).unwrap();
+    let clean_blob = paint_preserved_text_blob(&mut app, &mut windows, &mut services, clean_text);
+    let old_dirty = services
+        .live
+        .iter()
+        .copied()
+        .filter(|blob| *blob != clean_blob)
+        .collect::<HashSet<_>>();
+    let placement = windows.publications[&source]
+        .placements
+        .values()
+        .find(|binding| binding.entity == child.id())
+        .unwrap()
+        .placement;
+    child
+        .update(&mut app, |view, _| view.generation += 1)
+        .unwrap();
+    let mut frame = app.begin_window_publication_frame_scope();
+    let draft = app
+        .begin_window_publication(windows.authority.as_ref().unwrap(), scope)
+        .unwrap();
+    app.bind_window_publication_frame_scope(
+        windows.authority.as_ref().unwrap(),
+        &draft,
+        &mut frame,
+    )
+    .unwrap();
+    let mut route = windows
+        .placement_authoring_routes
+        .remove(&placement)
+        .unwrap();
+    let mut costs = WindowUiFrameCosts::default();
+    let candidate = prepare_partial_storage_measured(
+        &windows.publications[&source],
+        &mut route,
+        &mut app,
+        &draft,
+        &mut frame,
+        true,
+        Some(&mut costs.construction),
+    );
+    let target = draft.id();
+    let dirty_nodes = candidate.physical.as_ref().unwrap().source_nodes_for_test();
+    assert!(
+        candidate
+            .build
+            .product
+            .as_ref()
+            .unwrap()
+            .candidate
+            .physical_pending
+    );
+    for (_, node, address) in &nodes {
+        assert_eq!(
+            windows.publications[&source]
+                .candidate
+                .tree
+                .installed_element_kernel_address(*node),
+            Some(*address)
+        );
+    }
+    let parts = candidate.into_parts();
+    assert_eq!(costs.construction.node_constructions, 3);
+    assert_eq!(costs.construction.pending_kernel_constructions, 0);
+    assert_eq!(costs.construction.preserved_record_clones, 1);
+    let published = publish_partial_placement_patch_into(
+        &mut windows.publications,
+        &mut reporters,
+        &mut windows.placement_authoring_routes,
+        &mut app,
+        &mut services,
+        windows.authority.as_ref().unwrap(),
+        window,
+        source,
+        &[placement],
+        draft,
+        parts,
+        Some(&mut costs),
+    )
+    .unwrap();
+    assert_eq!(published, target);
+    assert_eq!(costs.construction.physical_owner_handoffs, 1);
+    assert_eq!(costs.construction.physical_reused_nodes, nodes.len() as u64);
+    assert_eq!(
+        costs.construction.physical_dirty_kernel_replacements,
+        dirty_nodes.len() as u64
+    );
+    windows.placement_authoring_routes.insert(placement, route);
+    frame.finish().unwrap();
+    let current = &windows.publications[&target];
+    assert!(!current.candidate.physical_pending && current.candidate.physical_geometry_pending);
+    for &(node, identity) in &physical_identities {
+        assert_eq!(
+            current
+                .candidate
+                .tree
+                .fixed_physical_storage_identity_for_test(node),
+            Some(identity)
+        );
+    }
+    for (element, node, address) in &nodes {
+        assert_eq!(
+            current.candidate.frame.instances.node_for_element(*element),
+            Some(*node)
+        );
+        if !dirty_nodes.contains(node) {
+            assert_eq!(
+                current
+                    .candidate
+                    .tree
+                    .installed_element_kernel_address(*node),
+                Some(*address)
+            );
+        }
+    }
+    assert!(old_dirty.is_subset(&services.released));
+    assert!(services.live.contains(&clean_blob));
+    assert!(matches!(
+        windows.paint_window(
+            &mut app,
+            window,
+            &mut services,
+            bounds,
+            &mut Scene::default(),
+            1.0
+        ),
+        Err(AuthoringError::PhysicalWindowLayoutPending { .. })
+    ));
+    windows
+        .layout_window(&mut app, window, &mut services, bounds, 1.0)
+        .unwrap();
+    for &(node, identity) in &physical_identities {
+        assert_eq!(
+            windows.publications[&target]
+                .candidate
+                .tree
+                .fixed_physical_storage_identity_for_test(node),
+            Some(identity)
+        );
+    }
+    windows
+        .paint_window(
+            &mut app,
+            window,
+            &mut services,
+            bounds,
+            &mut Scene::default(),
+            1.0,
+        )
+        .unwrap();
+    windows.shutdown(&mut app, &mut services).unwrap();
+    assert!(services.live.is_empty());
+}
+
+#[test]
+fn fixed_physical_candidate_abort_keeps_source_physical_custody() {
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(640.0), Px(480.0)),
+    );
+    let KernelPublicationSource {
+        mut app,
+        mut windows,
+        mut services,
+        reporters,
+        child,
+        _root,
+        scope,
+        source,
+    } = warm_kernel_publication_source(bounds);
+    let addresses = windows.publications[&source]
+        .candidate
+        .frame
+        .instances
+        .iter()
+        .map(|(node, _)| {
+            (
+                node,
+                windows.publications[&source]
+                    .candidate
+                    .tree
+                    .installed_element_kernel_address(node),
+            )
+        })
+        .collect::<Vec<_>>();
+    let live = services.live.clone();
+    let released = services.released.clone();
+    let release_calls = services.release_calls;
+    let placement = windows.publications[&source]
+        .placements
+        .values()
+        .find(|binding| binding.entity == child.id())
+        .unwrap()
+        .placement;
+    let mut frame = app.begin_window_publication_frame_scope();
+    let draft = app
+        .begin_window_publication(windows.authority.as_ref().unwrap(), scope)
+        .unwrap();
+    app.bind_window_publication_frame_scope(
+        windows.authority.as_ref().unwrap(),
+        &draft,
+        &mut frame,
+    )
+    .unwrap();
+    let mut route = windows
+        .placement_authoring_routes
+        .remove(&placement)
+        .unwrap();
+    let candidate = prepare_partial_storage(
+        &windows.publications[&source],
+        &mut route,
+        &mut app,
+        &draft,
+        &mut frame,
+        true,
+    );
+    drop(candidate);
+    drop(draft);
+    frame.finish().unwrap();
+    assert_eq!(app.window_publication_head(scope).unwrap(), Some(source));
+    for (node, address) in addresses {
+        assert_eq!(
+            windows.publications[&source]
+                .candidate
+                .tree
+                .installed_element_kernel_address(node),
+            address
+        );
+    }
+    assert_eq!(services.live, live);
+    assert_eq!(services.released, released);
+    assert_eq!(services.release_calls, release_calls);
+    windows.placement_authoring_routes.insert(placement, route);
+    windows.shutdown(&mut app, &mut services).unwrap();
+    drop(reporters);
+}
+
+#[test]
+fn physical_publication_uses_the_same_authored_result_when_a_pressable_becomes_owned() {
+    let window = AppWindowId::default();
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(640.0), Px(480.0)),
+    );
+    let KernelPublicationSource {
+        mut app,
+        mut windows,
+        mut services,
+        mut reporters,
+        child,
+        _root: root,
+        scope,
+        source,
+    } = warm_kernel_publication_source(bounds);
+    let current = &windows.publications[&source];
+    let (source_button, button_element) = current
+        .candidate
+        .frame
+        .instances
+        .iter()
+        .find_map(|(node, record)| {
+            matches!(record.instance, ElementInstance::Pressable(_))
+                .then_some((node, record.element))
+        })
+        .unwrap();
+    let placement = current
+        .placements
+        .values()
+        .find(|binding| binding.entity == child.id())
+        .unwrap()
+        .placement;
+    let source_address = current
+        .candidate
+        .tree
+        .installed_element_kernel_address(source_button);
+    let root_renders = root.read(&app, |view| view.renders.get()).unwrap();
+    let child_renders = child.read(&app, |view| view.renders.get()).unwrap();
+    let live = services.live.clone();
+    let calls = services.release_calls;
+    child
+        .update(&mut app, |view, _| {
+            view.active_descendant = Some(source_button)
+        })
+        .unwrap();
+    let mut frame = app.begin_window_publication_frame_scope();
+    let draft = app
+        .begin_window_publication(windows.authority.as_ref().unwrap(), scope)
+        .unwrap();
+    app.bind_window_publication_frame_scope(
+        windows.authority.as_ref().unwrap(),
+        &draft,
+        &mut frame,
+    )
+    .unwrap();
+    let target = draft.id();
+    let mut route = windows
+        .placement_authoring_routes
+        .remove(&placement)
+        .unwrap();
+    let current = &windows.publications[&source];
+    let binding = current.placement_authoring_seeds[&placement].binding;
+    let snapshot = current.capture_placement_authoring_snapshot().unwrap();
+    let mut costs = WindowUiFrameCosts::default();
+    let shell = current
+        .prepare_preserved_window_ui_shell(
+            &app,
+            target,
+            binding,
+            snapshot.source_placement_ids(placement).unwrap(),
+            Some(&mut costs.construction),
+        )
+        .unwrap()
+        .unwrap();
+    let attempt = app.begin_view_render(&draft, placement).unwrap();
+    let patch = crate::authoring::prepare_window_placement_authoring_patch(
+        &mut route, attempt, &mut app, window, bounds, &draft, &snapshot,
+    )
+    .unwrap();
+    let candidate = shell
+        .compose(
+            &app,
+            &mut frame,
+            patch,
+            Some(current),
+            Some(&mut costs.construction),
+        )
+        .expect("a newly Owned Pressable must use the existing detached fallback");
+    assert!(candidate.physical.is_none());
+    let product = candidate.build.product.as_ref().unwrap();
+    let button = product
+        .candidate
+        .frame
+        .instances
+        .node_for_element(button_element)
+        .unwrap();
+    assert!(!product.candidate.frame.instances.is_shared(button));
+    assert!(
+        matches!(&product.candidate.frame.instances.get(button).unwrap().instance,
+        ElementInstance::Pressable(props) if props.a11y.active_descendant == Some(source_button))
+    );
+    assert_eq!(
+        root.read(&app, |view| view.renders.get()).unwrap(),
+        root_renders
+    );
+    assert_eq!(
+        child.read(&app, |view| view.renders.get()).unwrap(),
+        child_renders + 1
+    );
+    assert_eq!(services.live, live);
+    assert_eq!(services.release_calls, calls);
+    assert_eq!(
+        windows.publications[&source]
+            .candidate
+            .tree
+            .installed_element_kernel_address(source_button),
+        source_address
+    );
+    assert!(costs.construction.node_constructions > 3);
+    assert!(costs.construction.pending_kernel_constructions > 0);
+    let parts = candidate.into_parts();
+    assert_eq!(
+        publish_partial_placement_patch_into(
+            &mut windows.publications,
+            &mut reporters,
+            &mut windows.placement_authoring_routes,
+            &mut app,
+            &mut services,
+            windows.authority.as_ref().unwrap(),
+            window,
+            source,
+            &[placement],
+            draft,
+            parts,
+            Some(&mut costs),
+        )
+        .unwrap(),
+        target
+    );
+    assert_eq!(costs.construction.physical_owner_handoffs, 0);
+    assert_eq!(
+        child.read(&app, |view| view.renders.get()).unwrap(),
+        child_renders + 1
+    );
+    assert_eq!(
+        root.read(&app, |view| view.renders.get()).unwrap(),
+        root_renders
+    );
+    windows.placement_authoring_routes.insert(placement, route);
+    frame.finish().unwrap();
+    assert_eq!(app.window_publication_head(scope).unwrap(), Some(target));
+    windows.shutdown(&mut app, &mut services).unwrap();
+    assert!(services.live.is_empty());
+}
+
+#[test]
+fn physical_publication_rejects_foreign_shared_pins_child_allocations_and_occurrences() {
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(640.0), Px(480.0)),
+    );
+    let KernelPublicationSource {
+        mut app,
+        mut windows,
+        mut services,
+        reporters: _reporters,
+        child,
+        _root,
+        scope,
+        source,
+    } = warm_kernel_publication_source(bounds);
+    let current = &windows.publications[&source];
+    let clean = current.candidate.frame.instances.iter().find_map(|(node, record)| {
+        matches!(&record.instance, ElementInstance::Text(props) if props.text.as_ref() == "preserved resource")
+            .then_some(node)
+    }).unwrap();
+    let foreign = unrelated_shared_text_handle(current, clean);
+    let placement = current
+        .placements
+        .values()
+        .find(|binding| binding.entity == child.id())
+        .unwrap()
+        .placement;
+    let before_live = services.live.clone();
+    let before_calls = services.release_calls;
+    let mut frame = app.begin_window_publication_frame_scope();
+    let draft = app
+        .begin_window_publication(windows.authority.as_ref().unwrap(), scope)
+        .unwrap();
+    app.bind_window_publication_frame_scope(
+        windows.authority.as_ref().unwrap(),
+        &draft,
+        &mut frame,
+    )
+    .unwrap();
+    let mut route = windows
+        .placement_authoring_routes
+        .remove(&placement)
+        .unwrap();
+    let mut candidate = prepare_partial_storage(
+        &windows.publications[&source],
+        &mut route,
+        &mut app,
+        &draft,
+        &mut frame,
+        true,
+    );
+    let plan = candidate.physical.as_ref().unwrap();
+    let product = candidate.build.product.as_mut().unwrap();
+    let current = &windows.publications[&source];
+    assert!(plan.matches(current, product));
+    let expected = product
+        .candidate
+        .frame
+        .instances
+        .insert(clean, foreign)
+        .unwrap();
+    assert_eq!(
+        product.retained_field_inventory_with_physical_source(current),
+        WindowUiProductInventory::Complete
+    );
+    assert!(
+        !plan.matches(current, product),
+        "equal code-free payloads cannot forge the exact Shared block/index"
+    );
+    product.candidate.frame.instances.insert(clean, expected);
+    assert!(plan.matches(current, product));
+    let root = product.root;
+    let children = product.candidate.frame.children.get(root).unwrap();
+    let copy: Arc<[NodeId]> = Arc::from(children.to_vec());
+    let expected = product.candidate.frame.children.insert(root, copy).unwrap();
+    assert!(
+        !plan.matches(current, product),
+        "ordered equality cannot replace the prepared source child allocation"
+    );
+    product.candidate.frame.children.insert(root, expected);
+    assert!(plan.matches(current, product));
+    let occurrences = std::mem::take(&mut product.candidate.view_placement_elements);
+    assert!(
+        !plan.matches(current, product),
+        "physical reuse needs the complete exact occurrence membership"
+    );
+    product.candidate.view_placement_elements = occurrences;
+    assert!(plan.matches(current, product));
+    assert_eq!(
+        product.retained_field_inventory(None),
+        WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField)
+    );
+    drop(candidate);
+    drop(draft);
+    frame.finish().unwrap();
+    assert_eq!(app.window_publication_head(scope).unwrap(), Some(source));
+    assert_eq!(services.live, before_live);
+    assert_eq!(services.release_calls, before_calls);
+    windows.placement_authoring_routes.insert(placement, route);
+    windows.shutdown(&mut app, &mut services).unwrap();
+    assert!(services.live.is_empty());
 }

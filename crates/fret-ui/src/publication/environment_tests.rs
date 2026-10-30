@@ -1056,7 +1056,7 @@ fn complete_and_partial_patches_reject_environment_changes_after_authoring_captu
             )
             .unwrap();
             let rejected = match shell {
-                Some(shell) => match shell.compose(&app, &mut frame, patch, None) {
+                Some(shell) => match shell.compose(&app, &mut frame, patch, None, None) {
                     Ok(_) => panic!("a partial patch must reject its stale authoring environment"),
                     Err(error) => error,
                 },

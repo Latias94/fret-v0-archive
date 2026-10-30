@@ -387,9 +387,18 @@ fn run_workload_cycle(
             assert_eq!(costs.full_rebuild_frame_elements, 0);
             assert_eq!(signals.root_renders.get(), authored_before.0);
             assert_eq!(signals.local_renders.get(), authored_before.1 + 1);
-            // Every non-synthetic description in this fixture is admitted for sharing. The
-            // candidate still constructs a new tree/kernel and writes every directory entry.
-            assert_eq!(costs.construction.preserved_record_clones, 0);
+            // Mount only LocalPanel's pressable/text and a synthetic Window root.
+            // The existing physical owner is installed with two dirty kernel replacements.
+            assert_eq!(costs.construction.node_constructions, 3);
+            assert_eq!(costs.construction.pending_kernel_constructions, 0);
+            assert_eq!(costs.construction.physical_owner_handoffs, 1);
+            assert_eq!(
+                costs.construction.physical_reused_nodes,
+                costs.mounted_frame_elements
+            );
+            assert_eq!(costs.construction.physical_dirty_kernel_replacements, 2);
+            // Every non-synthetic description is shared; only the owned Window root is cloned.
+            assert_eq!(costs.construction.preserved_record_clones, 1);
             assert_eq!(costs.construction.shell_probe_kind_clones, 0);
             assert_eq!(costs.construction.shell_lower_kind_clones, 0);
             let committed = costs
@@ -407,11 +416,16 @@ fn run_workload_cycle(
             );
             assert_eq!(
                 costs.construction.frame_record_writes,
-                costs.mounted_frame_elements
+                // Dirty scratch records (D + 1) plus the complete N-entry frame directory.
+                costs.mounted_frame_elements + costs.construction.node_constructions
             );
         }
         if expected_scene > 0 {
             assert!(costs.construction.frame_record_writes > 0);
+            assert_eq!(
+                costs.construction.physical_owner_handoffs, 0,
+                "{action} must not hand off a physical owner"
+            );
         }
         assert!(
             signals.panel_created.get(),
@@ -606,6 +620,7 @@ fn u27_injected_backend_warmed_local_update_heap_profile() {
         "heap_profile_path": profile_path,
         "heap_scope": "one warmed local-update, from before its first event enqueue through successful drive_window return; input/runtime/publication/layout/paint/injected render/present/completions/safe point; process-wide allocation requests including reallocations and injected backend/harness work",
         "heap_limitations": "startup and preexisting live allocations are untracked; reallocations of preexisting buffers count as allocations when first tracked; snapshots and profile peaks describe only tracked blocks, not a complete live set, copied bytes, exclusive owners, allocator metadata/RSS or profiler observer overhead; no performance conclusions",
+        "construction_scope": "bounded LocalPanel mount constructs pressable, text and a synthetic Window root; frame_record_writes includes these three scratch records plus the full mounted frame directory; physical_* counters record successful post-head-swap installation: one owner handoff, all mounted nodes reused and two dirty kernel replacements",
         "ui_work_timing_scope": "existing elapsed fields are retained under DHAT instrumentation, not timing evidence",
         "lifecycle_scope": "subsequent actions, Window close and explicit final exit run after the profiler stops; their existing assertions and outcomes are separate correctness evidence, not profiled cleanup/live-set evidence",
         "target_frame": {
@@ -678,6 +693,7 @@ fn u26_injected_backend_structural_scaling_evidence() {
         "startup_publication_costs": null,
         "startup_publication_scope": "initial batch publication runs before the first driven frame and is not instrumented by the current owner API; startup ui_work covers layout/paint only",
         "render_counts": "actual View::render counters and per-step deltas; startup authoring includes initial publication",
+        "construction_scope": "local-update mounts only LocalPanel's pressable/text and a synthetic Window root while rewriting the full frame directory; physical_* counters record successful post-head-swap owner installation; all-dirty actions require zero physical_owner_handoffs",
         "storage_scope": "named ownership-boundary snapshots, not a simultaneous live set or heap peak",
         "elapsed_us_scope": "exported by the existing UiWork schema; no timing conclusions",
         "heap_scope": "process allocations including the harness; after Window close, explicit final-exit Exited and handle drop; retained scalar evidence included; peaks are profile-wide",
