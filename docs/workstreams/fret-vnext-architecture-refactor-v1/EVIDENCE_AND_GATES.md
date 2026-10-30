@@ -103,6 +103,10 @@ clones the preserved shell, and runs four complete phase inventories. The
 inline kernel size from 3,608 to 992 bytes and records whole-profile Rust heap peak bytes
 843,746,075 → 634,977,083 with the same operation/allocation-event counts. Those injected-backend
 structural/heap receipts do not admit actual GPU, release timing, owner budgets or U27 locality.
+The [per-frame heap boundary](U26_PROGRESS_2026-10-30_FRAME_HEAP.md) subsequently measures the
+same workload through enqueue/drive return: local edits allocate 9.36/86.96/1,029.18 MB at the
+three row scales, while unchanged/pointer frames also grow with mounted content. This is process
+allocation including the injected backend and harness, not exclusive owner or copied bytes.
 The [measurement protocol v1 draft](evidence/U26_MEASUREMENT_PROTOCOL_V1.md) predeclares sampling,
 accounting, reference-device latency, directory/byte, and live-storage targets. Its admission tuple,
 complete counters/workloads and actual comparison runs remain open.

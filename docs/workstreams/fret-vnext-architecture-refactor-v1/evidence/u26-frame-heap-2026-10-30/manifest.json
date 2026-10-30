@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "source_commit": "ca8f077e12c8866917401cc8d0a2ed844d85c146",
+  "recorded_utc": "2026-10-30T06:46:20.901537+00:00",
+  "archive_sha256": "35e5a028933e3a8795089d2897b8e769a2ca009f59f597cecec8d14608353cad",
+  "entries": [
+    {
+      "path": "source/Cargo.lock",
+      "bytes": 259052,
+      "sha256": "59821bedeba60ee0b34f488c0dd3f7e118add6505766a0051773069aafff418f"
+    },
+    {
+      "path": "source/Cargo.toml",
+      "bytes": 7230,
+      "sha256": "8c2d41d8e7198d36f6697ff751cae5d3b2d7d115ab1e5c8e4a41df42543d17c8"
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/Cargo.toml",
+      "bytes": 1009,
+      "sha256": "dd06a09d53581fe57a0af868a48073021b6d9c93627de192bb398d371fa7c6c4"
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/report.rs",
+      "bytes": 19593,
+      "sha256": "e104d98e52e4bdf17a4bb3f5dc633e1d3f579852d118526b3c2e9eb5899b487c"
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/workload.rs",
+      "bytes": 5510,
+      "sha256": "8acd65ff2a1b7720d23e66234794e6fde30ff69cf6ca75a6f96e2320b64f3814"
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/workload/cpu_tests.rs",
+      "bytes": 22422,
+      "sha256": "75b5f374a963d95039ec4fbea02138e01dba5e916cef01a769256da96f61524c"
+    },
+    {
+      "path": "source/rust-toolchain.toml",
+      "bytes": 49,
+      "sha256": "9b2f1fb566d2d10e185a0fa911233f61cdebf2edd29ab6975a31ea65cc76b860"
+    },
+    {
+      "path": "summary.json",
+      "bytes": 20396,
+      "sha256": "0f917c4e26b7b2b07a447871fb8997b2ec15a673e94d01c192a913734a631e68"
+    },
+    {
+      "path": "trial/01-list.stderr",
+      "bytes": 71,
+      "sha256": "c2cffc0249b23802a3ffa7b33e05466a25199947ffe4b0c84d0f6af00d1290be"
+    },
+    {
+      "path": "trial/01-list.stdout",
+      "bytes": 3426,
+      "sha256": "79885480528b7ae41c4e55f8d54574994795563456b942bf2cd358610e23dc4a"
+    },
+    {
+      "path": "trial/02-scaling.stderr",
+      "bytes": 1218,
+      "sha256": "fe141d2f4e7d750c794adbf9824bf464c32cde03eafe32bf9d88bb11c3b26c81"
+    },
+    {
+      "path": "trial/02-scaling.stdout",
+      "bytes": 67711,
+      "sha256": "d2ad65359fd076d8e1639995682e6a9602a1d82057434911061ad856d248ceab"
+    },
+    {
+      "path": "trial/commands.json",
+      "bytes": 1205,
+      "sha256": "b623cdfef00cfb9096f10bf07ffbbbb0aeb1f3dd5e14c772e06e88590d114912"
+    },
+    {
+      "path": "trial/dhat-heap.json",
+      "bytes": 633258,
+      "sha256": "81cd3152141dcbc3437ab15583517f248d9721c8335af95b6fed2f24b0202b54"
+    },
+    {
+      "path": "trial/provenance.json",
+      "bytes": 1089,
+      "sha256": "add38b2a3df33e15683b4603fb472015615524dfa0a4d3a5e9d5593fd40921d2"
+    },
+    {
+      "path": "trial/scaling-receipt.json",
+      "bytes": 119711,
+      "sha256": "8fe31b9afc3b962665854c83b5d9b4d35a8ace497e442b19a87a32abbf07d275"
+    }
+  ]
+}
