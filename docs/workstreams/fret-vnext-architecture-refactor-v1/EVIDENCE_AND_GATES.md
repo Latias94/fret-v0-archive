@@ -257,6 +257,16 @@ and document/layering/format checks pass. A separate three-scale full-cycle run 
 1,000-row all-dirty requested-byte/event increase alongside the local improvement; no budget is
 retroactively admitted. Final source, raw archive and comparison identities belong to the receipt.
 
+### U26 child-local Dialog first-overlay repair
+
+The [bounded owner correction](U26_PROGRESS_2026-10-30_CHILD_DIALOG.md) consumes fresh overlays
+from a validated single-hole nested patch through the existing mount/commit path. Public and
+owner actual runtime reds become green; the current facade reports 91 passes, and neighboring
+publication/Resource suites each report 63 without/with diagnostics. Strict owner/facade lint and
+format/document/layering checks pass. The [raw receipt](evidence/u26-child-dialog-2026-10-30/README.md)
+retains the old guard, concrete PlacementPlanMismatch runtime failure and exact repaired-source
+restoration. Current-overlay fallback remains pre-authoring; S2 attempt five stays overall FAIL.
+
 ### Planning review and checks
 
 Six native Codex review lenses covered coherence, feasibility, scope, product value, interaction design, and adversarial cost assumptions.

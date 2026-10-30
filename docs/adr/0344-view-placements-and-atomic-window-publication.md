@@ -377,8 +377,12 @@ hole, no preserved identity may repeat, and the retained shell kind, canonical-k
 interaction binding, Handler membership, Subscription membership, and VirtualList product must all
 admit exact transfer into the detached candidate. The placement patch fills the hole and the same
 runtime plan, prepare, single head swap, route reanchor, source retirement, row handoff, and source
-activation sequence publishes it. Reversible rejection preserves the old head and invalidation for
-exact retry. Overlay-bearing products, multiple holes, unsupported retained kinds, or any tree/frame
+activation sequence publishes it. A fresh nested patch may introduce its first overlays into an
+overlay-free current product: the same already-authored backdrop/content records enter the
+existing detached mount, exact membership/handler sealing, focus initialization and head commit.
+Their presence must not discard the patch and render its View again through a root retry.
+Reversible rejection preserves the old head and invalidation for exact retry. Overlay-bearing
+**current** products, multiple holes, unsupported retained kinds, or any tree/frame
 or membership disagreement fall back before placement author code. These bounded fallbacks are the
 supported atomic path for shapes that cannot prove selective composition. Resource-bearing rows
 remain active-only until an exact service-release receipt exists; detached reuse is an optional

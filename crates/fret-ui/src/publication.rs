@@ -473,8 +473,7 @@ impl PreparedPreservedWindowUiShell {
             placement_authoring_routes,
         } = lowering;
 
-        if !overlays.is_empty()
-            || elements.len() != 1
+        if elements.len() != 1
             || patch_placements.len() != rebuilt.len() + new.len()
             || patch_placements.get(&root_element) != Some(&root_binding)
         {
@@ -648,7 +647,7 @@ impl PreparedPreservedWindowUiShell {
                 frame_id,
                 accessibility_hook_kinds,
                 lowered_elements,
-                Vec::new(),
+                overlays,
                 &theme,
                 construction,
             )?;

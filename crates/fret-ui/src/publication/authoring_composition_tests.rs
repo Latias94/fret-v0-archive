@@ -2122,6 +2122,309 @@ fn nested_placement_patch_composes_one_detached_window_with_preserved_siblings()
 }
 
 #[test]
+fn nested_placement_patch_introduces_first_overlay_without_reexecuting_views() {
+    use crate::authoring::overlay::publication_overlay;
+    use crate::element::ElementKind;
+
+    struct DialogChild {
+        open: bool,
+        renders: Rc<Cell<u32>>,
+    }
+
+    impl View for DialogChild {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            self.renders.set(self.renders.get() + 1);
+            let open = cx.listener(|child, _, _| {
+                child.open = true;
+                Ok(ActivateOutcome::none())
+            });
+            let close = cx.listener(|child, _, _| {
+                child.open = false;
+                Ok(ActivateOutcome::none())
+            });
+            let dismiss = cx.listener(|child, _, _| {
+                child.open = false;
+                Ok(ActivateOutcome::none())
+            });
+            ElementNode::new(ElementKind::Stack(StackProps::default())).child(
+                publication_overlay(
+                    self.open,
+                    pressable(PressableProps::default())
+                        .child(TextProps::new("Open child Dialog"))
+                        .on_activate(open),
+                    TextProps::new("Child Dialog backdrop"),
+                    pressable(PressableProps::default())
+                        .child(TextProps::new("Close child Dialog"))
+                        .on_activate(close),
+                )
+                .dismiss_on_outside_press(false)
+                .on_dismiss(dismiss),
+            )
+        }
+    }
+
+    struct PreservedSibling {
+        renders: Rc<Cell<u32>>,
+    }
+
+    impl View for PreservedSibling {
+        fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            self.renders.set(self.renders.get() + 1);
+            TextProps::new("Preserved sibling")
+        }
+    }
+
+    struct DialogParent {
+        child: Entity<DialogChild>,
+        sibling: Entity<PreservedSibling>,
+        renders: Rc<Cell<u32>>,
+    }
+
+    impl View for DialogParent {
+        fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            self.renders.set(self.renders.get() + 1);
+            ElementNode::new(ElementKind::Stack(StackProps::default()))
+                .child(self.child.clone())
+                .child(self.sibling.clone())
+        }
+    }
+
+    let (mut app, window, mut windows, bounds) = setup();
+    let parent_renders = Rc::new(Cell::new(0));
+    let child_renders = Rc::new(Cell::new(0));
+    let sibling_renders = Rc::new(Cell::new(0));
+    let child = app
+        .new_entity(DialogChild {
+            open: false,
+            renders: Rc::clone(&child_renders),
+        })
+        .unwrap();
+    let sibling = app
+        .new_entity(PreservedSibling {
+            renders: Rc::clone(&sibling_renders),
+        })
+        .unwrap();
+    let root = app
+        .new_entity(DialogParent {
+            child: child.clone(),
+            sibling: sibling.clone(),
+            renders: Rc::clone(&parent_renders),
+        })
+        .unwrap();
+    let source_publication = windows
+        .publish_window(&mut app, window, bounds, "child-dialog-patch", root.clone())
+        .unwrap();
+    assert_eq!(parent_renders.get(), 1);
+    assert_eq!(child_renders.get(), 1);
+    assert_eq!(sibling_renders.get(), 1);
+    child
+        .update(&mut app, |child, _| child.open = true)
+        .unwrap();
+    let window_scope = app.window_scope_for_platform_window(window).unwrap();
+
+    let super::WindowUiRuntime {
+        authority,
+        publications,
+        placement_authoring_routes,
+        ..
+    } = &mut windows;
+    let authority = authority.as_ref().unwrap();
+    let current = publications.get(&source_publication).unwrap();
+    assert!(current.overlay_focus_restores.is_empty());
+    assert_eq!(current.candidate.tree.layer_ids_in_paint_order().len(), 1);
+    assert_eq!(
+        current.retained_field_inventory(None),
+        WindowUiProductInventory::Complete
+    );
+    let snapshot = current.capture_placement_authoring_snapshot().unwrap();
+    let child_coordinate = coordinate_for_entity(current, &child).unwrap();
+    let sibling_coordinate = coordinate_for_entity(current, &sibling).unwrap();
+    let nested_seed = current.placement_authoring_seeds[&child_coordinate.placement].clone();
+    let source_placements = snapshot
+        .source_placement_ids(child_coordinate.placement)
+        .unwrap();
+    assert_eq!(source_placements, [child_coordinate.placement]);
+    assert!(
+        !snapshot
+            .covers_complete_window(child_coordinate.placement)
+            .unwrap()
+    );
+    let sibling_elements: Vec<_> = current
+        .candidate
+        .frame
+        .instances
+        .iter()
+        .filter_map(|(_, record)| {
+            current
+                .candidate
+                .view_placement_elements
+                .contains(sibling_coordinate.placement, record.element)
+                .then_some(record.element)
+        })
+        .collect();
+    assert!(!sibling_elements.is_empty());
+    let source_route_anchors: HashMap<_, _> = placement_authoring_routes
+        .iter()
+        .map(|(&placement, route)| (placement, route.anchor_publication()))
+        .collect();
+    let mut frame_scope = app.begin_window_publication_frame_scope();
+    let draft = app
+        .begin_window_publication(authority, window_scope)
+        .unwrap();
+    let target_publication = draft.id();
+    app.bind_window_publication_frame_scope(authority, &draft, &mut frame_scope)
+        .unwrap();
+    let shell = current
+        .prepare_preserved_window_ui_shell(
+            &app,
+            target_publication,
+            nested_seed.binding,
+            source_placements,
+            None,
+        )
+        .unwrap()
+        .expect("the overlay-free current child has one exact base-tree hole");
+    assert_eq!(parent_renders.get(), 1);
+    assert_eq!(
+        child_renders.get(),
+        1,
+        "shell preparation runs no child author"
+    );
+    assert_eq!(sibling_renders.get(), 1);
+
+    let route = placement_authoring_routes
+        .get_mut(&child_coordinate.placement)
+        .unwrap();
+    let attempt = app
+        .begin_view_render(&draft, child_coordinate.placement)
+        .unwrap();
+    let patch = prepare_window_placement_authoring_patch(
+        route, attempt, &mut app, window, bounds, &draft, &snapshot,
+    )
+    .unwrap();
+    assert_eq!(parent_renders.get(), 1);
+    assert_eq!(child_renders.get(), 2);
+    assert_eq!(sibling_renders.get(), 1);
+    let lowering = patch.lowering();
+    assert_eq!(lowering.elements.len(), 1);
+    assert_eq!(lowering.overlays.len(), 1);
+    assert_eq!(lowering.attempts.len(), 1);
+    assert_eq!(lowering.placements.len(), 1);
+    let overlay = &lowering.overlays[0];
+    let overlay_roots = [overlay.backdrop_root, overlay.content_root];
+    let child_members = lowering
+        .view_placement_elements
+        .members(child_coordinate.placement)
+        .unwrap()
+        .to_vec();
+    for element in overlay_roots {
+        assert!(child_members.contains(&element));
+        assert!(
+            lowering
+                .view_placement_elements
+                .contains(child_coordinate.placement, element)
+        );
+    }
+
+    // Preserve the concrete compose error until abort checks and normal teardown have completed.
+    let compose_error = match shell.compose(&app, &mut frame_scope, patch, None) {
+        Ok(candidate) => {
+            assert_eq!(candidate.source_publication, source_publication);
+            assert_eq!(candidate.target_publication, target_publication);
+            assert_eq!(candidate.root_binding, nested_seed.binding);
+            assert_eq!(candidate.rebuilt, [child_coordinate.placement]);
+            assert!(candidate.new.is_empty());
+            assert!(candidate.retired.is_empty());
+            assert!(candidate.preserved.contains(&sibling_coordinate.placement));
+            let product = candidate.build.product.as_ref().unwrap();
+            assert_eq!(product.id, target_publication);
+            assert_eq!(product.placements, current.placements);
+            assert_eq!(product.overlay_focus_restores.len(), 1);
+            assert_eq!(product.candidate.tree.layer_ids_in_paint_order().len(), 3);
+            for binding in product.placements.values() {
+                let expected = if binding.placement == child_coordinate.placement {
+                    Some(child_members.as_slice())
+                } else {
+                    current
+                        .candidate
+                        .view_placement_elements
+                        .members(binding.placement)
+                };
+                let actual = product
+                    .candidate
+                    .view_placement_elements
+                    .members(binding.placement);
+                assert_eq!(actual, expected);
+                for &element in actual.unwrap() {
+                    assert_eq!(
+                        product
+                            .candidate
+                            .view_placement_elements
+                            .placement_for_element(element),
+                        Some(binding.placement)
+                    );
+                }
+            }
+            for element in sibling_elements.iter().copied().chain(overlay_roots) {
+                assert!(
+                    product
+                        .candidate
+                        .frame
+                        .instances
+                        .node_for_element(element)
+                        .is_some()
+                );
+            }
+            assert_eq!(
+                product.retained_field_inventory(None),
+                WindowUiProductInventory::Complete
+            );
+            assert_eq!(
+                app.window_publication_head(window_scope).unwrap(),
+                Some(source_publication)
+            );
+            drop(candidate);
+            None
+        }
+        Err(error) => Some(error),
+    };
+    drop(draft);
+    frame_scope.finish().unwrap();
+
+    assert_eq!(parent_renders.get(), 1);
+    assert_eq!(
+        child_renders.get(),
+        2,
+        "the dirty child is authored exactly once"
+    );
+    assert_eq!(sibling_renders.get(), 1);
+    assert_eq!(
+        app.window_publication_head(window_scope).unwrap(),
+        Some(source_publication)
+    );
+    assert_eq!(publications.len(), 1);
+    assert_eq!(publications[&source_publication].id, source_publication);
+    let aborted_route_anchors: HashMap<_, _> = placement_authoring_routes
+        .iter()
+        .map(|(&placement, route)| (placement, route.anchor_publication()))
+        .collect();
+    assert_eq!(aborted_route_anchors, source_route_anchors);
+    let route = &placement_authoring_routes[&child_coordinate.placement];
+    assert_eq!(route.placement_id(), child_coordinate.placement);
+    assert_eq!(route.entity_id(), child.id());
+    assert_eq!(route.window_scope(), window_scope);
+    assert_eq!(
+        publications[&source_publication].retained_field_inventory(None),
+        WindowUiProductInventory::Complete
+    );
+    windows.shutdown(&mut app).unwrap();
+    assert!(
+        compose_error.is_none(),
+        "one already-authored nested patch must compose its first overlay; got {compose_error:?}"
+    );
+}
+
+#[test]
 fn complete_placement_patch_rejects_a_foreign_publication_frame_before_mount() {
     let (mut app, window, mut windows, bounds) = setup();
     let root = app
