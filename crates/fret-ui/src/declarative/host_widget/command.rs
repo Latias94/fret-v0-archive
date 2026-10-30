@@ -13,13 +13,15 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return false;
         };
-        let managed_surface_command = cx.phase.with_element_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            crate::managed_surface::ManagedSurfaceHooks::default,
-            |hooks| hooks.on_command.clone(),
-        );
+        let managed_surface_command = cx
+            .phase
+            .try_with_element_state::<crate::managed_surface::ManagedSurfaceHooks, _>(
+                &mut *cx.app,
+                window,
+                self.record.element(),
+                |hooks| hooks.on_command.clone(),
+            )
+            .flatten();
         if let Some(managed_surface_command) = managed_surface_command {
             let mut managed_cx = crate::managed_surface::ManagedSurfaceCommandCx::new(cx);
             if (managed_surface_command)(&mut managed_cx, command) {
@@ -28,20 +30,24 @@ impl ElementKernelState {
             }
         }
 
-        let action_hooks = cx.phase.with_element_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            crate::action::ActionRouteHooks::default,
-            |hooks| hooks.on_command_handlers(),
-        );
-        let legacy_hook = cx.phase.with_element_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            crate::action::CommandActionHooks::default,
-            |hooks| hooks.on_command.clone(),
-        );
+        let action_hooks = cx
+            .phase
+            .try_with_element_state::<crate::action::ActionRouteHooks, _>(
+                &mut *cx.app,
+                window,
+                self.record.element(),
+                |hooks| hooks.on_command_handlers(),
+            )
+            .unwrap_or_default();
+        let legacy_hook = cx
+            .phase
+            .try_with_element_state::<crate::action::CommandActionHooks, _>(
+                &mut *cx.app,
+                window,
+                self.record.element(),
+                |hooks| hooks.on_command.clone(),
+            )
+            .flatten();
         if !action_hooks.is_empty() || legacy_hook.is_some() {
             let source_test_id =
                 action_source_test_id_for_node_in_phase(&cx.phase, cx.app, window, cx.node);

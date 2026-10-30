@@ -2583,13 +2583,14 @@ impl UiTree {
                     stop_propagation_requested_by
                         .and_then(|node| self.nodes.get(node).and_then(|n| n.element))
                         .and_then(|element| {
-                            phase.with_element_state(
-                                app,
-                                window,
-                                element,
-                                crate::action::LayerInteractionActionHooks::default,
-                                |hooks| hooks.on_request.clone(),
-                            )
+                            phase
+                                .try_with_element_state::<crate::action::LayerInteractionActionHooks, _>(
+                                    app,
+                                    window,
+                                    element,
+                                    |hooks| hooks.on_request.clone(),
+                                )
+                                .flatten()
                         })
                         .is_some()
                 });
@@ -2932,13 +2933,14 @@ impl UiTree {
                             else {
                                 continue;
                             };
-                            let hook = phase.with_element_state(
-                                app,
-                                window,
-                                root_element,
-                                crate::action::LayerInteractionActionHooks::default,
-                                |hooks| hooks.on_request.clone(),
-                            );
+                            let hook = phase
+                                .try_with_element_state::<crate::action::LayerInteractionActionHooks, _>(
+                                    app,
+                                    window,
+                                    root_element,
+                                    |hooks| hooks.on_request.clone(),
+                                )
+                                .flatten();
                             let Some(hook) = hook else {
                                 continue;
                             };

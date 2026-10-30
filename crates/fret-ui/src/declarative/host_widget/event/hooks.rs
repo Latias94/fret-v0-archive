@@ -11,13 +11,15 @@ pub(super) fn handle_timer_event(
         return false;
     };
 
-    let hook = cx.phase.with_element_state(
-        &mut *cx.app,
-        window,
-        this.record.element(),
-        crate::action::TimerActionHooks::default,
-        |hooks| hooks.on_timer.clone(),
-    );
+    let hook = cx
+        .phase
+        .try_with_element_state::<crate::action::TimerActionHooks, _>(
+            &mut *cx.app,
+            window,
+            this.record.element(),
+            |hooks| hooks.on_timer.clone(),
+        )
+        .flatten();
 
     if let Some(h) = hook {
         let mut action_cx = action::FocusActionCx::new_in_phase(
@@ -51,26 +53,28 @@ pub(super) fn try_key_hook(
     modifiers: fret_core::Modifiers,
     repeat: bool,
 ) -> bool {
-    let hook = cx.phase.with_element_state(
-        &mut *cx.app,
-        window,
-        this.record.element(),
-        crate::action::KeyActionHooks::default,
-        |hooks| match cx.input_ctx.dispatch_phase {
-            fret_runtime::InputDispatchPhase::Capture => hooks.on_key_down_capture.clone(),
-            fret_runtime::InputDispatchPhase::Preview
-            | fret_runtime::InputDispatchPhase::Bubble => {
-                if cx.focus == Some(cx.node) {
-                    hooks
-                        .on_key_down_focused
-                        .clone()
-                        .or_else(|| hooks.on_key_down.clone())
-                } else {
-                    hooks.on_key_down.clone()
+    let hook = cx
+        .phase
+        .try_with_element_state::<crate::action::KeyActionHooks, _>(
+            &mut *cx.app,
+            window,
+            this.record.element(),
+            |hooks| match cx.input_ctx.dispatch_phase {
+                fret_runtime::InputDispatchPhase::Capture => hooks.on_key_down_capture.clone(),
+                fret_runtime::InputDispatchPhase::Preview
+                | fret_runtime::InputDispatchPhase::Bubble => {
+                    if cx.focus == Some(cx.node) {
+                        hooks
+                            .on_key_down_focused
+                            .clone()
+                            .or_else(|| hooks.on_key_down.clone())
+                    } else {
+                        hooks.on_key_down.clone()
+                    }
                 }
-            }
-        },
-    );
+            },
+        )
+        .flatten();
 
     if let Some(h) = hook {
         let ime_composing = cx

@@ -39,13 +39,14 @@ impl UiTree {
                 }
                 return true;
             }
-            let hook = phase.with_element_state(
-                app,
-                window,
-                root_element,
-                crate::action::LayerInteractionActionHooks::default,
-                |hooks| hooks.on_request.clone(),
-            );
+            let hook = phase
+                .try_with_element_state::<crate::action::LayerInteractionActionHooks, _>(
+                    app,
+                    window,
+                    root_element,
+                    |hooks| hooks.on_request.clone(),
+                )
+                .flatten();
             let Some(hook) = hook else {
                 if barrier_root == Some(layer.root) {
                     break;

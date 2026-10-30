@@ -566,6 +566,185 @@ impl View for KeyedList {
 }
 
 #[test]
+fn keyboard_and_unhandled_command_keep_plain_published_controls_code_free() {
+    use fret_core::{Event, KeyCode};
+    use fret_runtime::{CommandId, restart::UiWindowExecutionPhase};
+
+    let (mut app, window, mut windows, bounds) = setup();
+    let child = app
+        .new_entity(KeyedChild {
+            label: "keyboard control",
+            activations: 0,
+        })
+        .unwrap();
+    let root = app
+        .new_entity(KeyedList {
+            items: vec![KeyedItem {
+                key: "child",
+                child: child.clone(),
+            }],
+        })
+        .unwrap();
+    windows
+        .publish_window(&mut app, window, bounds, "keyboard-inventory", root.clone())
+        .unwrap();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    focus_first_pressable(&mut windows, &app, window);
+    let product = current_product(&windows, &app, window);
+    let coordinate = coordinate_for_entity(product, &child).unwrap();
+    let binding = product.placements[&coordinate.element];
+    let scope = product.window_scope;
+    assert_eq!(
+        product.retained_field_inventory(None),
+        WindowUiProductInventory::Complete
+    );
+
+    for event in [
+        Event::KeyDown {
+            key: KeyCode::Enter,
+            modifiers: Default::default(),
+            repeat: false,
+        },
+        Event::KeyUp {
+            key: KeyCode::Enter,
+            modifiers: Default::default(),
+        },
+        Event::Timer {
+            token: fret_core::TimerToken(7),
+        },
+    ] {
+        windows
+            .dispatch_window_event(&mut app, window, &mut FakeUiServices, &event)
+            .unwrap();
+        assert_eq!(
+            current_product(&windows, &app, window).retained_field_inventory(None),
+            WindowUiProductInventory::Complete
+        );
+    }
+    assert_eq!(child.read(&app, |child| child.activations).unwrap(), 1);
+    let invalidations = app.take_invalidated_view_placements();
+    assert_eq!(invalidations.len(), 1);
+    assert_eq!(invalidations[0].placement_id(), binding.placement);
+    let handled = super::with_current_product_phase(
+        &mut windows.publications,
+        &mut app,
+        windows.authority.as_ref().unwrap(),
+        window,
+        UiWindowExecutionPhase::Dispatch,
+        None,
+        |tree, app, phase| {
+            tree.dispatch_command_in_phase(
+                app,
+                &mut FakeUiServices,
+                phase,
+                &CommandId::from("test.unhandled-no-hooks"),
+            )
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert!(!handled);
+    assert_eq!(
+        current_product(&windows, &app, window).retained_field_inventory(None),
+        WindowUiProductInventory::Complete
+    );
+    let draft = app
+        .begin_window_publication(windows.authority.as_ref().unwrap(), scope)
+        .unwrap();
+    assert!(
+        current_product(&windows, &app, window)
+            .prepare_preserved_window_ui_shell(
+                &app,
+                draft.id(),
+                binding,
+                vec![binding.placement],
+                None
+            )
+            .unwrap()
+            .is_some()
+    );
+    drop(draft);
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn existing_legacy_timer_hook_stays_live_after_optional_lookup() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let root = app
+        .new_entity(KeyedChild {
+            label: "timer",
+            activations: 0,
+        })
+        .unwrap();
+    windows
+        .publish_window(&mut app, window, bounds, "timer-hook", root.clone())
+        .unwrap();
+    windows
+        .layout_window(&mut app, window, &mut FakeUiServices, bounds, 1.0)
+        .unwrap();
+    let element = current_product(&windows, &app, window)
+        .candidate
+        .frame
+        .instances
+        .iter()
+        .find_map(|(_, record)| {
+            matches!(
+                record.instance,
+                crate::declarative::frame::ElementInstance::Pressable(_)
+            )
+            .then_some(record.element)
+        })
+        .unwrap();
+    let calls = Rc::new(Cell::new(0));
+    let hits = Rc::clone(&calls);
+    let kind = app.legacy_element_state_kind_id::<crate::action::TimerActionHooks>();
+    windows
+        .current_product_mut(&app, window)
+        .unwrap()
+        .unwrap()
+        ._element_state
+        .with_state_mut(
+            element,
+            kind,
+            crate::action::TimerActionHooks::default,
+            |hooks| {
+                hooks.on_timer = Some(Arc::new(move |_cx, token| {
+                    assert_eq!(token, fret_core::TimerToken(7));
+                    hits.set(hits.get() + 1);
+                    true
+                }));
+            },
+        );
+    windows
+        .dispatch_window_event(
+            &mut app,
+            window,
+            &mut FakeUiServices,
+            &fret_core::Event::Timer {
+                token: fret_core::TimerToken(7),
+            },
+        )
+        .unwrap();
+    assert_eq!(calls.get(), 1);
+    let product = windows.current_product_mut(&app, window).unwrap().unwrap();
+    assert_eq!(
+        product
+            ._element_state
+            .try_with_state_mut::<crate::action::TimerActionHooks, _>(element, kind, |hooks| hooks
+                .on_timer
+                .is_some()),
+        Some(true)
+    );
+    assert_eq!(
+        product.retained_field_inventory(None),
+        WindowUiProductInventory::Incomplete(super::WindowUiProductInventoryGap::LegacyTypedState)
+    );
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
 fn existing_legacy_pointer_hook_stays_executable_and_refuses_shell_sharing() {
     use fret_core::{Event, MouseButton, PointerEvent, PointerId, PointerType};
 
