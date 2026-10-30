@@ -39,6 +39,8 @@ mod identity;
 pub(crate) use identity::StableNodeHandle;
 use identity::{LiveTopologyEpoch, LiveTopologyIndex};
 mod invalidation_dedup;
+mod kernel_transfer;
+pub(crate) use kernel_transfer::PreparedKernelTransfer;
 mod layers;
 mod layout;
 mod measure;

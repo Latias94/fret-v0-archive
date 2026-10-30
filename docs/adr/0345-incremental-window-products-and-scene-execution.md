@@ -79,6 +79,27 @@ must not merge a captured refinement into that context again. New NodeIds, geome
 kernels, interaction state, child directories and backend resources keep their independent owners.
 This migration alone does not satisfy physical-node locality or permit removing retained audits.
 
+The first mutable-kernel slice extends only the preserved shared-description path of a partial
+publication. An eligible source retains its unique installed kernel throughout candidate
+preparation; its fresh target node holds an explicit identity-only Pending state instead of a
+throwaway full kernel. Pending permits identity and code-free inventory, never execution or
+behavior queries. Temporary source coordinates remain outside immutable blocks. Before commit,
+the publication owner authenticates exact Window/scope/head, preserved occurrence and binding,
+shared block/index identity, environment and source/target directories, prepares disjoint pairs,
+and rejects every unplanned Pending. Immutable-description admission alone is insufficient:
+the actual installed kernel must satisfy the closed kind, typed-local and resource predicates.
+
+After head swap, the existing retirement seam moves the same unique kernel Box into its
+prevalidated resource-free target, before source destruction or target phase admission. The
+entire batch is rechecked before its first move. Candidate abort or precommit staleness cannot
+move or release source resources; postcommit failure uses the existing execution fence and
+forward recovery, retaining remaining source custody rather than rolling back. Fresh Node
+geometry, layout products, topology, interaction bindings and handlers retain independent
+owners; warmed text resources do not authorize old geometry or queued input. New tree/directory
+construction, plan/reference maintenance, Pending coverage checks, Node inline growth and full
+inventories remain attributable costs. This narrow handoff is not a complete physical-node,
+automatic backend-resource cleanup, renderer-rebind or U27 locality proof.
+
 Full audits classify every payload of each reachable immutable block, including payloads no longer
 directly indexed by a current node. Directory entry counts and capacities are not retained payload
 counts or heap bytes; block census, temporary pins, reference maintenance, construction and whole

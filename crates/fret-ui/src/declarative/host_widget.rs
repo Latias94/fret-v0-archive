@@ -258,6 +258,15 @@ struct KernelLocalState {
 }
 
 impl KernelLocalState {
+    fn is_empty_for_shared_description_kernel_transfer(&self) -> bool {
+        let Self {
+            text_input,
+            text_area,
+            resizable_panel_group,
+        } = self;
+        text_input.is_none() && text_area.is_none() && resizable_panel_group.is_none()
+    }
+
     fn is_empty_for_virtual_row_custody(&self) -> bool {
         let Self {
             text_input,
@@ -299,6 +308,38 @@ struct KernelPhaseProducts {
 }
 
 impl KernelPhaseProducts {
+    fn can_transfer_shared_description_kernel(&self, kind: KernelElementKind) -> bool {
+        let Self {
+            text_cache,
+            deferred_paint_text_blobs,
+            svg_cache,
+            canvas_cache,
+            render_transform,
+            scroll_child_transform,
+            managed_surface_hit_test_mask,
+            hit_testable: _,
+            hit_test_children: _,
+            focus_traversal_children: _,
+            semantics_present: _,
+            semantics_children: _,
+            semantics_hook: _,
+            is_focusable: _,
+            can_scroll_descendant: _,
+            clips_hit_test: _,
+            clip_hit_test_corner_radii: _,
+        } = self;
+
+        self.retained_product_is_code_free()
+            && (kind == KernelElementKind::Text
+                || (text_cache.is_empty_for_virtual_row_custody()
+                    && deferred_paint_text_blobs.is_empty()))
+            && svg_cache.is_empty_for_virtual_row_custody()
+            && canvas_cache.has_no_hosted_resources()
+            && render_transform.is_none()
+            && scroll_child_transform.is_none()
+            && managed_surface_hit_test_mask.is_none()
+    }
+
     fn is_resource_free_for_virtual_row_custody(&self) -> bool {
         let Self {
             text_cache,
@@ -409,6 +450,56 @@ impl ScrollChildTransform {
 }
 
 impl ElementKernelState {
+    /// Checks local custody only; the publication owner must authenticate shared description,
+    /// occurrence, environment, Window, and exact source/target heads before transferring it.
+    pub(crate) fn can_transfer_shared_description_kernel(&self) -> bool {
+        let Self {
+            record,
+            local,
+            products,
+        } = self;
+
+        matches!(
+            record.kind(),
+            KernelElementKind::Container
+                | KernelElementKind::Flex
+                | KernelElementKind::Stack
+                | KernelElementKind::Text
+                | KernelElementKind::Pressable
+        ) && record.retained_product_is_code_free()
+            && local.is_empty_for_shared_description_kernel_transfer()
+            && products.can_transfer_shared_description_kernel(record.kind())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_seed_shared_description_text_resources(
+        &mut self,
+        blobs: [fret_core::TextBlobId; 3],
+    ) {
+        assert_eq!(self.record.kind(), KernelElementKind::Text);
+        assert!(self.products.text_cache.is_empty_for_virtual_row_custody());
+        assert!(self.products.deferred_paint_text_blobs.is_empty());
+        let metrics = TextMetrics {
+            size: Size::new(Px(32.0), Px(16.0)),
+            baseline: Px(12.0),
+        };
+        self.products.text_cache.blob = Some(blobs[0]);
+        self.products.text_cache.metrics = Some(metrics);
+        self.products.text_cache.prepared_scale_factor_bits = Some(1.0_f32.to_bits());
+        self.products.text_cache.last_text = Some(std::sync::Arc::from("warm shared text"));
+        self.products
+            .text_cache
+            .prepared_by_width
+            .push(CachedPreparedTextByWidth {
+                width: Px(100.0),
+                blob: blobs[1],
+                metrics,
+                ink_pad_top: Px(0.0),
+                ink_pad_bottom: Px(0.0),
+            });
+        self.products.deferred_paint_text_blobs.push(blobs[2]);
+    }
+
     /// Exhaustively classifies the concrete state retained by a mounted production node.
     ///
     /// Each nested owner continues the audit for its own private fields. Adding a retained field
@@ -1317,5 +1408,77 @@ mod tests {
             !state.retained_product_is_code_free(),
             "a model-backed local binding must keep the enclosing product incomplete"
         );
+    }
+
+    #[test]
+    fn shared_description_kernel_transfer_has_a_closed_kind_whitelist() {
+        let element = GlobalElementId(0xE004);
+        for kind in [
+            KernelElementKind::Container,
+            KernelElementKind::Flex,
+            KernelElementKind::Stack,
+            KernelElementKind::Text,
+            KernelElementKind::Pressable,
+        ] {
+            let state = ElementKernelState::new(ElementRecord::new(element, kind));
+            assert!(state.can_transfer_shared_description_kernel(), "{kind:?}");
+        }
+        for kind in [
+            KernelElementKind::Spacer,
+            KernelElementKind::StyledText,
+            KernelElementKind::SvgIcon,
+            KernelElementKind::Canvas,
+            KernelElementKind::ManagedSurface,
+            KernelElementKind::Scroll,
+            KernelElementKind::VirtualList,
+        ] {
+            let state = ElementKernelState::new(ElementRecord::new(element, kind));
+            assert!(state.retained_product_is_code_free());
+            assert!(!state.can_transfer_shared_description_kernel(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn shared_description_kernel_transfer_keeps_warm_text_but_rejects_other_resource_owners() {
+        let element = GlobalElementId(0xE005);
+        let text = ElementRecord::new(element, KernelElementKind::Text);
+        let mut state = ElementKernelState::new(text);
+        state.test_seed_shared_description_text_resources([fret_core::TextBlobId::default(); 3]);
+        assert!(state.can_transfer_shared_description_kernel());
+
+        state.replace_record(ElementRecord::new(element, KernelElementKind::Stack));
+        assert!(!state.can_transfer_shared_description_kernel());
+        state.replace_record(text);
+        state.products.svg_cache.svg = Some(fret_core::SvgId::default());
+        assert!(!state.can_transfer_shared_description_kernel());
+        state.products.svg_cache.svg = None;
+        state.products.scroll_child_transform = Some(ScrollChildTransform {
+            source: ScrollChildTransformSource::SharedHandle(crate::scroll::ScrollHandle::default()),
+            axis: crate::element::ScrollAxis::Y,
+        });
+        assert!(state.retained_product_is_code_free());
+        assert!(!state.can_transfer_shared_description_kernel());
+        state.products.scroll_child_transform = None;
+        state.products.managed_surface_hit_test_mask = Some(
+            crate::managed_surface::ManagedSurfaceHitTestMask::new(vec![Rect::default()]),
+        );
+        assert!(!state.can_transfer_shared_description_kernel());
+        state.products.managed_surface_hit_test_mask = None;
+        state.products.render_transform = Some(fret_core::Transform2D::IDENTITY);
+        assert!(!state.can_transfer_shared_description_kernel());
+        state.products.render_transform = None;
+        assert!(state.can_transfer_shared_description_kernel());
+    }
+
+    #[test]
+    fn shared_description_kernel_transfer_rejects_legacy_typed_locals_on_allowed_kinds() {
+        let mut state = ElementKernelState::new(ElementRecord::new(
+            GlobalElementId(0xE006),
+            KernelElementKind::Container,
+        ));
+        let mut app = Application::new();
+        let model = app.models_mut().insert(String::new());
+        state.local.text_input = Some(Box::new(BoundTextInput::from_model_id(model.id())));
+        assert!(!state.can_transfer_shared_description_kernel());
     }
 }

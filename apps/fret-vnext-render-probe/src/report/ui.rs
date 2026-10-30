@@ -153,6 +153,8 @@ struct PublicationStorage {
     frame: FrameStorage,
     placements: u64,
     placement_capacity: u64,
+    node_inline_size_bytes: u64,
+    element_kernel_size_bytes: u64,
 }
 
 impl From<WindowUiPublicationStorage> for PublicationStorage {
@@ -162,6 +164,8 @@ impl From<WindowUiPublicationStorage> for PublicationStorage {
             frame: storage.frame.into(),
             placements: storage.placements,
             placement_capacity: storage.placement_capacity,
+            node_inline_size_bytes: storage.node_inline_size_bytes,
+            element_kernel_size_bytes: storage.element_kernel_size_bytes,
         }
     }
 }

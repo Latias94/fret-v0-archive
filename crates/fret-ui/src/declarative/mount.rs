@@ -1607,6 +1607,7 @@ pub(crate) enum DetachedMountElement {
     Shared {
         record: FrameRecordHandle,
         parent: SharedDescriptionParent,
+        pending_kernel: bool,
         children: Vec<DetachedMountElement>,
     },
 }
@@ -1911,7 +1912,7 @@ fn mount_publication_element(
     mut construction: Option<&mut crate::publication::WindowUiConstructionWork>,
     parent_description: Option<&FrameRecordHandle>,
 ) -> NodeId {
-    let (record, parent, children) = match element {
+    let (record, parent, pending_kernel, children) = match element {
         DetachedMountElement::Authored(element) => {
             return mount_element(
                 ui,
@@ -1952,8 +1953,9 @@ fn mount_publication_element(
         DetachedMountElement::Shared {
             record,
             parent,
+            pending_kernel,
             children,
-        } => (record, parent, children),
+        } => (record, parent, pending_kernel, children),
     };
     assert!(record.is_shared() && record.supports_shared_description());
     assert!(
@@ -1971,7 +1973,12 @@ fn mount_publication_element(
     let id = record.element;
     window_state.admit_declared_action_route_fallback_root(id);
     window_state.admit_declared_retained_subtree_boundary(id);
-    let node = ui.create_element_node(ElementRecord::new(id, record.instance.kernel_kind()));
+    let identity = ElementRecord::new(id, record.instance.kernel_kind());
+    let node = if pending_kernel {
+        ui.create_pending_element_node(identity)
+    } else {
+        ui.create_element_node(identity)
+    };
     ui.set_node_widget_prepaint_enabled(node, false);
     ui.set_node_inherited_text_style_fingerprint(
         node,

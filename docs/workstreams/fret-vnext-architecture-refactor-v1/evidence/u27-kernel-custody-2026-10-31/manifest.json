@@ -1,0 +1,1443 @@
+{
+  "schema_version": 1,
+  "recorded_utc": "2026-10-30T16:15:41.391599+00:00",
+  "base_commit": "a87c5b0f74b71b352817adb8075af50afc2774f2",
+  "scope": "eligible shared-description kernels in ordinary partial-publication handoff; completeU27/U29false",
+  "archive_sha256": "5662c4357bdde4c95274eec9d4be7eeab0f36167550245a2ce7792d3bd00e63a",
+  "archive_bytes": 2613608,
+  "entry_count": 279,
+  "excluded_raw_identity_files": [
+    "console-preflight.json",
+    "console-preflight.log"
+  ],
+  "summary": {
+    "final_local_requested_bytes": 67793456,
+    "final_local_events": 73159,
+    "final_pp_count": 611,
+    "old_shared_description_bytes": 71085504,
+    "old_shared_description_events": 77156,
+    "rejected_initial_requested_bytes": 664675624,
+    "rejected_initial_events": 232979,
+    "kernel_boxes_new": 3,
+    "kernel_boxes_previous": 4008,
+    "node_sizes_baseline_and_final": [
+      376,
+      384
+    ],
+    "kernel_size_bytes": 992,
+    "final_focused_owners": 21,
+    "final_diagnostics_neighbors": 87,
+    "final_facade_heap_tests": 106,
+    "earlier_ui_unfiltered": 1634,
+    "earlier_ui_diagnostics_selected": 1641,
+    "controlled_fresh_kernel_mutation_exit": 100,
+    "mutation_restored_exactly": true,
+    "manual_scaling_passed": true,
+    "measurement_source_count": 48
+  },
+  "limitations": [
+    "Injected backend and instrumented test profile; not timing/release actualGPU evidence",
+    "Preexisting kernels/resources untracked; not full live set/copiedbytes",
+    "New trees/Node/topology/layout/directories/allfullphaseinventories remain",
+    "Whole-update allocations increase with Node-size growth",
+    "preexisting service-backed dirtykernel retirement gap remains;nextownerrepair",
+    "new acceptedS2/packagednative/U29dispositionremainopen"
+  ],
+  "entries": [
+    {
+      "path": "adr.json",
+      "bytes": 669,
+      "sha256": "d8fd4f4d4fabddabc35b6760a79b0a4c57d91151c51eb4b4c97f9f4991cb6a54"
+    },
+    {
+      "path": "adr.log",
+      "bytes": 104,
+      "sha256": "e373f283e4e11bc5a82743ce3435a12c49883dc139971f601b2d1ac993d22b78"
+    },
+    {
+      "path": "archive-adr.json",
+      "bytes": 698,
+      "sha256": "04352f708d90b30ee7d08298fc64f431271307204f427c93d996829b94a86273"
+    },
+    {
+      "path": "archive-adr.log",
+      "bytes": 104,
+      "sha256": "e373f283e4e11bc5a82743ce3435a12c49883dc139971f601b2d1ac993d22b78"
+    },
+    {
+      "path": "archive-whitespace.json",
+      "bytes": 668,
+      "sha256": "ca2c2d6d20b14df264af90a36c9337dbf485236a90fcae8da91fd37d07ffdd4b"
+    },
+    {
+      "path": "archive-whitespace.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "archive-workstream.json",
+      "bytes": 705,
+      "sha256": "51897982b143e35ee080c9fdd77bf1507777d0421f0cbecc58e46a4810f159d0"
+    },
+    {
+      "path": "archive-workstream.log",
+      "bytes": 37,
+      "sha256": "8a31dc1afe92cb31b98545d81b76a28b031c8a75e7d7435ab87b8ad818bdc006"
+    },
+    {
+      "path": "attachment-regression-intake.json",
+      "bytes": 535,
+      "sha256": "02746214a5313dd5b8ed7deb381cca4c39147759dbc5ca8a170fa6aab02cf9e4"
+    },
+    {
+      "path": "baseline-layout.json",
+      "bytes": 939,
+      "sha256": "b03d94ecf409b0bb9cb4c0196a82b457e588c9c3dfb7c0e0a33a2216518163b6"
+    },
+    {
+      "path": "baseline-layout.log",
+      "bytes": 2792,
+      "sha256": "7ebbbc21df8ffae78c27904bf04679d5040da2023155e708a194fa882d45023a"
+    },
+    {
+      "path": "baseline-record.py",
+      "bytes": 1886,
+      "sha256": "a9e08e1eaebc2023c484850b202d47437d5e21151d2f045fb54053518664fd5a"
+    },
+    {
+      "path": "baseline-shared-description/copied-inputs.json",
+      "bytes": 1394,
+      "sha256": "64b169e232cf213bd5bf31765fe7759d5e0ae49273913af9355b8839c3a47ca9"
+    },
+    {
+      "path": "baseline-shared-description/dhat-heap.json",
+      "bytes": 424780,
+      "sha256": "cd3d5f775307a311d9d8060d92082c0c0d8e1ad52fce831956beffe4b2565c00"
+    },
+    {
+      "path": "baseline-shared-description/local-profile-run-final-command.json",
+      "bytes": 1247,
+      "sha256": "5e20114f5db6faf467fd4421032c38058ae34810c127a764bf939c30a2abacd2"
+    },
+    {
+      "path": "baseline-shared-description/measurement-source.json",
+      "bytes": 10381,
+      "sha256": "9509adab4cc6071898fd457054c842e3b4146b774007bffe69b084197b218253"
+    },
+    {
+      "path": "baseline-shared-description/profile-after-run-final.json",
+      "bytes": 174,
+      "sha256": "9fa2ef2895ef0af54e577a1f837a86477d66501bff2b94f40c4fb7cf2f5268f0"
+    },
+    {
+      "path": "baseline-shared-description/profile-before-run-final.json",
+      "bytes": 174,
+      "sha256": "cf3faf1b67f360cf38164546b8aa5afce89d26ce8a1314f14e7d704afacf8e0e"
+    },
+    {
+      "path": "baseline-shared-description/profile-before.json",
+      "bytes": 1728,
+      "sha256": "f02cda8c5bd899c517731c01012fbc1d4e17494380782022a40a45ecd76604d0"
+    },
+    {
+      "path": "baseline-shared-description/receipt.json",
+      "bytes": 7908,
+      "sha256": "3fa5c08d044aa88111faba12622d2872934db61da0092424035cb7c3b04943f3"
+    },
+    {
+      "path": "baseline-shared-description/scaling-receipt.json",
+      "bytes": 125587,
+      "sha256": "6bdcee364fb763b055a16a410827f9a058b97250535a41e41ff78d220955c362"
+    },
+    {
+      "path": "baseline-type-probe.patch",
+      "bytes": 1214,
+      "sha256": "5a23801b1ccccf7406122f735bdf5e615f02433209041876598437bf3eab3f5b"
+    },
+    {
+      "path": "batch-attachment-neighbors.json",
+      "bytes": 1097,
+      "sha256": "1151425f2006d2cf653db65ddf407fe1c69d424b8865c314b068218a5d6a7730"
+    },
+    {
+      "path": "batch-attachment-neighbors.log",
+      "bytes": 13681,
+      "sha256": "ab5e71da69a9b4aea109c382a46891a80ac333346185e8899dde514d3854fb1c"
+    },
+    {
+      "path": "batch-attachment-owners.json",
+      "bytes": 1006,
+      "sha256": "0689170aafec27e10e1fbb8885c721e3d72bbe612eb86084479d01b4151a2a34"
+    },
+    {
+      "path": "batch-attachment-owners.log",
+      "bytes": 14081,
+      "sha256": "6275b9f7033fd63b080c1c4c1cd1d395d20167f7bb2acc4a7ad65d323e1473f7"
+    },
+    {
+      "path": "batch-clippy-facade-probe.json",
+      "bytes": 936,
+      "sha256": "58d7a9e1a098e9bf0b4eae93aafadd31c8c2f61d91e1748d029c2c329bff3906"
+    },
+    {
+      "path": "batch-clippy-facade-probe.log",
+      "bytes": 897,
+      "sha256": "17e86fa2527976da39c0cc1cabd4bc2caedd9d0a0aa5b498904a8c0a2523ed1f"
+    },
+    {
+      "path": "batch-clippy-ui-diagnostics.json",
+      "bytes": 875,
+      "sha256": "1f154200a48b73e6f906ef98c747fcca6aad216e4b75302702074a2cbce71b3f"
+    },
+    {
+      "path": "batch-clippy-ui-diagnostics.log",
+      "bytes": 148,
+      "sha256": "855c80c9bb4a5de17b362f33c513019205be64b8cfe81d64952789a107b8d211"
+    },
+    {
+      "path": "batch-clippy-ui-off.json",
+      "bytes": 830,
+      "sha256": "32785efec98fb6b9b04c6f5310194e8f582f0d5f8e74020c1ea88bea431fa4f3"
+    },
+    {
+      "path": "batch-clippy-ui-off.log",
+      "bytes": 148,
+      "sha256": "aa9dfb5cd658b576d593dd25d4474091a11e44344fdac85a5d25682369ed84fe"
+    },
+    {
+      "path": "batch-facade-probe.json",
+      "bytes": 907,
+      "sha256": "6c0a004b3e39e376c21f958686286e008c41de4fdf927f1f481d4e41debae664"
+    },
+    {
+      "path": "batch-facade-probe.log",
+      "bytes": 14844,
+      "sha256": "491973625286fc5f131a92fde12a110f2dc5d88e30d826b12ba1ed5e98426f31"
+    },
+    {
+      "path": "capture-metadata.py",
+      "bytes": 1916,
+      "sha256": "5e77ad0669fc69719473b54c5f3cd35238dcb43b4f6295b293b590da4c8453c2"
+    },
+    {
+      "path": "clippy-probe.json",
+      "bytes": 830,
+      "sha256": "f835f3784203678b2d4897f6091f4f1b12164ba0bb918af82314cbf35775b2c8"
+    },
+    {
+      "path": "clippy-probe.log",
+      "bytes": 449,
+      "sha256": "8542d20de0cc616f2ba4bd325469b4759889fd56632979451a7511631f586606"
+    },
+    {
+      "path": "clippy-ui-diagnostics.json",
+      "bytes": 869,
+      "sha256": "b030a453f832dd94c9862a82831dddaaad5adb9d80a0d99966462cac6e8f97d2"
+    },
+    {
+      "path": "clippy-ui-diagnostics.log",
+      "bytes": 148,
+      "sha256": "d6ad130fcb9644b9127474dfaf1e7b9b2c84fa5f6d172bd79dc8b562d0627e67"
+    },
+    {
+      "path": "clippy-ui-off.json",
+      "bytes": 824,
+      "sha256": "77d887d129166def1002dccf9f87b0e8a1aab312756c667b7796497c774bc7f3"
+    },
+    {
+      "path": "clippy-ui-off.log",
+      "bytes": 814,
+      "sha256": "6d0a85f8809ec0c7219c3368b0c483d54dae76396a7915d7ebf9f2d19b25f483"
+    },
+    {
+      "path": "clippy-ui-off2.json",
+      "bytes": 825,
+      "sha256": "2eab55ad9a0c5f2e81401f8852e3a637aac9d313e53ba2252018ec9de0830c8e"
+    },
+    {
+      "path": "clippy-ui-off2.log",
+      "bytes": 148,
+      "sha256": "d99873a365309f3c33bdff42f07f7c3aab4ec51315f7215088f50afbb56d5cfa"
+    },
+    {
+      "path": "console-preflight-summary.json",
+      "bytes": 360,
+      "sha256": "bca7769449f8ea6c68ba71bdae509033e409e83a81d915702a7b03269c776492"
+    },
+    {
+      "path": "current-kernel-integration-for-next-worker.patch",
+      "bytes": 115989,
+      "sha256": "155dc5f25c0b647ee5a8cc95cb594b34cebb8cb83db46f063582b1c546d131a6"
+    },
+    {
+      "path": "custody-owners-first.json",
+      "bytes": 979,
+      "sha256": "68ca838dbf7fc0bc1404c7d643e208c6b70de32bf0567d241564dcd8ce8d5c04"
+    },
+    {
+      "path": "custody-owners-first.log",
+      "bytes": 1991,
+      "sha256": "4e9f718cc1d2bfc061c60e8b938b7c20fdbb9deeed3e279b8520ab67601a64c7"
+    },
+    {
+      "path": "custody-owners-integrated.json",
+      "bytes": 1010,
+      "sha256": "1670cee3a499cbfb73525fd89ffe7ce810cce2bd2133f0bd9e659eccd11e3442"
+    },
+    {
+      "path": "custody-owners-integrated.log",
+      "bytes": 1664,
+      "sha256": "6dcd360141f32c55734b5a9f2fbe60f22a2f606517f2c6e7c904ba7118ff804e"
+    },
+    {
+      "path": "custody-owners-integrated2.json",
+      "bytes": 1009,
+      "sha256": "cb869bbdc3dc37c36934a47273d36cf2bd9d12cb4c4b0a20238e082945bc1974"
+    },
+    {
+      "path": "custody-owners-integrated2.log",
+      "bytes": 13501,
+      "sha256": "3cc58149031caf151c9300efeb9b8f169009ff4e7258e78cf928a14c144f33f7"
+    },
+    {
+      "path": "dhat-heap.json",
+      "bytes": 429328,
+      "sha256": "d9790e09d6f2c26b0ad58a9ef792116aa5ac2ee30a8eeebe75a47c6af5ccc84d"
+    },
+    {
+      "path": "facade.json",
+      "bytes": 793,
+      "sha256": "de61a45c5aa2ff443c321aeada56d226c201a9153e30c7a890be708f677423a3"
+    },
+    {
+      "path": "facade.log",
+      "bytes": 11671,
+      "sha256": "63a9525f0442ce58023cdb2f2b87ce3488813ceaeaba82321a4ddcec92333747"
+    },
+    {
+      "path": "final-adr.json",
+      "bytes": 696,
+      "sha256": "da51cce54f407802d0de492fca73a8418627f06a226acbcb718230c60c3a5a5b"
+    },
+    {
+      "path": "final-adr.log",
+      "bytes": 104,
+      "sha256": "e373f283e4e11bc5a82743ce3435a12c49883dc139971f601b2d1ac993d22b78"
+    },
+    {
+      "path": "final-source/apps/fret-vnext-render-probe/src/report/ui.rs",
+      "bytes": 9199,
+      "sha256": "51fce012e55d1ed7584d0ff8cd0ccfe5f82a1540280c597508790d3765a017d4"
+    },
+    {
+      "path": "final-source/crates/fret-ui/src/declarative/host_widget.rs",
+      "bytes": 53154,
+      "sha256": "537a472d16e8bc30a38ee72d8d6929e456e44580d997d481caa3e2012f4320f9"
+    },
+    {
+      "path": "final-source/crates/fret-ui/src/declarative/mount.rs",
+      "bytes": 187216,
+      "sha256": "bc88eed29f50f04b0446c0f806c8fdaf2c307bbf0cfe3fea66410c1df9f981ac"
+    },
+    {
+      "path": "final-source/crates/fret-ui/src/publication/kernel_handoff.rs",
+      "bytes": 7913,
+      "sha256": "2edaaff0d3603ea29489a26188a7cdf3a3e22be74e4a0ad63e6eb1b1aa648b5a"
+    },
+    {
+      "path": "final-source/crates/fret-ui/src/publication/kernel_handoff_tests.rs",
+      "bytes": 28240,
+      "sha256": "0d21d73d781c245b0f79590f0627dc02f1894903c8fafcb6d8d16a2592a0fffd"
+    },
+    {
+      "path": "final-source/crates/fret-ui/src/publication/measurements.rs",
+      "bytes": 9002,
+      "sha256": "efe49c1b875c624473c9a65f39ba3b095ac50eed3615cdf2c90b2cf6c0b3bcbe"
+    },
+    {
+      "path": "final-source/crates/fret-ui/src/publication/storage_safety_tests.rs",
+      "bytes": 23440,
+      "sha256": "0823462def440bfca59ec45ab8a44147297403cd8f28da663adbc72ce2daab92"
+    },
+    {
+      "path": "final-source/crates/fret-ui/src/publication.rs",
+      "bytes": 641304,
+      "sha256": "73d068f47efd9d4e1d57df96b7e6eedec549b30c0447b21bfce4f699eada8492"
+    },
+    {
+      "path": "final-source/crates/fret-ui/src/tree/kernel_transfer.rs",
+      "bytes": 28362,
+      "sha256": "68733678d8311a33cd33d3e86ad54b200083b0557f0c4b4972ea13ec1f536eba"
+    },
+    {
+      "path": "final-source/crates/fret-ui/src/tree/mod.rs",
+      "bytes": 42037,
+      "sha256": "72c7807e87d7ab18d3e89311bbe0afc5823f857e506feb410a1880e235e892bd"
+    },
+    {
+      "path": "final-source/crates/fret-ui/src/tree/node_storage.rs",
+      "bytes": 40567,
+      "sha256": "df36f63a7b7e0d821f4c82905b7d08269c9e03ffc1b1ebbfb709956e6d97979d"
+    },
+    {
+      "path": "final-source/crates/fret-ui/src/tree/ui_tree_mutation/core.rs",
+      "bytes": 18120,
+      "sha256": "60ff0385f94c679dbc365a622f67b10629eb55e15acf2b039886ddcd4451ebf3"
+    },
+    {
+      "path": "final-source/docs/adr/0345-incremental-window-products-and-scene-execution.md",
+      "bytes": 21844,
+      "sha256": "a70a4893588f19046789bd4e031ab9734f5d187bdd95317460f177117e80ad90"
+    },
+    {
+      "path": "final-source/docs/adr/IMPLEMENTATION_ALIGNMENT.md",
+      "bytes": 24528,
+      "sha256": "43bbb60faf51d004e79730eb0e2a3fb0e7f10b5755d75ede48f4877ced4d16b5"
+    },
+    {
+      "path": "final-source/docs/workstreams/fret-vnext-architecture-refactor-v1/EVIDENCE_AND_GATES.md",
+      "bytes": 225609,
+      "sha256": "afd7a49046db2d7d90ad4b1622f88699cb4ec7cd704a2aaa3f33ff06b9c5f619"
+    },
+    {
+      "path": "final-source/docs/workstreams/fret-vnext-architecture-refactor-v1/MILESTONES.md",
+      "bytes": 7126,
+      "sha256": "bb13c7847e6997c2627439f74b2e96460109daab5e56c73aeec4d9709ecf0b66"
+    },
+    {
+      "path": "final-source/docs/workstreams/fret-vnext-architecture-refactor-v1/TODO.md",
+      "bytes": 18950,
+      "sha256": "16f0e3a1b35fe6324f8f2e7de4b402592ffb39991b6ffb0a7421eb3223cba625"
+    },
+    {
+      "path": "final-source/docs/workstreams/fret-vnext-architecture-refactor-v1/U27_PROGRESS_2026-10-30_KERNEL_CUSTODY.md",
+      "bytes": 15212,
+      "sha256": "ce615b8b10eb0a8607ae6e59038d7a0e4207c4da2a5f2276c978a7cecbeaabb0"
+    },
+    {
+      "path": "final-source/docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json",
+      "bytes": 12577,
+      "sha256": "5a412b8291578159d1d9f1b2ecc1b64777d8ec0a77096a7d05452567dfda9eec"
+    },
+    {
+      "path": "final-source-state.json",
+      "bytes": 3545,
+      "sha256": "5cb2945e4b9d18a2a70b71aafe25c1b117d68b4a2a7e267ebe5715ba0c482d85"
+    },
+    {
+      "path": "final-source.patch",
+      "bytes": 73410,
+      "sha256": "db63503aad451948621fe218c773ad2219aa2a4646786118907ba95740d2914e"
+    },
+    {
+      "path": "final-whitespace.json",
+      "bytes": 666,
+      "sha256": "c1e850cc20832309533d719b2d560a3aa68aad436f01ab861d60dca8bf190805"
+    },
+    {
+      "path": "final-whitespace.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "final-workstream.json",
+      "bytes": 703,
+      "sha256": "2a773a76c525cbd89a9b1f9e183ef404de4756a9d163abc5cce290c09f3c4b9c"
+    },
+    {
+      "path": "final-workstream.log",
+      "bytes": 37,
+      "sha256": "8a31dc1afe92cb31b98545d81b76a28b031c8a75e7d7435ab87b8ad818bdc006"
+    },
+    {
+      "path": "format-batch-attachment.json",
+      "bytes": 699,
+      "sha256": "8926f7f88105e4f3901e568682503a5c386d243aadbc31b58f4dc659bced8577"
+    },
+    {
+      "path": "format-batch-attachment.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "format-check.json",
+      "bytes": 753,
+      "sha256": "0df1d9dbb6437b91ebf9e8e7541cdca72a87d07b4738be21e0a56c2daaee0f20"
+    },
+    {
+      "path": "format-check.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "format-final.json",
+      "bytes": 729,
+      "sha256": "315248ffed4f6f97d059d77ce2152fed7dfe226386d8ef113ba2e5c3eda90371"
+    },
+    {
+      "path": "format-final.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "format-integration.json",
+      "bytes": 694,
+      "sha256": "7457fda60f1b2a6ea36eb3760642af05904eec5c8f61f645f5e8fdbf6942e875"
+    },
+    {
+      "path": "format-integration.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "format-owner.json",
+      "bytes": 688,
+      "sha256": "27d9cac68f254a3544268ed1140b00d213956d99e985ea1fe214f5ba6da99619"
+    },
+    {
+      "path": "format-owner.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "format-owners.json",
+      "bytes": 730,
+      "sha256": "5f4ca895f6a24925f332b5f0156c2f49d45054f2e7edbe9bd610b4e0bb25c95d"
+    },
+    {
+      "path": "format-owners.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "freeze-measurement-source.py",
+      "bytes": 1153,
+      "sha256": "42051d39bc35af13a39ccbcc472e350c3237704722b0174b241b46317b70cf58"
+    },
+    {
+      "path": "fresh-kernel-mutation.json",
+      "bytes": 1033,
+      "sha256": "b434020ff5c7ac79011766d2702c8931c00014fe24e132a20143838c5d489e9c"
+    },
+    {
+      "path": "fresh-kernel-mutation.log",
+      "bytes": 1746,
+      "sha256": "3c21d29c5ba8663a16da7f7020db367f24f3d0f7ed0b74aa8898b5b596994cce"
+    },
+    {
+      "path": "fret-u27-batch-attachment-review-20261030.md",
+      "bytes": 13824,
+      "sha256": "5280190801f4e92758286ab2b79d52dd20d1e384eb3a5b416f15e493482c9518"
+    },
+    {
+      "path": "fret-u27-kernel-allocation-intake-20261031.md",
+      "bytes": 11395,
+      "sha256": "bec78b9c0bd7f8d98f2960e7dc453948f4b01afd16753ba1c2794dab509c8280"
+    },
+    {
+      "path": "fret-u27-kernel-final-tests-review-20261030.md",
+      "bytes": 13313,
+      "sha256": "5b69b675dac113353e089c67a263a2d5c7de7f6fbae73c3524ce12c4f6703045"
+    },
+    {
+      "path": "fret-u27-kernel-production-review-20261030.md",
+      "bytes": 17730,
+      "sha256": "1cdca4a78900a466b555b0129ca16c3ff77600dd35f1cc7429cede89c48b3647"
+    },
+    {
+      "path": "fret-u27-kernel-publication-seams-20261030.md",
+      "bytes": 16500,
+      "sha256": "1f0304f36cd632d0bbfdae4eeaf2350b4b2813b495f70e566edcb6977fce722e"
+    },
+    {
+      "path": "fret-u27-kernel-source-check-report.md",
+      "bytes": 3386,
+      "sha256": "fc55cf93b8fd7173fea8ebd1e8b077624179c1442c249f651922e33f3a7a0e94"
+    },
+    {
+      "path": "fret-u27-kernel-source-check.patch",
+      "bytes": 3706,
+      "sha256": "7d330599d0aec64bf73c8fadde010eddc3f7680c004bda90d9de6fb427bcfcee"
+    },
+    {
+      "path": "fret-u27-kernel-transfer-design-20261030.md",
+      "bytes": 6659,
+      "sha256": "4242fd2f778fe0bd5053aa6bce51d2e61dbb173d759c4764caf6d5155ae701a0"
+    },
+    {
+      "path": "fret-u27-kernel-transfer-owner-baseline.txt",
+      "bytes": 41,
+      "sha256": "8e1a196f395ffa94d31ab3e3ac62e9a66d18ff4fe3e0a90040ddd909afb02a4c"
+    },
+    {
+      "path": "fret-u27-kernel-transfer-owner-changedpaths.txt",
+      "bytes": 209,
+      "sha256": "9323ec8a1de6c0366c448fb38cefc55f899374b0e9283bade32f74de15edc2cb"
+    },
+    {
+      "path": "fret-u27-kernel-transfer-owner-report.md",
+      "bytes": 11342,
+      "sha256": "6412b822cab4af233e000a7fa0106c4d290baabd976fe206569b5c481db44da4"
+    },
+    {
+      "path": "fret-u27-kernel-transfer-owner-review-20261030.md",
+      "bytes": 16193,
+      "sha256": "5b715b3669a334ac5cef66e9115c50650fd8467185afd50c5f03f0db4f0707b0"
+    },
+    {
+      "path": "fret-u27-kernel-transfer-owner.patch",
+      "bytes": 54347,
+      "sha256": "f740a2c070a48b49e895f03a0be8432e243cebdff9d00f3b17ce0822c4fea47f"
+    },
+    {
+      "path": "fret-u27-resource-retirement-intake-20261030.md",
+      "bytes": 22121,
+      "sha256": "7457e4ac4cc572d9323191f34f6d16db1a3f8e572ed6981221f05b222d93b5f7"
+    },
+    {
+      "path": "heap-binaries.json",
+      "bytes": 905,
+      "sha256": "2345f2db07b43c0ade27d7f9b06dc9427fb8e840612275c3c899a23876395c41"
+    },
+    {
+      "path": "heap-binaries.json-output",
+      "bytes": 1041,
+      "sha256": "eef593cd317b7c8fbc6c204590011f3aa4f56f69a2c08019a05a9e2d615906cb"
+    },
+    {
+      "path": "heap-binaries.stderr.log",
+      "bytes": 178,
+      "sha256": "17a4ae44ae6e4c9ae4071981bfa0dc2a2148419683bd6061407774b04b09e639"
+    },
+    {
+      "path": "heap-cargo-metadata.json",
+      "bytes": 810,
+      "sha256": "28595ad772b29c23a68df81a9ed3f30b3a477d327c60575f7e5d8e4cddea81d5"
+    },
+    {
+      "path": "heap-cargo-metadata.json-output",
+      "bytes": 4415640,
+      "sha256": "526c033915501dce829d07bf21570056d1f3bcffdaf217205fe3ba8b965de290"
+    },
+    {
+      "path": "heap-cargo-metadata.stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/dhat-heap.json",
+      "bytes": 428805,
+      "sha256": "b4fe71a415bf0755d11470f565c8270c27c6598fa5c16813cc5110c8d1026e02"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/heap-binaries.json",
+      "bytes": 904,
+      "sha256": "cfdc30b45cd38fe4be9d963d4b75c3b41eeca3dd701f8bfc9162710df857f9c0"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/heap-binaries.json-output",
+      "bytes": 1041,
+      "sha256": "eef593cd317b7c8fbc6c204590011f3aa4f56f69a2c08019a05a9e2d615906cb"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/heap-binaries.stderr.log",
+      "bytes": 71,
+      "sha256": "98667615e220ab802e1d4e30a26418a9c405d5a02e68d3fb3524113705705c96"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/heap-cargo-metadata.json",
+      "bytes": 810,
+      "sha256": "81f677f0cfe01fe4cb5666a80dfb25236b6e49e8230a51f932851b695e50abeb"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/heap-cargo-metadata.json-output",
+      "bytes": 4415640,
+      "sha256": "526c033915501dce829d07bf21570056d1f3bcffdaf217205fe3ba8b965de290"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/heap-cargo-metadata.stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/local-profile-run-final-command.json",
+      "bytes": 1248,
+      "sha256": "4f775b24ef7628057f1a286067407fc798fde3bab41995fdbc9ac22af61439f5"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/local-profile-run-final.log",
+      "bytes": 7222,
+      "sha256": "ceee16bbab6e84e44aedb497351d9cf8aae913c6a7e00d427e38236a02303726"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/.cargo/config.toml",
+      "bytes": 395,
+      "sha256": "b5cffea8291624659ebbc4eb52fd3c0fbfcf29c395cc8a6909b84741d462c6b5"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/Cargo.lock",
+      "bytes": 259096,
+      "sha256": "6319640efd952b8b1944027f328efce36bc767a3c43ee720e7f0e9c3a542d2bd"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/Cargo.toml",
+      "bytes": 7230,
+      "sha256": "8c2d41d8e7198d36f6697ff751cae5d3b2d7d115ab1e5c8e4a41df42543d17c8"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/apps/fret-vnext-render-probe/Cargo.toml",
+      "bytes": 1199,
+      "sha256": "0ba58becabf7004acf61369d6e45f45971694733f345c84ad03e06d306ef0162"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/apps/fret-vnext-render-probe/src/report/ui.rs",
+      "bytes": 9199,
+      "sha256": "51fce012e55d1ed7584d0ff8cd0ccfe5f82a1540280c597508790d3765a017d4"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/apps/fret-vnext-render-probe/src/workload/cpu_tests.rs",
+      "bytes": 28392,
+      "sha256": "6a4b1d23814224a1504d5ce0e6ab48c679a2b479f7b4efee3f606c06d8a52ad9"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative/frame/frame_element_record_store.rs",
+      "bytes": 17560,
+      "sha256": "f4e28a38c92ca0c9ffc0941bbbf99a40264c0f6f136b8fccbd7b675e9bd5c8c5"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative/frame/shared_descriptions.rs",
+      "bytes": 2448,
+      "sha256": "3c63ea34d437b1d33b89a7b94dc3a0950e7e7bb5ec55456821f6193cf052a834"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative/frame.rs",
+      "bytes": 56916,
+      "sha256": "9b0bd9511b3d83f053a79a3b9271b32868987a8e540c28e76b8fc1b3490a5880"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative/host_widget/accessibility.rs",
+      "bytes": 11120,
+      "sha256": "f6df8b34c33a54d94d79a479c81432c5207828236c8dbb3cc924319c6a11ec8c"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative/host_widget/event/mod.rs",
+      "bytes": 8109,
+      "sha256": "717d25a106903b187c279b45c00a1fdd1ba03fff3b6a85ac21f3be440372ad4d"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative/host_widget/event/pressable.rs",
+      "bytes": 20919,
+      "sha256": "8e48115ec70115ec099b097f5ffe38be319543910642b0538235bd2b5df108dd"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative/host_widget/event/scroll.rs",
+      "bytes": 23160,
+      "sha256": "c9047c6ef99d594e9a063c0885086d15f53c33ac55eb11f55e1fbf9d2def3fb8"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative/host_widget/layout/flex.rs",
+      "bytes": 19316,
+      "sha256": "b16668d18002a475d62e34dbc5b8728b2789d28aab744cfebbaef63e611cd254"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative/host_widget/layout/grid.rs",
+      "bytes": 2687,
+      "sha256": "7878b4095a4d7428a5fbd951c196eef0b04b23fa3f8d6d8442ef0312a3b2ca54"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative/host_widget/layout/scrolling.rs",
+      "bytes": 203428,
+      "sha256": "3cb098fc0da86f2a63a107e921f4735cac13534eba06b56548ec585162d9e8d4"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative/host_widget/layout.rs",
+      "bytes": 89085,
+      "sha256": "71cb92eb3016044a8b7641b8544f4162159ed83d78694613f13866822f92dc7e"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative/host_widget/measure.rs",
+      "bytes": 103728,
+      "sha256": "4768719f888374b5abfc56bc72c2c6020b38afb98af5aada9f39582f9315b6be"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative/host_widget/paint.rs",
+      "bytes": 103570,
+      "sha256": "1d352877275a46547e2aeffd8163d537f25e453bf20a2d9d168c7a4906e0254c"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative/host_widget/semantics.rs",
+      "bytes": 30861,
+      "sha256": "ecc9ff8b6db5fa2855a4d5595918eda9902f206f61e0c2881079854ebbd95760"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative/host_widget.rs",
+      "bytes": 53154,
+      "sha256": "537a472d16e8bc30a38ee72d8d6929e456e44580d997d481caa3e2012f4320f9"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative/mount.rs",
+      "bytes": 187216,
+      "sha256": "bc88eed29f50f04b0446c0f806c8fdaf2c307bbf0cfe3fea66410c1df9f981ac"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative/tests/environment_queries.rs",
+      "bytes": 43450,
+      "sha256": "5068febb496959859ef456dfb5563fa83ac666b68c17d940c3cab504ed5e7c36"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/declarative.rs",
+      "bytes": 1029,
+      "sha256": "81970d4f3f26a8675d5d5b34901491bf3b5b2a32cf2989539d9c55aab020e7d7"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/interaction_snapshot.rs",
+      "bytes": 37545,
+      "sha256": "fed9ccfcffc05159ce054856ce6e6964baf3b32c0dfc67eee178703b7d6f1e6d"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/layout/engine/flow.rs",
+      "bytes": 66795,
+      "sha256": "1c022bbc130fab731b52ab7d35cd14e85dcee8613e9ef8f6f0ca344f87f6834e"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/publication/authoring_composition_tests.rs",
+      "bytes": 208068,
+      "sha256": "fb50ac7b4672df5d502348a2e41d76293e8f3f007f5652d1e700646270c468c4"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/publication/kernel_handoff.rs",
+      "bytes": 7711,
+      "sha256": "8ded2bb9f2b596f8eab5def804108c9632853ce99724b84b552df5470697f304"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/publication/kernel_handoff_tests.rs",
+      "bytes": 28240,
+      "sha256": "0d21d73d781c245b0f79590f0627dc02f1894903c8fafcb6d8d16a2592a0fffd"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/publication/measurements/frame_storage.rs",
+      "bytes": 2143,
+      "sha256": "b9f75cf8eb5a2a4354651bf356d4c089f021a3e11a8ae2026537693c29cfeb79"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/publication/measurements.rs",
+      "bytes": 9002,
+      "sha256": "efe49c1b875c624473c9a65f39ba3b095ac50eed3615cdf2c90b2cf6c0b3bcbe"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/publication/shared_description_tests.rs",
+      "bytes": 23356,
+      "sha256": "8c965a3a2861826274c60dcdd89874b2b1c6b807f084922e305ea020ad6e720b"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/publication/storage_safety_tests.rs",
+      "bytes": 23440,
+      "sha256": "0823462def440bfca59ec45ab8a44147297403cd8f28da663adbc72ce2daab92"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/publication.rs",
+      "bytes": 641304,
+      "sha256": "73d068f47efd9d4e1d57df96b7e6eedec549b30c0447b21bfce4f699eada8492"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/tree/dispatch/focus.rs",
+      "bytes": 6316,
+      "sha256": "6f46fe00c2e98c5b855444e6e104e7baa398aafd789226067f1381f656484710"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/tree/dispatch/hover.rs",
+      "bytes": 15681,
+      "sha256": "d1b6b91a6f373b01cdf967334e98994f727b4f2695b45ffb315589f84423f9a6"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/tree/dispatch/window.rs",
+      "bytes": 164397,
+      "sha256": "93115f19968c46e5f4d12a65ff7a82550917c5bd4fc2f0b5ff3e950986ba9eb5"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/tree/kernel_transfer.rs",
+      "bytes": 26050,
+      "sha256": "0d45e7f5dbea580bd2afb83d86ef5e5b1fbd6c00cfe41a20be1ce028e067cbc8"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/tree/layout/clean_geometry.rs",
+      "bytes": 145507,
+      "sha256": "a12ee2de3f084f8563af23be4cbb06658a4e5bb91a0ec6310bb5f2998d20b5a7"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/tree/layout/solve.rs",
+      "bytes": 20419,
+      "sha256": "ffc88446bdf8f2f96a61a4daf0c59989636fe742f7446f2d8d9e58a52251bbdb"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/tree/layout/state.rs",
+      "bytes": 41388,
+      "sha256": "1f49c7688ccbb3a97d9a7f055addedf8778b366ac7b56a99100d1b7e0bc2f1bb"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/tree/mod.rs",
+      "bytes": 42037,
+      "sha256": "72c7807e87d7ab18d3e89311bbe0afc5823f857e506feb410a1880e235e892bd"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/tree/node_storage.rs",
+      "bytes": 40567,
+      "sha256": "df36f63a7b7e0d821f4c82905b7d08269c9e03ffc1b1ebbfb709956e6d97979d"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/tree/tests/interactive_resize_flow_rebuild.rs",
+      "bytes": 47017,
+      "sha256": "e1fb7b6168fffc18ee9176a5465801f90662c5472a57b056be771c8ac555fbff"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/tree/ui_tree_mutation/core.rs",
+      "bytes": 18120,
+      "sha256": "60ff0385f94c679dbc365a622f67b10629eb55e15acf2b039886ddcd4451ebf3"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/tree/ui_tree_semantics.rs",
+      "bytes": 36446,
+      "sha256": "d71af4bb193f88b7f2c339c2a8b1d3b95c77ac3a81465c38ba1e99d36d263c40"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/crates/fret-ui/src/window_phase.rs",
+      "bytes": 21256,
+      "sha256": "f9564022958e72db3b24aecea39aac6f1aa2776af7f49de9bebbdf0a49cbb5b9"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source/rust-toolchain.toml",
+      "bytes": 49,
+      "sha256": "9b2f1fb566d2d10e185a0fa911233f61cdebf2edd29ab6975a31ea65cc76b860"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source.json",
+      "bytes": 14034,
+      "sha256": "766f14c7b438a3aa0ea768d4390154876bc06f783c50bce406a863ecfade2aad"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/measurement-source.patch",
+      "bytes": 48962,
+      "sha256": "e148e6ae3f5beb797805cbf4323a95639f86d2bab41e64cd0e62681d6d2d5dcb"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/profile-after-run-final.json",
+      "bytes": 174,
+      "sha256": "53bba14b8c98df8615319f917c30605af7b598d647bdcdbb2fd99e37963e74c4"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/profile-before-run-final.json",
+      "bytes": 174,
+      "sha256": "44e7a8114d4ac910eb8f264572d95c9f1b44bb99fc1dd16aea049f175d4c5b98"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/profile-before.json",
+      "bytes": 466,
+      "sha256": "ee48632da856cdcf5a3f507b138e92ccf9c635560fe9764497dfc5dc2ae4202f"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/receipt.json",
+      "bytes": 8253,
+      "sha256": "777219dba6222288893fd9ae9d47ce2d7750a8f750dc7d766e4e1bb92e443c45"
+    },
+    {
+      "path": "initial-per-node-attachment-profile/run-exact-profile-final.py",
+      "bytes": 3883,
+      "sha256": "abe1010e6f8a200341fe0fcfd90b84e856427a9fd279308ed40fcc18e4191b5a"
+    },
+    {
+      "path": "integrated-first.json",
+      "bytes": 1006,
+      "sha256": "50df30bfed8a45902035bd49b9d010b290ee35c9d668535329b46bf626880f27"
+    },
+    {
+      "path": "integrated-first.log",
+      "bytes": 46881,
+      "sha256": "a2f6e7eb6f606cb892a908a03b3b7c2abfae3408f371b55ff6f99d85392a474e"
+    },
+    {
+      "path": "kernel-allocation-analysis.json",
+      "bytes": 128416,
+      "sha256": "32da43c4d6dcc3f89cc258222c2b9e2de07a1f3b5d9706da99999ffe7ec4ece4"
+    },
+    {
+      "path": "kernel-allocation-arithmetic.py",
+      "bytes": 15068,
+      "sha256": "b66be03f04aa906b3630bd702607b61a5e479f7cd63efcc63248de7ef12a0422"
+    },
+    {
+      "path": "kernel-publication-tests-original.rs",
+      "bytes": 20052,
+      "sha256": "60dc7b1fe0523f67696289787e21ffc604ff7c9824d5b109d2165f57b8e60f82"
+    },
+    {
+      "path": "layering-py313.json",
+      "bytes": 694,
+      "sha256": "d518c86a54b7a395abbab0256ee4a9698e1c2709249024b2c0f1f6edcdf47ce2"
+    },
+    {
+      "path": "layering-py313.log",
+      "bytes": 72,
+      "sha256": "7b2406fac67e8c91b252d8f7b5e0b7978b2a497f3f65270783d0bb79fdf026f8"
+    },
+    {
+      "path": "layering.json",
+      "bytes": 665,
+      "sha256": "e9cc1cb27ac4d53557047f4fb20e3502184471dc6b304c31d4363d40fb3c3e04"
+    },
+    {
+      "path": "layering.log",
+      "bytes": 188,
+      "sha256": "6aab84493e9f6078b5691c0f20a5fb8e7de344695be87d396526df95d475414b"
+    },
+    {
+      "path": "local-profile-run-final-command.json",
+      "bytes": 1248,
+      "sha256": "185285f84021e0485f0f2f59d6502680d7839631bcd7930243dda7715b184d4e"
+    },
+    {
+      "path": "local-profile-run-final.log",
+      "bytes": 7215,
+      "sha256": "3dbf1874e83369bdaae99793ddefb3f8f331870096303e86e5ee9a0db8e9942f"
+    },
+    {
+      "path": "measurement-source/.cargo/config.toml",
+      "bytes": 395,
+      "sha256": "b5cffea8291624659ebbc4eb52fd3c0fbfcf29c395cc8a6909b84741d462c6b5"
+    },
+    {
+      "path": "measurement-source/Cargo.lock",
+      "bytes": 259096,
+      "sha256": "6319640efd952b8b1944027f328efce36bc767a3c43ee720e7f0e9c3a542d2bd"
+    },
+    {
+      "path": "measurement-source/Cargo.toml",
+      "bytes": 7230,
+      "sha256": "8c2d41d8e7198d36f6697ff751cae5d3b2d7d115ab1e5c8e4a41df42543d17c8"
+    },
+    {
+      "path": "measurement-source/apps/fret-vnext-render-probe/Cargo.toml",
+      "bytes": 1199,
+      "sha256": "0ba58becabf7004acf61369d6e45f45971694733f345c84ad03e06d306ef0162"
+    },
+    {
+      "path": "measurement-source/apps/fret-vnext-render-probe/src/report/ui.rs",
+      "bytes": 9199,
+      "sha256": "51fce012e55d1ed7584d0ff8cd0ccfe5f82a1540280c597508790d3765a017d4"
+    },
+    {
+      "path": "measurement-source/apps/fret-vnext-render-probe/src/workload/cpu_tests.rs",
+      "bytes": 28392,
+      "sha256": "6a4b1d23814224a1504d5ce0e6ab48c679a2b479f7b4efee3f606c06d8a52ad9"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative/frame/frame_element_record_store.rs",
+      "bytes": 17560,
+      "sha256": "f4e28a38c92ca0c9ffc0941bbbf99a40264c0f6f136b8fccbd7b675e9bd5c8c5"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative/frame/shared_descriptions.rs",
+      "bytes": 2448,
+      "sha256": "3c63ea34d437b1d33b89a7b94dc3a0950e7e7bb5ec55456821f6193cf052a834"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative/frame.rs",
+      "bytes": 56916,
+      "sha256": "9b0bd9511b3d83f053a79a3b9271b32868987a8e540c28e76b8fc1b3490a5880"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative/host_widget/accessibility.rs",
+      "bytes": 11120,
+      "sha256": "f6df8b34c33a54d94d79a479c81432c5207828236c8dbb3cc924319c6a11ec8c"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative/host_widget/event/mod.rs",
+      "bytes": 8109,
+      "sha256": "717d25a106903b187c279b45c00a1fdd1ba03fff3b6a85ac21f3be440372ad4d"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative/host_widget/event/pressable.rs",
+      "bytes": 20919,
+      "sha256": "8e48115ec70115ec099b097f5ffe38be319543910642b0538235bd2b5df108dd"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative/host_widget/event/scroll.rs",
+      "bytes": 23160,
+      "sha256": "c9047c6ef99d594e9a063c0885086d15f53c33ac55eb11f55e1fbf9d2def3fb8"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative/host_widget/layout/flex.rs",
+      "bytes": 19316,
+      "sha256": "b16668d18002a475d62e34dbc5b8728b2789d28aab744cfebbaef63e611cd254"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative/host_widget/layout/grid.rs",
+      "bytes": 2687,
+      "sha256": "7878b4095a4d7428a5fbd951c196eef0b04b23fa3f8d6d8442ef0312a3b2ca54"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative/host_widget/layout/scrolling.rs",
+      "bytes": 203428,
+      "sha256": "3cb098fc0da86f2a63a107e921f4735cac13534eba06b56548ec585162d9e8d4"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative/host_widget/layout.rs",
+      "bytes": 89085,
+      "sha256": "71cb92eb3016044a8b7641b8544f4162159ed83d78694613f13866822f92dc7e"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative/host_widget/measure.rs",
+      "bytes": 103728,
+      "sha256": "4768719f888374b5abfc56bc72c2c6020b38afb98af5aada9f39582f9315b6be"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative/host_widget/paint.rs",
+      "bytes": 103570,
+      "sha256": "1d352877275a46547e2aeffd8163d537f25e453bf20a2d9d168c7a4906e0254c"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative/host_widget/semantics.rs",
+      "bytes": 30861,
+      "sha256": "ecc9ff8b6db5fa2855a4d5595918eda9902f206f61e0c2881079854ebbd95760"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative/host_widget.rs",
+      "bytes": 53154,
+      "sha256": "537a472d16e8bc30a38ee72d8d6929e456e44580d997d481caa3e2012f4320f9"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative/mount.rs",
+      "bytes": 187216,
+      "sha256": "bc88eed29f50f04b0446c0f806c8fdaf2c307bbf0cfe3fea66410c1df9f981ac"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative/tests/environment_queries.rs",
+      "bytes": 43450,
+      "sha256": "5068febb496959859ef456dfb5563fa83ac666b68c17d940c3cab504ed5e7c36"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/declarative.rs",
+      "bytes": 1029,
+      "sha256": "81970d4f3f26a8675d5d5b34901491bf3b5b2a32cf2989539d9c55aab020e7d7"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/interaction_snapshot.rs",
+      "bytes": 37545,
+      "sha256": "fed9ccfcffc05159ce054856ce6e6964baf3b32c0dfc67eee178703b7d6f1e6d"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/layout/engine/flow.rs",
+      "bytes": 66795,
+      "sha256": "1c022bbc130fab731b52ab7d35cd14e85dcee8613e9ef8f6f0ca344f87f6834e"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/publication/authoring_composition_tests.rs",
+      "bytes": 208068,
+      "sha256": "fb50ac7b4672df5d502348a2e41d76293e8f3f007f5652d1e700646270c468c4"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/publication/kernel_handoff.rs",
+      "bytes": 7913,
+      "sha256": "2edaaff0d3603ea29489a26188a7cdf3a3e22be74e4a0ad63e6eb1b1aa648b5a"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/publication/kernel_handoff_tests.rs",
+      "bytes": 28240,
+      "sha256": "0d21d73d781c245b0f79590f0627dc02f1894903c8fafcb6d8d16a2592a0fffd"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/publication/measurements/frame_storage.rs",
+      "bytes": 2143,
+      "sha256": "b9f75cf8eb5a2a4354651bf356d4c089f021a3e11a8ae2026537693c29cfeb79"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/publication/measurements.rs",
+      "bytes": 9002,
+      "sha256": "efe49c1b875c624473c9a65f39ba3b095ac50eed3615cdf2c90b2cf6c0b3bcbe"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/publication/shared_description_tests.rs",
+      "bytes": 23356,
+      "sha256": "8c965a3a2861826274c60dcdd89874b2b1c6b807f084922e305ea020ad6e720b"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/publication/storage_safety_tests.rs",
+      "bytes": 23440,
+      "sha256": "0823462def440bfca59ec45ab8a44147297403cd8f28da663adbc72ce2daab92"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/publication.rs",
+      "bytes": 641304,
+      "sha256": "73d068f47efd9d4e1d57df96b7e6eedec549b30c0447b21bfce4f699eada8492"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/tree/dispatch/focus.rs",
+      "bytes": 6316,
+      "sha256": "6f46fe00c2e98c5b855444e6e104e7baa398aafd789226067f1381f656484710"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/tree/dispatch/hover.rs",
+      "bytes": 15681,
+      "sha256": "d1b6b91a6f373b01cdf967334e98994f727b4f2695b45ffb315589f84423f9a6"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/tree/dispatch/window.rs",
+      "bytes": 164397,
+      "sha256": "93115f19968c46e5f4d12a65ff7a82550917c5bd4fc2f0b5ff3e950986ba9eb5"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/tree/kernel_transfer.rs",
+      "bytes": 28362,
+      "sha256": "68733678d8311a33cd33d3e86ad54b200083b0557f0c4b4972ea13ec1f536eba"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/tree/layout/clean_geometry.rs",
+      "bytes": 145507,
+      "sha256": "a12ee2de3f084f8563af23be4cbb06658a4e5bb91a0ec6310bb5f2998d20b5a7"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/tree/layout/solve.rs",
+      "bytes": 20419,
+      "sha256": "ffc88446bdf8f2f96a61a4daf0c59989636fe742f7446f2d8d9e58a52251bbdb"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/tree/layout/state.rs",
+      "bytes": 41388,
+      "sha256": "1f49c7688ccbb3a97d9a7f055addedf8778b366ac7b56a99100d1b7e0bc2f1bb"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/tree/mod.rs",
+      "bytes": 42037,
+      "sha256": "72c7807e87d7ab18d3e89311bbe0afc5823f857e506feb410a1880e235e892bd"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/tree/node_storage.rs",
+      "bytes": 40567,
+      "sha256": "df36f63a7b7e0d821f4c82905b7d08269c9e03ffc1b1ebbfb709956e6d97979d"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/tree/tests/interactive_resize_flow_rebuild.rs",
+      "bytes": 47017,
+      "sha256": "e1fb7b6168fffc18ee9176a5465801f90662c5472a57b056be771c8ac555fbff"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/tree/ui_tree_mutation/core.rs",
+      "bytes": 18120,
+      "sha256": "60ff0385f94c679dbc365a622f67b10629eb55e15acf2b039886ddcd4451ebf3"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/tree/ui_tree_semantics.rs",
+      "bytes": 36446,
+      "sha256": "d71af4bb193f88b7f2c339c2a8b1d3b95c77ac3a81465c38ba1e99d36d263c40"
+    },
+    {
+      "path": "measurement-source/crates/fret-ui/src/window_phase.rs",
+      "bytes": 21256,
+      "sha256": "f9564022958e72db3b24aecea39aac6f1aa2776af7f49de9bebbdf0a49cbb5b9"
+    },
+    {
+      "path": "measurement-source/rust-toolchain.toml",
+      "bytes": 49,
+      "sha256": "9b2f1fb566d2d10e185a0fa911233f61cdebf2edd29ab6975a31ea65cc76b860"
+    },
+    {
+      "path": "measurement-source.json",
+      "bytes": 14034,
+      "sha256": "e80a5de94c38ab13ca600d0b186702817673c2984578f19fcd27d680420a793c"
+    },
+    {
+      "path": "measurement-source.patch",
+      "bytes": 48962,
+      "sha256": "e148e6ae3f5beb797805cbf4323a95639f86d2bab41e64cd0e62681d6d2d5dcb"
+    },
+    {
+      "path": "mutation-fixed.rs",
+      "bytes": 26050,
+      "sha256": "0d45e7f5dbea580bd2afb83d86ef5e5b1fbd6c00cfe41a20be1ce028e067cbc8"
+    },
+    {
+      "path": "mutation-restoration.json",
+      "bytes": 303,
+      "sha256": "8d81b8cf26390049ddd71c8a9d3b78b5f2018d5bbf17d9b5281768f64df2ef14"
+    },
+    {
+      "path": "mutation-source.rs",
+      "bytes": 26070,
+      "sha256": "f563fc7cd21884243819ffc508fedadc9e07f6de0ba79efb8ae62254cc24f67f"
+    },
+    {
+      "path": "owner-initial.json",
+      "bytes": 954,
+      "sha256": "44dd6ee16b7bb7b0a661634fb9b8d949fba81a6693f3146bcf13757e2ffa1fed"
+    },
+    {
+      "path": "owner-initial.log",
+      "bytes": 9774,
+      "sha256": "05c0914caa4cbde0573afc780368a89729043108c05d4c7f32edf5ff0c7a4a63"
+    },
+    {
+      "path": "probe-default.json",
+      "bytes": 790,
+      "sha256": "787209316e1c13ec64449584d55fecf1056ce0c5e287ac235870659f09124669"
+    },
+    {
+      "path": "probe-default.log",
+      "bytes": 3256,
+      "sha256": "dd7e8e54eaf05134abc8bc55f8826b77461aa40999e94fdb8adafe3af479c94b"
+    },
+    {
+      "path": "probe-heap.json",
+      "bytes": 823,
+      "sha256": "aa59f1ec6566d9715bd784f19586ddd1a017b910fcbcb76e3e2aff7cb6ae47cd"
+    },
+    {
+      "path": "probe-heap.log",
+      "bytes": 3081,
+      "sha256": "2ce983714422022546e40f13eebd00a4885d9ec0cb6468321cb2cd8c76e933ad"
+    },
+    {
+      "path": "profile-after-run-final.json",
+      "bytes": 174,
+      "sha256": "3b3a6639b7a3addc312274dec27adf34e20a802d7f1ee8e2e0921a7048b20f87"
+    },
+    {
+      "path": "profile-before-run-final.json",
+      "bytes": 174,
+      "sha256": "830d911ba9ddcaa1f6ba01a23cf7634d58a0a5fe5d1d8a55572502aba345d9e6"
+    },
+    {
+      "path": "profile-before.json",
+      "bytes": 466,
+      "sha256": "2a4c8876961b1147c7f6e78f945ebaafa07a9d16919aa7e4bc42508b38fdedf7"
+    },
+    {
+      "path": "receipt.json",
+      "bytes": 8248,
+      "sha256": "4301c48629bea9f4bcdac3a683d03728b90bf51b6d22357a717b419379847c81"
+    },
+    {
+      "path": "record.py",
+      "bytes": 1840,
+      "sha256": "979bfe56a0dcbc659d823abb4273587754986fad9591b067852f36eab00a4d06"
+    },
+    {
+      "path": "restored-owners.json",
+      "bytes": 998,
+      "sha256": "f4edcd7543a38cd626b6ff3f3cdd2ea974912832372f14870cf12f1531d599ec"
+    },
+    {
+      "path": "restored-owners.log",
+      "bytes": 13501,
+      "sha256": "dcc8c576164145575bdc61aafb6e751651d2d1bac0265b8f77500d6a292f510f"
+    },
+    {
+      "path": "run-exact-profile-final.py",
+      "bytes": 3883,
+      "sha256": "abe1010e6f8a200341fe0fcfd90b84e856427a9fd279308ed40fcc18e4191b5a"
+    },
+    {
+      "path": "run-fresh-kernel-mutation.py",
+      "bytes": 1696,
+      "sha256": "ea07fe8a21f3efc3a3852f486313fcaa4594d64ec83bcdbbf815e967f2226944"
+    },
+    {
+      "path": "scaling-comparison.json",
+      "bytes": 5130,
+      "sha256": "4061a1209c393dd798835a463634eba01f650d741e574fefbecbaf71637e5702"
+    },
+    {
+      "path": "scaling-dhat-heap.json",
+      "bytes": 986420,
+      "sha256": "787c00696265bfc9358a5e817a1e9dee4e7d34719ad59e2e02f317b53f2ee7eb"
+    },
+    {
+      "path": "scaling-post-custody.json",
+      "bytes": 401,
+      "sha256": "ca5adbc6781b3ceadd025ecc8f83925f0861d90add7e2c5be671693fe79c6f6d"
+    },
+    {
+      "path": "scaling-receipt.json",
+      "bytes": 130244,
+      "sha256": "f7148984cbef9fc0685295e63d14f2c86e0844f74cd6557724cf075e8e0c9366"
+    },
+    {
+      "path": "skill-contracts.json",
+      "bytes": 779,
+      "sha256": "288f68f38c819766b3477113cf3be56f7224e08549e5834b7603f815fda77176"
+    },
+    {
+      "path": "skill-contracts.log",
+      "bytes": 26,
+      "sha256": "4140635ee7a59c0f1cc60919588b427ec321086777719ba990c9a40535027c09"
+    },
+    {
+      "path": "source-manifest-initial-path-error.json",
+      "bytes": 262,
+      "sha256": "2ac41ace3b6d638da386e40d8901a0175aea751b9cbdd39d135ebd48d7d58591"
+    },
+    {
+      "path": "start.json",
+      "bytes": 347,
+      "sha256": "66494ee88339663aa374e0502b3639f0ea4bd4069f28f34642c6291bfc7754c3"
+    },
+    {
+      "path": "structural-scaling.json",
+      "bytes": 1166,
+      "sha256": "7109e3b03e279c2dcf3b11f20f3f0369e7b2750aa101507c92a15efe6048f8f2"
+    },
+    {
+      "path": "structural-scaling.log",
+      "bytes": 74687,
+      "sha256": "61162dc9ffbd6fcc87c6b8905ec4cd8ec793f9d936a783c2138c4bb5615f0dd2"
+    },
+    {
+      "path": "topology-py313.json",
+      "bytes": 701,
+      "sha256": "24edab7da2625e67abefff2ed5d5bcc4d7e36d7102c2a0384bea364462e37779"
+    },
+    {
+      "path": "topology-py313.log",
+      "bytes": 93,
+      "sha256": "7864fb0e0a353dd75e5f7418e54b4d82ae62c815bad0443f73de53d1db8a689f"
+    },
+    {
+      "path": "topology.json",
+      "bytes": 672,
+      "sha256": "2bb84b9d2f6bdf3c7e788baac66d6d7af0fccbd93476f80ddfbe30c04c8a4af7"
+    },
+    {
+      "path": "topology.log",
+      "bytes": 194,
+      "sha256": "cb44ced04a1c55658ecde1a7a7da7c2f0ff8cb44bdbd99b2f3d0ea325103a3aa"
+    },
+    {
+      "path": "ui-diagnostics.json",
+      "bytes": 1106,
+      "sha256": "fe26fd0564f3b35bcf309e07dedd9d0583ced42d1a1f4b82920d464a20855fc7"
+    },
+    {
+      "path": "ui-diagnostics.log",
+      "bytes": 234579,
+      "sha256": "de7f904a6013c7c91e03380516e5fd83c22e06ab8c58153a434442aae57dbedc"
+    },
+    {
+      "path": "ui-off.json",
+      "bytes": 872,
+      "sha256": "867c96e1105e00f4ff0c2058268f32208bdcadda8a2afab3421ee142bb74301f"
+    },
+    {
+      "path": "ui-off.log",
+      "bytes": 233965,
+      "sha256": "9147b29035de4eb83eb027f84865ca50888fddf5798c63646e47476434cb7c5d"
+    },
+    {
+      "path": "workstream.json",
+      "bytes": 675,
+      "sha256": "94e8f2ee8dfa6ca82fc4e29b9845920e781fae9b297f79343b9375c1a7579862"
+    },
+    {
+      "path": "workstream.log",
+      "bytes": 37,
+      "sha256": "8a31dc1afe92cb31b98545d81b76a28b031c8a75e7d7435ab87b8ad818bdc006"
+    }
+  ]
+}

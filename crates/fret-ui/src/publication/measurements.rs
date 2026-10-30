@@ -98,6 +98,9 @@ pub struct WindowUiPublicationStorage {
     pub frame: WindowUiFrameStorage,
     pub placements: u64,
     pub placement_capacity: u64,
+    /// Build-specific type sizes, excluding allocator overhead and nested allocations.
+    pub node_inline_size_bytes: u64,
+    pub element_kernel_size_bytes: u64,
 }
 
 /// Latest snapshots at named ownership boundaries, not a simultaneous live set or memory peak.

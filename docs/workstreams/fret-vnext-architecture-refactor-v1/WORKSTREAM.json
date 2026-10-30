@@ -3,7 +3,7 @@
   "slug": "fret-vnext-architecture-refactor-v1",
   "title": "Fret vNext Architecture Refactor v1",
   "status": "active",
-  "updated": "2026-10-30",
+  "updated": "2026-10-31",
   "scope_kind": "execution",
   "problem": "Prove a coherent editor-workbench kernel by measuring and replacing expensive Window publication, validation, and scene execution while preserving lifecycle and visible correctness; gate broad migration on actual-GPU and cold-author evidence.",
   "authoritative_docs": [

@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-10-30
+Last updated: 2026-10-31
 
 Authority: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`.
 This file records current execution state; the plan owns requirements and dependency order.
@@ -62,6 +62,7 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 - [x] U27: isolate [one warmed local-update allocation stack](U27_PROGRESS_2026-10-30_LOCAL_UPDATE_HEAP.md) at 1,000 requested rows / 4,008 mounted records. Its 86,955,512 requested bytes match the frame delta; disjoint manual site groups separate shell buffers, mixed record slots, real kernel Boxes and layout/scene work. Preexisting live storage is untracked, and this selects no production layout or complete memory budget.
 - [ ] U27: land one versioned product representation and mutation-boundary validation; remove its replaced code and losing experiments.
   The [first production shared-description slice](U27_PROGRESS_2026-10-30_SHARED_DESCRIPTIONS.md) installs placement blocks in the sole record store and borrows clean data through capture/mount/phases. One 4,008-record local update observes zero preserved clones and 71,085,504 requested bytes versus 86,955,512 before; event count rises by 27. New UiTree/kernels, whole directories and four complete inventories remain. Default/diagnostics UI suites and strict lint pass; three-scale follow-up retains the all-dirty byte/event increase. Physical locality, mutation-proof replacement and full budgets remain open.
+  The later [kernel-custody slice](U27_PROGRESS_2026-10-30_KERNEL_CUSTODY.md) transfers the same eligible Box after head swap, with exact occurrence/description/environment admission and tested postcommit execution fencing. The corrected local profile requests 67,793,456 bytes / 73,159 events; the original quadratic attachment regression, Node inline growth and whole-update cost increases remain archived. New UiTree/Node/topology/layout, whole directories and complete phase audits remain. Next repair: borrow the exact renderer services for explicit retirement/close cleanup of unselected dirty kernels; released-entry LRU and surface rebind do not discharge those obligations.
 - [ ] U28: correct cache lookup ordering and artificial text batch boundaries; measure compact full assembly versus CPU-fragment reuse.
   The [private complete-frame lookup correction](U28_PROGRESS_2026-10-30_CACHE_ORDER.md) passes a real-adapter owner red/green regression, 259 renderer unit tests and strict all-target Clippy. It skips assembly on an existing complete hit. The subsequent [adjacent text slice](U28_PROGRESS_2026-10-30_TEXT_BATCH.md) merges 100 compatible labels while preserving eight actual-adapter pixel cases, exact paint ranges and scope markers; 261 renderer tests, selected conformance and strict Clippy pass. Net workload cost, complete mixed input and the remaining U28 gate are unverified.
 - [ ] U28: enable any non-adjacent scheduling only after pixel equivalence and net-cost evidence.

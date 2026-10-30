@@ -257,9 +257,97 @@ const fn text_boundary_mode_is_code_free(mode: &fret_runtime::TextBoundaryMode) 
 /// Production node lifecycle enters through this sealed kernel. The test-only branch preserves
 /// focused mechanism probes without making a trait object part of the shipping graph.
 pub(super) enum NodeKernel {
-    Element(Box<crate::declarative::ElementKernelState>),
+    Element(ElementKernelStorage),
     #[cfg(test)]
     TestBehavior(Box<dyn TestNodeBehavior>),
+}
+
+/// A candidate retains only identity until post-publication kernel custody arrives.
+///
+/// Keeping this state inside the element branch also seals the two direct platform text-input
+/// routes without adding a candidate execution fallback outside this module.
+pub(super) enum ElementKernelStorage {
+    Installed(Box<crate::declarative::ElementKernelState>),
+    Pending(crate::declarative::ElementRecord),
+}
+
+impl ElementKernelStorage {
+    #[track_caller]
+    fn installed(&self) -> &crate::declarative::ElementKernelState {
+        match self {
+            Self::Installed(element) => element,
+            Self::Pending(record) => {
+                panic!("pending element kernel cannot execute before custody transfer: {record:?}")
+            }
+        }
+    }
+
+    #[track_caller]
+    fn installed_mut(&mut self) -> &mut crate::declarative::ElementKernelState {
+        match self {
+            Self::Installed(element) => element,
+            Self::Pending(record) => {
+                panic!("pending element kernel cannot execute before custody transfer: {record:?}")
+            }
+        }
+    }
+
+    fn record(&self) -> crate::declarative::ElementRecord {
+        match self {
+            Self::Installed(element) => element.record(),
+            Self::Pending(record) => *record,
+        }
+    }
+
+    fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Installed(element) => element.retained_product_is_code_free(),
+            Self::Pending(record) => record.retained_product_is_code_free(),
+        }
+    }
+
+    fn can_transfer_virtual_row_custody(&self) -> bool {
+        match self {
+            Self::Installed(element) => element.can_transfer_virtual_row_custody(),
+            Self::Pending(_) => false,
+        }
+    }
+
+    fn debug_type_name(&self) -> &'static str {
+        match self {
+            Self::Installed(element) => element.debug_type_name(),
+            Self::Pending(_) => "PendingElementKernel",
+        }
+    }
+
+    fn cleanup_resources(&mut self, services: &mut dyn UiServices) {
+        match self {
+            Self::Installed(element) => element.cleanup_resources(services),
+            Self::Pending(_) => {}
+        }
+    }
+
+    pub(super) fn platform_text_input_frame_in_phase(
+        &self,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
+        app: &mut fret_runtime::Application,
+        window: AppWindowId,
+        node: NodeId,
+    ) -> Option<crate::declarative::PlatformTextInputFrame> {
+        self.installed()
+            .platform_text_input_frame_in_phase(phase, app, window, node)
+    }
+
+    pub(super) fn platform_text_input_is_live_in_phase(
+        &self,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
+        app: &mut fret_runtime::Application,
+        window: AppWindowId,
+        node: NodeId,
+    ) -> bool {
+        self.installed()
+            .platform_text_input_is_live_in_phase(phase, app, window, node)
+    }
 }
 
 impl NodeKernel {
@@ -280,9 +368,13 @@ impl NodeKernel {
     }
 
     pub(super) fn element(record: crate::declarative::ElementRecord) -> Self {
-        Self::Element(Box::new(crate::declarative::ElementKernelState::new(
-            record,
+        Self::Element(ElementKernelStorage::Installed(Box::new(
+            crate::declarative::ElementKernelState::new(record),
         )))
+    }
+
+    pub(super) fn pending_element(record: crate::declarative::ElementRecord) -> Self {
+        Self::Element(ElementKernelStorage::Pending(record))
     }
 
     pub(super) fn element_record(&self) -> Option<crate::declarative::ElementRecord> {
@@ -298,7 +390,7 @@ impl NodeKernel {
         record: crate::declarative::ElementRecord,
     ) -> Option<crate::declarative::ElementRecord> {
         match self {
-            Self::Element(element) => Some(element.replace_record(record)),
+            Self::Element(element) => Some(element.installed_mut().replace_record(record)),
             #[cfg(test)]
             Self::TestBehavior(_) => None,
         }
@@ -306,7 +398,9 @@ impl NodeKernel {
 
     pub(super) fn set_virtual_list_scroll_offset(&mut self, axis: fret_core::Axis, offset: Px) {
         match self {
-            Self::Element(element) => element.set_virtual_list_scroll_offset(axis, offset),
+            Self::Element(element) => element
+                .installed_mut()
+                .set_virtual_list_scroll_offset(axis, offset),
             #[cfg(test)]
             Self::TestBehavior(_) => {}
         }
@@ -321,7 +415,7 @@ impl NodeKernel {
 impl NodeKernel {
     pub(super) fn event_capture(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         match self {
-            Self::Element(element) => element.event_capture(cx, event),
+            Self::Element(element) => element.installed_mut().event_capture(cx, event),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.event_capture(cx, event),
         }
@@ -329,7 +423,7 @@ impl NodeKernel {
 
     pub(super) fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
         match self {
-            Self::Element(element) => element.event_observer(cx, event),
+            Self::Element(element) => element.installed_mut().event_observer(cx, event),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.event_observer(cx, event),
         }
@@ -350,7 +444,7 @@ impl NodeKernel {
         activation_handler: Option<crate::authoring::UiHandlerBinding>,
     ) {
         match self {
-            Self::Element(element) => element.event(cx, event, activation_handler),
+            Self::Element(element) => element.installed_mut().event(cx, event, activation_handler),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.event(cx, event),
         }
@@ -362,7 +456,7 @@ impl NodeKernel {
         command: &fret_runtime::CommandId,
     ) -> bool {
         match self {
-            Self::Element(element) => element.command(cx, command),
+            Self::Element(element) => element.installed_mut().command(cx, command),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.command(cx, command),
         }
@@ -374,7 +468,7 @@ impl NodeKernel {
         command: &fret_runtime::CommandId,
     ) -> CommandAvailability {
         match self {
-            Self::Element(element) => element.command_availability(cx, command),
+            Self::Element(element) => element.installed().command_availability(cx, command),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.command_availability(cx, command),
         }
@@ -385,7 +479,7 @@ impl NodeKernel {
         cx: &mut crate::accessibility::AccessibilityActionQueryCx<'_>,
     ) -> crate::accessibility::AccessibilityActionCapabilities {
         match self {
-            Self::Element(element) => element.accessibility_action_capabilities(cx),
+            Self::Element(element) => element.installed().accessibility_action_capabilities(cx),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.accessibility_action_capabilities(cx),
         }
@@ -396,7 +490,7 @@ impl NodeKernel {
         action: &fret_core::SemanticsAction,
     ) -> Result<(), fret_core::SemanticsActionRejectReason> {
         match self {
-            Self::Element(element) => element.validate_accessibility_action(action),
+            Self::Element(element) => element.installed().validate_accessibility_action(action),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.validate_accessibility_action(action),
         }
@@ -408,7 +502,7 @@ impl NodeKernel {
         action: &fret_core::SemanticsAction,
     ) {
         match self {
-            Self::Element(element) => element.accessibility_action(cx, action),
+            Self::Element(element) => element.installed_mut().accessibility_action(cx, action),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.accessibility_action(cx, action),
         }
@@ -424,7 +518,7 @@ impl NodeKernel {
 
     pub(super) fn render_transform(&self, bounds: Rect) -> Option<Transform2D> {
         match self {
-            Self::Element(element) => element.render_transform(bounds),
+            Self::Element(element) => element.installed().render_transform(bounds),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.render_transform(bounds),
         }
@@ -432,7 +526,7 @@ impl NodeKernel {
 
     pub(super) fn children_render_transform(&self, bounds: Rect) -> Option<Transform2D> {
         match self {
-            Self::Element(element) => element.children_render_transform(bounds),
+            Self::Element(element) => element.installed().children_render_transform(bounds),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.children_render_transform(bounds),
         }
@@ -445,7 +539,9 @@ impl NodeKernel {
         input_ctx: &fret_runtime::InputContext,
     ) -> Option<fret_core::CursorIcon> {
         match self {
-            Self::Element(element) => element.cursor_icon_at(bounds, position, input_ctx),
+            Self::Element(element) => element
+                .installed()
+                .cursor_icon_at(bounds, position, input_ctx),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.cursor_icon_at(bounds, position, input_ctx),
         }
@@ -453,7 +549,7 @@ impl NodeKernel {
 
     pub(super) fn clips_hit_test(&self, bounds: Rect) -> bool {
         match self {
-            Self::Element(element) => element.clips_hit_test(bounds),
+            Self::Element(element) => element.installed().clips_hit_test(bounds),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.clips_hit_test(bounds),
         }
@@ -461,7 +557,7 @@ impl NodeKernel {
 
     pub(super) fn clip_hit_test_corner_radii(&self, bounds: Rect) -> Option<Corners> {
         match self {
-            Self::Element(element) => element.clip_hit_test_corner_radii(bounds),
+            Self::Element(element) => element.installed().clip_hit_test_corner_radii(bounds),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.clip_hit_test_corner_radii(bounds),
         }
@@ -469,7 +565,7 @@ impl NodeKernel {
 
     pub(super) fn hit_test(&self, bounds: Rect, position: Point) -> bool {
         match self {
-            Self::Element(element) => element.hit_test(bounds, position),
+            Self::Element(element) => element.installed().hit_test(bounds, position),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.hit_test(bounds, position),
         }
@@ -477,7 +573,7 @@ impl NodeKernel {
 
     pub(super) fn hit_test_children(&self, bounds: Rect, position: Point) -> bool {
         match self {
-            Self::Element(element) => element.hit_test_children(bounds, position),
+            Self::Element(element) => element.installed().hit_test_children(bounds, position),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.hit_test_children(bounds, position),
         }
@@ -485,7 +581,7 @@ impl NodeKernel {
 
     pub(super) fn semantics_present(&self) -> bool {
         match self {
-            Self::Element(element) => element.semantics_present(),
+            Self::Element(element) => element.installed().semantics_present(),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.semantics_present(),
         }
@@ -493,7 +589,7 @@ impl NodeKernel {
 
     pub(super) fn semantics_children(&self) -> bool {
         match self {
-            Self::Element(element) => element.semantics_children(),
+            Self::Element(element) => element.installed().semantics_children(),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.semantics_children(),
         }
@@ -501,7 +597,9 @@ impl NodeKernel {
 
     pub(super) fn sync_interactivity_gate(&mut self, present: bool, interactive: bool) {
         match self {
-            Self::Element(element) => element.sync_interactivity_gate(present, interactive),
+            Self::Element(element) => element
+                .installed_mut()
+                .sync_interactivity_gate(present, interactive),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.sync_interactivity_gate(present, interactive),
         }
@@ -509,7 +607,7 @@ impl NodeKernel {
 
     pub(super) fn sync_hit_test_gate(&mut self, hit_test: bool) {
         match self {
-            Self::Element(element) => element.sync_hit_test_gate(hit_test),
+            Self::Element(element) => element.installed_mut().sync_hit_test_gate(hit_test),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.sync_hit_test_gate(hit_test),
         }
@@ -517,7 +615,7 @@ impl NodeKernel {
 
     pub(super) fn sync_focus_traversal_gate(&mut self, traverse: bool) {
         match self {
-            Self::Element(element) => element.sync_focus_traversal_gate(traverse),
+            Self::Element(element) => element.installed_mut().sync_focus_traversal_gate(traverse),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.sync_focus_traversal_gate(traverse),
         }
@@ -525,7 +623,7 @@ impl NodeKernel {
 
     pub(super) fn focus_traversal_children(&self) -> bool {
         match self {
-            Self::Element(element) => element.focus_traversal_children(),
+            Self::Element(element) => element.installed().focus_traversal_children(),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.focus_traversal_children(),
         }
@@ -533,7 +631,7 @@ impl NodeKernel {
 
     pub(super) fn is_focusable(&self) -> bool {
         match self {
-            Self::Element(element) => element.is_focusable(),
+            Self::Element(element) => element.installed().is_focusable(),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.is_focusable(),
         }
@@ -541,7 +639,7 @@ impl NodeKernel {
 
     pub(super) fn is_text_input(&self) -> bool {
         match self {
-            Self::Element(element) => element.is_text_input(),
+            Self::Element(element) => element.installed().is_text_input(),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.is_text_input(),
         }
@@ -551,7 +649,7 @@ impl NodeKernel {
         &self,
     ) -> Option<fret_runtime::WindowTextInputSnapshot> {
         match self {
-            Self::Element(element) => element.platform_text_input_snapshot(),
+            Self::Element(element) => element.installed().platform_text_input_snapshot(),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.platform_text_input_snapshot(),
         }
@@ -562,7 +660,9 @@ impl NodeKernel {
         cx: &mut crate::widget::PlatformTextInputCx<'_>,
     ) -> bool {
         match self {
-            Self::Element(element) => element.sync_platform_text_input_binding_in_phase(cx),
+            Self::Element(element) => element
+                .installed_mut()
+                .sync_platform_text_input_binding_in_phase(cx),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.is_text_input(),
         }
@@ -572,7 +672,9 @@ impl NodeKernel {
         &self,
     ) -> Option<fret_runtime::Utf16Range> {
         match self {
-            Self::Element(element) => element.platform_text_input_selected_range_utf16(),
+            Self::Element(element) => element
+                .installed()
+                .platform_text_input_selected_range_utf16(),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.platform_text_input_selected_range_utf16(),
         }
@@ -582,7 +684,7 @@ impl NodeKernel {
         &self,
     ) -> Option<fret_runtime::Utf16Range> {
         match self {
-            Self::Element(element) => element.platform_text_input_marked_range_utf16(),
+            Self::Element(element) => element.installed().platform_text_input_marked_range_utf16(),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.platform_text_input_marked_range_utf16(),
         }
@@ -593,7 +695,9 @@ impl NodeKernel {
         range: fret_runtime::Utf16Range,
     ) -> Option<String> {
         match self {
-            Self::Element(element) => element.platform_text_input_text_for_range_utf16(range),
+            Self::Element(element) => element
+                .installed()
+                .platform_text_input_text_for_range_utf16(range),
             #[cfg(test)]
             Self::TestBehavior(behavior) => {
                 behavior.platform_text_input_text_for_range_utf16(range)
@@ -607,7 +711,9 @@ impl NodeKernel {
         range: fret_runtime::Utf16Range,
     ) -> Option<Rect> {
         match self {
-            Self::Element(element) => element.platform_text_input_bounds_for_range_utf16(cx, range),
+            Self::Element(element) => element
+                .installed_mut()
+                .platform_text_input_bounds_for_range_utf16(cx, range),
             #[cfg(test)]
             Self::TestBehavior(behavior) => {
                 behavior.platform_text_input_bounds_for_range_utf16(cx, range)
@@ -621,9 +727,9 @@ impl NodeKernel {
         point: Point,
     ) -> Option<u32> {
         match self {
-            Self::Element(element) => {
-                element.platform_text_input_character_index_for_point_utf16(cx, point)
-            }
+            Self::Element(element) => element
+                .installed_mut()
+                .platform_text_input_character_index_for_point_utf16(cx, point),
             #[cfg(test)]
             Self::TestBehavior(behavior) => {
                 behavior.platform_text_input_character_index_for_point_utf16(cx, point)
@@ -638,9 +744,9 @@ impl NodeKernel {
         text: &str,
     ) -> bool {
         match self {
-            Self::Element(element) => {
-                element.platform_text_input_replace_text_in_range_utf16(cx, range, text)
-            }
+            Self::Element(element) => element
+                .installed_mut()
+                .platform_text_input_replace_text_in_range_utf16(cx, range, text),
             #[cfg(test)]
             Self::TestBehavior(behavior) => {
                 behavior.platform_text_input_replace_text_in_range_utf16(cx, range, text)
@@ -658,6 +764,7 @@ impl NodeKernel {
     ) -> bool {
         match self {
             Self::Element(element) => element
+                .installed_mut()
                 .platform_text_input_replace_and_mark_text_in_range_utf16(
                     cx, range, text, marked, selected,
                 ),
@@ -675,7 +782,7 @@ impl NodeKernel {
         delta: Point,
     ) -> crate::widget::ScrollByResult {
         match self {
-            Self::Element(element) => element.scroll_by(cx, delta),
+            Self::Element(element) => element.installed_mut().scroll_by(cx, delta),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.scroll_by(cx, delta),
         }
@@ -683,7 +790,7 @@ impl NodeKernel {
 
     pub(super) fn can_scroll_descendant_into_view(&self) -> bool {
         match self {
-            Self::Element(element) => element.can_scroll_descendant_into_view(),
+            Self::Element(element) => element.installed().can_scroll_descendant_into_view(),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.can_scroll_descendant_into_view(),
         }
@@ -695,7 +802,9 @@ impl NodeKernel {
         descendant_bounds: Rect,
     ) -> crate::widget::ScrollIntoViewResult {
         match self {
-            Self::Element(element) => element.scroll_descendant_into_view(cx, descendant_bounds),
+            Self::Element(element) => element
+                .installed_mut()
+                .scroll_descendant_into_view(cx, descendant_bounds),
             #[cfg(test)]
             Self::TestBehavior(behavior) => {
                 behavior.scroll_descendant_into_view(cx, descendant_bounds)
@@ -705,7 +814,7 @@ impl NodeKernel {
 
     pub(super) fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
         match self {
-            Self::Element(element) => element.measure(cx),
+            Self::Element(element) => element.installed_mut().measure(cx),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.measure(cx),
         }
@@ -713,7 +822,7 @@ impl NodeKernel {
 
     pub(super) fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         match self {
-            Self::Element(element) => element.layout(cx),
+            Self::Element(element) => element.installed_mut().layout(cx),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.layout(cx),
         }
@@ -721,7 +830,7 @@ impl NodeKernel {
 
     pub(super) fn prepaint(&mut self, cx: &mut crate::widget::PrepaintCx<'_>) {
         match self {
-            Self::Element(element) => element.prepaint(cx),
+            Self::Element(element) => element.installed_mut().prepaint(cx),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.prepaint(cx),
         }
@@ -729,7 +838,7 @@ impl NodeKernel {
 
     pub(super) fn paint(&mut self, cx: &mut PaintCx<'_>) {
         match self {
-            Self::Element(element) => element.paint(cx),
+            Self::Element(element) => element.installed_mut().paint(cx),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.paint(cx),
         }
@@ -737,7 +846,7 @@ impl NodeKernel {
 
     pub(super) fn semantics(&mut self, cx: &mut SemanticsCx<'_>) {
         match self {
-            Self::Element(element) => element.semantics(cx),
+            Self::Element(element) => element.installed_mut().semantics(cx),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.semantics(cx),
         }
@@ -1014,6 +1123,13 @@ impl PrepaintHitTestCache {
 impl Node {
     pub(super) fn new_element(record: crate::declarative::ElementRecord) -> Self {
         let mut node = Self::new_with_kernel(NodeKernel::element(record));
+        node.element = Some(record.element());
+        node.element_binding_generation = 1;
+        node
+    }
+
+    pub(super) fn new_pending_element(record: crate::declarative::ElementRecord) -> Self {
+        let mut node = Self::new_with_kernel(NodeKernel::pending_element(record));
         node.element = Some(record.element());
         node.element_binding_generation = 1;
         node

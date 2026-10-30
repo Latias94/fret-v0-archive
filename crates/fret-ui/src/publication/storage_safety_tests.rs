@@ -18,6 +18,9 @@ use crate::authoring::{ActionFailure, ActivateOutcome, ElementNode, ParentElemen
 use crate::declarative::frame::ElementInstance;
 use crate::element::{ElementKind, Length, PressableProps, StackProps, TextProps};
 
+#[path = "kernel_handoff_tests.rs"]
+mod kernel_handoff_tests;
+
 const ROOT_NAME: &str = "partial-storage-safety";
 const POINTER: PointerId = PointerId(27);
 const COUNTER: Resource<Counter> = Resource::transient(
@@ -416,8 +419,21 @@ fn assert_partial_failure_preserves_current_custody(failure: CandidateFailure) {
                 Size::new(Px(333.0), Px(444.0)),
             );
         detached.candidate.tree.set_focus(None);
-        // Exercise detached kernel resource ownership directly. This is not an admitted
-        // current-head phase and does not authorize candidate input or presentation.
+        let candidate_button = detached
+            .candidate
+            .frame
+            .instances
+            .node_for_element(button_element)
+            .unwrap();
+        assert!(
+            detached
+                .candidate
+                .tree
+                .pending_element_kernel_nodes()
+                .any(|node| node == candidate_text)
+        );
+        // Exercise only the freshly authored subtree's detached resource ownership. Preserved
+        // Pending kernels cannot execute before commit, and this does not admit candidate input.
         let mut dispatch_error = None;
         let mut phase = crate::window_phase::WindowUiPhase::published_with_virtual_windows(
             window,
@@ -429,18 +445,22 @@ fn assert_partial_failure_preserves_current_custody(failure: CandidateFailure) {
             &mut dispatch_error,
             None,
         );
-        detached.candidate.tree.layout_all_in_phase(
+        detached.candidate.tree.layout_in_with_pass_kind(
             &mut app,
             &mut services,
             &mut phase,
+            candidate_button,
             bounds,
             1.0,
+            crate::layout_pass::LayoutPassKind::Final,
+            crate::layout::overflow::LayoutOverflowContext::default(),
         );
         let mut candidate_scene = Scene::default();
-        detached.candidate.tree.paint_all_in_phase(
+        detached.candidate.tree.paint_in_phase(
             &mut app,
             &mut services,
             &mut phase,
+            candidate_button,
             bounds,
             &mut candidate_scene,
             1.0,

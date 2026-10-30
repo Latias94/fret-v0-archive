@@ -2,7 +2,7 @@
 
 Status: Active evidence
 
-Last updated: 2026-10-30
+Last updated: 2026-10-31
 
 The [third S2 source-author attempt](evidence/u26-source-author-s2-2026-10-30-attempt3/README.md)
 passed an independent public TestApp replay of non-zero surviving state and Dialog behavior, but
@@ -266,6 +266,23 @@ publication/Resource suites each report 63 without/with diagnostics. Strict owne
 format/document/layering checks pass. The [raw receipt](evidence/u26-child-dialog-2026-10-30/README.md)
 retains the old guard, concrete PlacementPlanMismatch runtime failure and exact repaired-source
 restoration. Current-overlay fallback remains pre-authoring; S2 attempt five stays overall FAIL.
+
+### U27 partial-publication kernel custody
+
+The [kernel slice](U27_PROGRESS_2026-10-30_KERNEL_CUSTODY.md) now passes real same-Box/warm-blob
+commit, fresh geometry, source abort/staleness, forged-plan rejection and actual postcommit-fence
+owners. The initial 664,675,624-byte per-node attachment regression is preserved; the corrected
+same-workload profile requests 67,793,456 bytes / 73,159 events with 611 PP sums closed and unchanged
+48-file/executable custody. Three scales preserve local reductions and whole-update Node-growth
+costs. Final corrected checks include 21 focused owners, 87 diagnostics neighbors, 106 facade/heap
+probe tests and strict all-target owner/facade/probe lint. Earlier unfiltered UI 1,634 and selected
+diagnostics 1,641 passes are explicitly distinguished from the final focused correction. New
+UiTree/Node/layout/topology, extra batch attachment/Pending traversals and all phase inventories
+remain; automatic backend cleanup/full live sets/actual-host release timing and complete U27 are
+unproven. The [raw receipt](evidence/u27-kernel-custody-2026-10-31/README.md) retains negative and
+corrected profiles, source/binary tuples, bounded mutation/restoration, reviews and failures.
+A separate native/renderer intake identifies service-backed retirement of unselected dirty kernels
+as the next repair; positive-refcount entries are outside the released-entry LRU's protection.
 
 ### Planning review and checks
 

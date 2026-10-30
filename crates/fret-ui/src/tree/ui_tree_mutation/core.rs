@@ -18,6 +18,15 @@ impl UiTree {
         self.insert_node(node)
     }
 
+    /// Creates candidate metadata without allocating a full kernel or acquiring resource custody.
+    pub(crate) fn create_pending_element_node(
+        &mut self,
+        record: crate::declarative::ElementRecord,
+    ) -> NodeId {
+        let node = Node::new_pending_element(record);
+        self.insert_node(node)
+    }
+
     fn insert_node(&mut self, node: Node) -> NodeId {
         let inv = node.invalidation;
         let id = self.nodes.insert(node);

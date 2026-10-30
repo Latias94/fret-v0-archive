@@ -92,9 +92,11 @@ mod authoring_composition_tests;
 mod environment_tests;
 #[cfg_attr(not(test), allow(dead_code))]
 mod epoch_participant;
+mod kernel_handoff;
 mod measurements;
 #[cfg(test)]
 mod storage_safety_tests;
+use kernel_handoff::{PreparedSharedKernelHandoff, SharedKernelSource};
 use measurements::FrameMeasurements;
 pub use measurements::{
     WindowUiConstructionWork, WindowUiFrameCosts, WindowUiFrameRecordStorage, WindowUiFrameStorage,
@@ -221,11 +223,14 @@ impl DetachedWindowUiPublication {
 
 impl WindowUiPublication {
     fn storage_measurements(&self) -> WindowUiPublicationStorage {
+        let (node, kernel) = UiTree::element_storage_sizes();
         WindowUiPublicationStorage {
             publication: self.id,
             frame: self.candidate.frame.storage_measurements(),
             placements: u64::try_from(self.placements.len()).unwrap_or(u64::MAX),
             placement_capacity: u64::try_from(self.placements.capacity()).unwrap_or(u64::MAX),
+            node_inline_size_bytes: node as u64,
+            element_kernel_size_bytes: kernel as u64,
         }
     }
 
@@ -286,8 +291,9 @@ struct PreparedCompletePlacementWindowUiParts<'route> {
 /// One code-free current Window shell with an exact placement-owned hole.
 ///
 /// Capturing this shell runs no author code and mutates no current product. The shell owns fresh
-/// copies of sealed frame records plus the preserved publication metadata needed to build a
-/// complete detached candidate around one later placement patch.
+/// data pins or owned copies of sealed records plus the preserved publication metadata needed to
+/// build a complete detached candidate around one later placement patch. Temporary kernel source
+/// coordinates convey no execution authority and remain outside immutable description blocks.
 struct PreparedPreservedWindowUiShell {
     source_publication: WindowPublicationId,
     target_publication: WindowPublicationId,
@@ -324,6 +330,7 @@ enum PreservedWindowElementShell {
     Element {
         record: crate::declarative::frame::FrameRecordHandle,
         parent: Option<crate::declarative::SharedDescriptionParent>,
+        kernel_source: Option<NodeId>,
         children: Vec<PreservedWindowElementShell>,
     },
 }
@@ -342,6 +349,7 @@ struct PreparedPartialPlacementWindowUiBuild<'route, 'draft> {
     activation_handlers: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
     overlay_dismiss_handlers: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
     root_route: &'route mut CountedViewPlacementAuthoringRoute,
+    kernel_sources: Vec<SharedKernelSource>,
     _draft: &'draft WindowPublicationDraft,
     build: DetachedWindowUiBuild,
 }
@@ -360,6 +368,7 @@ struct PreparedPartialPlacementWindowUiParts<'route> {
     activation_handlers: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
     overlay_dismiss_handlers: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
     root_route: &'route mut CountedViewPlacementAuthoringRoute,
+    kernel_sources: Vec<SharedKernelSource>,
     build: DetachedWindowUiBuild,
 }
 
@@ -379,6 +388,7 @@ impl<'route> PreparedPartialPlacementWindowUiBuild<'route, '_> {
             activation_handlers: self.activation_handlers,
             overlay_dismiss_handlers: self.overlay_dismiss_handlers,
             root_route: self.root_route,
+            kernel_sources: self.kernel_sources,
             build: self.build,
         }
     }
@@ -607,13 +617,20 @@ impl PreparedPreservedWindowUiShell {
                 })?;
         }
         let mut replacement = elements.pop();
+        let mut kernel_sources = Vec::new();
+        kernel_sources
+            .try_reserve_exact(preserved_elements.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
         let mut lowered_elements = Vec::new();
         lowered_elements
             .try_reserve_exact(base_children.len())
             .map_err(|_| AuthoringError::PublicationCapacity)?;
         for child in base_children {
-            lowered_elements
-                .push(child.into_element(&mut replacement, construction.as_deref_mut())?);
+            lowered_elements.push(child.into_element(
+                &mut replacement,
+                &mut kernel_sources,
+                construction.as_deref_mut(),
+            )?);
         }
         if replacement.is_some() {
             return Err(WindowPublicationError::PlacementPlanMismatch {
@@ -709,6 +726,7 @@ impl PreparedPreservedWindowUiShell {
             activation_handlers,
             overlay_dismiss_handlers,
             root_route,
+            kernel_sources,
             _draft: draft,
             build,
         })
@@ -719,6 +737,7 @@ impl PreservedWindowElementShell {
     fn into_element(
         self,
         replacement: &mut Option<crate::element::AnyElement>,
+        kernel_sources: &mut Vec<SharedKernelSource>,
         mut construction: Option<&mut WindowUiConstructionWork>,
     ) -> Result<crate::declarative::DetachedMountElement, AuthoringError> {
         match self {
@@ -731,6 +750,7 @@ impl PreservedWindowElementShell {
             Self::Element {
                 record,
                 parent,
+                kernel_source,
                 children,
             } => {
                 if record.is_shared() {
@@ -739,11 +759,22 @@ impl PreservedWindowElementShell {
                         .try_reserve_exact(children.len())
                         .map_err(|_| AuthoringError::PublicationCapacity)?;
                     for child in children {
-                        mounted.push(child.into_element(replacement, construction.as_deref_mut())?);
+                        mounted.push(child.into_element(
+                            replacement,
+                            kernel_sources,
+                            construction.as_deref_mut(),
+                        )?);
+                    }
+                    if let Some(node) = kernel_source {
+                        kernel_sources.push(SharedKernelSource {
+                            node,
+                            record: record.clone(),
+                        });
                     }
                     return Ok(crate::declarative::DetachedMountElement::Shared {
                         record,
                         parent: parent.expect("a shared shell captures its enclosing data"),
+                        pending_kernel: kernel_source.is_some(),
                         children: mounted,
                     });
                 }
@@ -761,7 +792,11 @@ impl PreservedWindowElementShell {
                     .try_reserve_exact(children.len())
                     .map_err(|_| AuthoringError::PublicationCapacity)?;
                 for child in children {
-                    lowered.push(child.into_element(replacement, construction.as_deref_mut())?);
+                    lowered.push(child.into_element(
+                        replacement,
+                        kernel_sources,
+                        construction.as_deref_mut(),
+                    )?);
                 }
                 Ok(crate::declarative::DetachedMountElement::OwnedShell {
                     element: crate::element::AnyElement {
@@ -2548,6 +2583,15 @@ impl DetachedWindowUiCandidate {
             None
         };
         Ok(PreservedWindowElementShell::Element {
+            kernel_source: (record.is_shared()
+                && self.tree.can_prepare_kernel_transfer_from_source(
+                    node,
+                    crate::declarative::ElementRecord::new(
+                        record.element,
+                        record.instance.kernel_kind(),
+                    ),
+                ))
+            .then_some(node),
             record,
             parent,
             children,
@@ -7285,6 +7329,7 @@ fn publish_partial_placement_patch_into(
         activation_handlers,
         overlay_dismiss_handlers,
         root_route,
+        kernel_sources,
         mut build,
     } = parts;
     if draft.id() != target_publication
@@ -7412,6 +7457,13 @@ fn publish_partial_placement_patch_into(
     let virtual_row_handoff = PreparedVirtualRowHandoff::prepare(
         source_transfer.source(),
         prepared.build_mut().product_mut(),
+    )?;
+
+    let kernel_handoff = PreparedSharedKernelHandoff::prepare(
+        source_transfer.source(),
+        prepared.build_mut().product_mut(),
+        kernel_sources,
+        &preserved_set,
     )?;
 
     let mut attribution = prepared
@@ -7615,6 +7667,19 @@ fn publish_partial_placement_patch_into(
             let replacement = publications
                 .get_mut(&target_publication)
                 .expect("the committed head retains its exact UI sibling product");
+            if kernel_handoff
+                .apply(&mut retired_product, replacement)
+                .is_err()
+            {
+                runtime.fail_missing_external_ui_retirement();
+                // The head already changed. Retain the remaining old custody for forward
+                // recovery; neither a partial installation nor its resources can be rolled back.
+                std::mem::forget(retired_product);
+                return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
+                    publication: target_publication,
+                    retired: retired_id,
+                });
+            }
             virtual_row_handoff.apply(&mut retired_product, replacement);
             let retired_reporter = take_initial_window_ui_reporter(recovery_reporters, retired_id);
             let Some(retired_reporter) = retired_reporter else {
