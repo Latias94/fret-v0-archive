@@ -4,6 +4,9 @@
 
 This file is a derived view of immutable shards. It is refreshed only during integration.
 
+## 2026-10-30
+* **Session Handoff**: [U26 all-dirty and public heap evidence handoff](sessions/2026-10/2026-10-30T012821Z-u26-all-dirty-and-public-heap-evidence-handoff-56823f288421408f9a42ba8a89316a97.md) - Session Handoff for U26 all-dirty and public heap evidence handoff.
+
 ## 2026-10-29
 * **Session Handoff**: [U26 source author outcomes and bounded memory tooling next](sessions/2026-10/2026-10-29T183221Z-u26-source-author-outcomes-and-bounded-memory-tooling-next-dd7fdddc3b07412cb2c64503d711f4b5.md) - Session Handoff for U26 source author outcomes and bounded memory tooling next.
 * **Session Handoff**: [U26 initial publication observation validated and fresh authors next](sessions/2026-10/2026-10-29T172413Z-u26-initial-publication-observation-validated-and-fresh-authors-next-b66214c917384de59a2f1f0c1f30e4e6.md) - Session Handoff for U26 initial publication observation validated and fresh authors next.
