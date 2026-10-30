@@ -19,6 +19,13 @@ formatter exposes 805 framework paths. All 345 original files and 19,014 public-
 unchanged across replay. The full failure and root Dialog/focus/Tab/default-feature friction are
 preserved; the final green sequence does not close S2 or the packaged/U29 gates.
 
+The [sixth S2 attempt](U26_PROGRESS_2026-10-31_S2_ATTEMPT6.md) passes one unchanged behavior replay
+and the original budget in 2,292.773169 seconds, but fails v1's exclusive learning-material rule
+because the mandatory generic Rust skill is read. All 215 original consumer files and frozen
+public-doc/framework hashes remain unchanged; complete available canonical/tool records pass.
+The overall failure remains immutable. A new protocol campaign must reconcile mandatory
+operational inputs before another author begins; no S2 or U29 acceptance follows.
+
 ## Current planning checkpoint — 2026-10-29
 
 Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.
