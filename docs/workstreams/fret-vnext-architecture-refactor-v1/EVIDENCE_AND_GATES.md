@@ -157,6 +157,13 @@ regression once with `CARGO_TARGET_DIR=/Users/frankorz/codes/rust/fret/target CA
 fail the strict protocol; reconstructed setup raw-output provenance stays unverified. The archive
 keeps both direct retained-visible-UI uninstall failures and the accepted public preparation
 sequence. Neither source-level S3 nor U24a is passed by that green behavior result.
+The [second S3 source trial](evidence/u26-source-author-s3-2026-10-30-attempt2/README.md) subsequently
+passes the required source-level gates under the independent verdict `pass_with_disclosed_deviation`.
+Its one exact offline/locked replay passes and all 313 original files remain unchanged. Complete
+canonical command evidence includes the failed first read before the parent saved the prompt;
+the individual provisioning promise is failed, without silently upgrading it to fulfilled. The
+evaluator accepts the required behavior/public-only/no-guidance/record/time gates in 22.292481
+minutes, with explicit public observation retirement and no U24a/native/GPU or U29 inference.
 Existing commands below are historical evidence or reusable gates, never proof that the new probe has run.
 Full workspace checks remain a final integration/release requirement; do not run them merely for this documentation change.
 

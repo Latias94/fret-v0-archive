@@ -30,6 +30,10 @@ The first [S3 source-author trial](evidence/u26-source-author-s3-2026-10-30-atte
 passes independent behavior replay and the original time budget, including explicit public UI
 retirement before uninstall. Missing setup command clocks/raw provenance fail its strict protocol;
 neither S3 nor the packaged consumer gate is closed.
+The [second S3 source trial](evidence/u26-source-author-s3-2026-10-30-attempt2/README.md) is later
+accepted with a disclosed prompt-availability provisioning deviation. Required source-level
+behavior/records/time pass within 22.292481 minutes; the original failure and the qualification
+remain immutable. S2 and packaged/native gates stay open.
 
 The [fixed-font probe mode](U26_PROGRESS_2026-10-30_FIXED_FONTS.md) now bounds explicit bundled
 sources and passes actual-adapter content and missing-glyph checks. Native frame export is not
