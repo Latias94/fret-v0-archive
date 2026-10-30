@@ -152,6 +152,13 @@ required rather than repairing or reclassifying this one.
 Existing commands below are historical evidence or reusable gates, never proof that the new probe has run.
 Full workspace checks remain a final integration/release requirement; do not run them merely for this documentation change.
 
+### U26 current-source native release attempt
+
+The separate [current-source native release attempt](evidence/u26-native-current-2026-10-30/README.md)
+builds from clean `acaf6b25a4` but fails surface acquisition before any frame. Preparation observed
+an unlocked console, while invocation observed it locked. That transition permits no successful
+native/GPU or timing claim; the failure receipt is retained without a repeated locked-state run.
+
 ### U27 initial custody and description experiment
 
 The [test-only U27 receipt](U27_PROGRESS_2026-10-30_STORAGE_EXPERIMENT.md) distinguishes current

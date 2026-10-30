@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "source_baseline": "acaf6b25a434b1f5dc276879dd5015c5d8ec6c6c",
+  "archived_at": "2026-10-30T10:40:49.706956+00:00",
+  "classification": "Failed actual-GPU native release attempt before any rendered frame",
+  "archive": "raw-attempt.zip",
+  "archive_sha256": "12c95a94bd37df4c14037b0edbac1fe6dd81294d08e769a17c8518b95e6aee89",
+  "result": {
+    "success": false,
+    "adapter": "Apple M4 (Metal)",
+    "failure": "wgpu render failed: Render(SurfaceAcquireFailed { source: Other })",
+    "timed_out": false,
+    "presented_frames": 0,
+    "input_counts": {
+      "admitted": 0,
+      "awaiting_completion": 0,
+      "awaiting_presentation": 0,
+      "completed": 0,
+      "completed_over_deadline": 0,
+      "dropped": 0,
+      "timed_out": 0
+    },
+    "measured_input_counts": {
+      "admitted": 0,
+      "awaiting_completion": 0,
+      "awaiting_presentation": 0,
+      "completed": 0,
+      "completed_over_deadline": 0,
+      "dropped": 0,
+      "timed_out": 0
+    },
+    "surface_creations": 1,
+    "metrics_updates": 0,
+    "releases_started": 0,
+    "releases_acknowledged": 0,
+    "local_updates": 0
+  },
+  "console_locked_before_invocation": [
+    true
+  ],
+  "outer_timeout": false,
+  "entries": [
+    {
+      "path": "default-build.command.json",
+      "sha256": "07a41f983eca3704c4ace72c4fdf54551a2a7ea8d37a5fe303bf20c6f70f3eaf",
+      "bytes": 743
+    },
+    {
+      "path": "default-build.log",
+      "sha256": "bfa46bde6c8e062f4a8b8b8cd88c8c06f20d2bae0ad7c5037af488c56c274d8d",
+      "bytes": 8594
+    },
+    {
+      "path": "default-build.result.json",
+      "sha256": "ff72c98d570529670d454f3124c6e35aaedcf59102ddfa0b2249ed0a0174aa40",
+      "bytes": 974
+    },
+    {
+      "path": "environment.json",
+      "sha256": "5d3996d45262a76a6101b17c516fb3ff66a047e54476af460d30df5646647f76",
+      "bytes": 334
+    },
+    {
+      "path": "local-edit-diagnostics/command.json",
+      "sha256": "16cb2700973ed6f75490a17c57fb986539d393ba2f9cea6a7ce728a504ad8803",
+      "bytes": 946
+    },
+    {
+      "path": "local-edit-diagnostics/execution.log",
+      "sha256": "0e2124585ecb2f1402e0573cda2be4e1360e1b057497e9ce658cb4804603a70e",
+      "bytes": 61
+    },
+    {
+      "path": "local-edit-diagnostics/receipt.json",
+      "sha256": "6950083fc790c8d92bfc6ee50e3fe3e6a2f59484cea6ceb78abbbd551d10dc83",
+      "bytes": 2558
+    },
+    {
+      "path": "local-edit-diagnostics/result.json",
+      "sha256": "fd72d13434f4588b77b10a7f7cd6359b7280f2dd955316d102f603ae35c7380f",
+      "bytes": 1884
+    },
+    {
+      "path": "preparation.json",
+      "sha256": "f188a9841bc84fd170bdd4d44f8778f7dcf1fcc776439835e1487fd8a4534981",
+      "bytes": 1232
+    },
+    {
+      "path": "source/Cargo.lock",
+      "sha256": "59821bedeba60ee0b34f488c0dd3f7e118add6505766a0051773069aafff418f",
+      "bytes": 259052
+    },
+    {
+      "path": "source/Cargo.toml",
+      "sha256": "8c2d41d8e7198d36f6697ff751cae5d3b2d7d115ab1e5c8e4a41df42543d17c8",
+      "bytes": 7230
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/Cargo.toml",
+      "sha256": "dd06a09d53581fe57a0af868a48073021b6d9c93627de192bb398d371fa7c6c4",
+      "bytes": 1009
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/backend.rs",
+      "sha256": "1cdf795dfbe8d258b24a3c2d08ca87c1fd636809155d3f86a0ee43d9b00db20f",
+      "bytes": 8201
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/main.rs",
+      "sha256": "8cb91273f0f21f893e1f4488c28c74678844b2a8249279c407904ed10bfa8a28",
+      "bytes": 3681
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/native.rs",
+      "sha256": "8d807278176bb4beef8e6b14870d9655cf1e11bea5f7eb390081cb6186af3d8c",
+      "bytes": 29533
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/report/inputs.rs",
+      "sha256": "934ea4b886dfcbbb800bf2d082d1febef1a5c96ff3a34ea7dd38f938e2bf05fd",
+      "bytes": 11181
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/report/renderer.rs",
+      "sha256": "5320c120e516964ef2a7102c5dd0305ddd8d53aca5dd562fa133b3955324bd81",
+      "bytes": 20276
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/report/ui.rs",
+      "sha256": "f22dc12aefbaba50f4fc6de773efd914cb98dee41b2812fdd74b952b4516d6d1",
+      "bytes": 8730
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/report.rs",
+      "sha256": "e104d98e52e4bdf17a4bb3f5dc633e1d3f579852d118526b3c2e9eb5899b487c",
+      "bytes": 19593
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/workload/cpu_tests.rs",
+      "sha256": "75b5f374a963d95039ec4fbea02138e01dba5e916cef01a769256da96f61524c",
+      "bytes": 22422
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/workload.rs",
+      "sha256": "8acd65ff2a1b7720d23e66234794e6fde30ff69cf6ca75a6f96e2320b64f3814",
+      "bytes": 5510
+    },
+    {
+      "path": "source/rust-toolchain.toml",
+      "sha256": "9b2f1fb566d2d10e185a0fa911233f61cdebf2edd29ab6975a31ea65cc76b860",
+      "bytes": 49
+    }
+  ],
+  "limits": [
+    "Zero presented/completed frames; no GPU timing or performance result.",
+    "Preparation and invocation lock observations differ; lock was not experimentally isolated as the only cause.",
+    "System-font sources and full workload tuple remain unfrozen."
+  ]
+}

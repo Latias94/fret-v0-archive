@@ -3,7 +3,7 @@ type: "Current State"
 title: "Current Engineering State"
 description: "Derived summary of immutable engineering-memory shards."
 tags: ["engineering-memory", "derived"]
-source_fingerprint: "b813348fcf7f9a08207a6a67df5cf0ccb70bc2137e3ab95432c346bece0608a8"
+source_fingerprint: "c37a1e58f217954d950c7b7e73ba55b4a7a2b2e5f38c2eaaa8a5fab841765caa"
 ---
 
 # Current State
@@ -12,8 +12,8 @@ source_fingerprint: "b813348fcf7f9a08207a6a67df5cf0ccb70bc2137e3ab95432c346bece0
 
 This file is derived from immutable shards. Record new facts in shards, then render during integration.
 
-- Source fingerprint: `b813348fcf7f9a08207a6a67df5cf0ccb70bc2137e3ab95432c346bece0608a8`
-- Immutable records: 23
+- Source fingerprint: `c37a1e58f217954d950c7b7e73ba55b4a7a2b2e5f38c2eaaa8a5fab841765caa`
+- Immutable records: 24
 - Active lane heads: 1
 
 # Active Registrations
@@ -22,6 +22,7 @@ This file is derived from immutable shards. Record new facts in shards, then ren
 
 # Recent Evidence
 
+- **Session Handoff**: [U27 storage characterization and native release retry](sessions/2026-10/2026-10-30T104114Z-u27-storage-characterization-and-native-release-retry-77dfe4abbdd94768aff58fda1297c7bb.md) - Verified candidate custody and bounded description-copy evidence; native release attempt remains zero-frame and S3 preflight is source-only.
 - **Session Handoff**: [U26 structural evidence selects kernel environment migration next](sessions/2026-10/2026-10-30T023908Z-u26-structural-evidence-selects-kernel-environment-migration-next-a3853c8dd2614adda8540720f77c86f3.md) - Session Handoff for U26 structural evidence selects kernel environment migration next.
 - **Session Handoff**: [U26 all-dirty and public heap evidence handoff](sessions/2026-10/2026-10-30T012821Z-u26-all-dirty-and-public-heap-evidence-handoff-56823f288421408f9a42ba8a89316a97.md) - Session Handoff for U26 all-dirty and public heap evidence handoff.
 - **Session Handoff**: [U26 source author outcomes and bounded memory tooling next](sessions/2026-10/2026-10-29T183221Z-u26-source-author-outcomes-and-bounded-memory-tooling-next-dd7fdddc3b07412cb2c64503d711f4b5.md) - Session Handoff for U26 source author outcomes and bounded memory tooling next.
@@ -33,7 +34,6 @@ This file is derived from immutable shards. Record new facts in shards, then ren
 - **Verification Evidence**: [U26 retained-inventory visits and locked-display attempts](verification/2026-10/2026-10-29-u26-inventory-visits.md) - Short-circuit scan observations preserve admission; four source-pinned GPU attempts fail before presentation while the desktop is locked.
 - **Verification Evidence**: [U26 borrowed node-work counters](verification/2026-10/2026-10-29-u26-node-work.md) - Verified phase-borrowed operation counts, cache semantics, and source-pinned actual Metal export.
 - **Session Handoff**: [U26 source-author S1 failure and next measurement work](sessions/2026-10/2026-10-29-u26-source-author-s1.md) - Independent public-facade trial failed within budget; preserve raw evidence and continue U26 without a U29 verdict.
-- **Verification Evidence**: [U26 UI-owner costs and actual upload observations](verification/2026-10/2026-10-29-u26-owner-costs.md) - Committed opt-in frame costs, protected failure proofs, renderer correctness fix, and open U26 campaign gates.
 
 # Integration Notes
 
