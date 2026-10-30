@@ -31,6 +31,10 @@ passes independent behavior replay and the original time budget, including expli
 retirement before uninstall. Missing setup command clocks/raw provenance fail its strict protocol;
 neither S3 nor the packaged consumer gate is closed.
 
+The [fixed-font probe mode](U26_PROGRESS_2026-10-30_FIXED_FONTS.md) now bounds explicit bundled
+sources and passes actual-adapter content and missing-glyph checks. Native frame export is not
+verified while the console is locked; this is one tuple-preparation step, not M1 exit.
+
 ## M2 - Reusable publication and ordinary rendering (pending)
 
 Units: U27, U28, U18a; U18b completes with M4 before final deletion.

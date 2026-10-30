@@ -1,0 +1,308 @@
+{
+  "schema_version": 1,
+  "base_commit": "75586ffa6ed122855ef4a26b5c74f04b6afc7e70",
+  "recorded_utc": "2026-10-30T11:51:07.412406+00:00",
+  "scope": "fixed font tuple preparation and actual-adapter text preparation; native frames unverified",
+  "outcomes": {
+    "default_tests": 15,
+    "heap_feature_tests": 15,
+    "explicit_actual_adapter_content_test": "pass in ordinary and heap-feature builds; 6 faces/4 families; Inter workload glyphs, negative missing-glyph rejection",
+    "strict_all_target_all_feature_clippy": "pass",
+    "format_layering_workstream_adr": "pass",
+    "release_build_without_heap": "pass; six existing UI release-only warnings",
+    "native_fixed_font_frames": "unverified; no repeated locked-state invocation"
+  },
+  "archive_sha256": "03e03280d36c249db5b42d08856f6cd979b75947c6ee63ecbc4acd44024a768f",
+  "entries": [
+    {
+      "path": "adr.json",
+      "bytes": 667,
+      "sha256": "20b9e97b209fa2d164f851246e551cce81deb6446a68604d5ab2814e6e91a7b8"
+    },
+    {
+      "path": "adr.log",
+      "bytes": 104,
+      "sha256": "e373f283e4e11bc5a82743ce3435a12c49883dc139971f601b2d1ac993d22b78"
+    },
+    {
+      "path": "clippy.json",
+      "bytes": 823,
+      "sha256": "49e7193a7effbcd797dbf81eeeddc72b2bc3624ad5884d57962bdf56144ff785"
+    },
+    {
+      "path": "clippy.log",
+      "bytes": 2491,
+      "sha256": "73cff0c887a63e341b85df4dfee2f22b70cf9da9fb7195430a0fb3bccb93e6d5"
+    },
+    {
+      "path": "console-before.json",
+      "bytes": 528,
+      "sha256": "0428fdcff33e0a9d877428d74a2a56af76c308c3441fae4548e1d7074d6e8827"
+    },
+    {
+      "path": "default-tests.json",
+      "bytes": 765,
+      "sha256": "fb58e90ce33d4c7e179ba02335f5beb8a4b695cdf1356dd9bd04c47fbf9528f5"
+    },
+    {
+      "path": "default-tests.log",
+      "bytes": 4503,
+      "sha256": "efa739583d617168e43e17f4126259eeabeaf75fe52116d8728e467534c9f5ca"
+    },
+    {
+      "path": "feature-tests.json",
+      "bytes": 785,
+      "sha256": "3ce83565332a69ba4d72e1060451a33a32308b3238577d66a94bf720fe933c33"
+    },
+    {
+      "path": "feature-tests.log",
+      "bytes": 3604,
+      "sha256": "4e85755a2661a4deb59402a3aa61fb8d8c3bfa8b66d2503084741f67ecbc6e42"
+    },
+    {
+      "path": "final-font-content.json",
+      "bytes": 1020,
+      "sha256": "e3434585447f1d568dd2a2e69da3e0569b9b41a3b0f5466da0d8b0bc5c4d493c"
+    },
+    {
+      "path": "final-font-content.log",
+      "bytes": 3768,
+      "sha256": "b478a2236676b9daf40f822c76686b05fb887866e3f10ca9e2aa85763e34fae2"
+    },
+    {
+      "path": "final-release-build.json",
+      "bytes": 773,
+      "sha256": "673945ef76da8ed4570f95342b309408a0820336457421dd086c09927a968052"
+    },
+    {
+      "path": "final-release-build.log",
+      "bytes": 1686,
+      "sha256": "595c07757c9d8b3cc4a32b075de729c751dac76fdf42a969df4ddf5f6f72ceba"
+    },
+    {
+      "path": "final-source/.cargo/config.toml",
+      "bytes": 395,
+      "sha256": "b5cffea8291624659ebbc4eb52fd3c0fbfcf29c395cc8a6909b84741d462c6b5"
+    },
+    {
+      "path": "final-source/Cargo.lock",
+      "bytes": 259096,
+      "sha256": "6319640efd952b8b1944027f328efce36bc767a3c43ee720e7f0e9c3a542d2bd"
+    },
+    {
+      "path": "final-source/Cargo.toml",
+      "bytes": 7230,
+      "sha256": "8c2d41d8e7198d36f6697ff751cae5d3b2d7d115ab1e5c8e4a41df42543d17c8"
+    },
+    {
+      "path": "final-source/apps/fret-vnext-render-probe/Cargo.toml",
+      "bytes": 1199,
+      "sha256": "0ba58becabf7004acf61369d6e45f45971694733f345c84ad03e06d306ef0162"
+    },
+    {
+      "path": "final-source/apps/fret-vnext-render-probe/src/backend.rs",
+      "bytes": 9649,
+      "sha256": "77865e2a00e57a2014a7cf0e58c8fdfdafe191ae2c37ddf9deb01ce82902e91b"
+    },
+    {
+      "path": "final-source/apps/fret-vnext-render-probe/src/font_environment.rs",
+      "bytes": 8838,
+      "sha256": "e7824f7653fd75d8123bf24419f1c4cb0098df18483db31e16ad66dd1446a2c3"
+    },
+    {
+      "path": "final-source/apps/fret-vnext-render-probe/src/main.rs",
+      "bytes": 3999,
+      "sha256": "3274e9fbb8902f80f87c443b30b3436a458ac4232b5e9624e4a30f89aed99802"
+    },
+    {
+      "path": "final-source/apps/fret-vnext-render-probe/src/native.rs",
+      "bytes": 30072,
+      "sha256": "f1b3917cfc5498213fcca794484c902d0fd9e73811b8021014f63458862a1040"
+    },
+    {
+      "path": "final-source/apps/fret-vnext-render-probe/src/report.rs",
+      "bytes": 19721,
+      "sha256": "d70dfac321330ebb8c52f067b37d182b9be2af5a1efc54f4408cf51fc6cc283e"
+    },
+    {
+      "path": "final-source/rust-toolchain.toml",
+      "bytes": 49,
+      "sha256": "9b2f1fb566d2d10e185a0fa911233f61cdebf2edd29ab6975a31ea65cc76b860"
+    },
+    {
+      "path": "first-validation-source/Cargo.lock",
+      "bytes": 259096,
+      "sha256": "6319640efd952b8b1944027f328efce36bc767a3c43ee720e7f0e9c3a542d2bd"
+    },
+    {
+      "path": "first-validation-source/apps/fret-vnext-render-probe/Cargo.toml",
+      "bytes": 1199,
+      "sha256": "0ba58becabf7004acf61369d6e45f45971694733f345c84ad03e06d306ef0162"
+    },
+    {
+      "path": "first-validation-source/apps/fret-vnext-render-probe/src/backend.rs",
+      "bytes": 9649,
+      "sha256": "77865e2a00e57a2014a7cf0e58c8fdfdafe191ae2c37ddf9deb01ce82902e91b"
+    },
+    {
+      "path": "first-validation-source/apps/fret-vnext-render-probe/src/font_environment.rs",
+      "bytes": 8845,
+      "sha256": "c2f3cc57952d4c05671f07aa2f906c9acc27c57af5a005c36eb31531a265222c"
+    },
+    {
+      "path": "first-validation-source/apps/fret-vnext-render-probe/src/main.rs",
+      "bytes": 3999,
+      "sha256": "3274e9fbb8902f80f87c443b30b3436a458ac4232b5e9624e4a30f89aed99802"
+    },
+    {
+      "path": "first-validation-source/apps/fret-vnext-render-probe/src/native.rs",
+      "bytes": 30072,
+      "sha256": "f1b3917cfc5498213fcca794484c902d0fd9e73811b8021014f63458862a1040"
+    },
+    {
+      "path": "first-validation-source/apps/fret-vnext-render-probe/src/report.rs",
+      "bytes": 19721,
+      "sha256": "d70dfac321330ebb8c52f067b37d182b9be2af5a1efc54f4408cf51fc6cc283e"
+    },
+    {
+      "path": "font-asset-digests.json",
+      "bytes": 1265,
+      "sha256": "b46625462f3fd9887cfc7357b4041135db7dad421ffa416271992a94b629a633"
+    },
+    {
+      "path": "font-content.json",
+      "bytes": 995,
+      "sha256": "3efecdaddda78aca0866d7b628eb0e57dd1662722f061fa215e72832d290b0f3"
+    },
+    {
+      "path": "font-content.log",
+      "bytes": 3782,
+      "sha256": "50fe74e79a751f300d5170e06778b73fcd44c9ac3d2598c4be0e654cbdaee5db"
+    },
+    {
+      "path": "format-check.json",
+      "bytes": 715,
+      "sha256": "e339aaf40bc82641ffacf8fb043d1b6e8ec894a13950dbbeeda0d8a4e3f99674"
+    },
+    {
+      "path": "format-check.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "format.json",
+      "bytes": 694,
+      "sha256": "f6d50e4f8fb4da0d69c982558f3eed56127d09050cc8e81e89090e4b3c554170"
+    },
+    {
+      "path": "format.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fret-u26-font-freeze-code-review-20261030.md",
+      "bytes": 8828,
+      "sha256": "4def1f84fda5cb2e5e7feb58438ae0c9f70bbaffcf8516da791cad1001293e08"
+    },
+    {
+      "path": "fret-u26-font-freeze-intake-20261030.json",
+      "bytes": 1349,
+      "sha256": "4fc5c85821521276756924bdd3c2cb036d2f58d9a036e2f5532fcc6d27cfc7cf"
+    },
+    {
+      "path": "fret-u26-font-freeze-intake-20261030.md",
+      "bytes": 2572,
+      "sha256": "12e1e3ddc305df5d81f13f933662b265bf33b91993402412c1f24f8ba5375b37"
+    },
+    {
+      "path": "layering.json",
+      "bytes": 685,
+      "sha256": "d8c312ba5a399395d81baca95ddd47fd83b3e4b0b3de21ce0ca4b972b9aebc15"
+    },
+    {
+      "path": "layering.log",
+      "bytes": 72,
+      "sha256": "7b2406fac67e8c91b252d8f7b5e0b7978b2a497f3f65270783d0bb79fdf026f8"
+    },
+    {
+      "path": "lock-graph.json",
+      "bytes": 466,
+      "sha256": "c9ccb6deb83e6333c61826427aee5fa2ffc900a0e467115cd2ac76438a3f6d1e"
+    },
+    {
+      "path": "prepared-source.patch",
+      "bytes": 18363,
+      "sha256": "20dc5aa0a0e6b37404602cb3f4048840777380dbe58e80b433ac871f61138823"
+    },
+    {
+      "path": "record.py",
+      "bytes": 1974,
+      "sha256": "2d134afa67474563022685a806c9e5dbed8de1fde82576726ee0a502abf92ed6"
+    },
+    {
+      "path": "reject-missing-trace.json",
+      "bytes": 564,
+      "sha256": "67a34eabed993dcd6952ff395b16359ba426c395410b3e5754f52a6cef125d6d"
+    },
+    {
+      "path": "reject-missing-trace.stderr",
+      "bytes": 102,
+      "sha256": "0f58fd0e1d07a69b84ef1ad186e7aaa56b7c959de00202c0c72ca000dba10518"
+    },
+    {
+      "path": "reject-missing-trace.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "reject-unbounded-fonts.json",
+      "bytes": 544,
+      "sha256": "1f950253b44565a6d65dbf3650e4e2d66eb98c721539881fa0b85dbfdf6d0bfc"
+    },
+    {
+      "path": "reject-unbounded-fonts.stderr",
+      "bytes": 80,
+      "sha256": "9930fabd48b155cbba070553c42ae73dbc71a388a0c88dea84082cf2d74e65ed"
+    },
+    {
+      "path": "reject-unbounded-fonts.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "release-build.json",
+      "bytes": 769,
+      "sha256": "83456e9df71a7a91e116693c329137d188131603f82b219e89a9957926276507"
+    },
+    {
+      "path": "release-build.log",
+      "bytes": 2407,
+      "sha256": "d171b100f64c554fc6bbb2140ab1effc23cf7426f1aa8f7303ffba3ffee6e6fb"
+    },
+    {
+      "path": "release-executable.json",
+      "bytes": 590,
+      "sha256": "04c5090660e8b93d3cccd2e9f13b6bc6556378d33c44a62ed6735b6906c31482"
+    },
+    {
+      "path": "source-tuple.json",
+      "bytes": 2426,
+      "sha256": "1e81a2bee171c55ff1575b6bfc26c44b219ba7642b49c5d4a17bdff88e7b3a2b"
+    },
+    {
+      "path": "start.json",
+      "bytes": 215,
+      "sha256": "6f259442cc58e343edd99343c1410beac1f72d334497e3727a7b4ce87bf7e47f"
+    },
+    {
+      "path": "workstream.json",
+      "bytes": 674,
+      "sha256": "4501930d84b65ac114efce16e8897340317ea60fb105b7549a34e535d2533d30"
+    },
+    {
+      "path": "workstream.log",
+      "bytes": 37,
+      "sha256": "8a31dc1afe92cb31b98545d81b76a28b031c8a75e7d7435ab87b8ad818bdc006"
+    }
+  ]
+}

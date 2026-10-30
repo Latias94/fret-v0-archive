@@ -162,6 +162,12 @@ Full workspace checks remain a final integration/release requirement; do not run
 
 ### U26 current-source native release attempt
 
+The [optional fixed-font follow-up](U26_PROGRESS_2026-10-30_FIXED_FONTS.md) adds explicit bundled
+source preparation. Set `FRET_TEXT_SYSTEM_FONTS=0`; diagnostics also require
+`FRET_TEXT_FONT_TRACE_ALL=1`. Its opt-in actual-adapter test validates allowed probe characters and
+a real missing-glyph rejection. Native fixed-font frame export and timing remain unverified; no
+locked-state surface retry or historical baseline reclassification is inferred.
+
 The separate [current-source native release attempt](evidence/u26-native-current-2026-10-30/README.md)
 builds from clean `acaf6b25a4` but fails surface acquisition before any frame. Preparation observed
 an unlocked console, while invocation observed it locked. That transition permits no successful

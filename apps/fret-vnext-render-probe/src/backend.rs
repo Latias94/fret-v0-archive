@@ -12,22 +12,23 @@ use fret_render::{
     SurfaceMetricsUpdate,
 };
 use fret_render_wgpu::{
-    RenderError, WgpuBackend, WgpuBackendBootstrap, WgpuBackendError, WgpuPreparedFrame,
-    WgpuSurface,
+    WgpuBackend, WgpuBackendBootstrap, WgpuBackendError, WgpuPreparedFrame, WgpuSurface,
 };
 
+use crate::font_environment;
 use crate::report::{FrameSample, GpuCompletion, ProbeState, micros};
 
 pub(crate) struct ObservedBootstrap {
     pub state: Rc<RefCell<ProbeState>>,
     pub completions: Sender<GpuCompletion>,
     pub diagnostics: bool,
+    pub bundled_fonts: bool,
 }
 
 impl RenderBackendBootstrap for ObservedBootstrap {
     type Backend = ObservedBackend;
-    type Error = RenderError;
-    type Future = Pin<Box<dyn Future<Output = Result<ObservedBackend, RenderError>>>>;
+    type Error = anyhow::Error;
+    type Future = Pin<Box<dyn Future<Output = Result<ObservedBackend, Self::Error>>>>;
 
     fn begin(
         &mut self,
@@ -45,11 +46,13 @@ impl RenderBackendBootstrap for ObservedBootstrap {
         let state = Rc::clone(&self.state);
         let completions = self.completions.clone();
         let diagnostics = self.diagnostics;
+        let bundled_fonts = self.bundled_fonts;
         Ok(Box::pin(observe_bootstrap_completion(
             future,
             state,
             completions,
             diagnostics,
+            bundled_fonts,
         )))
     }
 }
@@ -59,13 +62,27 @@ async fn observe_bootstrap_completion(
     state: Rc<RefCell<ProbeState>>,
     completions: Sender<GpuCompletion>,
     diagnostics: bool,
-) -> Result<ObservedBackend, RenderError> {
+    bundled_fonts: bool,
+) -> anyhow::Result<ObservedBackend> {
     let mut inner = future.await.inspect_err(|error| {
         state
             .borrow_mut()
             .failure
             .get_or_insert_with(|| format!("wgpu bootstrap completion failed: {error:?}"));
     })?;
+    if bundled_fonts {
+        let environment =
+            font_environment::configure(inner.renderer_mut()).inspect_err(|error| {
+                state
+                    .borrow_mut()
+                    .failure
+                    .get_or_insert_with(|| format!("bundled font bootstrap failed: {error:#}"));
+            })?;
+        state.borrow_mut().font_environment = Some(environment);
+        if diagnostics {
+            inner.renderer_mut().begin_text_diagnostics_frame();
+        }
+    }
     inner.renderer_mut().set_perf_enabled(diagnostics);
     let info = inner.context().adapter.get_info();
     {
@@ -77,6 +94,7 @@ async fn observe_bootstrap_completion(
         inner,
         state,
         completions,
+        capture_font_resolution: bundled_fonts && diagnostics,
     })
 }
 
@@ -84,6 +102,7 @@ pub(crate) struct ObservedBackend {
     inner: WgpuBackend,
     state: Rc<RefCell<ProbeState>>,
     completions: Sender<GpuCompletion>,
+    capture_font_resolution: bool,
 }
 
 pub(crate) struct ObservedFrame {
@@ -139,6 +158,18 @@ unsafe impl RenderBackend for ObservedBackend {
                 .get_or_insert_with(|| format!("wgpu render failed: {error:?}"));
         })?;
         let render_cpu_us = micros(start.elapsed());
+        if self.capture_font_resolution {
+            let mut state = self.state.borrow_mut();
+            let resolution = font_environment::first_frame_resolution(
+                self.inner.renderer(),
+                fret_core::FrameId(frame.frame_id().get()),
+            );
+            if let Err(error) = font_environment::validate_resolution(&resolution) {
+                state.failure.get_or_insert_with(|| error.to_string());
+            }
+            state.font_resolution = Some(resolution);
+            self.capture_font_resolution = false;
+        }
         let perf = self.inner.renderer_mut().take_last_frame_perf_snapshot();
         let mut sample =
             FrameSample::new(frame.frame_id().get(), frame.metrics(), render_cpu_us, perf);
@@ -202,6 +233,7 @@ unsafe impl RenderBackend for ObservedBackend {
 
 #[cfg(test)]
 mod tests {
+    use fret_render_wgpu::RenderError;
     use std::sync::mpsc;
     use std::task::{Context, Waker};
 
@@ -220,11 +252,13 @@ mod tests {
                 Rc::clone(&state),
                 sender,
                 false,
+                false,
             ));
             let mut context = Context::from_waker(Waker::noop());
             assert!(matches!(
                 observed.as_mut().poll(&mut context),
-                Poll::Ready(Err(RenderError::WgpuBootstrapInvariant))
+                Poll::Ready(Err(error))
+                    if matches!(error.downcast_ref::<RenderError>(), Some(RenderError::WgpuBootstrapInvariant))
             ));
             let state = state.borrow();
             if let Some(existing) = existing {

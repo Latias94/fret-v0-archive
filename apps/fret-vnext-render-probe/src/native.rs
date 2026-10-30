@@ -538,6 +538,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
             state: Rc::clone(&state),
             completions: sender,
             diagnostics: args.diagnostics,
+            bundled_fonts: args.bundled_fonts,
         };
         let mut app = NativeLifecycleApplication::new(initial, bootstrap)
             .map_err(|failure| anyhow::anyhow!("native lifecycle startup rejected: {failure:?}"))?;
@@ -627,6 +628,14 @@ pub(crate) fn run(args: Args) -> Result<()> {
         "mounted_rows": args.rows, "warmup_requests": args.warmup,
         "measured_requests": args.frames, "scenario": args.scenario, "diagnostics": args.diagnostics,
         "visible": !args.hidden,
+        "font_environment": {
+            "bundled_requested": args.bundled_fonts,
+            "system_fonts_setting": std::env::var("FRET_TEXT_SYSTEM_FONTS").ok(),
+            "trace_all_setting": std::env::var("FRET_TEXT_FONT_TRACE_ALL").ok(),
+            "bootstrap": state.font_environment,
+            "first_frame_resolution": state.font_resolution,
+            "source_identity": "bundle locator and revision; cryptographic asset/executable hashes belong to the run tuple",
+        },
         "heap_profile": {
             "feature_compiled": cfg!(feature = "heap-profile"),
             "requested": args.heap_profile.is_some(),

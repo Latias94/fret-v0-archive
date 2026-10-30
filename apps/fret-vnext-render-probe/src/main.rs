@@ -1,6 +1,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod backend;
 #[cfg(not(target_arch = "wasm32"))]
+mod font_environment;
+#[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(not(target_arch = "wasm32"))]
 mod report;
@@ -42,6 +44,9 @@ struct Args {
     /// Collect native phase and renderer counters; leave off for timing-only comparisons.
     #[arg(long)]
     diagnostics: bool,
+    /// Inject the fixed bundled font profile; requires FRET_TEXT_SYSTEM_FONTS=0 at process start.
+    #[arg(long)]
+    bundled_fonts: bool,
     /// Hide the window; drawable acquisition depends on the native compositor.
     #[arg(long)]
     hidden: bool,
@@ -68,6 +73,8 @@ fn validate_heap_profile_request(heap_profile: Option<&std::path::Path>) -> anyh
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     validate_heap_profile_request(args.heap_profile.as_deref())?;
+    #[cfg(not(target_arch = "wasm32"))]
+    font_environment::validate_request(args.bundled_fonts, args.diagnostics)?;
     anyhow::ensure!((1..=10_000).contains(&args.rows), "rows must be 1..=10000");
     anyhow::ensure!(
         (1..=10_000).contains(&args.frames),

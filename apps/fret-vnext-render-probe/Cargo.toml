@@ -19,7 +19,9 @@ serde.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+fret-assets = { path = "../../crates/fret-assets" }
 fret-core = { path = "../../crates/fret-core" }
+fret-fonts = { path = "../../crates/fret-fonts" }
 fret-host-winit = { path = "../../crates/fret-host-winit" }
 fret-render = { path = "../../crates/fret-render" }
 fret-render-wgpu = { path = "../../crates/fret-render-wgpu" }
@@ -30,3 +32,6 @@ slotmap.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 dhat = { version = "=0.3.3", optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+pollster.workspace = true

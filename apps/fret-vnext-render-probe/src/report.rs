@@ -186,6 +186,8 @@ impl FrameSample {
 #[derive(Default)]
 pub(crate) struct ProbeState {
     pub adapter: Option<String>,
+    pub font_environment: Option<crate::font_environment::FontEnvironment>,
+    pub font_resolution: Option<serde_json::Value>,
     pub device: Option<wgpu::Device>,
     pub surface_creations: usize,
     pub metrics_updates: usize,
