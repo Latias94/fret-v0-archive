@@ -105,6 +105,16 @@ device clone, and receipt inputs remain alive; it is not a process-exit or compl
 sample. The Profiler is dropped before receipt construction and JSON serialization. When profiling
 is disabled, frame heap fields and lifecycle snapshots are `null`.
 
+The separately ignored `u26_injected_backend_structural_scaling_evidence` test exercises the real
+UI publication/layout/paint lifecycle with an injected backend and `NullRenderServices`. Its
+optional `heap_frame` observation begins before each event enqueue and ends immediately after the
+successful `drive_window` return, before test assertions and evidence storage. Startup begins
+after initial batch publication. Run this manual test explicitly with the `heap-profile` feature
+to obtain process-wide Rust allocation deltas and whole-profile high-water counters; ordinary
+tests pass observation disabled and never access an inactive Profiler. These values include the
+injected backend and harness. They do not establish per-owner allocation, a per-edit peak, actual
+GPU behavior or release timing, and do not satisfy the complete U26 memory gate.
+
 Receipt schema 3 retains `ui_work` and `renderer_work` and adds explicit frame `phase`, `role`, and
 `input_id`. Phase distinguishes startup/setup/warmup/measured/resize/close; role distinguishes the
 first startup frame, a requested frame, and an extra redraw. The `inputs` ledger records every

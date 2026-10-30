@@ -21,7 +21,7 @@ use fret_runtime::resource::ScopeKey;
 use fret_ui::publication::{InitialWindowUiBatchMember, WindowUiFrameCosts};
 
 use super::*;
-use crate::report::{HeapSnapshot, UiWork};
+use crate::report::{HeapDelta, HeapSnapshot, UiWork};
 
 // TestApp has no public paint boundary. Keep native publication, layout, and paint real;
 // only GPU submission is replaced, using the existing headless resource services.
@@ -106,6 +106,13 @@ unsafe impl RenderBackend for HeadlessBackend {
 }
 
 // These results retain only scalar observations, never UI products or executable payloads.
+#[derive(serde::Serialize)]
+struct FrameHeapEvidence {
+    before: HeapSnapshot,
+    after: HeapSnapshot,
+    delta: HeapDelta,
+}
+
 struct FrameEvidence {
     action: &'static str,
     costs: WindowUiFrameCosts,
@@ -113,6 +120,7 @@ struct FrameEvidence {
     local_renders: u64,
     root_views_authored: u64,
     local_views_authored: u64,
+    heap_frame: Option<FrameHeapEvidence>,
 }
 
 struct CycleEvidence {
@@ -138,6 +146,7 @@ impl CycleEvidence {
                     "root_views_authored": frame.root_views_authored,
                     "local_views_authored": frame.local_views_authored,
                     "ui_work": UiWork::from(frame.costs),
+                    "heap_frame": frame.heap_frame,
                 })
             })
             .collect();
@@ -150,13 +159,34 @@ impl CycleEvidence {
             "heap_cycle": self.heap.map(|(before, after)| serde_json::json!({
                 "before": before,
                 "after": after,
-                "delta": crate::report::HeapDelta::between(before, after),
+                "delta": HeapDelta::between(before, after),
             })),
         })
     }
 }
 
-fn run_workload_cycle(requested_rows: usize) -> CycleEvidence {
+#[cfg(feature = "heap-profile")]
+fn heap_snapshot(observe_heap: bool) -> Option<HeapSnapshot> {
+    observe_heap.then(|| HeapSnapshot::from_stats(dhat::HeapStats::get()))
+}
+
+#[cfg(not(feature = "heap-profile"))]
+fn heap_snapshot(_observe_heap: bool) -> Option<HeapSnapshot> {
+    None
+}
+
+fn frame_heap_evidence(
+    before: Option<HeapSnapshot>,
+    after: Option<HeapSnapshot>,
+) -> Option<FrameHeapEvidence> {
+    before.zip(after).map(|(before, after)| FrameHeapEvidence {
+        before,
+        after,
+        delta: HeapDelta::between(before, after),
+    })
+}
+
+fn run_workload_cycle(requested_rows: usize, observe_heap: bool) -> CycleEvidence {
     let signals = Rc::new(WorkloadSignals::default());
     let platform_window = AppWindowId::default();
     let bounds = Rect::new(
@@ -239,9 +269,11 @@ fn run_workload_cycle(requested_rows: usize) -> CycleEvidence {
     };
     let mut frames = NativeLifecycleFrameDriver::default();
     frames.set_frame_timings_enabled(true);
+    let heap_before = heap_snapshot(observe_heap);
     let initial = frames
         .drive_window(&mut lifecycle, window)
         .expect("initial Workbench must layout and paint before the setup click");
+    let heap_frame = frame_heap_evidence(heap_before, heap_snapshot(observe_heap));
     assert!(initial.report().render_progress());
     assert!(initial.report().present_progress());
     let costs = frames
@@ -258,6 +290,7 @@ fn run_workload_cycle(requested_rows: usize) -> CycleEvidence {
         // Startup includes initial authoring before the first driven frame.
         root_views_authored: signals.root_renders.get(),
         local_views_authored: signals.local_renders.get(),
+        heap_frame,
     });
 
     // The second click dirties only LocalPanel, beside the already painted keyed row.
@@ -270,6 +303,7 @@ fn run_workload_cycle(requested_rows: usize) -> CycleEvidence {
     ] {
         let authored_before = (signals.root_renders.get(), signals.local_renders.get());
         let position = Point::new(Px(20.0), Px(y));
+        let heap_before = heap_snapshot(observe_heap);
         for event in [
             PointerEvent::Down {
                 pointer_id: PointerId(1),
@@ -295,6 +329,7 @@ fn run_workload_cycle(requested_rows: usize) -> CycleEvidence {
         let frame = frames
             .drive_window(&mut lifecycle, window)
             .unwrap_or_else(|error| panic!("{action} must publish, layout and paint: {error:?}"));
+        let heap_frame = frame_heap_evidence(heap_before, heap_snapshot(observe_heap));
         assert!(frame.report().input_progress(), "{action} must dispatch");
         assert!(
             frame.report().publication_progress(),
@@ -379,11 +414,13 @@ fn run_workload_cycle(requested_rows: usize) -> CycleEvidence {
             local_renders: signals.local_renders.get(),
             root_views_authored: signals.root_renders.get() - authored_before.0,
             local_views_authored: signals.local_renders.get() - authored_before.1,
+            heap_frame,
         });
     }
 
     let authored_before = (signals.root_renders.get(), signals.local_renders.get());
     for pointer in [false, true] {
+        let heap_before = heap_snapshot(observe_heap);
         if pointer {
             frames.enqueue_window_event(
                 window,
@@ -399,6 +436,7 @@ fn run_workload_cycle(requested_rows: usize) -> CycleEvidence {
         let frame = frames
             .drive_window(&mut lifecycle, window)
             .expect("unchanged and pointer-only frames must present");
+        let heap_frame = frame_heap_evidence(heap_before, heap_snapshot(observe_heap));
         assert!(frame.report().render_progress());
         assert!(frame.report().present_progress());
         assert_eq!(frame.report().input_progress(), pointer);
@@ -425,6 +463,7 @@ fn run_workload_cycle(requested_rows: usize) -> CycleEvidence {
             local_renders: signals.local_renders.get(),
             root_views_authored: signals.root_renders.get() - authored_before.0,
             local_views_authored: signals.local_renders.get() - authored_before.1,
+            heap_frame,
         });
     }
 
@@ -461,7 +500,7 @@ fn run_workload_cycle(requested_rows: usize) -> CycleEvidence {
 
 #[test]
 fn local_panel_click_republishes_after_layout_and_paint_with_keyed_sibling() {
-    let _ = run_workload_cycle(3);
+    let _ = run_workload_cycle(3, false);
 }
 
 #[test]
@@ -487,7 +526,7 @@ fn u26_injected_backend_structural_scaling_evidence() {
     for requested_rows in [100, 1_000, 10_000] {
         #[cfg(feature = "heap-profile")]
         let before = HeapSnapshot::from_stats(dhat::HeapStats::get());
-        let cycle = run_workload_cycle(requested_rows);
+        let cycle = run_workload_cycle(requested_rows, cfg!(feature = "heap-profile"));
         #[cfg(feature = "heap-profile")]
         let cycle = {
             let after = HeapSnapshot::from_stats(dhat::HeapStats::get());
@@ -521,6 +560,8 @@ fn u26_injected_backend_structural_scaling_evidence() {
         "storage_scope": "named ownership-boundary snapshots, not a simultaneous live set or heap peak",
         "elapsed_us_scope": "exported by the existing UiWork schema; no timing conclusions",
         "heap_scope": "process allocations including the harness; after Window close, explicit final-exit Exited and handle drop; retained scalar evidence included; peaks are profile-wide",
+        "heap_frame_scope": "before event enqueue (startup: before the first drive, after initial batch publication) through successful drive_window return, before assertions and evidence storage; includes input/runtime/publication/layout/paint/injected render/present/completion/safe-point work and injected backend/harness allocations",
+        "heap_frame_limitations": "U26 per-update process allocation upper bound, not per-owner attribution, per-edit peak or timing evidence; max_bytes/max_blocks remain profile-wide; does not close the full memory gate",
         "heap_profile_path": profile_path,
         "cycles": cycles.into_iter().map(CycleEvidence::export).collect::<Vec<_>>(),
     });
