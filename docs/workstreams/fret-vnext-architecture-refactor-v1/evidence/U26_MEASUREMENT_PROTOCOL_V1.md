@@ -60,6 +60,11 @@ tuple is not admitted under this protocol. The remaining rows require implementa
 before this matrix is admitted. Injected
 backends prove lifecycle behavior separately; they cannot substitute for actual GPU rows.
 
+The current workload version 2 also implements an `all-dirty` root-plus-child mutation with fixed
+keyed topology. Its newly changed content starts a new workload tuple; historical receipts without
+that version must not be reused as its comparative baseline. Scenario implementation alone does
+not admit release timing, compact-reference comparisons, or the remaining workload matrix.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

@@ -40,6 +40,10 @@ successful GPU integrations after the display state changed: local edit, unchang
 pointer only, each in diagnostics-on/off mode. All request/frame outcomes and extra redraws are
 retained, including late callbacks. The dirty facade/lock tuple, development profile and short
 sample count prevent release-campaign or observer-overhead claims.
+The [version 2 all-dirty workload](U26_PROGRESS_2026-10-30_ALL_DIRTY.md) adds real root/child scene
+updates and painted-background assertions with fixed keyed topology. Its one actual Metal attempt
+failed before the first presentation. The workload version prevents historical versionless GPU
+receipts from being treated as the same-content baseline.
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four

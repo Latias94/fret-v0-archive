@@ -18,6 +18,7 @@ enum Scenario {
     LocalEdit,
     UnchangedPresent,
     PointerOnly,
+    AllDirty,
 }
 
 /// Internal vNext host/GPU evidence; not a public application starter.

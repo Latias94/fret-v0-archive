@@ -7,6 +7,7 @@ performance acceptance suite.
 cargo run -j 1 -p fret-vnext-render-probe -- --diagnostics --output /tmp/fret-gpu-probe.json
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario unchanged-present --output /tmp/fret-unchanged.json
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario pointer-only --output /tmp/fret-pointer.json
+cargo run -j 1 -p fret-vnext-render-probe -- --scenario all-dirty --output /tmp/fret-all-dirty.json
 cargo nextest run -j 1 -p fret-vnext-render-probe
 ```
 
@@ -22,6 +23,16 @@ frame's GPU completion, so each completed warmup request also has a rendered fra
 without a state mutation; `pointer-only` queues a fixed movement over the static rows. Every scenario
 retains startup, child creation, resize and close. These two additional scenarios verify no child
 revision changes; injected-lifecycle tests also preserve root/child authoring counts.
+
+Workload version 2 adds `all-dirty`: after setup, each click of the top control changes the root
+scene revision and the child panel's scene revision through their real Entity update contexts.
+Every row's label and text paint, the root/child labels and the root background change, while the
+keyed topology and row count stay fixed. The child's independent local edit count stays zero.
+Receipts include each request's `all_dirty` revision, the corresponding frame's `scene_revision`
+and the total `scene_updates`. This is a whole-scene source mutation workload; it does not assert
+that clipped content is drawn, that every layout node runs, or that a compact reference is proven.
+Version 2 changes the shared text/paint content, so earlier receipts without `workload_version`
+are integration history and cannot be compared as the same content baseline.
 
 The default visible Window needs a working native display/compositor. `--hidden` is an explicit
 experiment: Metal can reject drawable acquisition for an occluded Window, and the current host

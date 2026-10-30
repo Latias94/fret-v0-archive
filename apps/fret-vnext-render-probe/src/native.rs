@@ -134,7 +134,13 @@ impl Probe {
         Ok(id)
     }
 
-    fn click(&mut self, y: f32, phase: SamplePhase, revision: Option<u64>) -> Result<u64> {
+    fn click(
+        &mut self,
+        y: f32,
+        phase: SamplePhase,
+        kind: InputKind,
+        revision: Option<u64>,
+    ) -> Result<u64> {
         let position = Point::new(Px(20.0), Px(y));
         let events = [
             PointerEvent::Down {
@@ -155,16 +161,7 @@ impl Probe {
                 pointer_type: PointerType::Mouse,
             },
         ];
-        self.request_input(
-            phase,
-            if revision.is_some() {
-                InputKind::LocalEdit
-            } else {
-                InputKind::CreatePanel
-            },
-            revision,
-            events,
-        )
+        self.request_input(phase, kind, revision, events)
     }
 
     fn request_steady(&mut self, sequence: u64) -> Result<u64> {
@@ -174,7 +171,13 @@ impl Probe {
             SamplePhase::Measured
         };
         match self.scenario {
-            Scenario::LocalEdit => self.click(60.0, phase, Some(sequence)),
+            Scenario::LocalEdit => self.click(60.0, phase, InputKind::LocalEdit, Some(sequence)),
+            Scenario::AllDirty => self.click(
+                20.0,
+                phase,
+                InputKind::AllDirty { revision: sequence },
+                None,
+            ),
             Scenario::UnchangedPresent => {
                 self.request_input(phase, InputKind::PresentationRequest, None, [])
             }
@@ -226,7 +229,8 @@ impl Probe {
         if complete {
             match self.phase {
                 Journey::Initial => {
-                    let input_id = self.click(20.0, SamplePhase::Setup, None)?;
+                    let input_id =
+                        self.click(20.0, SamplePhase::Setup, InputKind::CreatePanel, None)?;
                     self.phase = Journey::CreatePanel { input_id };
                 }
                 Journey::CreatePanel { input_id }
@@ -253,6 +257,15 @@ impl Probe {
                     ensure!(
                         self.signals.local_updates.get() == expected_updates,
                         "steady request {sequence} has unexpected local Entity revision"
+                    );
+                    let expected_scene = if self.scenario == Scenario::AllDirty {
+                        sequence
+                    } else {
+                        0
+                    };
+                    ensure!(
+                        self.signals.scene_updates.get() == expected_scene,
+                        "steady request {sequence} has unexpected whole-scene revision"
                     );
                     if sequence < self.requests {
                         let sequence = sequence + 1;
@@ -361,6 +374,7 @@ impl ApplicationHandler for Probe {
                 frame.redraw_cpu_us = elapsed;
                 frame.root_views_authored = self.signals.root_renders.get() - roots_before;
                 frame.local_views_authored = self.signals.local_renders.get() - locals_before;
+                frame.scene_revision = self.signals.scene_updates.get();
                 frame.native_phases_us = timings.map(Into::into);
                 frame.ui_work = ui_costs
                     .filter(|costs| costs.frame_sequence == frame.frame_id)
@@ -428,6 +442,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
             rows: args.rows,
             signals: Rc::clone(&signals),
             panel: None,
+            scene_revision: 0,
         },
     )
     .with_window_attributes(
@@ -493,6 +508,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
         && measured_counts.completed == args.frames as usize;
     let receipt = json!({
         "schema_version": 3, "kind": "vnext-real-gpu-probe", "success": success,
+        "workload_version": 2,
         "scope": "U26 integration receipt; not a frozen baseline or U29 performance verdict",
         "adapter": state.adapter, "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
         "mounted_rows": args.rows, "warmup_requests": args.warmup,
@@ -510,6 +526,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
         "surface_creations": state.surface_creations, "metrics_updates": state.metrics_updates,
         "releases_started": state.releases_started, "releases_acknowledged": state.releases_acknowledged,
         "local_updates": signals.local_updates.get(), "presented_frames": state.frames.len(),
+        "scene_updates": signals.scene_updates.get(),
         "root_views_authored": signals.root_renders.get(),
         "local_views_authored": signals.local_renders.get(),
         "failure": state.failure, "timed_out": state.timed_out,

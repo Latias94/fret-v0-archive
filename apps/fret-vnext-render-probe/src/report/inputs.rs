@@ -35,6 +35,9 @@ pub(crate) enum InputKind {
     LocalEdit,
     PresentationRequest,
     PointerMotion,
+    AllDirty {
+        revision: u64,
+    },
     Resize {
         metrics_before: u64,
         expected_size: (u32, u32),

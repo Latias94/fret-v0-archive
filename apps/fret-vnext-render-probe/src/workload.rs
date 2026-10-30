@@ -26,12 +26,15 @@ pub(crate) struct Workbench {
     pub rows: usize,
     pub signals: Rc<WorkloadSignals>,
     pub panel: Option<Entity<LocalPanel>>,
+    pub scene_revision: u64,
 }
 
 pub(crate) struct LocalPanel {
     updates: u64,
     observed: Rc<Cell<u64>>,
     renders: Rc<Cell<u64>>,
+    scene_revision: u64,
+    scene_observed: Rc<Cell<u64>>,
 }
 
 #[derive(Default)]
@@ -40,11 +43,29 @@ pub(crate) struct WorkloadSignals {
     pub local_updates: Rc<Cell<u64>>,
     pub root_renders: Cell<u64>,
     pub local_renders: Rc<Cell<u64>>,
+    pub scene_updates: Rc<Cell<u64>>,
+}
+
+fn surface_color(revision: u64) -> Color {
+    Color::from_srgb_hex_rgb(if revision.is_multiple_of(2) {
+        0x171b24
+    } else {
+        0x28241a
+    })
+}
+
+fn accent_color(revision: u64) -> Color {
+    Color::from_srgb_hex_rgb(if revision.is_multiple_of(2) {
+        0x3dbb99
+    } else {
+        0xf2c36f
+    })
 }
 
 impl View for LocalPanel {
     fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
         self.renders.set(self.renders.get() + 1);
+        self.scene_observed.set(self.scene_revision);
         pressable()
             .layout(fixed_height(40.0))
             .test_id("probe.local-update")
@@ -53,7 +74,13 @@ impl View for LocalPanel {
                 view.observed.set(view.updates);
                 Ok(ActivateOutcome::none())
             }))
-            .child(text(format!("Local panel revision {}", self.updates)))
+            .child(
+                text(format!(
+                    "Local panel revision {} / scene {}",
+                    self.updates, self.scene_revision
+                ))
+                .color(accent_color(self.scene_revision)),
+            )
     }
 }
 
@@ -64,13 +91,26 @@ impl View for Workbench {
             .set(self.signals.root_renders.get() + 1);
         let setup = pressable()
             .layout(fixed_height(40.0))
-            .test_id("probe.create-panel")
+            .test_id(if self.panel.is_some() {
+                "probe.all-dirty"
+            } else {
+                "probe.create-panel"
+            })
             .on_activate(cx.listener(|view, _, cx| {
-                if view.panel.is_none() {
+                if let Some(panel) = &view.panel {
+                    let revision = view.scene_revision + 1;
+                    cx.update(panel, |panel, _| {
+                        panel.scene_revision = revision;
+                    })
+                    .map_err(fret_ui::ActionFailure::from_entity_error)?;
+                    view.scene_revision = revision;
+                } else {
                     let panel = LocalPanel {
                         updates: 0,
                         observed: Rc::clone(&view.signals.local_updates),
                         renders: Rc::clone(&view.signals.local_renders),
+                        scene_revision: view.scene_revision,
+                        scene_observed: Rc::clone(&view.signals.scene_updates),
                     };
                     view.panel = Some(cx.try_new_entity(panel).map_err(|failure| {
                         fret_ui::ActionFailure::from_entity_error(failure.into_parts().0)
@@ -79,28 +119,39 @@ impl View for Workbench {
                 }
                 Ok(ActivateOutcome::none())
             }))
-            .child(text("Fret vNext — actual GPU workbench probe"));
-        let rows = column().keyed_children((0..self.rows).map(|index| {
+            .child(
+                text(format!(
+                    "Fret vNext — scene revision {}",
+                    self.scene_revision
+                ))
+                .color(accent_color(self.scene_revision)),
+            );
+        let scene_revision = self.scene_revision;
+        let rows = column().keyed_children((0..self.rows).map(move |index| {
             (
                 index as u64,
                 container()
                     .layout(fixed_height(22.0))
-                    .background(if index % 2 == 0 {
+                    .background(if (index as u64 + scene_revision).is_multiple_of(2) {
                         Color::from_srgb_hex_rgb(0x222936)
                     } else {
                         Color::from_srgb_hex_rgb(0x293140)
                     })
-                    .child(row().children((
-                        text("●").color(Color::from_srgb_hex_rgb(0x3dbb99)),
-                        text(format!(
-                            "Retained row {index:05} — mixed text and background"
+                    .child(
+                        row().children((
+                            text("●").color(accent_color(scene_revision)),
+                            text(format!(
+                                "Retained row {index:05} — scene {}",
+                                scene_revision
+                            ))
+                            .color(accent_color(scene_revision)),
                         )),
-                    ))),
+                    ),
             )
         }));
         container()
             .fill()
-            .background(Color::from_srgb_hex_rgb(0x171b24))
+            .background(surface_color(self.scene_revision))
             .child(
                 column()
                     .fill()
@@ -113,11 +164,14 @@ impl View for Workbench {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::convert::Infallible;
     use std::task::Poll;
 
+    use fret_core::scene::PaintBindingV1;
     use fret_core::{
-        AppWindowId, Event, MouseButton, Point, PointerEvent, PointerId, PointerType, Rect, Size,
+        AppWindowId, Event, MouseButton, Point, PointerEvent, PointerId, PointerType, Rect,
+        SceneOp, Size,
     };
     use fret_host_winit::{NativeLifecycleFrameDriver, NativeLifecyclePort};
     use fret_render::{
@@ -139,6 +193,7 @@ mod tests {
     #[derive(Debug, Default)]
     struct HeadlessBackend {
         services: NullRenderServices,
+        backgrounds: Rc<RefCell<Vec<Vec<PaintBindingV1>>>>,
     }
 
     // SAFETY: the backend retains no raw target handles and owns no external resources.
@@ -174,8 +229,21 @@ mod tests {
         fn render(
             &mut self,
             _surface: &mut Self::Surface,
-            _frame: RenderFrame<'_>,
+            frame: RenderFrame<'_>,
         ) -> Result<Self::PreparedFrame, Self::Error> {
+            let fret_render::RenderFrameSource::FlatCompat { scene } = frame.source() else {
+                panic!("the current workload oracle requires the actual flat scene");
+            };
+            self.backgrounds.borrow_mut().push(
+                scene
+                    .ops()
+                    .iter()
+                    .filter_map(|op| match op {
+                        SceneOp::Quad { background, .. } => Some(*background),
+                        _ => None,
+                    })
+                    .collect(),
+            );
             Ok(())
         }
 
@@ -211,11 +279,13 @@ mod tests {
             Size::new(Px(640.0), Px(480.0)),
         );
         let mut port = NativeLifecyclePort::new();
+        let backend = HeadlessBackend::default();
+        let backgrounds = Rc::clone(&backend.backgrounds);
         port.register_opaque(
             platform_window,
             (),
             SurfaceMetrics::initial(640, 480),
-            HeadlessBackend::default(),
+            backend,
         )
         .expect("register the headless native target");
         port.bind_registered_target(platform_window)
@@ -233,9 +303,10 @@ mod tests {
             vec![LifecycleInitialWindowRequest::new(
                 request,
                 Workbench {
-                    rows: 1,
+                    rows: 3,
                     signals: Rc::clone(&signals),
                     panel: None,
+                    scene_revision: 0,
                 },
             )],
             |cx| {
@@ -283,9 +354,13 @@ mod tests {
 
         // The second click dirties only LocalPanel, beside the already painted keyed row.
         // Do not clear handlers or bypass the retained-product audit before publishing.
-        for (y, action, expected_updates) in [(20.0, "create-panel", 0), (60.0, "local-update", 1)]
-        {
-            let sequence = 10 + expected_updates;
+        for (step, y, action, expected_updates, expected_scene) in [
+            (0, 20.0, "create-panel", 0, 0),
+            (1, 60.0, "local-update", 1, 0),
+            (2, 20.0, "all-dirty", 1, 1),
+            (3, 20.0, "all-dirty-again", 1, 2),
+        ] {
+            let sequence = 10 + step;
             lifecycle
                 .with_window_target(window, |port, _| {
                     port.ui_mut()
@@ -344,6 +419,9 @@ mod tests {
                 assert_eq!(costs.full_rebuild_retirement.calls, 1);
                 assert!(costs.full_rebuild_frame_elements > 0);
             }
+            if expected_scene > 0 {
+                assert!(costs.construction.frame_record_writes > 0);
+            }
             let frame = frames
                 .drive_window(&mut lifecycle, window)
                 .unwrap_or_else(|error| panic!("{action} must layout and paint: {error:?}"));
@@ -354,6 +432,30 @@ mod tests {
                 "the setup click must create LocalPanel"
             );
             assert_eq!(signals.local_updates.get(), expected_updates, "{action}");
+            assert_eq!(signals.scene_updates.get(), expected_scene, "{action}");
+            if expected_scene > 0 {
+                let scenes = backgrounds.borrow();
+                let current = &scenes[scenes.len() - 1];
+                let previous = &scenes[scenes.len() - 2];
+                assert!(
+                    !current.is_empty(),
+                    "the oracle must see actual painted quads"
+                );
+                assert_eq!(
+                    current.len(),
+                    4,
+                    "paint the Window and all three visible rows"
+                );
+                assert_eq!(
+                    current.len(),
+                    previous.len(),
+                    "the scene topology stays fixed"
+                );
+                assert!(
+                    current.iter().zip(previous).all(|(a, b)| a != b),
+                    "{action} must change every painted background"
+                );
+            }
         }
 
         let authored_before = (signals.root_renders.get(), signals.local_renders.get());
@@ -378,6 +480,7 @@ mod tests {
             assert_eq!(frame.report().input_progress(), pointer);
             assert_eq!(frames.pending_input_count(window), 0);
             assert_eq!(signals.local_updates.get(), 1);
+            assert_eq!(signals.scene_updates.get(), 2);
             assert_eq!(
                 (signals.root_renders.get(), signals.local_renders.get()),
                 authored_before

@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "source_head": "3da7bdf085d49e9f569d91f190a4357cfaafa658",
+  "archive_sha256": "4d54658f63058170589c052526faea6250fb8161bfff3003dbaedeea08d3c348",
+  "entries": [
+    {
+      "path": "apps/fret-vnext-render-probe/Cargo.toml",
+      "sha256": "bf08edffbc6961f037e044909e510c0295f044c83b16fc432a0259f1c1823ced",
+      "bytes": 909
+    },
+    {
+      "path": "apps/fret-vnext-render-probe/README.md",
+      "sha256": "8f3aa7ac20e8dd88f88b9e3e85d1c65c83bcf2f4da1802a290f94a7fb51f62e7",
+      "bytes": 8271
+    },
+    {
+      "path": "apps/fret-vnext-render-probe/src/backend.rs",
+      "sha256": "1cdf795dfbe8d258b24a3c2d08ca87c1fd636809155d3f86a0ee43d9b00db20f",
+      "bytes": 8201
+    },
+    {
+      "path": "apps/fret-vnext-render-probe/src/main.rs",
+      "sha256": "e7c04e29a12fa4873082c3a59f84e8a252a24b3d137bfefe187fb751e12fd605",
+      "bytes": 2177
+    },
+    {
+      "path": "apps/fret-vnext-render-probe/src/native.rs",
+      "sha256": "6636d33cf2c6493ca2a1f4a49532db4b5c1cab9224e60e705690f722d1faeec9",
+      "bytes": 21878
+    },
+    {
+      "path": "apps/fret-vnext-render-probe/src/report.rs",
+      "sha256": "1e055e0d3674ae82c7dcc2ff2ebfdb560f67d111c4c33ed71e465346231db830",
+      "bytes": 16382
+    },
+    {
+      "path": "apps/fret-vnext-render-probe/src/report/inputs.rs",
+      "sha256": "934ea4b886dfcbbb800bf2d082d1febef1a5c96ff3a34ea7dd38f938e2bf05fd",
+      "bytes": 11181
+    },
+    {
+      "path": "apps/fret-vnext-render-probe/src/report/renderer.rs",
+      "sha256": "5320c120e516964ef2a7102c5dd0305ddd8d53aca5dd562fa133b3955324bd81",
+      "bytes": 20276
+    },
+    {
+      "path": "apps/fret-vnext-render-probe/src/report/ui.rs",
+      "sha256": "f22dc12aefbaba50f4fc6de773efd914cb98dee41b2812fdd74b952b4516d6d1",
+      "bytes": 8730
+    },
+    {
+      "path": "apps/fret-vnext-render-probe/src/workload.rs",
+      "sha256": "39b7a65c85832d19953544ec88d506dde258196e339d79e2d1e6c472f120beaf",
+      "bytes": 18665
+    },
+    {
+      "path": "gpu/fret-u26-all-dirty-gpu-20261030.json",
+      "sha256": "447a11fa97bee47239ef15559470bb19e0b37049dc16f33ae05697e545849de4",
+      "bytes": 2062
+    },
+    {
+      "path": "gpu/fret-u26-all-dirty-gpu-20261030.log",
+      "sha256": "139da93b4e8bf0063c96db045fd7e67f9f0f00a11b2aeda60f55b6bb7b1eddc2",
+      "bytes": 409
+    },
+    {
+      "path": "provenance.json",
+      "sha256": "6b0750b81baec849a32c66582e93379ef69d18aa73448fcd9c6061a999abf18b",
+      "bytes": 1311
+    },
+    {
+      "path": "source/probe.patch",
+      "sha256": "a06c3567e064edc30b7e3381a51e5d68d22cd10f85519e7572e30a78a7937b41",
+      "bytes": 20176
+    },
+    {
+      "path": "validation/final/01.log",
+      "sha256": "1f1a4d3722ca109b205490be2a3aed1ec35856895af3bb5cbff19f570f52b7ae",
+      "bytes": 753
+    },
+    {
+      "path": "validation/final/02.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "validation/final/03.log",
+      "sha256": "cc0f0e56869caa594051b57e57e7fd3e78c4aaf5c65effe369b6f5ef2ea6f536",
+      "bytes": 2631
+    },
+    {
+      "path": "validation/final/04.log",
+      "sha256": "6aab84493e9f6078b5691c0f20a5fb8e7de344695be87d396526df95d475414b",
+      "bytes": 188
+    },
+    {
+      "path": "validation/final/05.log",
+      "sha256": "7b2406fac67e8c91b252d8f7b5e0b7978b2a497f3f65270783d0bb79fdf026f8",
+      "bytes": 72
+    },
+    {
+      "path": "validation/final/06.log",
+      "sha256": "8a31dc1afe92cb31b98545d81b76a28b031c8a75e7d7435ab87b8ad818bdc006",
+      "bytes": 37
+    },
+    {
+      "path": "validation/final/07.log",
+      "sha256": "e373f283e4e11bc5a82743ce3435a12c49883dc139971f601b2d1ac993d22b78",
+      "bytes": 104
+    },
+    {
+      "path": "validation/final/08.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "validation/final/commands.json",
+      "sha256": "d864d55063f53273dd0adfe598b4b41422f43089e2b0c96493dfcc94743309ec",
+      "bytes": 2363
+    },
+    {
+      "path": "validation/fret-u26-all-dirty-clippy-20261030.log",
+      "sha256": "387654256d0dc36ab3b96e349813ad9342ee3bc5810affd1100b364cec014bd7",
+      "bytes": 1944
+    },
+    {
+      "path": "validation/fret-u26-all-dirty-clippy-green-20261030.log",
+      "sha256": "77ea9fdfe12d34ff9e03cdf418a655af2918d4eb6a043cf1f9e4b0b8b254c81c",
+      "bytes": 177
+    },
+    {
+      "path": "validation/fret-u26-all-dirty-nextest-20261030.log",
+      "sha256": "db3b117afdf744667c91ce3e37baac6107e10c1319c8b58ad9c1b8700e1af059",
+      "bytes": 1832
+    },
+    {
+      "path": "validation/fret-u26-all-dirty-nextest-fixed-20261030.log",
+      "sha256": "7acdb78768251a44b5127b64f11a0d7db018c22908e976115a812bde07cc5c1d",
+      "bytes": 3600
+    },
+    {
+      "path": "validation/fret-u26-all-dirty-nextest-green-20261030.log",
+      "sha256": "92cc58d2c8f1e9da784099b68db8f614fb96b4108d3b55f5b8ec1e449e2d66d2",
+      "bytes": 2631
+    }
+  ],
+  "scope": "all-dirty workload behavior; actual-GPU attempt failed before presentation"
+}
