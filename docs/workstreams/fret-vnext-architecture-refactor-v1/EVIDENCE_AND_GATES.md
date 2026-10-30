@@ -25,6 +25,10 @@ because the mandatory generic Rust skill is read. All 215 original consumer file
 public-doc/framework hashes remain unchanged; complete available canonical/tool records pass.
 The overall failure remains immutable. A new protocol campaign must reconcile mandatory
 operational inputs before another author begins; no S2 or U29 acceptance follows.
+The prospective [v2 protocol](evidence/U26_SOURCE_AUTHOR_PROTOCOL_V2.md) admits only a frozen,
+manifested mandatory generic Rust skill as operational input, with its reading time included.
+It changes no task, budget, Fret source/assistance boundary, or historical verdict; a fresh
+independent v2 trial remains required.
 
 ## Current planning checkpoint — 2026-10-29
 
