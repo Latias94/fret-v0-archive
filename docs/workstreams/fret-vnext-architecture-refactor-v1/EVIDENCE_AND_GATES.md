@@ -149,6 +149,14 @@ The [second S2 source trial](U26_PROGRESS_2026-10-30_S2_ATTEMPT2.md) independent
 explicit keymap, dynamic children and Dialog, but fails the required surviving-nonzero-state proof
 and has incomplete final raw/monotonic records. Preserve it as failed evidence; a new trial is
 required rather than repairing or reclassifying this one.
+The first [S3 source trial](evidence/u26-source-author-s3-2026-10-30-attempt1/README.md) independently
+replays its complete public contribution/managed-Subscription/conflict/prepared-uninstall/reinstall
+regression once with `CARGO_TARGET_DIR=/Users/frankorz/codes/rust/fret/target CARGO_BUILD_JOBS=1 cargo +1.92 nextest run -j1
+--offline --locked --manifest-path Cargo.toml` from its consumer directory. Its conservative
+20m40s is within budget and all replay inputs stay unchanged. Missing original setup command clocks
+fail the strict protocol; reconstructed setup raw-output provenance stays unverified. The archive
+keeps both direct retained-visible-UI uninstall failures and the accepted public preparation
+sequence. Neither source-level S3 nor U24a is passed by that green behavior result.
 Existing commands below are historical evidence or reusable gates, never proof that the new probe has run.
 Full workspace checks remain a final integration/release requirement; do not run them merely for this documentation change.
 

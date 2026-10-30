@@ -26,6 +26,11 @@ The public-facade DHAT feasibility pilot now proves that standard Rust heap obse
 real public UI updates and lifecycle retirement. It is a measurement-tool capability result only;
 the owner/live-set and diagnostics-off memory campaign remain part of M1.
 
+The first [S3 source-author trial](evidence/u26-source-author-s3-2026-10-30-attempt1/README.md)
+passes independent behavior replay and the original time budget, including explicit public UI
+retirement before uninstall. Missing setup command clocks/raw provenance fail its strict protocol;
+neither S3 nor the packaged consumer gate is closed.
+
 ## M2 - Reusable publication and ordinary rendering (pending)
 
 Units: U27, U28, U18a; U18b completes with M4 before final deletion.
