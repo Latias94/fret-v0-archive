@@ -299,6 +299,13 @@ The wasm host test target compiles; browser execution, complete resource/memory 
 physical locality/maintained-proof obligations remain open. The [receipt](evidence/u27-resource-retirement-2026-10-31/README.md)
 records source/command/review boundaries and final check results.
 
+The follow-up [physical-owner design intake](U27_PROGRESS_2026-10-31_PHYSICAL_OWNER_DESIGN.md)
+records the next bounded admission: fixed topology and child sequence, independent dirty payload,
+post-swap installation, and the existing post-publication layout gate. Its [read-only evidence](evidence/u27-physical-owner-design-2026-10-31/README.md)
+confirms that same-tree preparation mutates SlotMap/frame/Taffy/interaction owners and cannot be
+treated as rollback-safe. No implementation, layout-equivalence result, or locality budget is
+claimed by that intake.
+
 ### Planning review and checks
 
 Six native Codex review lenses covered coherence, feasibility, scope, product value, interaction design, and adversarial cost assumptions.

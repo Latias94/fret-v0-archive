@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "recorded_utc": "2026-10-30T18:22:21.853943+00:00",
+  "baseline": "bf22903725630e40af3070cfe000b0f653873312",
+  "scope": "Read-only physical-owner design and contract review, no implementation/Cargo/tests/performance result",
+  "archive_sha256": "8242f39791d4f75a4bfc5f3abcdfb5792dc4683543c7bdce5d6fe68c0eb7855d",
+  "archive_bytes": 25562,
+  "entry_count": 4,
+  "reconciliation": "The initial feasibility note explores precommit scratch geometry. The primary design and contract review select ordinary post-publication layout; no new solver or warmed precommit candidate is required by the admitted fixed-topology design. Original intake and review text are retained unchanged.",
+  "entries": [
+    {
+      "path": "fret-u27-topology-next-intake-20261031.md",
+      "bytes": 13247,
+      "sha256": "26315d9af8d9dd89a09cf55b7c112c53d89ca606ba0429bb8d0dd362044b4f0f"
+    },
+    {
+      "path": "fret-u27-physical-owner-feasibility-20261031.md",
+      "bytes": 23499,
+      "sha256": "a2dbcd1a547c3d4db0b68c2c48d81a163eefd6e588ac5f7fa9aca7e70b8e7445"
+    },
+    {
+      "path": "fret-u27-physical-owner-design-review-20261031.md",
+      "bytes": 17723,
+      "sha256": "fd370709f07ee5e6789a1e3ce92193ad992641ac011a1bc28028a530dc6eebd8"
+    },
+    {
+      "path": "fret-u27-physical-owner-contract-review-20261031.md",
+      "bytes": 2507,
+      "sha256": "5446e3a120c05aaf551343fed342d202df9a7795b10b7d09c851eee6aa3a74d5"
+    }
+  ]
+}

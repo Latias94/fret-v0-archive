@@ -81,6 +81,40 @@ surface release/rebind until the owning UI products have been disposed; a surfac
 certifies target/raw-handle lifetime, not resource reference balancing. Rebind keeps the same
 resource owner and does not reset a renderer to conceal missing releases.
 
+### Physical-owner locality admission
+
+The physical-locality path is a later private admission within the same publication protocol. Its
+preparation must leave the installed source `UiTree`, `WindowFrame`, SlotMap bindings, Taffy
+mapping, constraints, interaction state, caches, and renderer resources unchanged. A detached
+mount that happens to be unreachable from a layer root still mutates those owners and is not a
+transactional preparation path. The source physical owner remains in linear custody until the one
+runtime head swap; a physical-reuse plan has no execution authority before post-swap installation.
+
+The first admitted shape is limited to one ordinary placement with a fixed enclosing layout
+boundary, an unchanged ordered physical Node/child sequence, and closed element kinds with exact
+occurrence, binding, Window/scope, environment, and generation validation. Insertions, removals,
+reorders, reparenting, overlays, VirtualList/scroll/managed owners, and ancestor reflow remain
+counted full-detached fallback reasons until their own capacity, interaction, geometry, and
+retirement proofs exist. Stable Node identity or equal records do not establish a geometry or
+publication proof.
+
+Numerical geometry need not be solved before the head swap. Installation invalidates the affected
+nodes, ancestors, frame-derived indexes, interaction/hit-test/semantics products, and paint/layout
+caches, then uses the existing layout entrypoint before a phase that requires fresh geometry. A
+scratch Taffy graph, copied solved stamp, partial engine frame, or a setter returning `Option` is
+not an installation receipt. Any future precommit geometry preparation must own its dirty kernels,
+renderer-service cleanup, and abort custody independently.
+
+After the swap, the physical owner, dirty payload, and displaced Node/kernel/frame/typed-state
+fragment remain under one forward-recovery guard. The implementation must revalidate the complete
+mapping before its first destructive write, keep clean resources out of retired-fragment cleanup,
+and perform exhaustive attribution/retained-product proof over both source-referenced clean state
+and staged state. A post-swap installation or resource failure keeps the new head and prevents
+retirement proof and activation. A later ordinary layout fault follows the current-head phase
+failure contract and cannot revoke already accepted retirement. Neither failure restores the old
+head or retries an ambiguous release. This design boundary does not claim that physical locality
+or its cost budget is implemented.
+
 The first internal description-store migration uses indexed immutable placement blocks inside
 the existing authoritative frame-record store, with an owned path for unsupported descriptions.
 The [bounded block/page experiment](../workstreams/fret-vnext-architecture-refactor-v1/U27_PROGRESS_2026-10-30_STORAGE_EXPERIMENT.md)
