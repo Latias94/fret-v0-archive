@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-10-29
+Last updated: 2026-10-30
 
 The plan owns execution order; these milestones record evidence scope and remaining work.
 Historical completion does not imply the October incremental-performance target is implemented.
@@ -21,6 +21,10 @@ The current native evidence includes a real hidden OS Window with an injected ba
 `U13_PROGRESS_2026-09-03_LIFECYCLE_REBIND.md` records that scope.
 The supervisor exists in `crates/fretboard/src/dev/native/supervisor.rs` with `native_restart_supervision.rs` tests; packaged public restart still needs proof.
 Exit requires actual wgpu pixels through the new host and the frozen U26 workload/cost artifact, not another mock-backend receipt.
+
+The public-facade DHAT feasibility pilot now proves that standard Rust heap observations can span
+real public UI updates and lifecycle retirement. It is a measurement-tool capability result only;
+the owner/live-set and diagnostics-off memory campaign remain part of M1.
 
 ## M2 - Reusable publication and ordinary rendering (pending)
 

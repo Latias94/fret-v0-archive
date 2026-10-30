@@ -56,6 +56,11 @@ The [memory-tool follow-up](evidence/u26-memory-tools-2026-10-30/README.md) reta
 external recorder attempt and a successful standalone pinned DHAT release experiment. The latter
 proves a standard allocation/free counter and profile path, without a Fret dependency or new
 owner/live-set measurement. It does not admit U26 or change the release-timing requirements.
+The subsequent [public Fret DHAT pilot](U26_PROGRESS_2026-10-30_DHAT_PILOT.md) passes 64 measured
+cycles and 128 public UI updates through close/final-exit. Its process-wide Rust heap totals and
+standard profile are archived with exact source/lock/binary identity; public-ID assertion overhead,
+reallocation semantics and nonzero residuals are disclosed. It remains feasibility evidence and
+does not provide owner attribution, native/GPU memory, RSS, timing or U26 memory-budget admission.
 The [measurement protocol v1 draft](evidence/U26_MEASUREMENT_PROTOCOL_V1.md) predeclares sampling,
 accounting, reference-device latency, directory/byte, and live-storage targets. Its admission tuple,
 complete counters/workloads and actual comparison runs remain open.
