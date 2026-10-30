@@ -75,6 +75,13 @@ Use compiler-enforced private construction plus focused runtime tests; do not im
 Full audits remain available in debug/diagnostics and at destructive lifecycle boundaries where the census requires them.
 Extension teardown, Window close, recovery, and any future code patch retain their full proof obligations.
 
+Default kernel environment reads must also satisfy these obligations. A process-unique numeric
+legacy observation ID does not establish the referenced provider's owner/generation or preserve
+its invalidation route. If ordinary Theme/font reads make a publication incomplete, migrate that
+environment through the scoped/kernel contract before claiming a representative selective path;
+never clear the dependency merely to admit sharing. Keep the full-root correctness path until
+the replacement's reads, absence, replacement/removal and global invalidation are proven.
+
 ### Separate invalidation from presentation
 
 State/dependency changes invalidate the affected authoring, layout, interaction, or scene products.

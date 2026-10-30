@@ -116,6 +116,179 @@ fn current_product<'a>(
 }
 
 #[test]
+fn default_layout_globals_block_local_shell_before_any_inventory_record_scan() {
+    use super::{
+        WindowUiFrameCosts, WindowUiInventoryVisits, WindowUiProductInventoryGap,
+        with_current_product_phase,
+    };
+    use fret_runtime::restart::UiWindowExecutionPhase;
+
+    let (mut app, window, mut windows, bounds) = setup();
+    let child = app
+        .new_entity(ConditionalChild("default environment"))
+        .unwrap();
+    let root = app
+        .new_entity(OptionalParent {
+            optional: None,
+            tail: child.clone(),
+        })
+        .unwrap();
+    let publication = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "default-layout-globals",
+            root.clone(),
+        )
+        .unwrap();
+    let product = current_product(&windows, &app, window);
+    let child_coordinate = coordinate_for_entity(product, &child).unwrap();
+    let child_binding = product.placements[&child_coordinate.element];
+    let window_scope = product.window_scope;
+    let records = product.candidate.frame.instances.len() as u64;
+    let mut before_visits = WindowUiInventoryVisits::default();
+    assert_eq!(
+        product.retained_field_inventory(Some(&mut before_visits)),
+        WindowUiProductInventory::Complete
+    );
+    assert!(before_visits.tree_nodes > 0);
+    assert!(records > 0);
+    assert_eq!(before_visits.frame_legacy_binding_records, records);
+    assert_eq!(before_visits.frame_static_pointer_records, records);
+    assert_eq!(before_visits.frame_code_free_records, records);
+    assert_eq!(
+        product
+            .candidate
+            .tree
+            .legacy_global_observation_ids_for_test(),
+        [HashSet::new(), HashSet::new()]
+    );
+
+    let mut costs = WindowUiFrameCosts::default();
+    with_current_product_phase(
+        &mut windows.publications,
+        &mut app,
+        windows.authority.as_ref().unwrap(),
+        window,
+        UiWindowExecutionPhase::Layout,
+        Some(&mut costs),
+        |tree, app, phase| {
+            tree.layout_all_in_phase(app, &mut FakeUiServices, phase, bounds, 1.0);
+        },
+    )
+    .unwrap()
+    .expect("the current typed View must complete its first layout");
+    assert!(costs.node_work.layout_performed > 0);
+    assert_eq!(costs.phase_retained_inventory.calls, 1);
+    assert_eq!(costs.phase_retained_inventory.incomplete, 1);
+    assert_eq!(
+        costs.phase_retained_inventory.visits,
+        WindowUiInventoryVisits::default()
+    );
+
+    let expected_globals = HashSet::from([
+        app.legacy_global_id::<crate::Theme>(),
+        app.legacy_global_id::<fret_runtime::TextFontStackKey>(),
+    ]);
+    let product = windows.current_product_mut(&app, window).unwrap().unwrap();
+    let observed_globals = product
+        .candidate
+        .tree
+        .legacy_global_observation_ids_for_test();
+    assert_eq!(observed_globals[0], expected_globals);
+    assert!(observed_globals[1].is_empty());
+    let incomplete = WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField);
+    let mut after_visits = WindowUiInventoryVisits::default();
+    assert_eq!(
+        product.retained_field_inventory(Some(&mut after_visits)),
+        incomplete
+    );
+    assert_eq!(after_visits, WindowUiInventoryVisits::default());
+
+    // Isolate the two whole legacy indexes only for a read-only inventory probe. Restore them
+    // even if the probe panics, before any assertion, phase execution, or shell admission.
+    let restore = product
+        .candidate
+        .tree
+        .take_legacy_global_observations_for_test();
+    let isolated = catch_unwind(AssertUnwindSafe(|| {
+        let mut visits = WindowUiInventoryVisits::default();
+        let inventory = product.retained_field_inventory(Some(&mut visits));
+        (inventory, visits)
+    }));
+    restore(&mut product.candidate.tree);
+    let (isolated_inventory, isolated_visits) =
+        isolated.expect("the inventory probe must not panic");
+    assert_eq!(
+        isolated_inventory,
+        WindowUiProductInventory::Complete,
+        "another retained field also blocks the default layout product"
+    );
+    assert_eq!(isolated_visits, before_visits);
+    assert_eq!(
+        product
+            .candidate
+            .tree
+            .legacy_global_observation_ids_for_test(),
+        observed_globals
+    );
+    let mut restored_visits = WindowUiInventoryVisits::default();
+    assert_eq!(
+        product.retained_field_inventory(Some(&mut restored_visits)),
+        incomplete
+    );
+    assert_eq!(restored_visits, WindowUiInventoryVisits::default());
+
+    // The intact product must request the verified full-root fallback before local authoring.
+    let draft = app
+        .begin_window_publication(windows.authority.as_ref().unwrap(), window_scope)
+        .unwrap();
+    assert!(
+        current_product(&windows, &app, window)
+            .prepare_preserved_window_ui_shell(
+                draft.id(),
+                child_binding,
+                vec![child_binding.placement],
+                None,
+            )
+            .unwrap()
+            .is_none()
+    );
+    drop(draft);
+
+    let mut scene = fret_core::Scene::default();
+    with_current_product_phase(
+        &mut windows.publications,
+        &mut app,
+        windows.authority.as_ref().unwrap(),
+        window,
+        UiWindowExecutionPhase::Paint,
+        Some(&mut costs),
+        |tree, app, phase| {
+            tree.paint_all_in_phase(app, &mut FakeUiServices, phase, bounds, &mut scene, 1.0);
+        },
+    )
+    .unwrap()
+    .expect("the incomplete inventory must still allow normal painting");
+    assert!(!scene.ops().is_empty());
+    assert_eq!(costs.phase_retained_inventory.calls, 2);
+    assert_eq!(costs.phase_retained_inventory.incomplete, 2);
+    assert_eq!(
+        costs.phase_retained_inventory.visits,
+        WindowUiInventoryVisits::default()
+    );
+    let product = current_product(&windows, &app, window);
+    assert_eq!(product.id, publication);
+    assert_eq!(product.retained_field_inventory(None), incomplete);
+    assert_eq!(app.restart_reason(), None);
+    let status = windows.shutdown(&mut app).unwrap();
+    assert_eq!(status.closed_windows(), 1);
+    assert_eq!(status.retired_publications(), 1);
+    assert_eq!(app.restart_reason(), None);
+}
+
+#[test]
 fn node_work_observes_cached_measurement_without_changing_products() {
     let mut observed_products = Vec::new();
     for enabled in [false, true] {

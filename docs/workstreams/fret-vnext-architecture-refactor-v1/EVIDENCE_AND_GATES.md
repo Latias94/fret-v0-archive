@@ -71,6 +71,11 @@ scales with the same workload and existing UiWork schema. Local edit still invok
 authoring and rewrites all 408/4,008/40,008 records. An initial teardown-boundary error and missed
 review finding remain archived; the corrected consuming final-exit series passes. It is one
 profiled structural trial per scale, not the native/GPU, exact-element or release-timing campaign.
+The [default-environment characterization](U26_PROGRESS_2026-10-30_DEFAULT_ENVIRONMENT.md)
+isolates Theme/font legacy-global observation indexes as sufficient for early retained-tree
+rejection in a real typed-View fixture. The intact product refuses the local shell and still
+paints/shuts down normally. Default/diagnostics targeted proofs, 56 neighboring tests and strict
+UI lib/test lint pass; production ownership/invalidation migration is still required.
 The [measurement protocol v1 draft](evidence/U26_MEASUREMENT_PROTOCOL_V1.md) predeclares sampling,
 accounting, reference-device latency, directory/byte, and live-storage targets. Its admission tuple,
 complete counters/workloads and actual comparison runs remain open.

@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "archive_sha256": "3d9b84d8ae5a66e9ae94fddd7c15d5dea252d17aa85dc95bce8a4446e338a1fa",
+  "entries": [
+    {
+      "path": "provenance/first-source.patch",
+      "sha256": "a3dcf81d506a8caed74bdd710ad0eb5bcc7364bc64d324eea23a4c9cc5a4ac82",
+      "bytes": 8320
+    },
+    {
+      "path": "provenance/metadata.json",
+      "sha256": "4a607997e585c5c60973b70cfd743ed5aec5f68e1848decd03b5613029d05fee",
+      "bytes": 990
+    },
+    {
+      "path": "review/source-review.md",
+      "sha256": "2b5486ca3d227d3187b944ec2d73c49eed9ce4424d88659075bd6f9303833833",
+      "bytes": 4220
+    },
+    {
+      "path": "source/apps/fret-vnext-render-probe/src/workload/cpu_tests.rs",
+      "sha256": "3123ac4920d624786fba3429f1367125596e4598c748475d156b1ca7ea09da68",
+      "bytes": 19908
+    },
+    {
+      "path": "source/crates/fret-ui/src/publication/authoring_composition_tests.rs",
+      "sha256": "42f18054095aa6e10a4dd43a4a593f0334d21d664fe468b7f966098c6c1fa870",
+      "bytes": 169824
+    },
+    {
+      "path": "source/crates/fret-ui/src/tree/mod.rs",
+      "sha256": "efbb34294eab742ade688335bce5c3d1dbf999a1132a95a8daa5bad69f141124",
+      "bytes": 42391
+    },
+    {
+      "path": "validation/default.json",
+      "sha256": "584cae0617f8f0ebea41d457828a0580a0f8a96cf306729b8b25d76e54c836ae",
+      "bytes": 593
+    },
+    {
+      "path": "validation/default.log",
+      "sha256": "8ed868d684d85f0577cb212fbba5b48b284a85c716e4be5806a6420db41a86bc",
+      "bytes": 1749
+    },
+    {
+      "path": "validation/final-01.log",
+      "sha256": "7ddd15af69df840ec6ab0b5f7e09df73c150fdd80c4a95815b29d1f92c7aca9b",
+      "bytes": 8662
+    },
+    {
+      "path": "validation/final-02.log",
+      "sha256": "28976a5d91abad46e463eef526575952dcb6427e8a6a2e669862aad7320d7ed0",
+      "bytes": 578
+    },
+    {
+      "path": "validation/final-03.log",
+      "sha256": "ac8e1b33a8b6664fc8b8479af3cbdcb3b691f095dfdaaddf8584e1b55b8fe385",
+      "bytes": 148
+    },
+    {
+      "path": "validation/final-04.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "validation/final-checks.json",
+      "sha256": "23335fa567c1c8dd5c3a2682b2a996ae2a56e8dfb5ade8ec675e55e43fc9f1f5",
+      "bytes": 2226
+    },
+    {
+      "path": "validation/first-source.patch",
+      "sha256": "a3dcf81d506a8caed74bdd710ad0eb5bcc7364bc64d324eea23a4c9cc5a4ac82",
+      "bytes": 8320
+    },
+    {
+      "path": "validation/fmt.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "validation/root-custody-fixed.json",
+      "sha256": "691f68835e48cccbfed0d9bda7cf30a4cd780d26eb60b106188d8279be2cd562",
+      "bytes": 646
+    },
+    {
+      "path": "validation/root-custody-fixed.log",
+      "sha256": "5128c6da2fd4c52b60a850077c71c306a0219ee44356f27a5c7aad5580a468c8",
+      "bytes": 578
+    }
+  ],
+  "scope": "Test-only characterization; no production clear/admission change; does not execute full local edit re-publication after isolation."
+}

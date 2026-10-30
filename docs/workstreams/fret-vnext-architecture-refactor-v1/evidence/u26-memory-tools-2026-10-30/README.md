@@ -30,7 +30,7 @@ omissions for native/GPU allocations, pre-profiler work, owner roles and physica
 standalone source/lock, raw outputs, standard profile and failed trace. No repository production
 source or Cargo graph was changed. U26 complete bytes/live-set and release measurement remain open.
 
-The subsequent [public Fret DHAT feasibility pilot](../U26_PROGRESS_2026-10-30_DHAT_PILOT.md)
+The subsequent [public Fret DHAT feasibility pilot](../../U26_PROGRESS_2026-10-30_DHAT_PILOT.md)
 executed after this capability experiment. Its [immutable archive](raw-fret-dhat-pilot.zip) and
 [manifest](fret-dhat-pilot-manifest.json) retain a standard Rust-heap profile, public-facade
 lifecycle report, exact source/lock/binary identity and the independent review. The pilot passed

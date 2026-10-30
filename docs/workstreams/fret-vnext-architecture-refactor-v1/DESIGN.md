@@ -62,6 +62,12 @@ U26 is the next new unit: establish a real-wgpu Window through the new host, add
 Continue minimum U13/U11a/public composition work needed by that probe and the ordinary startup journey.
 U27/U28 then use that evidence; U29 blocks broad migration until the product checkpoint passes.
 
+The 2026-10-30 structural run and default-environment characterization narrow the immediate order:
+finish the kernel Theme/font ownership and invalidation path before choosing U27 shared storage.
+Current ordinary layout creates legacy observation indexes that force the verified full-root
+fallback. Clearing those indexes or declaring numeric IDs sufficient would lose the contract;
+replace their owner and notification path, then repeat eligibility and physical-work observations.
+
 ## Evidence rules
 
 Each landed slice names its source revision, runnable workload, focused gate, and residual limitations.
