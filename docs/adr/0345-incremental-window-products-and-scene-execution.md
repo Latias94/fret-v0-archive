@@ -61,6 +61,33 @@ Postcommit faults use the existing explicit recovery path; no implementation may
 Unsupported sharing shapes initially use an explicit, counted full-Window rebuild, with a documented reason and cost budget.
 That correctness path consumes the same authoring and scene semantics and is not a second public API.
 
+The first internal description-store migration uses indexed immutable placement blocks inside
+the existing authoritative frame-record store, with an owned path for unsupported descriptions.
+The [bounded block/page experiment](../workstreams/fret-vnext-architecture-refactor-v1/U27_PROGRESS_2026-10-30_STORAGE_EXPERIMENT.md)
+motivates this narrow choice; it does not establish net cost or select a mutable-kernel
+representation. The [single-action allocation profile](../workstreams/fret-vnext-architecture-refactor-v1/U27_PROGRESS_2026-10-30_LOCAL_UPDATE_HEAP.md)
+keeps description, mutable-kernel and layout/scene costs separate. Grouping uses exact occurrence membership,
+never Entity identity, keymap context, physical adjacency or a missing membership treated as the
+Window root. Synthetic roots and ambiguous members retain owned storage. Tree-local references
+must be excluded by the concrete admitted variant/field checks before a description enters a block.
+
+A description pin owns immutable data only. It retains no old publication, tree, Entity, callback,
+cleanup authority or resolved old-tree coordinate. Capture, new-tree mounting and phase consumers
+must borrow that same payload rather than materializing another owned description. Mounted
+inherited style is already effective data: reuse must preserve its exact enclosing context and
+must not merge a captured refinement into that context again. New NodeIds, geometry, mutable
+kernels, interaction state, child directories and backend resources keep their independent owners.
+This migration alone does not satisfy physical-node locality or permit removing retained audits.
+
+Full audits classify every payload of each reachable immutable block, including payloads no longer
+directly indexed by a current node. Directory entry counts and capacities are not retained payload
+counts or heap bytes; block census, temporary pins, reference maintenance, construction and whole
+block retirement remain attributable work. Owned-only mutation and virtual-row transfer paths must
+reject a shared record before any destructive tree/frame mutation. A dirty View that first emits
+an unsupported description keeps its already-authored owned result; it must not be rendered again
+merely to switch the storage path. Known noncomposable preserved shapes retain the existing
+pre-authoring full-root fallback and its accounting.
+
 ### Safety checks at mutation boundaries
 
 The retained-code guarantee is unchanged.
