@@ -589,6 +589,12 @@ The Unit Index is the dependency order, not the physical section order. U26 is t
   the native local edit, now verified with exact zero full-root fallback and 0/1 root/child renders.
   The preserved shell still clones/remounts records. Measure that work and the complete dependency-key
   representation before choosing storage; do not weaken inventory or call authoring locality physical reuse.
+  The [clean structural follow-up](../workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-30_SCOPED_CPU_SCALING.md)
+  now quantifies that remaining clone/mount/scan work. One bounded
+  [cold-kernel storage correction](../workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-10-30_KERNEL_FOOTPRINT.md)
+  removes unused inline legacy bindings and has its own clean-source heap receipt. Keep this
+  representation improvement separate from U27; resume the complete workload/cost and cold-author
+  gates rather than using further isolated cache tuning to defer the product checkpoint.
   Every repeated in-process lifecycle measurement must consume explicit final exit before claiming
   a retired-runtime heap boundary; ordinary Drop deliberately retains unresolved connected state.
 - **Test scenarios:** First frame, unchanged present, local Entity edit, pointer motion without state change, typing/IME, scroll, nested overlay, global resize/theme change, unrelated image update, two Windows, close, and device recovery. Separate mounted-content scaling (100/1,000/10,000 untouched physical elements with fixed local damage) from virtualization scaling (fixed visible rows and growing logical data).
@@ -602,6 +608,23 @@ The Unit Index is the dependency order, not the physical section order. U26 is t
 - **Files:** `crates/fret-ui/src/publication.rs`, `authoring.rs`, declarative frame stores, kernel interaction/semantics/paint products, and `crates/fret-runtime/src/window_publication/` membership/transaction integration. Add focused Rust publication/ownership tests beside the owners.
 - **Approach:** Prototype a complete publication manifest over immutable versioned blocks. Select indexed blocks or copy-on-write pages based on U26 copy/memory evidence; discard the losing experiment before landing the production representation. Preserve logical placement identity and exact current-head authorization independently of physical storage identity. Keep mutable interaction state isolated and versioned; audit every path that can invalidate retention proof before replacing scans.
 - **Execution note:** Characterize stale ingress, rejected candidate, destructor failure, and current-head behavior first. Remove redundant scans only when sealed/private construction, mutation invalidation, and runtime incomplete-state downgrade are proven. A bounded directory pass at seal is allowed; repeated ancestry traversal per phase is not.
+  Keep the first storage experiment narrow: compare immutable placement-owned description blocks
+  with one fixed-size COW-page alternative over the same authored records and nested-placement
+  edges. The actual 0/1 authoring workload and its preserved-record counters remain the oracle.
+  Separate authored props/child edges from mutable kernel/resource custody and geometry before
+  sharing; a clean View does not imply unchanged layout constraints, bounds, clips or inherited
+  environment. Cloning a page of clean payloads still counts as payload copying, while pages of
+  handles must report directory/reference work instead of hiding it. Do not introduce a reusable
+  general storage library or copy the complete mutable `Node` into shared ownership.
+  Node IDs belong to a generational tree: reused physical data must preserve exact Window,
+  placement occurrence, element and binding coordinates independently of manifest membership.
+  Candidate abort cannot steal current mutable kernel/resource custody. Prepare exact transfers
+  before the head swap, retain code-free shared descriptions through in-flight retirement, and
+  preserve the current snapshot rule for input while enforcing fresh presentation products.
+  Keep storage, mutation-proof and execution changes independently reviewable in focused private
+  modules; splitting the existing publication file alone is not a locality improvement. Replace
+  scans only after every legacy/static/typed/debug ingress has a maintained invalidation path and
+  adversarial Rust coverage. Keep the full audit as an oracle until equivalence is demonstrated.
 - **Test scenarios:** Update one nested View while clean siblings retain physical payloads; reorder keyed children; share an Entity across Windows; remove/re-add a placement; abort preparation; retain old queued input; mutate diagnostics state; reject incomplete inventory and cyclic membership; close an Extension intersecting retained UI before Closing; preserve focus/selection/scroll through nested overlays.
 - **Verification:** No clean physical-node payload clone/remount and no full retained inventory in stable dispatch/layout/paint for the covered local-update workload. Metadata traversal, handle copying/reference maintenance, and retirement meet U26 time/byte budgets at every scale and remain in total update cost; genuine global work is reported separately. Memory is bounded across candidate abort/commit/retirement; ordinary safety and interaction suites pass in diagnostics and non-diagnostics profiles.
 
