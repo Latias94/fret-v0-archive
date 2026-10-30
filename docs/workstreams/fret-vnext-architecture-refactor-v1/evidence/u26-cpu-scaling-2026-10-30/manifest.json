@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "archive_sha256": "0c0fc1a3ee1409f7063819d2a74fe51976d4b0ef1014b38334f9335fad8e7c54",
+  "source_head": "313768bf07e69200bff8a33a2415ef9c2293630b",
+  "entries": [
+    {
+      "path": "final-source/Cargo.lock",
+      "sha256": "211ac3eeeec1f6d2301589c5aab85050202d31116158b8cc3ca35e75abfe3068",
+      "bytes": 259033
+    },
+    {
+      "path": "final-source/apps/fret-vnext-render-probe/README.md",
+      "sha256": "bc761fbe78103db41eab8b99eac2833d29a2650a549230dd26ee742e2009caa9",
+      "bytes": 12950
+    },
+    {
+      "path": "final-source/apps/fret-vnext-render-probe/src/workload.rs",
+      "sha256": "8acd65ff2a1b7720d23e66234794e6fde30ff69cf6ca75a6f96e2320b64f3814",
+      "bytes": 5510
+    },
+    {
+      "path": "final-source/apps/fret-vnext-render-probe/src/workload/cpu_tests.rs",
+      "sha256": "3123ac4920d624786fba3429f1367125596e4598c748475d156b1ca7ea09da68",
+      "bytes": 19908
+    },
+    {
+      "path": "provenance.json",
+      "sha256": "53e3cf69bee28fafde5f22f5ecb115901c28286dcdb220a177e8716ca9cdbfd6",
+      "bytes": 1320
+    },
+    {
+      "path": "review/fret-u26-cpu-structural-review-20261030.md",
+      "sha256": "6a8304a7c3741a06bcfc8581d9f733fc59990f483cac93f3497ecd837171b0c3",
+      "bytes": 4795
+    },
+    {
+      "path": "review/fret-u26-cpu-structural-review-addendum-20261030.md",
+      "sha256": "0cb0aab558181067353cfd6e8e664a0221b8e51a132c975bbdf93d2b402654e3",
+      "bytes": 5154
+    },
+    {
+      "path": "trials/cpu_tests.rs",
+      "sha256": "05e761edef511cb38f8b9b02a94c439ccbb508f9cd78e6b96a57e3dcb689a725",
+      "bytes": 18914
+    },
+    {
+      "path": "trials/dhat-heap.json",
+      "sha256": "79a5e65a05739d3975e940b10b2742c85dbdae1d6512e38c291bca1267811775",
+      "bytes": 938114
+    },
+    {
+      "path": "trials/explicit-exit/01.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "trials/explicit-exit/02.log",
+      "sha256": "f84c2ecec7ae018391e4a1b5339c740ee03b28dd7b336f5b649108d1aa0de401",
+      "bytes": 2984
+    },
+    {
+      "path": "trials/explicit-exit/clippy-feature.log",
+      "sha256": "aac87ec8a80b37578f71db298b397253acced1fd30769613bfecd7c4aabba53b",
+      "bytes": 177
+    },
+    {
+      "path": "trials/explicit-exit/commands.json",
+      "sha256": "60b0485b34f1008a35a32067e6c64980a14785885f65ad53d79a44da4e8e5410",
+      "bytes": 748
+    },
+    {
+      "path": "trials/explicit-exit/cpu_tests.rs",
+      "sha256": "3123ac4920d624786fba3429f1367125596e4598c748475d156b1ca7ea09da68",
+      "bytes": 19908
+    },
+    {
+      "path": "trials/explicit-exit/dhat-heap.json",
+      "sha256": "35cd5ca47ed86d73fd5d7b4a339b2f9b90bbf8fc02406b0f56fd3b7f9f30e12e",
+      "bytes": 947775
+    },
+    {
+      "path": "trials/explicit-exit/final-01.log",
+      "sha256": "226a2368b8e0c59c0cd42c7b644ece54659c44caae15e53354c87784e16b4574",
+      "bytes": 177
+    },
+    {
+      "path": "trials/explicit-exit/final-02.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "trials/explicit-exit/final-03.log",
+      "sha256": "7b2406fac67e8c91b252d8f7b5e0b7978b2a497f3f65270783d0bb79fdf026f8",
+      "bytes": 72
+    },
+    {
+      "path": "trials/explicit-exit/final-04.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "trials/explicit-exit/final-checks.json",
+      "sha256": "4b7abe0fb5aafdc51962e9a21260fbc1d0418a446d605c71f55ba4a1b593b2d1",
+      "bytes": 1439
+    },
+    {
+      "path": "trials/explicit-exit/identity.json",
+      "sha256": "68fef9b3ddfa83e964ae63074f37823aa814de1502aedafa7c434726254b3d8b",
+      "bytes": 359
+    },
+    {
+      "path": "trials/explicit-exit/largest-allocation-points.json",
+      "sha256": "de239617ac678fdb5129a89c7fdcccf26369295bcc393e47aef363da8fec420f",
+      "bytes": 12522
+    },
+    {
+      "path": "trials/explicit-exit/scaling-receipt.json",
+      "sha256": "494e9b1bab99771a950b64402eeb9c2ccf532b13746954bb7baf810a5d507ce8",
+      "bytes": 103055
+    },
+    {
+      "path": "trials/explicit-exit/scaling.json",
+      "sha256": "282623adfeb670754a934488e2a4aebbd71224732ced8de1d2c50e94d71fa17d",
+      "bytes": 666
+    },
+    {
+      "path": "trials/explicit-exit/scaling.log",
+      "sha256": "926dae061006f2c466ed04090181c392661b2210d098cb0c44ad153f151e91f7",
+      "bytes": 59843
+    },
+    {
+      "path": "trials/explicit-exit/source.patch",
+      "sha256": "990044e8ec77ed495e38e832f54f623cbec753813fbd8e4d01f8d393bc786d30",
+      "bytes": 13826
+    },
+    {
+      "path": "trials/explicit-exit/workload.rs",
+      "sha256": "8acd65ff2a1b7720d23e66234794e6fde30ff69cf6ca75a6f96e2320b64f3814",
+      "bytes": 5510
+    },
+    {
+      "path": "trials/regression.json",
+      "sha256": "dfe7df8f3b2130eb236f3f2b12e56f2e594062e2a910e2a9e2afa6257feb7998",
+      "bytes": 785
+    },
+    {
+      "path": "trials/regression.log",
+      "sha256": "2dfe2cc633837596a9bcf23ff3e9e43bf4ce52bb4c58af26092bddbd2ca30e0d",
+      "bytes": 2982
+    },
+    {
+      "path": "trials/scaling-receipt.json",
+      "sha256": "78bea2fc25cb9e1b8beb3c5fc3b34ea44a7e64c05190e73f1019ca8934c705bf",
+      "bytes": 102962
+    },
+    {
+      "path": "trials/scaling.json",
+      "sha256": "da2b6d3330598a3e4a303691fae20baa1794c69a35267727059dbd11b20171c3",
+      "bytes": 675
+    },
+    {
+      "path": "trials/scaling.log",
+      "sha256": "445f6612c85c698614f7732e44b66b35d5c3e6104b9256ac20c86d9d1951ec8f",
+      "bytes": 60050
+    },
+    {
+      "path": "trials/source-before.patch",
+      "sha256": "990044e8ec77ed495e38e832f54f623cbec753813fbd8e4d01f8d393bc786d30",
+      "bytes": 13826
+    },
+    {
+      "path": "trials/workload.rs",
+      "sha256": "8acd65ff2a1b7720d23e66234794e6fde30ff69cf6ca75a6f96e2320b64f3814",
+      "bytes": 5510
+    }
+  ],
+  "scope": "One profiled injected-backend structural trial per scale; initial teardown-boundary error retained separately from corrected explicit exits."
+}

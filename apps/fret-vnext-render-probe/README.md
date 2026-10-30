@@ -13,6 +13,22 @@ cargo nextest run -j 1 -p fret-vnext-render-probe
 cargo nextest run -j 1 -p fret-vnext-render-probe --features heap-profile
 ```
 
+The manual structural scaling test runs the same UI workload at 100/1,000/10,000 requested rows
+through an injected backend with `NullRenderServices`. It is explicitly separate from actual-GPU
+and timing evidence. Invoke it once, with serial compilation and test execution:
+
+```text
+CARGO_BUILD_JOBS=1 cargo nextest run -j 1 -p fret-vnext-render-probe --features heap-profile --locked --offline -E 'test(u26_injected_backend_structural_scaling_evidence)' --run-ignored ignored-only --no-capture
+```
+
+Its one JSON object exports the existing UI work schema after each driven frame, actual mounted
+record counts, authoring calls and ownership-boundary storage snapshots. Row count is not element
+count. Initial batch-publication cost is unavailable and named `null`; startup frame costs begin
+with layout/paint. With heap profiling enabled, all three scales share one profile; cycle snapshots
+follow Window close, explicit final exit and handle drop while scalar result vectors remain alive.
+The temporary profile path is printed and retained. No time threshold, independent per-scale
+exact peak, native/GPU allocation or complete U26 memory claim follows from this test.
+
 The native process creates a visible Window with the actual wgpu backend, renders static keyed
 rows, creates a child Entity through a portable pointer action, applies child updates, resizes,
 and closes through acknowledged surface release. Resize succeeds only after a presented frame uses

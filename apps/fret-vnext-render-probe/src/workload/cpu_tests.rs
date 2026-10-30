@@ -1,0 +1,518 @@
+use std::cell::RefCell;
+use std::convert::Infallible;
+use std::task::Poll;
+
+use fret_core::scene::PaintBindingV1;
+use fret_core::{
+    AppWindowId, Event, MouseButton, Point, PointerEvent, PointerId, PointerType, Rect, SceneOp,
+    Size,
+};
+use fret_host_winit::{NativeLifecycleFrameDriver, NativeLifecyclePort};
+use fret_render::{
+    BackendFailure, BorrowedSurfaceTarget, NullRenderServices, RenderBackend, RenderCapabilities,
+    RenderFrame, RenderServicePort, SurfaceMetrics, SurfaceMetricsUpdate,
+};
+use fret_runtime::lifecycle::{
+    ApplicationLifecycleBootstrap, LifecycleFinalExitOutcome,
+    LifecycleInitialWindowBatchOpenOutcome, LifecycleInitialWindowRequest, LifecyclePortError,
+    LifecycleWindowCloseOutcome, LifecycleWindowRequest,
+};
+use fret_runtime::resource::ScopeKey;
+use fret_ui::publication::{InitialWindowUiBatchMember, WindowUiFrameCosts};
+
+use super::*;
+use crate::report::{HeapSnapshot, UiWork};
+
+// TestApp has no public paint boundary. Keep native publication, layout, and paint real;
+// only GPU submission is replaced, using the existing headless resource services.
+#[derive(Debug, Default)]
+struct HeadlessBackend {
+    services: NullRenderServices,
+    backgrounds: Rc<RefCell<Vec<Vec<PaintBindingV1>>>>,
+}
+
+// SAFETY: the backend retains no raw target handles and owns no external resources.
+unsafe impl RenderBackend for HeadlessBackend {
+    type Surface = ();
+    type PreparedFrame = ();
+    type Error = Infallible;
+
+    fn capabilities(&self) -> RenderCapabilities {
+        RenderCapabilities::default()
+    }
+
+    fn services(&mut self) -> &mut dyn RenderServicePort {
+        &mut self.services
+    }
+
+    fn create_surface(
+        &mut self,
+        _target: &BorrowedSurfaceTarget<'_>,
+        _metrics: SurfaceMetrics,
+    ) -> Result<Self::Surface, Self::Error> {
+        Ok(())
+    }
+
+    fn update_metrics(
+        &mut self,
+        _surface: &mut Self::Surface,
+        _update: SurfaceMetricsUpdate,
+    ) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    fn render(
+        &mut self,
+        _surface: &mut Self::Surface,
+        frame: RenderFrame<'_>,
+    ) -> Result<Self::PreparedFrame, Self::Error> {
+        let fret_render::RenderFrameSource::FlatCompat { scene } = frame.source() else {
+            panic!("the current workload oracle requires the actual flat scene");
+        };
+        self.backgrounds.borrow_mut().push(
+            scene
+                .ops()
+                .iter()
+                .filter_map(|op| match op {
+                    SceneOp::Quad { background, .. } => Some(*background),
+                    _ => None,
+                })
+                .collect(),
+        );
+        Ok(())
+    }
+
+    fn present(
+        &mut self,
+        _surface: &mut Self::Surface,
+        _prepared: Self::PreparedFrame,
+    ) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    fn discard(&mut self, _prepared: Self::PreparedFrame) {}
+
+    fn classify_error(&self, error: &Self::Error) -> BackendFailure {
+        match *error {}
+    }
+
+    fn begin_release(&mut self, _surface: &mut Self::Surface) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    fn poll_release(&mut self, _surface: &mut Self::Surface) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+// These results retain only scalar observations, never UI products or executable payloads.
+struct FrameEvidence {
+    action: &'static str,
+    costs: WindowUiFrameCosts,
+    root_renders: u64,
+    local_renders: u64,
+    root_views_authored: u64,
+    local_views_authored: u64,
+}
+
+struct CycleEvidence {
+    requested_rows: usize,
+    frames: Vec<FrameEvidence>,
+    closed: bool,
+    final_exited: bool,
+    heap: Option<(HeapSnapshot, HeapSnapshot)>,
+}
+
+impl CycleEvidence {
+    // Export only after profiling ends. Reuse the report's UI schema verbatim.
+    fn export(self) -> serde_json::Value {
+        let frames: Vec<_> = self
+            .frames
+            .into_iter()
+            .map(|frame| {
+                serde_json::json!({
+                    "action": frame.action,
+                    "requested_rows": self.requested_rows,
+                    "root_renders": frame.root_renders,
+                    "local_renders": frame.local_renders,
+                    "root_views_authored": frame.root_views_authored,
+                    "local_views_authored": frame.local_views_authored,
+                    "ui_work": UiWork::from(frame.costs),
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "requested_rows": self.requested_rows,
+            "startup_publication_costs": null,
+            "frames": frames,
+            "closed": self.closed,
+            "final_exited": self.final_exited,
+            "heap_cycle": self.heap.map(|(before, after)| serde_json::json!({
+                "before": before,
+                "after": after,
+                "delta": crate::report::HeapDelta::between(before, after),
+            })),
+        })
+    }
+}
+
+fn run_workload_cycle(requested_rows: usize) -> CycleEvidence {
+    let signals = Rc::new(WorkloadSignals::default());
+    let platform_window = AppWindowId::default();
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(640.0), Px(480.0)),
+    );
+    let mut port = NativeLifecyclePort::new();
+    let backend = HeadlessBackend::default();
+    let backgrounds = Rc::clone(&backend.backgrounds);
+    port.register_opaque(
+        platform_window,
+        (),
+        SurfaceMetrics::initial(640, 480),
+        backend,
+    )
+    .expect("register the headless native target");
+    port.bind_registered_target(platform_window)
+        .expect("bind the headless renderer");
+    let mut lifecycle = ApplicationLifecycleBootstrap::new(port)
+        .attach_ui()
+        .unwrap_or_else(|_| panic!("attach the lifecycle UI authority"));
+    let request = LifecycleWindowRequest::new(
+        platform_window,
+        ScopeKey::from_u128(0x0070_726f_6265),
+        "workload publication regression",
+        None,
+    );
+    let opened = lifecycle.open_initial_window_batch(
+        vec![LifecycleInitialWindowRequest::new(
+            request,
+            Workbench {
+                rows: requested_rows,
+                signals: Rc::clone(&signals),
+                panel: None,
+                scene_revision: 0,
+            },
+        )],
+        |cx| {
+            let window = cx.window(0).expect("staged Window");
+            let root = cx.take_root(0).expect("staged Workbench");
+            let members = vec![InitialWindowUiBatchMember::new(
+                window.platform_window(),
+                bounds,
+                "workload-regression",
+                root,
+            )];
+            let (port, authorization) = cx
+                .take_port_and_ui_authorization()
+                .expect("one exact UI authorization");
+            port.ui_mut()
+                .publish_initial_window_batch(authorization, members)
+                .into_lifecycle_outcome(|_| LifecyclePortError::new(0x7072_0001))
+        },
+    );
+    let window = match opened {
+        LifecycleInitialWindowBatchOpenOutcome::Committed { windows } => {
+            assert_eq!(windows.len(), 1);
+            windows[0]
+        }
+        LifecycleInitialWindowBatchOpenOutcome::Rejected { error, .. } => {
+            panic!(
+                "initial Workbench publication rejected: {:?}",
+                error.cause()
+            );
+        }
+        LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired { error, .. } => {
+            panic!(
+                "initial Workbench publication needs recovery: {:?}",
+                error.cause()
+            );
+        }
+    };
+
+    let mut evidence = CycleEvidence {
+        requested_rows,
+        frames: Vec::with_capacity(7),
+        closed: false,
+        final_exited: false,
+        heap: None,
+    };
+    let mut frames = NativeLifecycleFrameDriver::default();
+    frames.set_frame_timings_enabled(true);
+    let initial = frames
+        .drive_window(&mut lifecycle, window)
+        .expect("initial Workbench must layout and paint before the setup click");
+    assert!(initial.report().render_progress());
+    assert!(initial.report().present_progress());
+    let costs = frames
+        .last_ui_frame_costs()
+        .expect("startup frame costs are read after layout and paint");
+    assert_eq!(costs.frame_sequence, initial.frame_sequence());
+    assert_eq!(costs.layout.calls, 1);
+    assert_eq!(costs.paint.calls, 1);
+    evidence.frames.push(FrameEvidence {
+        action: "startup",
+        costs,
+        root_renders: signals.root_renders.get(),
+        local_renders: signals.local_renders.get(),
+        // Startup includes initial authoring before the first driven frame.
+        root_views_authored: signals.root_renders.get(),
+        local_views_authored: signals.local_renders.get(),
+    });
+
+    // The second click dirties only LocalPanel, beside the already painted keyed row.
+    // Do not clear handlers or bypass the retained-product audit before publishing.
+    for (y, action, expected_updates, expected_scene) in [
+        (20.0, "create-panel", 0, 0),
+        (60.0, "local-update", 1, 0),
+        (20.0, "all-dirty", 1, 1),
+        (20.0, "all-dirty-again", 1, 2),
+    ] {
+        let authored_before = (signals.root_renders.get(), signals.local_renders.get());
+        let position = Point::new(Px(20.0), Px(y));
+        for event in [
+            PointerEvent::Down {
+                pointer_id: PointerId(1),
+                position,
+                button: MouseButton::Left,
+                modifiers: Default::default(),
+                click_count: 1,
+                pointer_type: PointerType::Mouse,
+            },
+            PointerEvent::Up {
+                pointer_id: PointerId(1),
+                position,
+                button: MouseButton::Left,
+                modifiers: Default::default(),
+                is_click: true,
+                click_count: 1,
+                pointer_type: PointerType::Mouse,
+            },
+        ] {
+            frames.enqueue_window_event(window, Event::Pointer(event));
+        }
+
+        let frame = frames
+            .drive_window(&mut lifecycle, window)
+            .unwrap_or_else(|error| panic!("{action} must publish, layout and paint: {error:?}"));
+        assert!(frame.report().input_progress(), "{action} must dispatch");
+        assert!(
+            frame.report().publication_progress(),
+            "{action} must publish"
+        );
+        assert!(frame.report().render_progress(), "{action} must render");
+        assert!(frame.report().present_progress(), "{action} must present");
+        assert_eq!(frames.pending_input_count(window), 0);
+        // Reading after drive preserves dispatch/publication AND actual layout/paint work.
+        let sequence = frame.frame_sequence();
+        let costs = lifecycle
+            .with_window_target(window, |port, _| {
+                let ui = port.ui_mut();
+                assert!(
+                    ui.frame_measurements(platform_window, sequence + 1)
+                        .is_none()
+                );
+                ui.frame_measurements(platform_window, sequence)
+            })
+            .expect("the admitted Window remains current")
+            .expect("measured operations retain their exact frame sample");
+        assert_eq!(costs.dispatch.calls, 2);
+        assert_eq!(costs.publication.calls, 1);
+        assert_eq!(costs.layout.calls, 1);
+        assert_eq!(costs.paint.calls, 1);
+        // Two dispatch inventories plus the layout and paint inventories.
+        assert_eq!(costs.phase_retained_inventory.calls, 4);
+        if action == "local-update" {
+            assert_eq!(costs.full_rebuild_lower_mount.calls, 1);
+            assert_eq!(costs.full_rebuild_runtime_prepare.calls, 1);
+            assert_eq!(costs.full_rebuild_retirement.calls, 1);
+            assert!(costs.full_rebuild_frame_elements > 0);
+        }
+        if expected_scene > 0 {
+            assert!(costs.construction.frame_record_writes > 0);
+        }
+        assert!(
+            signals.panel_created.get(),
+            "the setup click must create LocalPanel"
+        );
+        assert_eq!(signals.local_updates.get(), expected_updates, "{action}");
+        assert_eq!(signals.scene_updates.get(), expected_scene, "{action}");
+        if expected_scene > 0 {
+            let scenes = backgrounds.borrow();
+            let current = &scenes[scenes.len() - 1];
+            let previous = &scenes[scenes.len() - 2];
+            assert!(
+                !current.is_empty(),
+                "the oracle must see actual painted quads"
+            );
+            if requested_rows == 3 {
+                assert_eq!(
+                    current.len(),
+                    4,
+                    "paint the Window and all three visible rows"
+                );
+            }
+            assert_eq!(
+                current.len(),
+                previous.len(),
+                "the scene topology stays fixed"
+            );
+            assert!(
+                current.iter().zip(previous).all(|(a, b)| a != b),
+                "{action} must change every painted background"
+            );
+        }
+        evidence.frames.push(FrameEvidence {
+            action,
+            costs,
+            root_renders: signals.root_renders.get(),
+            local_renders: signals.local_renders.get(),
+            root_views_authored: signals.root_renders.get() - authored_before.0,
+            local_views_authored: signals.local_renders.get() - authored_before.1,
+        });
+    }
+
+    let authored_before = (signals.root_renders.get(), signals.local_renders.get());
+    for pointer in [false, true] {
+        if pointer {
+            frames.enqueue_window_event(
+                window,
+                Event::Pointer(PointerEvent::Move {
+                    pointer_id: PointerId(1),
+                    position: Point::new(Px(24.0), Px(100.0)),
+                    buttons: Default::default(),
+                    modifiers: Default::default(),
+                    pointer_type: PointerType::Mouse,
+                }),
+            );
+        }
+        let frame = frames
+            .drive_window(&mut lifecycle, window)
+            .expect("unchanged and pointer-only frames must present");
+        assert!(frame.report().render_progress());
+        assert!(frame.report().present_progress());
+        assert_eq!(frame.report().input_progress(), pointer);
+        assert!(!frame.report().publication_progress());
+        assert_eq!(frames.pending_input_count(window), 0);
+        assert_eq!(signals.local_updates.get(), 1);
+        assert_eq!(signals.scene_updates.get(), 2);
+        assert_eq!(
+            (signals.root_renders.get(), signals.local_renders.get()),
+            authored_before
+        );
+        let costs = frames
+            .last_ui_frame_costs()
+            .expect("unchanged and pointer frame costs are read after paint");
+        assert_eq!(costs.frame_sequence, frame.frame_sequence());
+        assert_eq!(costs.dispatch.calls, u64::from(pointer));
+        assert_eq!(costs.publication.calls, 0);
+        assert_eq!(costs.layout.calls, 1);
+        assert_eq!(costs.paint.calls, 1);
+        evidence.frames.push(FrameEvidence {
+            action: if pointer { "pointer-only" } else { "unchanged" },
+            costs,
+            root_renders: signals.root_renders.get(),
+            local_renders: signals.local_renders.get(),
+            root_views_authored: signals.root_renders.get() - authored_before.0,
+            local_views_authored: signals.local_renders.get() - authored_before.1,
+        });
+    }
+
+    assert!(matches!(
+        lifecycle.close_window(window),
+        LifecycleWindowCloseOutcome::Closed { .. }
+    ));
+    assert!(!lifecycle.recovery_requested());
+    assert!(lifecycle.window_for_platform(platform_window).is_none());
+    evidence.closed = true;
+    // Dropping an active lifecycle deliberately retains connected state for recovery.
+    // Consume the final-exit transaction before observing this cycle's retired heap.
+    let mut exit = lifecycle.begin_final_exit();
+    for _ in 0..32 {
+        match exit.poll() {
+            LifecycleFinalExitOutcome::Pending { .. } => {}
+            LifecycleFinalExitOutcome::Exited => {
+                evidence.final_exited = true;
+                break;
+            }
+            LifecycleFinalExitOutcome::ExitedWithFailure { .. }
+            | LifecycleFinalExitOutcome::RetainedAtProcessBoundary { .. } => {
+                panic!("the structural cycle must complete final exit without retention");
+            }
+        }
+    }
+    assert!(
+        evidence.final_exited,
+        "final exit must settle within 32 polls"
+    );
+    drop(exit);
+    evidence
+}
+
+#[test]
+fn local_panel_click_republishes_after_layout_and_paint_with_keyed_sibling() {
+    let _ = run_workload_cycle(3);
+}
+
+#[test]
+#[ignore = "manual U26 injected-backend structural scaling evidence"]
+fn u26_injected_backend_structural_scaling_evidence() {
+    let mut cycles = Vec::with_capacity(3);
+    #[cfg(feature = "heap-profile")]
+    let profile_path = {
+        let suffix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock must be after the Unix epoch")
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "fret-u26-injected-cpu-{}-{suffix}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&directory).expect("profile directory must be independently new");
+        directory.join("dhat-heap.json")
+    };
+    #[cfg(feature = "heap-profile")]
+    let profiler = dhat::Profiler::builder().file_name(&profile_path).build();
+
+    for requested_rows in [100, 1_000, 10_000] {
+        #[cfg(feature = "heap-profile")]
+        let before = HeapSnapshot::from_stats(dhat::HeapStats::get());
+        let cycle = run_workload_cycle(requested_rows);
+        #[cfg(feature = "heap-profile")]
+        let cycle = {
+            let after = HeapSnapshot::from_stats(dhat::HeapStats::get());
+            CycleEvidence {
+                heap: Some((before, after)),
+                ..cycle
+            }
+        };
+        cycles.push(cycle);
+    }
+
+    #[cfg(feature = "heap-profile")]
+    drop(profiler);
+    #[cfg(feature = "heap-profile")]
+    let profile_path = Some(profile_path);
+    #[cfg(not(feature = "heap-profile"))]
+    let profile_path: Option<std::path::PathBuf> = None;
+
+    // JSON construction and stdout are deliberately outside DHAT's profiling interval.
+    let evidence = serde_json::json!({
+        "evidence": "U26 injected-backend CPU structural scaling",
+        "backend": "injected NativeLifecyclePort + NullRenderServices",
+        "actual_gpu": false,
+        "timing_baseline": false,
+        "u26_gate_closed": false,
+        "iterations_per_scale": 1,
+        "observation_boundary": "frame UI costs read after actual layout, paint and injected present",
+        "startup_publication_costs": null,
+        "startup_publication_scope": "initial batch publication runs before the first driven frame and is not instrumented by the current owner API; startup ui_work covers layout/paint only",
+        "render_counts": "actual View::render counters and per-step deltas; startup authoring includes initial publication",
+        "storage_scope": "named ownership-boundary snapshots, not a simultaneous live set or heap peak",
+        "elapsed_us_scope": "exported by the existing UiWork schema; no timing conclusions",
+        "heap_scope": "process allocations including the harness; after Window close, explicit final-exit Exited and handle drop; retained scalar evidence included; peaks are profile-wide",
+        "heap_profile_path": profile_path,
+        "cycles": cycles.into_iter().map(CycleEvidence::export).collect::<Vec<_>>(),
+    });
+    println!("{evidence}");
+}

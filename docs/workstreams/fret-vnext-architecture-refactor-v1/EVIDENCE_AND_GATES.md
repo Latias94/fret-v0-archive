@@ -66,6 +66,11 @@ standard DHAT facility behind explicit feature/CLI admission. Default/feature te
 pass, and CLI preflight preserves existing output. Failed redraws retain heap observations even
 without a presented frame. Native frame profile execution is still unverified; unprofiled timing
 builds must omit the feature, and per-owner/native/GPU/copy/live-set gates remain open.
+The [row-scaling trial](U26_PROGRESS_2026-10-30_CPU_SCALING.md) executes three injected-backend
+scales with the same workload and existing UiWork schema. Local edit still invokes root/child
+authoring and rewrites all 408/4,008/40,008 records. An initial teardown-boundary error and missed
+review finding remain archived; the corrected consuming final-exit series passes. It is one
+profiled structural trial per scale, not the native/GPU, exact-element or release-timing campaign.
 The [measurement protocol v1 draft](evidence/U26_MEASUREMENT_PROTOCOL_V1.md) predeclares sampling,
 accounting, reference-device latency, directory/byte, and live-storage targets. Its admission tuple,
 complete counters/workloads and actual comparison runs remain open.
