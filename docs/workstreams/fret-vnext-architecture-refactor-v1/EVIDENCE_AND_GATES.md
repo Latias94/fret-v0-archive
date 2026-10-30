@@ -8,6 +8,10 @@ The [third S2 source-author attempt](evidence/u26-source-author-s2-2026-10-30-at
 passed an independent public TestApp replay of non-zero surviving state and Dialog behavior, but
 failed its original source-reading and report/finish requirements. Its 142-entry archive preserves
 the consumer and all 35 command/raw/snapshot groups; this is not an accepted cold-author result.
+The [fourth attempt](evidence/u26-source-author-s2-2026-10-30-attempt4/README.md) executes all 15
+behavior outcomes and delivers complete report/finish records within the original time budget,
+but discloses private-declaration overexposure and an interrupted missing command record. It
+remains behavior feedback, not strict source-author admission.
 
 ## Current planning checkpoint — 2026-10-29
 
@@ -85,6 +89,20 @@ The [owned font-tag follow-up](U26_PROGRESS_2026-10-30_TEXT_TAG_OWNERSHIP.md) re
 both portable settings with sealed inline/heap-owned values. It removes the intermediate
 Theme-only copier and preserves the string wire format and renderer's best-effort interpretation.
 This proof concerns nested label data, not complete UI, Resource invalidation or backend lifetime.
+The [published environment cutover](U26_PROGRESS_2026-10-30_PUBLISHED_ENVIRONMENT.md) now carries
+captured Theme/font data through authoring and phases, records both optional dependencies per
+placement, rejects stale presentation products, and invalidates virtual-list extents/row handoff
+by exact environment identity. Input and its geometry deliberately consume the current immutable
+snapshot until the existing publication boundary; native coalesced clicks prove that a Resource
+update cannot strand the next event. Absent legacy Pressable/hover lookups no longer allocate typed
+state, while a real legacy callback still executes and keeps inventory incomplete.
+The [clean selective-authoring follow-up](U26_PROGRESS_2026-10-30_SCOPED_CPU_SCALING.md) observes
+root/child renders 0/1 and no full-root fallback at each row scale, but still writes every record,
+clones the preserved shell, and runs four complete phase inventories. The
+[cold-kernel storage correction](U26_PROGRESS_2026-10-30_KERNEL_FOOTPRINT.md) independently reduces
+inline kernel size from 3,608 to 992 bytes and records whole-profile Rust heap peak bytes
+843,746,075 → 634,977,083 with the same operation/allocation-event counts. Those injected-backend
+structural/heap receipts do not admit actual GPU, release timing, owner budgets or U27 locality.
 The [measurement protocol v1 draft](evidence/U26_MEASUREMENT_PROTOCOL_V1.md) predeclares sampling,
 accounting, reference-device latency, directory/byte, and live-storage targets. Its admission tuple,
 complete counters/workloads and actual comparison runs remain open.
