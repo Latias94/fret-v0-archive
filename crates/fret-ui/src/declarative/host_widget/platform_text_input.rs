@@ -301,12 +301,12 @@ impl ElementKernelState {
             Some(KernelPlatformTextInputRoute::Input) => self
                 .local
                 .text_input
-                .as_ref()
+                .as_deref()
                 .map(PlatformTextInputLocal::TextInput),
             Some(KernelPlatformTextInputRoute::Area) => self
                 .local
                 .text_area
-                .as_ref()
+                .as_deref()
                 .map(PlatformTextInputLocal::TextArea),
             Some(KernelPlatformTextInputRoute::Region) | None => None,
         }
@@ -317,12 +317,12 @@ impl ElementKernelState {
             Some(KernelPlatformTextInputRoute::Input) => self
                 .local
                 .text_input
-                .as_mut()
+                .as_deref_mut()
                 .map(PlatformTextInputLocalMut::TextInput),
             Some(KernelPlatformTextInputRoute::Area) => self
                 .local
                 .text_area
-                .as_mut()
+                .as_deref_mut()
                 .map(PlatformTextInputLocalMut::TextArea),
             Some(KernelPlatformTextInputRoute::Region) | None => None,
         }

@@ -249,9 +249,12 @@ impl SvgCache {
 
 #[derive(Default)]
 struct KernelLocalState {
-    text_input: Option<BoundTextInput>,
-    text_area: Option<crate::text_area::BoundTextArea>,
-    resizable_panel_group: Option<crate::resizable_panel_group::BoundResizablePanelGroup>,
+    // Migration-only model bindings are cold for the ordinary published kernel. Allocate each
+    // only when its corresponding retained control is used; presence still rejects code-free
+    // retention, and resource cleanup remains owned by the enclosing kernel.
+    text_input: Option<Box<BoundTextInput>>,
+    text_area: Option<Box<crate::text_area::BoundTextArea>>,
+    resizable_panel_group: Option<Box<crate::resizable_panel_group::BoundResizablePanelGroup>>,
 }
 
 impl KernelLocalState {
@@ -492,7 +495,7 @@ impl ElementKernelState {
         let input = self
             .local
             .text_input
-            .get_or_insert_with(|| BoundTextInput::from_model_id(model));
+            .get_or_insert_with(|| Box::new(BoundTextInput::from_model_id(model)));
         input.set_model_id(app, window, model);
         input
     }
@@ -506,7 +509,7 @@ impl ElementKernelState {
         let area = self
             .local
             .text_area
-            .get_or_insert_with(|| crate::text_area::BoundTextArea::from_model_id(model));
+            .get_or_insert_with(|| Box::new(crate::text_area::BoundTextArea::from_model_id(model)));
         area.set_model_id(app, window, model);
         area
     }
@@ -517,7 +520,9 @@ impl ElementKernelState {
         model: fret_runtime::ModelId,
     ) -> &mut crate::resizable_panel_group::BoundResizablePanelGroup {
         let group = self.local.resizable_panel_group.get_or_insert_with(|| {
-            crate::resizable_panel_group::BoundResizablePanelGroup::from_model_id(axis, model)
+            Box::new(
+                crate::resizable_panel_group::BoundResizablePanelGroup::from_model_id(axis, model),
+            )
         });
         group.set_model_id(model);
         group.set_axis(axis);
@@ -1182,6 +1187,33 @@ mod tests {
     use slotmap::SlotMap;
 
     #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn common_kernel_inline_storage_stays_within_one_kib() {
+        assert!(
+            std::mem::size_of::<ElementKernelState>() <= 1024,
+            "simple mounted nodes must not reserve inline storage for unused legacy controls: {} bytes",
+            std::mem::size_of::<ElementKernelState>(),
+        );
+    }
+
+    #[test]
+    #[ignore = "manual U26 retained kernel type-layout evidence"]
+    fn retained_kernel_type_layout_evidence() {
+        println!(
+            "element_kernel={} local_state={} phase_products={} text_cache={} bound_input={} bound_area={} bound_resize={} resource_dependency={} environment_key={}",
+            std::mem::size_of::<ElementKernelState>(),
+            std::mem::size_of::<KernelLocalState>(),
+            std::mem::size_of::<KernelPhaseProducts>(),
+            std::mem::size_of::<TextCache>(),
+            std::mem::size_of::<BoundTextInput>(),
+            std::mem::size_of::<crate::text_area::BoundTextArea>(),
+            std::mem::size_of::<crate::resizable_panel_group::BoundResizablePanelGroup>(),
+            std::mem::size_of::<fret_runtime::resource::ResourceDependency>(),
+            std::mem::size_of::<crate::environment::EnvironmentCacheKey>(),
+        );
+    }
+
+    #[test]
     fn frame_instance_dispatch_requires_the_exact_retained_record() {
         let mut app = Application::new();
         let window = AppWindowId::default();
@@ -1277,7 +1309,7 @@ mod tests {
 
         let mut app = Application::new();
         let model = app.models_mut().insert(String::new());
-        state.local.text_input = Some(BoundTextInput::from_model_id(model.id()));
+        state.local.text_input = Some(Box::new(BoundTextInput::from_model_id(model.id())));
 
         assert!(
             !state.retained_product_is_code_free(),
