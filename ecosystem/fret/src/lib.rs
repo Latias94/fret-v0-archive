@@ -587,8 +587,8 @@ pub mod workspace;
 /// instead of importing `fret_app`, `fret_runtime`, `fret_core`, or `fret_ui` from cookbook/default
 /// app code.
 ///
-/// Configure Tab navigation explicitly by providing the App-scoped [`KEYMAP`] resource on the
-/// application spec. [`KeymapService::default`] starts with an empty keymap; this example adds
+/// Configure Tab navigation explicitly by providing the App-scoped [`commands::KEYMAP`] resource on the
+/// application spec. [`commands::KeymapService::default`] starts with an empty keymap; this example adds
 /// only forward and reverse focus navigation and does not install default bindings. `KEYMAP` is
 /// App-scoped, so provide it on the spec rather than on an individual Window.
 ///
@@ -625,7 +625,7 @@ pub mod workspace;
 ///     .resource(KEYMAP, service);
 /// ```
 ///
-/// [`testing::TestApp`](crate::testing::TestApp) uses this same explicit keymap policy. A
+/// [`testing::TestApp`] uses this same explicit keymap policy. A
 /// [`Pressed`](crate::testing::TestPressOutcome::Pressed) outcome confirms event admission; check
 /// focus or published state to verify the binding's effect.
 pub mod commands {
