@@ -184,6 +184,12 @@ evidence. This closes one redundant cache operation, not U28 or a performance bu
 
 ### U27 initial custody and description experiment
 
+The [historical allocation-stack intake](evidence/u27-historical-heap-attribution-2026-10-30/README.md)
+only analyzes the existing multi-scale frame-heap archive; it runs no new workload. Disjoint
+program-point totals distinguish actual allocation sites without assigning exclusive owner/copy
+bytes or per-update proportions. A warmed, fixed-scale local-update profile remains the next
+attribution step; this intake selects neither description layout nor mutable-kernel strategy.
+
 The [test-only U27 receipt](U27_PROGRESS_2026-10-30_STORAGE_EXPERIMENT.md) distinguishes current
 partial-candidate failure safety from two offline description layouts. The actual selective source
 still clones and remounts the preserved shell. The experiment reports explicit payload/reference/
