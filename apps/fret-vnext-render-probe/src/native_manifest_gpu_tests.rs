@@ -9,7 +9,7 @@ use std::task::Poll;
 
 use fret_core::{
     AppWindowId, Color, Event, FrameId, KeyCode, MouseButton, Point, PointerEvent, PointerId,
-    PointerType, Px, Rect, SceneOp, Size,
+    PointerType, Px, Rect, SceneOp, Size, TextBlobId,
 };
 use fret_host_winit::{NativeLifecycleFrameDriver, NativeLifecyclePort};
 use fret_render::{
@@ -40,6 +40,7 @@ struct PixelFrame {
     metrics: SurfaceMetrics,
     rgba: Vec<u8>,
     text_ops: usize,
+    text_blob_ids: HashSet<TextBlobId>,
 }
 
 #[derive(Default)]
@@ -50,6 +51,9 @@ struct Observations {
     release_acknowledged: usize,
     services_during_release: usize,
     targets_dropped: usize,
+    renderers_dropped: usize,
+    live_text_blobs: u64,
+    text_blobs_live_at_release: Option<u64>,
 }
 
 struct OpaqueTarget(Rc<RefCell<Observations>>);
@@ -62,9 +66,19 @@ impl Drop for OpaqueTarget {
     }
 }
 
+struct RendererDropObservation(Rc<RefCell<Observations>>);
+
+impl Drop for RendererDropObservation {
+    fn drop(&mut self) {
+        self.0.borrow_mut().renderers_dropped += 1;
+    }
+}
+
 struct OffscreenBackend {
     inner: WgpuBackend,
     observed: Rc<RefCell<Observations>>,
+    // Fields drop in declaration order: observe only after the owned backend/renderer drops.
+    _renderer_drop_observation: RendererDropObservation,
 }
 
 struct PreparedOffscreenFrame {
@@ -73,6 +87,7 @@ struct PreparedOffscreenFrame {
     coordinates: SurfaceCoordinates,
     metrics: SurfaceMetrics,
     text_ops: usize,
+    text_blob_ids: HashSet<TextBlobId>,
 }
 
 fn texture(device: &wgpu::Device, metrics: SurfaceMetrics) -> wgpu::Texture {
@@ -110,8 +125,14 @@ unsafe impl RenderBackend for OffscreenBackend {
     }
 
     fn services(&mut self) -> &mut dyn RenderServicePort {
-        if self.observed.borrow().release_started != 0 {
-            self.observed.borrow_mut().services_during_release += 1;
+        let mut observed = self.observed.borrow_mut();
+        observed.live_text_blobs = self
+            .inner
+            .renderer()
+            .text_diagnostics_snapshot(FrameId(0))
+            .blobs_live;
+        if observed.release_started != 0 {
+            observed.services_during_release += 1;
         }
         &mut self.inner
     }
@@ -157,13 +178,12 @@ unsafe impl RenderBackend for OffscreenBackend {
             .filter(|op| matches!(op, SceneOp::Text { .. }))
             .count();
         assert_eq!(text_ops, chunk.text_blob_ids().len());
-        assert!(
-            self.inner
-                .renderer()
-                .text_diagnostics_snapshot(FrameId(frame.frame_id().get()))
-                .blobs_live
-                >= ids.len() as u64
-        );
+        let live_text_blobs = self
+            .inner
+            .renderer()
+            .text_diagnostics_snapshot(FrameId(frame.frame_id().get()))
+            .blobs_live;
+        assert!(live_text_blobs >= ids.len() as u64);
 
         let device = self.inner.context().device.clone();
         let queue = self.inner.context().queue.clone();
@@ -210,13 +230,16 @@ unsafe impl RenderBackend for OffscreenBackend {
         assert_eq!(perf.render_scene_source_flat_compat_frames, 0);
         assert!(perf.text_draw_calls > 0);
         assert_eq!(perf.text_scene_resource_missing_glyph_resources, 0);
-        self.observed.borrow_mut().render_calls += 1;
+        let mut observed = self.observed.borrow_mut();
+        observed.render_calls += 1;
+        observed.live_text_blobs = live_text_blobs;
         Ok(PreparedOffscreenFrame {
             commands,
             validation,
             coordinates: frame.coordinates(),
             metrics: frame.metrics(),
             text_ops,
+            text_blob_ids: ids,
         })
     }
 
@@ -286,6 +309,7 @@ unsafe impl RenderBackend for OffscreenBackend {
             metrics: prepared.metrics,
             rgba,
             text_ops: prepared.text_ops,
+            text_blob_ids: prepared.text_blob_ids,
         });
         Ok(())
     }
@@ -316,15 +340,18 @@ unsafe impl RenderBackend for OffscreenBackend {
     }
 
     fn poll_release(&mut self, surface: &mut Self::Surface) -> Poll<Result<(), Self::Error>> {
+        let live_text_blobs = self
+            .inner
+            .renderer()
+            .text_diagnostics_snapshot(FrameId(0))
+            .blobs_live;
         assert_eq!(
-            self.inner
-                .renderer()
-                .text_diagnostics_snapshot(FrameId(0))
-                .blobs_live,
-            0,
+            live_text_blobs, 0,
             "retire UI resources while the real renderer remains alive"
         );
         let mut observed = self.observed.borrow_mut();
+        observed.live_text_blobs = live_text_blobs;
+        observed.text_blobs_live_at_release = Some(live_text_blobs);
         assert_eq!(observed.release_started, 1);
         assert!(observed.services_during_release > 0);
         assert!(
@@ -358,6 +385,9 @@ fn container(color: Color, width: f32, height: f32) -> ElementNode {
 struct WindowRoot {
     base: Color,
     child: Color,
+    text: &'static str,
+    overlay_text: &'static str,
+    text_color: Color,
     open: bool,
 }
 
@@ -373,8 +403,8 @@ impl View for WindowRoot {
                 Ok(ActivateOutcome::none())
             }))
             .child(container(self.child, 280.0, 80.0).child(TextProps {
-                color: Some(Color::from_srgb_hex_rgb(0xffffff)),
-                ..TextProps::new("MMMMMMMMMMMMMMMMMMMM")
+                color: Some(self.text_color),
+                ..TextProps::new(self.text)
             })),
         );
         fret_ui::authoring::overlay::publication_overlay(
@@ -391,8 +421,8 @@ impl View for WindowRoot {
                 240.0,
             ),
             container(Color::from_srgb_hex_rgb(0xffff00), 80.0, 40.0).child(TextProps {
-                color: Some(Color::from_srgb_hex_rgb(0xffffff)),
-                ..TextProps::new("M")
+                color: Some(self.text_color),
+                ..TextProps::new(self.overlay_text)
             }),
         )
         .on_dismiss(cx.listener(|view, _, _| {
@@ -432,7 +462,7 @@ fn assert_pixels(observed: &Observations, open: bool, base: [u8; 4], child: [u8;
                 let p = pixel(frame, x, y);
                 p[0] > 200 && p[1] > 200 && p[2] > 100
             })),
-            "the overlay's own white glyph must draw over its yellow background"
+            "the overlay's own glyph must draw over its yellow background"
         );
     } else {
         assert_eq!(
@@ -453,6 +483,48 @@ fn assert_pixels(observed: &Observations, open: bool, base: [u8; 4], child: [u8;
 #[test]
 #[ignore = "manual required-adapter authored native manifest pixels; offscreen GPU, no OS surface"]
 fn native_manifest_two_windows_overlay_scale_and_close_submit_real_offscreen_pixels() {
+    run_native_manifest_two_windows(false);
+}
+
+#[test]
+#[ignore = "manual required-adapter shared-device native manifest pixels; offscreen GPU, no OS surface"]
+fn native_manifest_two_windows_shared_device_isolates_text_and_close_with_real_offscreen_pixels() {
+    run_native_manifest_two_windows(true);
+}
+
+fn required_hardware_context() -> WgpuContext {
+    let context = pollster::block_on(WgpuContext::new()).expect("required hardware adapter");
+    let info = context.adapter.get_info();
+    assert!(matches!(
+        info.device_type,
+        wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::DiscreteGpu
+    ));
+    #[cfg(target_os = "macos")]
+    assert_eq!(info.backend, wgpu::Backend::Metal);
+    eprintln!("authored native offscreen adapter: {info:?}");
+    context
+}
+
+fn assert_unchanged_second_window(observed: &Observations, expected_frames: usize) {
+    assert_eq!(observed.frames.len(), expected_frames);
+    assert_eq!(observed.render_calls, expected_frames);
+    assert_eq!(observed.release_started, 0);
+    assert_eq!(observed.release_acknowledged, 0);
+    assert_eq!(observed.targets_dropped, 0);
+    assert_eq!(observed.renderers_dropped, 0);
+    assert!(observed.live_text_blobs > 0);
+    let initial = &observed.frames[0];
+    let current = observed.frames.last().unwrap();
+    assert_eq!(current.coordinates, initial.coordinates);
+    assert_eq!(current.metrics, initial.metrics);
+    assert_eq!(current.text_blob_ids, initial.text_blob_ids);
+    assert_eq!(
+        current.rgba, initial.rgba,
+        "a new, uninteracted B submission must preserve every initial RGBA byte"
+    );
+}
+
+fn run_native_manifest_two_windows(shared_device: bool) {
     assert_eq!(std::env::var("FRET_TEXT_SYSTEM_FONTS").as_deref(), Ok("0"));
     assert_eq!(
         std::env::var("FRET_TEXT_RELEASED_BLOB_CACHE_ENTRIES").as_deref(),
@@ -461,18 +533,31 @@ fn native_manifest_two_windows_overlay_scale_and_close_submit_real_offscreen_pix
     let observations: [_; 2] =
         std::array::from_fn(|_| Rc::new(RefCell::new(Observations::default())));
     let ids = [1u64, 2].map(|raw| AppWindowId::from(KeyData::from_ffi((1 << 32) | raw)));
-    let mut port = NativeLifecyclePort::new();
-    for (id, observed) in ids.into_iter().zip(&observations) {
-        let context = pollster::block_on(WgpuContext::new()).expect("required hardware adapter");
-        let info = context.adapter.get_info();
-        assert!(matches!(
-            info.device_type,
-            wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::DiscreteGpu
+    let contexts = if shared_device {
+        let first = required_hardware_context();
+        // Clone handles from exactly one device request; each backend still constructs a renderer.
+        let second = WgpuContext {
+            instance: first.instance.clone(),
+            adapter: first.adapter.clone(),
+            device: first.device.clone(),
+            queue: first.queue.clone(),
+            init_diagnostics: first.init_diagnostics.clone(),
+        };
+        assert_eq!(first.device, second.device);
+        assert_eq!(first.queue, second.queue);
+        [first, second]
+    } else {
+        [required_hardware_context(), required_hardware_context()]
+    };
+    let backends = contexts.map(WgpuBackend::from_context);
+    if shared_device {
+        assert!(!std::ptr::eq(
+            backends[0].renderer(),
+            backends[1].renderer()
         ));
-        #[cfg(target_os = "macos")]
-        assert_eq!(info.backend, wgpu::Backend::Metal);
-        eprintln!("authored native offscreen adapter: {info:?}");
-        let mut inner = WgpuBackend::from_context(context);
+    }
+    let mut port = NativeLifecyclePort::new();
+    for ((id, observed), mut inner) in ids.into_iter().zip(&observations).zip(backends) {
         crate::font_environment::configure(inner.renderer_mut()).expect("fixed bundled fonts");
         inner.renderer_mut().set_perf_enabled(true);
         port.register_opaque(
@@ -482,6 +567,7 @@ fn native_manifest_two_windows_overlay_scale_and_close_submit_real_offscreen_pix
             OffscreenBackend {
                 inner,
                 observed: Rc::clone(observed),
+                _renderer_drop_observation: RendererDropObservation(Rc::clone(observed)),
             },
         )
         .unwrap_or_else(|_| panic!("register exact offscreen target"));
@@ -497,6 +583,11 @@ fn native_manifest_two_windows_overlay_scale_and_close_submit_real_offscreen_pix
         .zip(roots)
         .enumerate()
         .map(|(index, (id, (base, child)))| {
+            let (text, overlay_text, text_color) = if shared_device && index == 1 {
+                ("WWWWWWWWWWWWWWWWWWWW", "W", 0xffffc0)
+            } else {
+                ("MMMMMMMMMMMMMMMMMMMM", "M", 0xffffff)
+            };
             LifecycleInitialWindowRequest::new(
                 LifecycleWindowRequest::new(
                     id,
@@ -507,6 +598,9 @@ fn native_manifest_two_windows_overlay_scale_and_close_submit_real_offscreen_pix
                 WindowRoot {
                     base: Color::from_srgb_hex_rgb(base),
                     child: Color::from_srgb_hex_rgb(child),
+                    text,
+                    overlay_text,
+                    text_color: Color::from_srgb_hex_rgb(text_color),
                     open: false,
                 },
             )
@@ -550,6 +644,43 @@ fn native_manifest_two_windows_overlay_scale_and_close_submit_real_offscreen_pix
         observations[0].borrow().frames[0].coordinates.target(),
         observations[1].borrow().frames[0].coordinates.target()
     );
+    if shared_device {
+        let first = observations[0].borrow();
+        let second = observations[1].borrow();
+        let a = &first.frames[0];
+        let b = &second.frames[0];
+        let collisions: HashSet<_> = a
+            .text_blob_ids
+            .intersection(&b.text_blob_ids)
+            .copied()
+            .collect();
+        eprintln!(
+            "shared-device actual manifest TextBlobIds: A={:?}, B={:?}, collisions={collisions:?}",
+            a.text_blob_ids, b.text_blob_ids
+        );
+        assert!(
+            !collisions.is_empty(),
+            "required real cross-renderer TextBlobId collision; never fabricate manifest IDs"
+        );
+        // Green is zero in both child backgrounds and 255 in both inks. Require visible ink
+        // in one Window where the other's glyph footprint is empty, beyond a mere tint change.
+        assert!(
+            (2..250).any(|x| (2..24).any(|y| {
+                let a = pixel(a, x, y)[1];
+                let b = pixel(b, x, y)[1];
+                (a > 200 && b == 0) || (b > 200 && a == 0)
+            })),
+            "M and W glyph footprints must visibly differ"
+        );
+        assert!(
+            (90..250).any(|x| (2..24).any(|y| {
+                let [r, g, b, alpha] = pixel(b, x, y);
+                r > 200 && g > 200 && b > 100 && g.saturating_sub(b) > 20 && alpha == 255
+            })),
+            "B's W glyph must carry its own pale-yellow ink over its red child"
+        );
+        assert_unchanged_second_window(&second, 1);
+    }
 
     let click = |frames: &mut NativeLifecycleFrameDriver, window| {
         let position = Point::new(Px(120.0), Px(60.0));
@@ -589,6 +720,9 @@ fn native_manifest_two_windows_overlay_scale_and_close_submit_real_offscreen_pix
         observations[1].borrow().frames[1].rgba,
         "another Window's overlay cannot change this unchanged frame"
     );
+    if shared_device {
+        assert_unchanged_second_window(&observations[1].borrow(), 2);
+    }
     let scaled = SurfaceMetrics::new(
         SurfaceMetricsRevision::new(2).unwrap(),
         640,
@@ -612,6 +746,14 @@ fn native_manifest_two_windows_overlay_scale_and_close_submit_real_offscreen_pix
         scaled
     );
     assert_pixels(&observations[0].borrow(), true, colors[0].0, colors[0].1);
+    if shared_device {
+        frames
+            .drive_window(&mut lifecycle, windows[1])
+            .expect("uninteracted B submits after A scales on their shared device");
+        let second = observations[1].borrow();
+        assert_pixels(&second, false, colors[1].0, colors[1].1);
+        assert_unchanged_second_window(&second, 3);
+    }
     frames.enqueue_window_event(
         windows[0],
         Event::KeyDown {
@@ -624,17 +766,63 @@ fn native_manifest_two_windows_overlay_scale_and_close_submit_real_offscreen_pix
         .drive_window(&mut lifecycle, windows[0])
         .expect("dismiss scaled overlay");
     assert_pixels(&observations[0].borrow(), false, colors[0].0, colors[0].1);
+    if shared_device {
+        // Sample B's real renderer immediately around A's retirement through its existing port.
+        lifecycle
+            .with_window_target(windows[1], |_, target| {
+                let _ = target.renderer_mut().services();
+            })
+            .expect("B services remain live before A closes");
+        assert_unchanged_second_window(&observations[1].borrow(), 3);
+    }
     assert!(matches!(
         lifecycle.close_window(windows[0]),
         LifecycleWindowCloseOutcome::Closed { .. }
     ));
     assert_eq!(observations[0].borrow().targets_dropped, 1);
     assert_eq!(observations[1].borrow().release_started, 0);
+    if shared_device {
+        let first = observations[0].borrow();
+        assert_eq!(first.release_started, 1);
+        assert_eq!(first.release_acknowledged, 1);
+        assert_eq!(first.text_blobs_live_at_release, Some(0));
+        assert_eq!(first.live_text_blobs, 0);
+        assert_eq!(first.renderers_dropped, 1);
+        drop(first);
+        lifecycle
+            .with_window_target(windows[1], |_, target| {
+                let _ = target.renderer_mut().services();
+            })
+            .expect("B services remain live after A's renderer is destroyed");
+        assert_unchanged_second_window(&observations[1].borrow(), 3);
+        frames
+            .drive_window(&mut lifecycle, windows[1])
+            .expect("uninteracted B submits and reads back after A's renderer is destroyed");
+        let second = observations[1].borrow();
+        assert_pixels(&second, false, colors[1].0, colors[1].1);
+        assert_unchanged_second_window(&second, 4);
+    }
     click(&mut frames, windows[1]);
     frames
         .drive_window(&mut lifecycle, windows[1])
         .expect("second Window still renders after first closes");
     assert_pixels(&observations[1].borrow(), true, colors[1].0, colors[1].1);
+    if shared_device {
+        let first = observations[0].borrow();
+        let second = observations[1].borrow();
+        let a = &first.frames[1];
+        let b = second.frames.last().unwrap();
+        // The overlay backgrounds are both yellow (blue=0); its independently shaped W must
+        // still differ from A's retired M after a new submission on the surviving renderer.
+        assert!(
+            (2..30).any(|x| (2..24).any(|y| {
+                let a = pixel(a, x, y)[2];
+                let b = pixel(b, x, y)[2];
+                (a > 100 && b == 0) || (b > 100 && a == 0)
+            })),
+            "B's new overlay must draw its own W after A's M renderer is destroyed"
+        );
+    }
     assert_eq!(
         observations[1]
             .borrow()
@@ -652,7 +840,8 @@ fn native_manifest_two_windows_overlay_scale_and_close_submit_real_offscreen_pix
     assert!(!lifecycle.recovery_requested());
     let mut exit = lifecycle.begin_final_exit();
     assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
-    for (observed, expected_frames) in observations.iter().zip([4, 3]) {
+    let expected_frames = [4, if shared_device { 5 } else { 3 }];
+    for (observed, expected_frames) in observations.iter().zip(expected_frames) {
         let observed = observed.borrow();
         assert_eq!(observed.frames.len(), expected_frames);
         assert!(
@@ -665,8 +854,18 @@ fn native_manifest_two_windows_overlay_scale_and_close_submit_real_offscreen_pix
         assert_eq!(observed.release_acknowledged, 1);
         assert_eq!(observed.targets_dropped, 1);
         assert_eq!(observed.render_calls, observed.frames.len());
+        if shared_device {
+            assert_eq!(observed.text_blobs_live_at_release, Some(0));
+            assert_eq!(observed.live_text_blobs, 0);
+            assert_eq!(observed.renderers_dropped, 1);
+        }
     }
+    let devices = if shared_device {
+        "one shared wgpu device/queue, independent renderers"
+    } else {
+        "separate wgpu devices"
+    };
     println!(
-        "authored native manifests: two logical Windows with separate wgpu devices, real text/chrome/overlay pixels, 1x->2x metrics, close isolation, GPU queue completion/readback and zero renderer blobs before release; offscreen targets only, no OS surface or native presentation acceptance"
+        "authored native manifests: two logical Windows with {devices}, real text/chrome/overlay pixels, 1x->2x metrics, close isolation, GPU queue completion/readback and zero renderer blobs before release; offscreen targets only, no OS surface/native presentation, shared atlas, in-flight retirement, recovery or full-memory proof (present waits for completion)"
     );
 }

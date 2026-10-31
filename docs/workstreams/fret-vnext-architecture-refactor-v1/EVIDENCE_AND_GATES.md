@@ -95,6 +95,12 @@ with independent visible glyph/color and unchanged-frame oracles, 1,144-input cu
 source. Probe default/heap and strict lint pass. Separate devices and texture targets do not
 prove shared-device isolation or OS surface/native presentation acceptance.
 
+The later [shared-device authored test](U18A_PROGRESS_2026-10-31_SHARED_DEVICE.md) uses one exact
+Device/Queue and independent renderers. Actual TextBlobIds collide; A retirement/destruction
+leaves newly submitted B pixels and live resources intact. Both hardware modes, default/heap
+probe, strict lint and final exact-binary/1,145-input custody pass. This does not prove shared
+atlas, in-flight retirement, device recovery, OS presentation or complete memory/cost gates.
+
 The [closed element-state catalog slice](U27_PROGRESS_2026-10-31_ELEMENT_CATALOGS.md) omits only
 six closed-schema catalog walks in ordinary phases, preserving dynamic predicates and all full
 oracles. Default UI/host 1,843, diagnostics UI 1,769, facade/heap probe 144, three required-adapter
