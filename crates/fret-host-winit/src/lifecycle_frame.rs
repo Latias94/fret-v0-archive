@@ -162,6 +162,10 @@ impl NativeLifecycleFrameDriver {
             .map_or_else(Vec::new, |events| events.into_iter().collect())
     }
 
+    pub(crate) fn discard_window_input(&mut self, window: LifecycleWindowId) {
+        self.pending_input.remove(&window);
+    }
+
     pub fn rejected_completion_count(&self) -> usize {
         self.rejected_completions.len()
     }
@@ -251,7 +255,10 @@ impl NativeLifecycleFrameDriver {
         }
         let report = result?;
         self.last_frame_timings = report.timings();
-        let needs_redraw = turn.pending_input.values().any(|events| !events.is_empty());
+        let needs_redraw = turn
+            .pending_input
+            .get(&window)
+            .is_some_and(|events| !events.is_empty());
         let needs_poll = turn.runtime_needs_repoll || turn.completion_remaining != 0;
         if self.driver.timings_enabled() {
             self.last_ui_frame_costs = turn
@@ -288,12 +295,55 @@ struct NativeLifecycleFrameTurn<'a, B: RenderBackend> {
     dropped_stale_completions: usize,
 }
 
+/// Finish an adjacent key/text packet or matching cross-channel echo at the budget boundary.
+/// Only two extra queued events may be consumed; unrelated tail work stays in the next turn.
+fn input_batch_len(events: &VecDeque<Event>, budget: usize) -> usize {
+    let mut end = budget.min(events.len());
+    if end == 0 {
+        return 0;
+    }
+    let limit = end.saturating_add(2).min(events.len());
+    while end < limit {
+        let continues = match (events.get(end - 1), events.get(end)) {
+            (Some(Event::KeyDown { .. }), Some(Event::TextInput(_))) => true,
+            (
+                Some(Event::Ime(fret_core::ImeEvent::Commit(commit))),
+                Some(Event::TextInput(text)),
+            )
+            | (
+                Some(Event::TextInput(text)),
+                Some(Event::Ime(fret_core::ImeEvent::Commit(commit))),
+            ) => commit == text,
+            (
+                Some(Event::Ime(fret_core::ImeEvent::Commit(commit))),
+                Some(Event::KeyDown { .. }),
+            ) => {
+                limit - end >= 2
+                    && matches!(events.get(end + 1), Some(Event::TextInput(text)) if commit == text)
+            }
+            _ => false,
+        };
+        if !continues {
+            break;
+        }
+        end += 1;
+    }
+    end
+}
+
 impl<B: RenderBackend> NativeFramePort for NativeLifecycleFrameTurn<'_, B> {
     type Error = NativeLifecycleFrameFailure;
 
     fn drain_input(&mut self) -> Result<bool, Self::Error> {
+        self.lifecycle
+            .begin_input_turn()
+            .map_err(|_| NativeLifecycleFrameFailure::RecoveryRequired)?;
+        let batch_len = self
+            .pending_input
+            .get(&self.window)
+            .map_or(0, |events| input_batch_len(events, self.input_budget));
         let mut dispatched: usize = 0;
-        for _ in 0..self.input_budget {
+        for _ in 0..batch_len {
             let Some(event) = self
                 .pending_input
                 .get_mut(&self.window)

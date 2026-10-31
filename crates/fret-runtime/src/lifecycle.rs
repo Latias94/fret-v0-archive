@@ -3656,6 +3656,28 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             .poll_async_work()
     }
 
+    /// Begin one owner-adapter input batch without exposing or assigning the Application clock.
+    ///
+    /// The adapter calls this exactly once before draining a batch, not once per event or once
+    /// per runtime fixed-point iteration. Cross-channel text echoes share that turn; the same
+    /// committed bytes in a later turn remain new input. Rejected admission does not advance it.
+    #[doc(hidden)]
+    pub fn begin_input_turn(&mut self) -> Result<crate::TickId, RuntimeEntryError> {
+        let app = self
+            .app
+            .as_mut()
+            .expect("an active lifecycle retains its Application");
+        app.require_user_dispatch_open()?;
+        let Some(next) = app.tick_id().0.checked_add(1) else {
+            let reason = RuntimeRestartReason::UiPlacementWorkFailed;
+            app.runtime().request_restart_no_unwind(reason.clone());
+            return Err(RuntimeEntryError::RestartPending { reason });
+        };
+        let tick = crate::TickId(next);
+        app.set_tick_id(tick);
+        Ok(tick)
+    }
+
     /// Return the current runtime origin used to seal host-produced completions.
     #[doc(hidden)]
     pub fn origin(&self) -> CodeOrigin {
@@ -11840,6 +11862,68 @@ mod tests {
         match bootstrap.attach_ui() {
             Ok(lifecycle) => lifecycle,
             Err(_) => panic!("the fake bootstrap must acquire its sole UI authority"),
+        }
+    }
+
+    #[test]
+    fn lifecycle_input_turn_advances_once_and_rejects_closed_dispatch_without_advancing() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        assert_eq!(lifecycle.begin_input_turn(), Ok(crate::TickId(1)));
+        assert_eq!(lifecycle.begin_input_turn(), Ok(crate::TickId(2)));
+        let reason = RuntimeRestartReason::UiPlacementWorkFailed;
+        lifecycle
+            .app()
+            .runtime()
+            .request_restart_no_unwind(reason.clone());
+        assert_eq!(
+            lifecycle.begin_input_turn(),
+            Err(RuntimeEntryError::RestartPending { reason })
+        );
+        assert_eq!(lifecycle.app().tick_id(), crate::TickId(2));
+        let mut exit = lifecycle.begin_final_exit();
+        match exit.poll() {
+            LifecycleFinalExitOutcome::ExitedWithFailure {
+                first_failure,
+                leaked_unknown_targets: 0,
+            } => assert!(matches!(
+                first_failure.as_ref(),
+                LifecycleFinalExitError::RuntimeRecovery(
+                    RuntimeRestartReason::UiPlacementWorkFailed
+                )
+            )),
+            _ => panic!("final exit must retain the input-turn recovery reason"),
+        }
+    }
+
+    #[test]
+    fn lifecycle_input_turn_exhaustion_fences_instead_of_reusing_an_ime_dedupe_turn() {
+        let mut lifecycle =
+            attach_bootstrap(ApplicationLifecycleBootstrap::new(FakePort::default()));
+        lifecycle.app_mut().set_tick_id(crate::TickId(u64::MAX));
+        assert_eq!(
+            lifecycle.begin_input_turn(),
+            Err(RuntimeEntryError::RestartPending {
+                reason: RuntimeRestartReason::UiPlacementWorkFailed,
+            })
+        );
+        assert_eq!(lifecycle.app().tick_id(), crate::TickId(u64::MAX));
+        assert_eq!(
+            lifecycle.app().restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
+        let mut exit = lifecycle.begin_final_exit();
+        match exit.poll() {
+            LifecycleFinalExitOutcome::ExitedWithFailure {
+                first_failure,
+                leaked_unknown_targets: 0,
+            } => assert!(matches!(
+                first_failure.as_ref(),
+                LifecycleFinalExitError::RuntimeRecovery(
+                    RuntimeRestartReason::UiPlacementWorkFailed
+                )
+            )),
+            _ => panic!("final exit must retain the input-turn recovery reason"),
         }
     }
 

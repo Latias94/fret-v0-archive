@@ -34,6 +34,7 @@ use crate::lifecycle_port::{
     NativeLifecyclePort, NativePendingTargetCleanup, NativePendingTargetRelease,
     NativePortRegistrationError, PORT_TARGET_RELEASE_PENDING,
 };
+use crate::native_text_input::NativeTextInputState;
 use crate::render_driver::{NativeRenderBootstrapFailure, NativeRenderBootstrapStartFailure};
 use crate::window_install::{
     NativeOpaqueWindowTargetLease, NativeWindowInstalled, NativeWindowTargetBootstrapFailure,
@@ -86,6 +87,7 @@ where
     installed: Option<NativeWindowInstalled>,
     window: Option<LifecycleWindowId>,
     accepted: bool,
+    text_input: NativeTextInputState,
     rebind: Option<PendingNativeRebind>,
     close_requested: bool,
     close_started: bool,
@@ -361,6 +363,7 @@ where
                     installed: None,
                     window: None,
                     accepted: false,
+                    text_input: NativeTextInputState::default(),
                     rebind: None,
                     close_requested: false,
                     close_started: false,
@@ -1146,6 +1149,11 @@ where
             };
         }
         self.members[index].close_requested = true;
+        if let Some(window) = self.members[index].window {
+            // Closing never reopens ordinary dispatch. Drop queued data without executing it
+            // or allocating a temporary collection.
+            self.frame_driver.discard_window_input(window);
+        }
         if self.recovery_requested() {
             return NativeWindowCloseOutcome::recovery_required(
                 false,
@@ -1297,6 +1305,28 @@ where
         else {
             return NativeEventLoopDirective::EXIT;
         };
+        if self.stopping || self.recovery_requested() {
+            return NativeEventLoopDirective::EXIT;
+        }
+        let translated = {
+            let NativeLifecycleApplicationOwner {
+                members,
+                frame_driver,
+                ..
+            } = self.owner.as_mut().expect("live native owner");
+            members[index].text_input.translate(event, |event| {
+                frame_driver.enqueue_window_event(window, event);
+            })
+        };
+        if translated {
+            // Keep the existing exact-Window queue armed while a renderer rebind is pending.
+            // Frame execution resumes only after the same native target is acknowledged again.
+            return if self.members[index].rebind.is_some() {
+                NativeEventLoopDirective::POLL
+            } else {
+                NativeEventLoopDirective::WAIT
+            };
+        }
         if self.members[index].rebind.is_some() {
             let deferred = self.members[index]
                 .rebind
@@ -1358,6 +1388,9 @@ where
             .drive_window(&mut owner.lifecycle, window)
         {
             Ok(outcome) => {
+                if outcome.needs_redraw() {
+                    owner.redraw_requests.push(window.platform_window());
+                }
                 if outcome.needs_poll() || outcome.needs_redraw() {
                     NativeEventLoopDirective::POLL
                 } else {

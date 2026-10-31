@@ -95,6 +95,46 @@ Rationale:
   candidate navigation remain functional even when the host application has rich shortcut layers.
 - It prevents the "Tab is eaten by the app" class of bugs observed in multiple Rust GUI stacks.
 
+### 2.2) Native lifecycle ingress and focus reconciliation
+
+The vNext native host keeps keyboard/modifier/preedit translation state per exact native Window
+member. After native generation, accepted-member, close and recovery admission, it translates
+owned portable events into that member's existing lifecycle input queue. Author handlers run
+only when the ordinary frame driver drains input; no author code runs in the OS translation
+callback. A renderer rebind retains these queued events for the same lifecycle Window until
+the exact target is acknowledged again. Metrics keep their existing coalesced rebind path.
+
+Locked behavior:
+
+- A real pressed key emits a physical `KeyDown` before any committed `KeyEvent.text`, preserving
+  repeat. Released keys do not insert text. Logical-key names never synthesize insertion text.
+- AltGr remains distinct from Ctrl+Alt; Shift and Meta keep their reported state. Window blur
+  clears the host's modifier, AltGr and preedit-translation state and forwards Window focus.
+- Synthetic pressed events used by winit to reconcile held keys after focus are not new user
+  intent: they must not replay shortcuts or committed text. They may reconcile AltGr state.
+  Synthetic releases may release the corresponding UI key state.
+- Native preedit and delete-surrounding offsets remain UTF-8 bytes at this event boundary;
+  the separate UTF-16 platform text-client protocol is not inferred from them. Preserve an
+  empty-preedit event immediately preceding commit, without emitting an extra TextInput for
+  the IME commit. Ordinary UI dispatch owns command suppression and edit deduplication.
+- The lifecycle owns a monotonically increasing input-turn clock. The native frame driver
+  advances it once before draining each input batch, including an empty batch, rather than per
+  event or fixed-point iteration. Commit/text echoes in that batch share a TickId; matching
+  text in a later batch does not remain suppressed by a prior commit. Closed dispatch refuses
+  advancement, and counter exhaustion requires recovery instead of reusing a turn identity.
+- An input budget is a bounded scheduling cut, not permission to split an already queued
+  adjacent key/text packet or matching text/IME echo. At the cut, the native driver may finish
+  at most two extra queued events for those pairs. It neither drains unrelated tail work nor
+  waits for future OS callbacks. Remaining input requests the same live Window's next redraw
+  through the existing handoff; POLL alone is not a redraw request. Unseen OS echoes arriving
+  after a completed frame require separate platform scheduling evidence.
+- Once native close is requested, queued unprocessed input is discarded as owned data without
+  invoking it or retaining a closed Window's input history. Closing does not reopen dispatch.
+
+This ingress connection alone does not enable native IME, apply caret feedback, attach an OS
+range-query/replacement client, or prove real input-method candidate behavior. Those require
+their own current-frame native feedback and interactive platform evidence.
+
 ### 3) IME candidate window positioning is an explicit feedback path (cursor area)
 
 Receiving `ImeEvent` is not sufficient for a production-grade editor UX.

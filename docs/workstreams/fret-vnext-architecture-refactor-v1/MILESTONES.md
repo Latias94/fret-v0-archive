@@ -69,6 +69,14 @@ lint passes. The legacy-surface count gate still fails, including two current-sl
 there is no complete repository-policy acceptance. These portable/offscreen checks do not prove
 native OS text-client/IME, OS presentation or a frozen cost baseline.
 
+The [native text-ingress slice](U26_PROGRESS_2026-11-01_NATIVE_TEXT_INGRESS.md) now translates
+admitted winit key/modifier/focus/IME values through the existing exact-Window queue. Runtime
+owns the input-turn clock; adjacent queued packets keep a bounded cut and pending tails request
+the same Window's redraw. Complete Runtime/native suites pass 1,095/132 tests, facade/heap
+consumers pass 106, and strict lint plus four M4/Metal regressions pass. Initial focus and native
+values are injected in the core tests; native IME feedback and real OS callback/presentation
+remain open. This mechanism slice does not close M1 or admit a new cost comparison.
+
 ## M2 - Reusable publication and ordinary rendering (pending)
 
 Units: U27, U28, U18a; U18b completes with M4 before final deletion.

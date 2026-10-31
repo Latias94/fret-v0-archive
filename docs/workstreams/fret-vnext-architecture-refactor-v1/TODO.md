@@ -41,9 +41,15 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   diagnostics UI (1,805/1,814), both consumer configurations (106 each) and strict lint. The
   legacy-surface count gate still fails in two categories against this slice's base; no complete
   repository-policy, cost or U26 acceptance is claimed.
-- [ ] U26: connect native keyboard/focus/IME ingress and current-frame activation/caret feedback,
-  then prove real OS text-client/IME and presentation. The concrete native translator still
-  handles only metrics; portable injection and offscreen pixels do not supply these outcomes.
+- [x] U26: implement admitted native keyboard/focus/IME value translation through the existing
+  lifecycle queue. The [native ingress slice](U26_PROGRESS_2026-11-01_NATIVE_TEXT_INGRESS.md)
+  passes complete Runtime/native owner suites (1,095/132), facade/heap consumers (106), strict
+  lint and four required M4/Metal regressions. Genuine clock/budget/capacity failures are retained;
+  bounded input continuation adds no counted legacy surface against its own base. These tests
+  inject winit values and initial pointer focus; they do not supply real OS input evidence.
+- [ ] U26: connect current-frame native IME activation/caret feedback, then prove real OS
+  text-client/IME and presentation. Native pointer acquisition, callbacks crossing Redraw,
+  candidate UI and platform focus/DPI/composition behavior remain unexecuted.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics. [Owner costs](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) cover inclusive UI phases, full-root subsets, actual frame records, and named renderer upload streams; complete visit/byte/live-set coverage remains open.
   [Borrowed tree-operation counters](U26_PROGRESS_2026-10-29_NODE_WORK.md) add actual layout/measure/prepaint/paint calls; this still does not count every inventory field or byte.
   [Short-circuit inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) cover four named predicate scans; earlier/nested fields and directory work remain outside those counts.

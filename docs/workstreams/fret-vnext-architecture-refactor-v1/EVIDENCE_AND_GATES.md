@@ -269,6 +269,16 @@ categories. No scanner or rule is relaxed. Private Clone and contract review alo
 supply the executed outcomes. Portable input/offscreen GPU does not establish native OS
 text-client/IME, OS-surface presentation or the frozen release/memory campaign.
 
+The [native text-ingress slice](U26_PROGRESS_2026-11-01_NATIVE_TEXT_INGRESS.md) connects admitted
+winit values to the concrete lifecycle queue, with Runtime-owned input turns, bounded adjacent
+packet completion, exact-Window redraw continuation, rebind retention and close discard. The
+final Runtime/native owner suites pass 1,095/132 tests; facade/heap probe passes 106; strict lint,
+format and four required M4/Metal native-manifest cases pass. Original clock, budget and capacity
+REDs and fixture failures remain immutable. The tests inject winit values and initial pointer
+focus: native enable/caret feedback, real OS callbacks/candidate behavior and presentation are
+unexecuted. Its own-base legacy delta passes; the workstream baseline still fails in the same
+14 preexisting categories, without a waiver or complete repository-policy acceptance.
+
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four

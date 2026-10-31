@@ -1,5 +1,8 @@
 mod support;
 
+#[path = "lifecycle_application/native_text.rs"]
+mod native_text;
+
 use std::cell::Cell;
 use std::future::{Future, Ready, ready};
 use std::pin::Pin;
