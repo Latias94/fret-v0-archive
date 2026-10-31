@@ -134,6 +134,14 @@ Facade/gallery libraries pass 229 tests, retaining one 128-second scrolling case
 skips; the relevant teaching policy, strict lint and repository gates pass. Platform-specific
 mnemonic execution, remaining facade evacuation and public/package acceptance remain open.
 
+The [checkbox/sidebar direct action owners](U15A_PROGRESS_2026-10-31_GALLERY_ACTION_OWNERS.md)
+retain the original stable command, model isolation and redraw/notification semantics in two
+frozen internal probes. Two real-input tests pass first on the old helpers; the final stronger
+demo-scoped and adjacent five-test run, eight policy/docs cases, strict lint, repository gates
+and focused source review pass. The earlier ENOSPC attempt remains recorded. The harness rebuilds
+explicitly, so these outcomes do not establish native invalidation-only scheduling or complete
+facade isolation.
+
 ## Current planning checkpoint — 2026-10-29
 
 Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.

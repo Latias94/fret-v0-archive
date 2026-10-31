@@ -1,16 +1,17 @@
 pub const SOURCE: &str = include_str!("checked_state.rs");
 
 // region: example
-use fret::app::AppRenderActionsExt as _;
-use fret::{AppComponentCx, UiChild};
-use fret_ui::Invalidation;
+use fret::TypedAction as _;
+use fret_ui::{ElementContext, Invalidation};
+use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
+use std::sync::Arc;
 
 mod act {
     fret::actions!([ToggleSnapshot = "ui-gallery.checkbox.toggle_snapshot.v1"]);
 }
 
-pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
+pub fn render(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     let checked_controlled = cx.local_model_keyed("checked_controlled", || true);
     let checked_optional = cx.local_model_keyed("checked_optional", || None::<bool>);
     let checked_snapshot = cx.local_model_keyed("checked_snapshot", || false);
@@ -20,14 +21,23 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .unwrap_or(false);
 
     ui::v_flex(|cx| {
-        cx.actions().handle::<act::ToggleSnapshot>({
-            let checked_snapshot = checked_snapshot.clone();
-            move |action_cx| {
-                action_cx
+        let checked_snapshot = checked_snapshot.clone();
+        cx.action_on_command_for_owner::<act::ToggleSnapshot>(
+            cx.root_id(),
+            Arc::new(move |action_cx, command| {
+                if command != act::ToggleSnapshot::action_id() {
+                    return false;
+                }
+                let handled = action_cx
                     .update_model(&checked_snapshot, |value| *value = !*value)
-                    .is_some()
-            }
-        });
+                    .is_some();
+                if handled {
+                    action_cx.request_redraw();
+                    action_cx.notify();
+                }
+                handled
+            }),
+        );
 
         vec![
             ui::h_flex(|cx| {

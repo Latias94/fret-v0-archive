@@ -349,7 +349,6 @@ fn selected_button_and_sidebar_snippets_prefer_grouped_app_action_listeners() {
         "src/ui/snippets/data_table/default_demo.rs",
         "src/ui/snippets/data_table/rtl_demo.rs",
         "src/ui/snippets/scroll_area/nested_scroll_routing.rs",
-        "src/ui/snippets/sidebar/demo.rs",
         "src/ui/snippets/sidebar/controlled.rs",
         "src/ui/snippets/sidebar/mobile.rs",
         "src/ui/snippets/sidebar/rtl.rs",
@@ -4790,7 +4789,6 @@ fn sidebar_snippets_prefer_ui_cx_on_the_default_app_surface() {
         &[
             "src/ui/snippets/sidebar/app_sidebar.rs",
             "src/ui/snippets/sidebar/controlled.rs",
-            "src/ui/snippets/sidebar/demo.rs",
             "src/ui/snippets/sidebar/mobile.rs",
             "src/ui/snippets/sidebar/rtl.rs",
             "src/ui/snippets/sidebar/structure.rs",
@@ -10533,7 +10531,6 @@ fn checkbox_snippets_prefer_ui_cx_on_the_default_app_surface() {
     assert_curated_default_app_paths(
         &[
             "src/ui/snippets/checkbox/basic.rs",
-            "src/ui/snippets/checkbox/checked_state.rs",
             "src/ui/snippets/checkbox/demo.rs",
             "src/ui/snippets/checkbox/description.rs",
             "src/ui/snippets/checkbox/disabled.rs",
@@ -11683,7 +11680,6 @@ fn gallery_sidebar_nav_scroll_is_explicit_flex_fill_slot() {
 #[test]
 fn selected_sidebar_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     for relative_path in [
-        "src/ui/snippets/sidebar/demo.rs",
         "src/ui/snippets/sidebar/controlled.rs",
         "src/ui/snippets/sidebar/mobile.rs",
     ] {

@@ -4331,6 +4331,69 @@ mod tests {
     }
 
     #[test]
+    fn gallery_checkbox_snapshot_action_republishes_after_each_real_press() {
+        let mut rendered = render_gallery_page_with_bootstrapped_app(PAGE_CHECKBOX);
+        let target = "ui-gallery-checkbox-snapshot";
+        scroll_test_id_into_gallery_viewport(&mut rendered, target);
+
+        for (index, expected) in [false, true, false, true].into_iter().enumerate() {
+            if index > 0 {
+                click_test_id_center(&mut rendered, target);
+            }
+            let snapshot = rendered
+                .state
+                .ui
+                .semantics_snapshot()
+                .expect("current checkbox semantics");
+            assert_eq!(node_by_test_id(snapshot, target).flags.checked, Some(expected));
+            assert_eq!(
+                node_by_test_id(snapshot, "ui-gallery-checkbox-controlled").flags.checked,
+                Some(true),
+                "snapshot commands must leave the controlled sibling unchanged"
+            );
+            assert_eq!(
+                node_by_test_id(snapshot, "ui-gallery-checkbox-optional").flags.checked,
+                None,
+                "snapshot commands must leave the mixed sibling unchanged"
+            );
+            assert_eq!(
+                node_by_test_id(snapshot, "ui-gallery-checkbox-optional").flags.checked_state,
+                Some(fret_core::SemanticsCheckedState::Mixed)
+            );
+        }
+    }
+
+    #[test]
+    fn gallery_sidebar_demo_activation_republishes_selection_across_rebuilds() {
+        let mut rendered = render_gallery_page_with_bootstrapped_app(PAGE_SIDEBAR);
+        for (target, selection) in [
+            ("models", "active=models"),
+            ("documentation", "active=documentation"),
+            ("playground", "active=playground"),
+        ] {
+            let target = format!("ui-gallery-sidebar-demo-item-{target}");
+            scroll_test_id_into_gallery_viewport(&mut rendered, &target);
+            click_test_id_center(&mut rendered, &target);
+            let snapshot = rendered
+                .state
+                .ui
+                .semantics_snapshot()
+                .expect("current sidebar semantics");
+            let demo = node_by_test_id(snapshot, "ui-gallery-sidebar-demo").id;
+            assert!(
+                snapshot
+                    .nodes
+                    .iter()
+                    .any(|node| {
+                        node.label.as_deref() == Some(selection)
+                            && rendered.state.ui.is_descendant(demo, node.id)
+                    }),
+                "activation must republish the selected item after rebuilding: {selection}"
+            );
+        }
+    }
+
+    #[test]
     fn gallery_sidebar_core_examples_keep_upstream_aligned_targets_present() {
         let mut rendered = render_gallery_page(PAGE_SIDEBAR);
 

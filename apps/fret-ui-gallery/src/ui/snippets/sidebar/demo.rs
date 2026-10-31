@@ -1,8 +1,6 @@
 pub const SOURCE: &str = include_str!("demo.rs");
 
 // region: example
-use fret::app::AppRenderActionsExt as _;
-use fret::{AppComponentCx, UiChild};
 use fret_core::Px;
 use fret_ui::element::SemanticsDecoration;
 use fret_ui_kit::IntoUiElement;
@@ -20,7 +18,7 @@ fn resolve_selected(
 }
 
 fn menu_button(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     selected_model: Model<Arc<str>>,
     active_value: &Arc<str>,
     value: &'static str,
@@ -38,14 +36,14 @@ fn menu_button(
         .icon(fret_icons::IconId::new_static(icon))
         .active(is_active)
         .collapsed(collapsed)
-        .on_activate(cx.actions().listen(move |host| {
+        .on_activate(Arc::new(move |host, _reason| {
             let _ = host.update_model(&selected_for_activate, |v| *v = value_for_activate.clone());
             host.request_redraw();
         }))
         .test_id(test_id)
 }
 
-pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
+pub fn render(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     let selected_model = cx.local_model_keyed("selected", || Arc::<str>::from("playground"));
 
     let content = shadcn::SidebarProvider::new().with(cx, |cx| {
