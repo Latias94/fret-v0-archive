@@ -106,6 +106,13 @@ tracked end blocks, including 1,344 additional scalar-observation bytes. Origina
 are retained.
 Actual native surface/present/completion and complete lifetime/release-cost gates stay open.
 
+The subsequent [authored native offscreen bridge](U18A_PROGRESS_2026-10-31_AUTHORED_OFFSCREEN.md)
+connects actual UI-owned native manifests to hardware submission, queue completion and pixel
+readback. Its exact-binary two-logical-Window overlay/scale/close execution passes on M4/Metal
+with independent visible glyph/color and unchanged-frame oracles, 1,144-input custody and reviewed
+source. Probe default/heap and strict lint pass. Separate devices and texture targets do not
+prove shared-device isolation or OS surface/native presentation acceptance.
+
 Exit requires safe physical product reuse, mutation-boundary proof maintenance, complete mixed scene coverage, equivalent batching, and measured costs through the actual host.
 No clean physical-node remount or repeated stable-phase inventory is allowed in the covered local-update workload.
 Compact full-frame assembly/upload remains valid under ADR 0345 and the cost budgets.

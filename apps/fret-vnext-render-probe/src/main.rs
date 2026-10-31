@@ -4,6 +4,8 @@ mod backend;
 mod font_environment;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod native_manifest_gpu_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod report;
 #[cfg(all(test, not(target_arch = "wasm32")))]

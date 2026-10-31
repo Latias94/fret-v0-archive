@@ -1,0 +1,672 @@
+//! Authored native lifecycle frames submitted to offscreen GPU targets, without OS surfaces.
+
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::convert::Infallible;
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::task::Poll;
+
+use fret_core::{
+    AppWindowId, Color, Event, FrameId, KeyCode, MouseButton, Point, PointerEvent, PointerId,
+    PointerType, Px, Rect, SceneOp, Size,
+};
+use fret_host_winit::{NativeLifecycleFrameDriver, NativeLifecyclePort};
+use fret_render::{
+    BackendFailure, BorrowedSurfaceTarget, RenderBackend, RenderCapabilities, RenderFrame,
+    RenderFrameSource, RenderServicePort, RenderTargetColorSpace, SurfaceCoordinates,
+    SurfaceMetrics, SurfaceMetricsRevision, SurfaceMetricsUpdate,
+};
+use fret_render_wgpu::{RenderSceneParams, RenderSceneSourceSelection, WgpuBackend, WgpuContext};
+use fret_runtime::lifecycle::{
+    ApplicationLifecycleBootstrap, LifecycleFinalExitOutcome,
+    LifecycleInitialWindowBatchOpenOutcome, LifecycleInitialWindowRequest, LifecyclePortError,
+    LifecycleWindowCloseOutcome, LifecycleWindowRequest,
+};
+use fret_runtime::resource::ScopeKey;
+use fret_ui::authoring::{ElementNode, pressable};
+use fret_ui::element::{
+    ContainerProps, ElementKind, LayoutStyle, Length, PressableProps, SizeStyle, TextProps,
+};
+use fret_ui::publication::InitialWindowUiBatchMember;
+use fret_ui::{ActivateOutcome, IntoElement, ParentElement, View, ViewCx};
+use slotmap::KeyData;
+
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const SIZE: (u32, u32) = (320, 240);
+
+struct PixelFrame {
+    coordinates: SurfaceCoordinates,
+    metrics: SurfaceMetrics,
+    rgba: Vec<u8>,
+    text_ops: usize,
+}
+
+#[derive(Default)]
+struct Observations {
+    frames: Vec<PixelFrame>,
+    render_calls: usize,
+    release_started: usize,
+    release_acknowledged: usize,
+    services_during_release: usize,
+    targets_dropped: usize,
+}
+
+struct OpaqueTarget(Rc<RefCell<Observations>>);
+
+impl Drop for OpaqueTarget {
+    fn drop(&mut self) {
+        let mut observed = self.0.borrow_mut();
+        assert_eq!(observed.release_acknowledged, 1);
+        observed.targets_dropped += 1;
+    }
+}
+
+struct OffscreenBackend {
+    inner: WgpuBackend,
+    observed: Rc<RefCell<Observations>>,
+}
+
+struct PreparedOffscreenFrame {
+    commands: wgpu::CommandBuffer,
+    validation: wgpu::ErrorScopeGuard,
+    coordinates: SurfaceCoordinates,
+    metrics: SurfaceMetrics,
+    text_ops: usize,
+}
+
+fn texture(device: &wgpu::Device, metrics: SurfaceMetrics) -> wgpu::Texture {
+    let (width, height) = metrics.physical_size();
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("U18a native manifest offscreen output"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
+// SAFETY: this test backend never reads raw target handles. Its surface owns only a texture;
+// present waits for all submitted work and readback, and release drops that texture before ack.
+unsafe impl RenderBackend for OffscreenBackend {
+    type Surface = Option<wgpu::Texture>;
+    type PreparedFrame = PreparedOffscreenFrame;
+    type Error = Infallible;
+
+    fn capabilities(&self) -> RenderCapabilities {
+        RenderCapabilities {
+            chunk_manifest: true,
+            ..Default::default()
+        }
+    }
+
+    fn services(&mut self) -> &mut dyn RenderServicePort {
+        if self.observed.borrow().release_started != 0 {
+            self.observed.borrow_mut().services_during_release += 1;
+        }
+        &mut self.inner
+    }
+
+    fn create_surface(
+        &mut self,
+        _target: &BorrowedSurfaceTarget<'_>,
+        metrics: SurfaceMetrics,
+    ) -> Result<Self::Surface, Self::Error> {
+        Ok(Some(texture(&self.inner.context().device, metrics)))
+    }
+
+    fn update_metrics(
+        &mut self,
+        surface: &mut Self::Surface,
+        update: SurfaceMetricsUpdate,
+    ) -> Result<(), Self::Error> {
+        *surface = Some(texture(&self.inner.context().device, update.metrics()));
+        Ok(())
+    }
+
+    fn render(
+        &mut self,
+        surface: &mut Self::Surface,
+        frame: RenderFrame<'_>,
+    ) -> Result<Self::PreparedFrame, Self::Error> {
+        let RenderFrameSource::ChunkManifest {
+            manifest,
+            debug_scene,
+        } = frame.source()
+        else {
+            panic!("authored native frames must reach the GPU through their UI-owned manifest");
+        };
+        assert!(debug_scene.is_none());
+        assert_eq!(manifest.len(), 1);
+        let chunk = manifest.entries()[0].chunk();
+        assert!(chunk.closure().scope_unsupported_reasons().is_empty());
+        let ids: HashSet<_> = chunk.text_blob_ids().iter().copied().collect();
+        assert!(!ids.is_empty());
+        let text_ops = chunk
+            .ops()
+            .iter()
+            .filter(|op| matches!(op, SceneOp::Text { .. }))
+            .count();
+        assert_eq!(text_ops, chunk.text_blob_ids().len());
+        assert!(
+            self.inner
+                .renderer()
+                .text_diagnostics_snapshot(FrameId(frame.frame_id().get()))
+                .blobs_live
+                >= ids.len() as u64
+        );
+
+        let device = self.inner.context().device.clone();
+        let queue = self.inner.context().queue.clone();
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let surface = surface.as_ref().expect("live offscreen target");
+        let (width, height) = frame.metrics().physical_size();
+        assert_eq!((surface.width(), surface.height()), (width, height));
+        // A visible sentinel prevents a missing clear/render from passing on zeroed storage.
+        queue.write_texture(
+            surface.as_image_copy(),
+            &[255, 0, 255, 255].repeat((width * height) as usize),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            surface.size(),
+        );
+        let view = surface.create_view(&Default::default());
+        let clear = frame.clear();
+        let commands = self.inner.renderer_mut().render_scene(
+            &device,
+            &queue,
+            RenderSceneParams {
+                format: FORMAT,
+                target_view: &view,
+                source: RenderSceneSourceSelection::chunk_manifest(manifest, None),
+                clear: fret_render_wgpu::ClearColor(wgpu::Color {
+                    r: f64::from(clear.red),
+                    g: f64::from(clear.green),
+                    b: f64::from(clear.blue),
+                    a: f64::from(clear.alpha),
+                }),
+                scale_factor: frame.metrics().scale_factor() as f32,
+                viewport_size: (width, height),
+            },
+        );
+        let perf = self
+            .inner
+            .renderer_mut()
+            .take_last_frame_perf_snapshot()
+            .expect("required renderer work counters");
+        assert_eq!(perf.render_scene_source_chunk_manifest_frames, 1);
+        assert_eq!(perf.render_scene_source_flat_compat_frames, 0);
+        assert!(perf.text_draw_calls > 0);
+        assert_eq!(perf.text_scene_resource_missing_glyph_resources, 0);
+        self.observed.borrow_mut().render_calls += 1;
+        Ok(PreparedOffscreenFrame {
+            commands,
+            validation,
+            coordinates: frame.coordinates(),
+            metrics: frame.metrics(),
+            text_ops,
+        })
+    }
+
+    fn present(
+        &mut self,
+        surface: &mut Self::Surface,
+        prepared: Self::PreparedFrame,
+    ) -> Result<(), Self::Error> {
+        let context = self.inner.context();
+        let surface = surface.as_ref().expect("live offscreen target");
+        context.queue.submit([prepared.commands]);
+        let (width, height) = prepared.metrics.physical_size();
+        let stride = (width * 4).div_ceil(256) * 256;
+        let readback = context.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("U18a authored native pixels"),
+            size: u64::from(stride) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = context.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            surface.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(stride),
+                    rows_per_image: Some(height),
+                },
+            },
+            surface.size(),
+        );
+        context.queue.submit([encoder.finish()]);
+        let (completed_tx, completed_rx) = mpsc::channel();
+        context
+            .queue
+            .on_submitted_work_done(move || completed_tx.send(()).expect("completion receiver"));
+        let slice = readback.slice(..);
+        let (mapped_tx, mapped_rx) = mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            mapped_tx.send(result).expect("map receiver")
+        });
+        context
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("offscreen GPU completion/readback must succeed");
+        completed_rx
+            .recv()
+            .expect("submitted work must complete before the presentation hook returns");
+        mapped_rx
+            .recv()
+            .expect("map callback")
+            .expect("readback mapping");
+        let mapped = slice.get_mapped_range();
+        let rgba = mapped
+            .chunks_exact(stride as usize)
+            .flat_map(|row| row[..width as usize * 4].iter().copied())
+            .collect();
+        drop(mapped);
+        readback.unmap();
+        assert!(
+            pollster::block_on(prepared.validation.pop()).is_none(),
+            "GPU validation must succeed"
+        );
+        self.observed.borrow_mut().frames.push(PixelFrame {
+            coordinates: prepared.coordinates,
+            metrics: prepared.metrics,
+            rgba,
+            text_ops: prepared.text_ops,
+        });
+        Ok(())
+    }
+
+    fn discard(&mut self, _prepared: Self::PreparedFrame) {}
+
+    fn classify_error(&self, error: &Self::Error) -> BackendFailure {
+        match *error {}
+    }
+
+    fn begin_release(&mut self, _surface: &mut Self::Surface) -> Result<(), Self::Error> {
+        let mut observed = self.observed.borrow_mut();
+        assert_eq!(observed.release_started, 0);
+        assert_eq!(
+            observed.render_calls,
+            observed.frames.len(),
+            "all offscreen submissions must complete"
+        );
+        assert!(
+            self.inner
+                .renderer()
+                .text_diagnostics_snapshot(FrameId(0))
+                .blobs_live
+                > 0
+        );
+        observed.release_started += 1;
+        Ok(())
+    }
+
+    fn poll_release(&mut self, surface: &mut Self::Surface) -> Poll<Result<(), Self::Error>> {
+        assert_eq!(
+            self.inner
+                .renderer()
+                .text_diagnostics_snapshot(FrameId(0))
+                .blobs_live,
+            0,
+            "retire UI resources while the real renderer remains alive"
+        );
+        let mut observed = self.observed.borrow_mut();
+        assert_eq!(observed.release_started, 1);
+        assert!(observed.services_during_release > 0);
+        assert!(
+            surface.take().is_some(),
+            "drop the texture before acknowledging release"
+        );
+        observed.release_acknowledged += 1;
+        Poll::Ready(Ok(()))
+    }
+}
+
+fn fixed(width: f32, height: f32) -> LayoutStyle {
+    LayoutStyle {
+        size: SizeStyle {
+            width: Length::Px(Px(width)),
+            height: Length::Px(Px(height)),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+fn container(color: Color, width: f32, height: f32) -> ElementNode {
+    ElementNode::new(ElementKind::Container(ContainerProps {
+        background: Some(color),
+        layout: fixed(width, height),
+        ..Default::default()
+    }))
+}
+
+struct WindowRoot {
+    base: Color,
+    child: Color,
+    open: bool,
+}
+
+impl View for WindowRoot {
+    fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        let trigger = container(self.base, 320.0, 240.0).child(
+            pressable(PressableProps {
+                layout: fixed(280.0, 80.0),
+                ..Default::default()
+            })
+            .on_activate(cx.listener(|view, _, _| {
+                view.open = true;
+                Ok(ActivateOutcome::none())
+            }))
+            .child(container(self.child, 280.0, 80.0).child(TextProps {
+                color: Some(Color::from_srgb_hex_rgb(0xffffff)),
+                ..TextProps::new("MMMMMMMMMMMMMMMMMMMM")
+            })),
+        );
+        fret_ui::authoring::overlay::publication_overlay(
+            self.open,
+            trigger,
+            container(
+                Color {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 0.5,
+                },
+                320.0,
+                240.0,
+            ),
+            container(Color::from_srgb_hex_rgb(0xffff00), 80.0, 40.0).child(TextProps {
+                color: Some(Color::from_srgb_hex_rgb(0xffffff)),
+                ..TextProps::new("M")
+            }),
+        )
+        .on_dismiss(cx.listener(|view, _, _| {
+            view.open = false;
+            Ok(ActivateOutcome::none())
+        }))
+    }
+}
+
+fn pixel(frame: &PixelFrame, x: u32, y: u32) -> [u8; 4] {
+    let scale = frame.metrics.scale_factor() as u32;
+    let offset = ((y * scale * frame.metrics.physical_size().0 + x * scale) * 4) as usize;
+    frame.rgba[offset..offset + 4].try_into().unwrap()
+}
+
+fn assert_pixels(observed: &Observations, open: bool, base: [u8; 4], child: [u8; 4]) {
+    let frame = observed.frames.last().expect("GPU pixels");
+    let channel = |color: [u8; 4]| color.map(|value| if value == 255 { 188 } else { 0 });
+    for (x, y, expected) in [(300, 200, base), (240, 60, child)] {
+        let mut expected = if open { channel(expected) } else { expected };
+        expected[3] = 255;
+        let p = pixel(frame, x, y);
+        assert!(
+            p.iter().zip(expected).all(|(&a, b)| a.abs_diff(b) <= 1),
+            "base/child sample ({x},{y}): {p:?} expected {expected:?}"
+        );
+    }
+    assert_eq!(frame.text_ops, if open { 2 } else { 1 });
+    if open {
+        assert_eq!(
+            pixel(frame, 40, 30),
+            [255, 255, 0, 255],
+            "overlay content follows backdrop"
+        );
+        assert!(
+            (2..30).any(|x| (2..24).any(|y| {
+                let p = pixel(frame, x, y);
+                p[0] > 200 && p[1] > 200 && p[2] > 100
+            })),
+            "the overlay's own white glyph must draw over its yellow background"
+        );
+    } else {
+        assert_eq!(
+            pixel(frame, 40, 30),
+            child,
+            "closing restores the base child"
+        );
+    }
+    assert!(
+        (90..250).any(|x| (2..24).any(|y| {
+            let p = pixel(frame, x, y);
+            p[0] > 60 && p[1] > 60 && p[2] > 60
+        })),
+        "real shaped base text remains visible beyond the overlay"
+    );
+}
+
+#[test]
+#[ignore = "manual required-adapter authored native manifest pixels; offscreen GPU, no OS surface"]
+fn native_manifest_two_windows_overlay_scale_and_close_submit_real_offscreen_pixels() {
+    assert_eq!(std::env::var("FRET_TEXT_SYSTEM_FONTS").as_deref(), Ok("0"));
+    assert_eq!(
+        std::env::var("FRET_TEXT_RELEASED_BLOB_CACHE_ENTRIES").as_deref(),
+        Ok("0")
+    );
+    let observations: [_; 2] =
+        std::array::from_fn(|_| Rc::new(RefCell::new(Observations::default())));
+    let ids = [1u64, 2].map(|raw| AppWindowId::from(KeyData::from_ffi((1 << 32) | raw)));
+    let mut port = NativeLifecyclePort::new();
+    for (id, observed) in ids.into_iter().zip(&observations) {
+        let context = pollster::block_on(WgpuContext::new()).expect("required hardware adapter");
+        let info = context.adapter.get_info();
+        assert!(matches!(
+            info.device_type,
+            wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::DiscreteGpu
+        ));
+        #[cfg(target_os = "macos")]
+        assert_eq!(info.backend, wgpu::Backend::Metal);
+        eprintln!("authored native offscreen adapter: {info:?}");
+        let mut inner = WgpuBackend::from_context(context);
+        crate::font_environment::configure(inner.renderer_mut()).expect("fixed bundled fonts");
+        inner.renderer_mut().set_perf_enabled(true);
+        port.register_opaque(
+            id,
+            OpaqueTarget(Rc::clone(observed)),
+            SurfaceMetrics::initial(SIZE.0, SIZE.1),
+            OffscreenBackend {
+                inner,
+                observed: Rc::clone(observed),
+            },
+        )
+        .unwrap_or_else(|_| panic!("register exact offscreen target"));
+        port.bind_registered_target(id)
+            .unwrap_or_else(|_| panic!("bind exact offscreen target"));
+    }
+    let mut lifecycle = ApplicationLifecycleBootstrap::new(port)
+        .attach_ui()
+        .unwrap_or_else(|_| panic!("attach UI"));
+    let roots = [(0xff0000, 0x0000ff), (0x00ff00, 0xff0000)];
+    let requests = ids
+        .into_iter()
+        .zip(roots)
+        .enumerate()
+        .map(|(index, (id, (base, child)))| {
+            LifecycleInitialWindowRequest::new(
+                LifecycleWindowRequest::new(
+                    id,
+                    ScopeKey::from_u128(0x18a0_1000 + index as u128),
+                    "authored native offscreen",
+                    None,
+                ),
+                WindowRoot {
+                    base: Color::from_srgb_hex_rgb(base),
+                    child: Color::from_srgb_hex_rgb(child),
+                    open: false,
+                },
+            )
+        })
+        .collect();
+    let opened = lifecycle.open_initial_window_batch(requests, |cx| {
+        let mut members = Vec::new();
+        for index in 0..2 {
+            let window = cx.window(index).unwrap();
+            let root = cx.take_root(index).unwrap();
+            members.push(InitialWindowUiBatchMember::new(
+                window.platform_window(),
+                Rect::new(Point::default(), Size::new(Px(320.0), Px(240.0))),
+                "native-offscreen",
+                root,
+            ));
+        }
+        let (port, authorization) = cx.take_port_and_ui_authorization().unwrap();
+        port.ui_mut()
+            .publish_initial_window_batch(authorization, members)
+            .into_lifecycle_outcome(|_| LifecyclePortError::new(0x18a0_1000))
+    });
+    let windows = match opened {
+        LifecycleInitialWindowBatchOpenOutcome::Committed { windows } => windows,
+        _ => panic!("both authored Windows must commit"),
+    };
+    let mut frames = NativeLifecycleFrameDriver::default();
+    for &window in &windows {
+        frames
+            .drive_window(&mut lifecycle, window)
+            .expect("initial authored pixels");
+    }
+    let colors = [
+        ([255, 0, 0, 255], [0, 0, 255, 255]),
+        ([0, 255, 0, 255], [255, 0, 0, 255]),
+    ];
+    for (o, (base, child)) in observations.iter().zip(colors) {
+        assert_pixels(&o.borrow(), false, base, child);
+    }
+    assert_ne!(
+        observations[0].borrow().frames[0].coordinates.target(),
+        observations[1].borrow().frames[0].coordinates.target()
+    );
+
+    let click = |frames: &mut NativeLifecycleFrameDriver, window| {
+        let position = Point::new(Px(120.0), Px(60.0));
+        for event in [
+            PointerEvent::Down {
+                pointer_id: PointerId(1),
+                position,
+                button: MouseButton::Left,
+                modifiers: Default::default(),
+                click_count: 1,
+                pointer_type: PointerType::Mouse,
+            },
+            PointerEvent::Up {
+                pointer_id: PointerId(1),
+                position,
+                button: MouseButton::Left,
+                modifiers: Default::default(),
+                is_click: true,
+                click_count: 1,
+                pointer_type: PointerType::Mouse,
+            },
+        ] {
+            frames.enqueue_window_event(window, Event::Pointer(event));
+        }
+    };
+    click(&mut frames, windows[0]);
+    frames
+        .drive_window(&mut lifecycle, windows[0])
+        .expect("open first overlay");
+    assert_pixels(&observations[0].borrow(), true, colors[0].0, colors[0].1);
+    frames
+        .drive_window(&mut lifecycle, windows[1])
+        .expect("other Window remains current");
+    assert_pixels(&observations[1].borrow(), false, colors[1].0, colors[1].1);
+    assert_eq!(
+        observations[1].borrow().frames[0].rgba,
+        observations[1].borrow().frames[1].rgba,
+        "another Window's overlay cannot change this unchanged frame"
+    );
+    let scaled = SurfaceMetrics::new(
+        SurfaceMetricsRevision::new(2).unwrap(),
+        640,
+        480,
+        2.0,
+        RenderTargetColorSpace::Srgb,
+        true,
+    )
+    .unwrap();
+    lifecycle
+        .with_window_target(windows[0], |_, target| {
+            target.renderer_mut().update_metrics(scaled).unwrap()
+        })
+        .unwrap();
+    frames.enqueue_window_event(windows[0], Event::WindowScaleFactorChanged(2.0));
+    frames
+        .drive_window(&mut lifecycle, windows[0])
+        .expect("scaled open overlay");
+    assert_eq!(
+        observations[0].borrow().frames.last().unwrap().metrics,
+        scaled
+    );
+    assert_pixels(&observations[0].borrow(), true, colors[0].0, colors[0].1);
+    frames.enqueue_window_event(
+        windows[0],
+        Event::KeyDown {
+            key: KeyCode::Escape,
+            modifiers: Default::default(),
+            repeat: false,
+        },
+    );
+    frames
+        .drive_window(&mut lifecycle, windows[0])
+        .expect("dismiss scaled overlay");
+    assert_pixels(&observations[0].borrow(), false, colors[0].0, colors[0].1);
+    assert!(matches!(
+        lifecycle.close_window(windows[0]),
+        LifecycleWindowCloseOutcome::Closed { .. }
+    ));
+    assert_eq!(observations[0].borrow().targets_dropped, 1);
+    assert_eq!(observations[1].borrow().release_started, 0);
+    click(&mut frames, windows[1]);
+    frames
+        .drive_window(&mut lifecycle, windows[1])
+        .expect("second Window still renders after first closes");
+    assert_pixels(&observations[1].borrow(), true, colors[1].0, colors[1].1);
+    assert_eq!(
+        observations[1]
+            .borrow()
+            .frames
+            .last()
+            .unwrap()
+            .metrics
+            .scale_factor(),
+        1.0
+    );
+    assert!(matches!(
+        lifecycle.close_window(windows[1]),
+        LifecycleWindowCloseOutcome::Closed { .. }
+    ));
+    assert!(!lifecycle.recovery_requested());
+    let mut exit = lifecycle.begin_final_exit();
+    assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    for (observed, expected_frames) in observations.iter().zip([4, 3]) {
+        let observed = observed.borrow();
+        assert_eq!(observed.frames.len(), expected_frames);
+        assert!(
+            observed
+                .frames
+                .iter()
+                .all(|frame| { frame.coordinates == observed.frames[0].coordinates }),
+            "metrics and other-Window close preserve this exact target/binding"
+        );
+        assert_eq!(observed.release_acknowledged, 1);
+        assert_eq!(observed.targets_dropped, 1);
+        assert_eq!(observed.render_calls, observed.frames.len());
+    }
+    println!(
+        "authored native manifests: two logical Windows with separate wgpu devices, real text/chrome/overlay pixels, 1x->2x metrics, close isolation, GPU queue completion/readback and zero renderer blobs before release; offscreen targets only, no OS surface or native presentation acceptance"
+    );
+}

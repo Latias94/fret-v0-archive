@@ -88,6 +88,13 @@ tracked end blocks, including 1,344 additional scalar-observation bytes. Origina
 are retained.
 Actual native surface/present/completion and complete lifetime/release-cost gates stay open.
 
+The subsequent [authored native offscreen bridge](U18A_PROGRESS_2026-10-31_AUTHORED_OFFSCREEN.md)
+connects actual UI-owned native manifests to hardware submission, queue completion and pixel
+readback. Its exact-binary two-logical-Window overlay/scale/close execution passes on M4/Metal
+with independent visible glyph/color and unchanged-frame oracles, 1,144-input custody and reviewed
+source. Probe default/heap and strict lint pass. Separate devices and texture targets do not
+prove shared-device isolation or OS surface/native presentation acceptance.
+
 ## Current planning checkpoint — 2026-10-29
 
 Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.
