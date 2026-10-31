@@ -77,6 +77,17 @@ the UI owner and is counted separately from paint. Historical version 2 FlatComp
 their original scope. A version 3 release campaign requires a new frozen tuple; these attribution
 and input changes neither admit a campaign nor alter the predetermined sampling or decision caps.
 
+The later [connected scroll-results slice](../U26_PROGRESS_2026-11-01_SCROLL_RESULTS.md) uses
+workload version 4 / schema 5 only for that opt-in scenario. Its physically mounted keyed rows,
+real wheel dispatch and independent panel-edit continuity pass injected correctness; required
+Metal texture-target pixels prove glyph translation, clipping and exact scroll-back. This is
+not the matrix's fixed-visible-row virtualization scale, an exact 100/1,000/10,000 mounted-element
+campaign, or an OS-surface receipt. Request/frame association has source and synthetic-ledger
+proof, while native receipt execution remains open. The other four scenarios retain version 3 /
+schema 4 and their scripts, but the typed composition branch changes internal authoring
+coordinates; earlier non-scroll receipts are not same-source performance controls. This
+integration evidence changes neither the workload matrix nor its admission and budget gates.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured
