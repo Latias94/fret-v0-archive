@@ -2,10 +2,10 @@ use super::super::*;
 
 use crate::ui::doc_layout::{self, DocSection, DocTabsSizing};
 use crate::ui::snippets::ai as snippets;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 
 pub(super) fn preview_ai_code_block_demo(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     _theme: &Theme,
 ) -> Vec<AnyElement> {
     let usage = snippets::code_block_usage::render(cx);

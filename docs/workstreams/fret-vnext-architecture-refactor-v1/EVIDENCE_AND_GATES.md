@@ -168,6 +168,17 @@ gates pass. Exact deleted-source/script custody and a two-entry-only registry de
 the other four lessons, dependencies and native/pixel evidence remain. This is one obsolete
 facade consumer removed, not complete IMUI/facade or native acceptance.
 
+The [gallery page owner-import slice](U15A_PROGRESS_2026-10-31_GALLERY_PAGE_OWNERS.md) preserves
+complete source bodies across 125 exact context/conversion substitutions and rustfmt. The final
+alias policy initially retains 366 complete cases byte-identically; an independently found AI-scan
+omission is corrected explicitly. The complete default run passes 856 with two old OTP marker
+failures and three manual skips; the real original policy reproduces those failures. Final 409
+policy/AI source cases pass, retaining all required/invalid assertions. Both strict profiles and
+repository gates pass after two optional snippets receive minimal repairs for three original
+compiler errors. Exact source custody retains 853 other snippets and all 88 other test/support
+files. Earlier failures and separate final scopes remain explicit; no final single 858-pass or
+complete facade/native acceptance is claimed.
+
 ## Current planning checkpoint — 2026-10-29
 
 Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.

@@ -1,11 +1,11 @@
 use super::super::*;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::calendar as snippets;
 
 pub(super) fn preview_calendar(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     month: Model<fret_ui_headless::calendar::CalendarMonth>,
     selected: Model<Option<Date>>,
 ) -> Vec<AnyElement> {

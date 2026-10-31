@@ -1,9 +1,9 @@
 use super::super::*;
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::date_picker as snippets;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 
-pub(super) fn preview_date_picker(cx: &mut AppComponentCx<'_>) -> Vec<AnyElement> {
+pub(super) fn preview_date_picker(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
     let demo = snippets::demo::render(cx);
     let basic = snippets::basic::render(cx);
     let usage = snippets::usage::render(cx);

@@ -1,11 +1,11 @@
 use super::super::*;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::combobox as snippets;
 
 pub(super) fn preview_combobox(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     value: Model<Option<Arc<str>>>,
     open: Model<bool>,
     query: Model<String>,

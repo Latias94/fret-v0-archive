@@ -1,12 +1,12 @@
 use super::super::*;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 
 use crate::ui::diagnostics::scroll_area as diagnostics;
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::scroll_area as snippets;
 
 pub(super) fn preview_scroll_area(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     last_action: Option<fret_runtime::Model<Arc<str>>>,
 ) -> Vec<AnyElement> {
     let demo = snippets::demo::render(cx);

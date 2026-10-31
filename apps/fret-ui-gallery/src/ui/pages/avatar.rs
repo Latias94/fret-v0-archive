@@ -1,14 +1,15 @@
 use super::super::*;
-use fret::{AppComponentCx, UiChild};
+use fret_ui::ElementContext;
+use fret_ui_kit::IntoUiElement;
 
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::avatar as snippets;
 
 fn avatar_api_table<I>(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     title: &'static str,
     rows: I,
-) -> impl UiChild + use<I>
+) -> impl IntoUiElement + use<I>
 where
     I: IntoIterator<Item = [&'static str; 3]>,
 {
@@ -23,7 +24,7 @@ where
         .into_element(cx)
 }
 
-fn avatar_api_reference(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
+fn avatar_api_reference(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     let avatar = avatar_api_table(
         cx,
         "Avatar",
@@ -148,7 +149,7 @@ fn avatar_api_reference(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .into_element(cx)
 }
 
-pub(super) fn preview_avatar(cx: &mut AppComponentCx<'_>) -> Vec<AnyElement> {
+pub(super) fn preview_avatar(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
     let demo = snippets::demo::render(cx);
     let usage = snippets::usage::render(cx);
     let basic = snippets::basic::render(cx);

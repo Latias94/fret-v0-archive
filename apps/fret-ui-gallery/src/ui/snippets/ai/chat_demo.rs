@@ -260,7 +260,6 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     *v = v.saturating_add(1);
                     id
                 })
-                .ok()
                 .unwrap_or(0);
             let assistant_id = host
                 .update_model(&next_id, |v| {
@@ -268,7 +267,6 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     *v = v.saturating_add(1);
                     id
                 })
-                .ok()
                 .unwrap_or(0);
 
             let tool_call = ui_ai::ToolCall::new("toolcall-0", "search")

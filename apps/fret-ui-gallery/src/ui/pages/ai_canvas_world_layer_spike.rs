@@ -2,10 +2,10 @@ use super::super::*;
 
 use crate::ui::doc_layout::DocSection;
 use crate::ui::snippets::ai as snippets;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 
 pub(super) fn preview_ai_canvas_world_layer_spike(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     _theme: &Theme,
 ) -> Vec<AnyElement> {
     let demo = snippets::canvas_world_layer_spike::render(cx);

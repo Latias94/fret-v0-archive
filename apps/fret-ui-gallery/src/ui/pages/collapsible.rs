@@ -1,10 +1,10 @@
 use super::super::*;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::collapsible as snippets;
 
-pub(super) fn preview_collapsible(cx: &mut AppComponentCx<'_>) -> Vec<AnyElement> {
+pub(super) fn preview_collapsible(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
     let demo = snippets::demo::render(cx);
     let usage = snippets::usage::render(cx);
     let controlled_state = snippets::controlled_state::render(cx);

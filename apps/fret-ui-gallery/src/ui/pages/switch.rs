@@ -1,10 +1,10 @@
 use super::super::*;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::switch as snippets;
 
-pub(super) fn preview_switch(cx: &mut AppComponentCx<'_>) -> Vec<AnyElement> {
+pub(super) fn preview_switch(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
     let demo = snippets::airplane_mode::render(cx);
     let usage = snippets::usage::render(cx);
     let description = snippets::description::render(cx);

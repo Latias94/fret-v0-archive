@@ -2,10 +2,10 @@ use super::super::*;
 
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::ai as snippets;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 
 pub(super) fn preview_ai_confirmation_demo(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     _theme: &Theme,
 ) -> Vec<AnyElement> {
     let workflow = snippets::confirmation_demo::render(cx);

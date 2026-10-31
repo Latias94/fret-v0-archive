@@ -1,10 +1,10 @@
 use super::super::*;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::checkbox as snippets;
 
-pub(super) fn preview_checkbox(cx: &mut AppComponentCx<'_>) -> Vec<AnyElement> {
+pub(super) fn preview_checkbox(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
     let demo = snippets::demo::render(cx);
     let usage = snippets::usage::render(cx);
     let checked_state = snippets::checked_state::render(cx);

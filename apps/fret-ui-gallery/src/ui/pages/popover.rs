@@ -1,7 +1,7 @@
 use super::super::*;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 
-pub(super) fn preview_popover(cx: &mut AppComponentCx<'_>) -> Vec<AnyElement> {
+pub(super) fn preview_popover(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
     use crate::ui::doc_layout::{self, DocSection};
     use crate::ui::snippets::popover as snippets;
 

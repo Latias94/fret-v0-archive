@@ -1,7 +1,7 @@
 use super::super::*;
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::resizable as snippets;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 
 const ENV_RESIZABLE_ADAPTIVE_PANEL: &str = "FRET_UI_GALLERY_RESIZABLE_ADAPTIVE_PANEL";
 const ENV_RESIZABLE_MULTI_VIEWPORT_COMBOBOX: &str =
@@ -21,7 +21,7 @@ fn should_build_resizable_section(
     })
 }
 
-pub(super) fn preview_resizable(cx: &mut AppComponentCx<'_>) -> Vec<AnyElement> {
+pub(super) fn preview_resizable(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
     let focus_filters = doc_layout::section_focus_filters();
     let adaptive_panel_enabled =
         std::env::var_os(ENV_RESIZABLE_ADAPTIVE_PANEL).is_some_and(|value| !value.is_empty());

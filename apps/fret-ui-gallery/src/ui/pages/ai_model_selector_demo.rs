@@ -2,9 +2,10 @@ use super::super::*;
 
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::ai as snippets;
-use fret::{AppComponentCx, UiChild};
+use fret_ui::ElementContext;
+use fret_ui_kit::IntoUiElement;
 
-fn parts_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
+fn parts_table(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     doc_layout::text_table(
         cx,
         ["Part", "Method", "Type", "Default", "Description"],
@@ -106,7 +107,7 @@ fn parts_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 }
 
 pub(super) fn preview_ai_model_selector_demo(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     _theme: &Theme,
 ) -> Vec<AnyElement> {
     let demo = snippets::model_selector_demo::render(cx);

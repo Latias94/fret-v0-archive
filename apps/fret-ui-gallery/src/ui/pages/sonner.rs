@@ -1,10 +1,10 @@
 use super::super::*;
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::sonner as snippets;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 
 fn prose_block<const N: usize>(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     lines: [&'static str; N],
 ) -> AnyElement {
     ui::v_flex(move |cx| {
@@ -19,7 +19,7 @@ fn prose_block<const N: usize>(
     .into_element(cx)
 }
 
-pub(super) fn preview_sonner(cx: &mut AppComponentCx<'_>) -> Vec<AnyElement> {
+pub(super) fn preview_sonner(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
     let usage = snippets::usage::render(cx);
     let demo = snippets::demo::render(cx);
     let about = prose_block(

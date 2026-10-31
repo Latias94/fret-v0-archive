@@ -1,5 +1,5 @@
 use super::*;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 use fret_ui::scroll::ScrollHandle;
 use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_kit::declarative::{CachedSubtreeProps, style as decl_style};
@@ -190,7 +190,7 @@ fn nav_body_known_content_size(theme: &Theme, summary: NavVisibilitySummary) -> 
 }
 
 pub(crate) fn sidebar_view(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     selected: &str,
     query: &str,
@@ -238,7 +238,7 @@ pub(crate) fn sidebar_view(
             .into_element(cx)
     };
 
-    let push_group = |cx: &mut AppComponentCx<'_>,
+    let push_group = |cx: &mut ElementContext<'_>,
                       title: &'static str,
                       items: &[&'static PageSpec],
                       nav_sections: &mut Vec<AnyElement>| {

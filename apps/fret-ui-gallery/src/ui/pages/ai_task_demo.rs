@@ -2,9 +2,10 @@ use super::super::*;
 
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::ai as snippets;
-use fret::{AppComponentCx, UiChild};
+use fret_ui::ElementContext;
+use fret_ui_kit::IntoUiElement;
 
-pub(super) fn preview_ai_task_demo(cx: &mut AppComponentCx<'_>, _theme: &Theme) -> Vec<AnyElement> {
+pub(super) fn preview_ai_task_demo(cx: &mut ElementContext<'_>, _theme: &Theme) -> Vec<AnyElement> {
     let usage = snippets::task_demo::render(cx);
 
     let features = doc_layout::notes_block([
@@ -54,7 +55,7 @@ pub(super) fn preview_ai_task_demo(cx: &mut AppComponentCx<'_>, _theme: &Theme) 
     vec![body.into_element(cx)]
 }
 
-fn task_props_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
+fn task_props_table(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     doc_layout::text_table(
         cx,
         ["Part", "Method", "Type", "Default", "Description"],

@@ -436,7 +436,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
         let surface = cx.layout_query_region_with_id(region, move |cx, region_id| {
             if let Some(rect) = cx.layout_query_bounds(region_id, fret_ui::Invalidation::Layout) {
-                let previous = cx.app.models_mut().read(&bounds, |b| *b).flatten();
+                let previous = cx.app.models_mut().read(&bounds, |b| *b).ok().flatten();
                 if previous != Some(rect) {
                     let _ = cx.app.models_mut().update(&bounds, |b| *b = Some(rect));
                 }

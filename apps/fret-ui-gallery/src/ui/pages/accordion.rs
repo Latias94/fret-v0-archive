@@ -1,11 +1,11 @@
 use super::super::*;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::accordion as snippets;
 
 pub(super) fn preview_accordion(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     value: Model<Option<Arc<str>>>,
 ) -> Vec<AnyElement> {
     let _ = value;

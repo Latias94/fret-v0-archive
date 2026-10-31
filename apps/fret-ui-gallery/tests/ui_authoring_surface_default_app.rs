@@ -3,8 +3,8 @@ mod support;
 use std::collections::BTreeSet;
 
 use support::{
-    assert_default_app_surface, manifest_path, read, read_path, rust_sources,
-    source_contains_equivalent_marker,
+    assert_default_app_surface, assert_no_raw_app_surface, manifest_path, read, read_path,
+    rust_sources, source_contains_equivalent_marker,
 };
 
 fn canonicalize_rust_fragment(fragment: &str) -> String {
@@ -3998,7 +3998,7 @@ fn date_picker_and_input_otp_docs_keep_required_ownership_on_the_control_surface
         (
             "src/ui/snippets/input_otp/form.rs",
             vec![
-                "shadcn::InputOTP::new(otp)",
+                "shadcn::InputOTP::new(otp.id())",
                 ".control_id(CONTROL_ID)",
                 ".required(true)",
             ],
@@ -4033,7 +4033,7 @@ fn input_otp_docs_keep_invalid_ownership_on_slots_with_caller_owned_error_copy()
         (
             "src/ui/snippets/input_otp/invalid.rs",
             vec![
-                "shadcn::InputOTP::new(value)",
+                "shadcn::InputOTP::new(value.id())",
                 "shadcn::InputOTPSlot::new(0).aria_invalid(true)",
                 "shadcn::InputOTPSlot::new(5).aria_invalid(true)",
                 "shadcn::FieldError::new(\"Invalidcode.Pleasetryagain.\")",
@@ -5468,7 +5468,6 @@ fn avatar_page_api_reference_lists_family_parts_and_builder_lanes() {
     assert_normalized_markers_present(
         "src/ui/pages/avatar.rs",
         &[
-            "fn avatar_api_reference(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>",
             "avatar_api_table(cx, \"Avatar\",",
             "avatar_api_table(cx, \"AvatarImage\",",
             "avatar_api_table(cx, \"AvatarFallback\",",
@@ -7372,7 +7371,7 @@ fn remaining_app_facing_tail_pages_use_typed_doc_sections_for_app_facing_snippet
 }
 
 #[test]
-fn curated_ai_doc_pages_prefer_ui_cx_on_the_default_app_surface() {
+fn curated_ai_doc_pages_do_not_expose_raw_app_runtime() {
     for path in rust_sources("src/ui/pages") {
         let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
             continue;
@@ -7382,12 +7381,7 @@ fn curated_ai_doc_pages_prefer_ui_cx_on_the_default_app_surface() {
         }
 
         let source = read_path(&path);
-        assert_default_app_surface(
-            &path,
-            &source,
-            &["cx: &mut AppComponentCx<'_>"],
-            "app-facing page surface",
-        );
+        assert_no_raw_app_surface(&path, &source);
     }
 }
 
@@ -7413,95 +7407,6 @@ fn curated_ai_doc_pages_use_typed_doc_sections() {
             path.display()
         );
     }
-}
-
-#[test]
-fn selected_ai_doc_page_helpers_prefer_uichild_over_anyelement() {
-    assert_selected_page_helpers_prefer_ui_child(
-        "src/ui/pages/ai_persona_demo.rs",
-        &[
-            "fn states_notes(_cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>",
-            "fn props_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>",
-            "fn lifecycle_notes(_cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>",
-        ],
-        &[
-            "fn states_notes(cx: &mut AppComponentCx<'_>) -> AnyElement",
-            "fn props_table(cx: &mut AppComponentCx<'_>) -> AnyElement",
-            "fn lifecycle_notes(cx: &mut AppComponentCx<'_>) -> AnyElement",
-        ],
-    );
-
-    assert_selected_page_helpers_prefer_ui_child(
-        "src/ui/pages/ai_commit_demo.rs",
-        &[
-            "fn file_status_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>",
-            "fn parts_props_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>",
-        ],
-        &[
-            "fn file_status_table(cx: &mut AppComponentCx<'_>) -> AnyElement",
-            "fn parts_props_table(cx: &mut AppComponentCx<'_>) -> AnyElement",
-        ],
-    );
-
-    assert_selected_page_helpers_prefer_ui_child(
-        "src/ui/pages/ai_context_demo.rs",
-        &["fn parts_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>"],
-        &["fn parts_table(cx: &mut AppComponentCx<'_>) -> AnyElement"],
-    );
-
-    assert_selected_page_helpers_prefer_ui_child(
-        "src/ui/pages/ai_model_selector_demo.rs",
-        &["fn parts_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>"],
-        &["fn parts_table(cx: &mut AppComponentCx<'_>) -> AnyElement"],
-    );
-
-    assert_selected_page_helpers_prefer_ui_child(
-        "src/ui/pages/ai_voice_selector_demo.rs",
-        &["fn parts_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>"],
-        &["fn parts_table(cx: &mut AppComponentCx<'_>) -> AnyElement"],
-    );
-
-    assert_selected_page_helpers_prefer_ui_child(
-        "src/ui/pages/ai_mic_selector_demo.rs",
-        &["fn parts_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>"],
-        &["fn parts_table(cx: &mut AppComponentCx<'_>) -> AnyElement"],
-    );
-
-    assert_selected_page_helpers_prefer_ui_child(
-        "src/ui/pages/ai_checkpoint_demo.rs",
-        &["fn checkpoint_props_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>"],
-        &["fn checkpoint_props_table(cx: &mut AppComponentCx<'_>) -> AnyElement"],
-    );
-
-    assert_selected_page_helpers_prefer_ui_child(
-        "src/ui/pages/ai_shimmer_demo.rs",
-        &["fn shimmer_props_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>"],
-        &["fn shimmer_props_table(cx: &mut AppComponentCx<'_>) -> AnyElement"],
-    );
-
-    assert_selected_page_helpers_prefer_ui_child(
-        "src/ui/pages/ai_test_results_demo.rs",
-        &[
-            "fn status_colors_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>",
-            "fn parts_props_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>",
-        ],
-        &[
-            "fn status_colors_table(cx: &mut AppComponentCx<'_>) -> AnyElement",
-            "fn parts_props_table(cx: &mut AppComponentCx<'_>) -> AnyElement",
-        ],
-    );
-
-    assert_selected_page_helpers_prefer_ui_child(
-        "src/ui/pages/ai_artifact_demo.rs",
-        &["fn render_notes(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>"],
-        &["fn render_notes(cx: &mut AppComponentCx<'_>) -> AnyElement"],
-    );
-
-    assert_selected_page_helpers_prefer_ui_child(
-        "src/ui/pages/ai_chain_of_thought_demo.rs",
-        &["fn chain_of_thought_props_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>"],
-        &["fn chain_of_thought_props_table(cx: &mut AppComponentCx<'_>) -> AnyElement"],
-    );
 }
 
 #[test]
@@ -7676,8 +7581,6 @@ fn selected_doc_pages_prefer_docsection_build_for_typed_previews() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/pages/ai_persona_demo.rs",
         &[
-            "fn states_notes(_cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>",
-            "fn lifecycle_notes(_cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>",
             "crate::ui::doc_layout::notes_block([",
             "let states = states_notes(cx);",
             "let props = props_table(cx);",
@@ -7858,7 +7761,6 @@ fn selected_doc_pages_prefer_docsection_build_for_typed_notes_blocks() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/pages/avatar.rs",
         &[
-            "fn avatar_api_reference(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>",
             "let notes = doc_layout::notes_block([",
             "DocSection::build(cx, \"API Reference\", api_reference)",
             "DocSection::build(cx, \"Notes\", notes)",
@@ -12126,7 +12028,7 @@ fn selected_motion_presets_snippet_helpers_prefer_into_ui_element_over_anyelemen
 }
 
 #[test]
-fn non_ai_leaf_doc_pages_prefer_ui_cx_on_the_default_app_surface() {
+fn non_ai_leaf_doc_pages_do_not_expose_raw_app_runtime() {
     let pages_root = manifest_path("src/ui/pages");
 
     for path in rust_sources("src/ui/pages") {
@@ -12141,25 +12043,15 @@ fn non_ai_leaf_doc_pages_prefer_ui_cx_on_the_default_app_surface() {
         }
 
         let source = read_path(&path);
-        assert_default_app_surface(
-            &path,
-            &source,
-            &["cx: &mut AppComponentCx<'_>"],
-            "app-facing page surface",
-        );
+        assert_no_raw_app_surface(&path, &source);
     }
 }
 
 #[test]
-fn pages_mod_router_prefers_ui_cx_on_the_default_app_surface() {
+fn pages_mod_router_does_not_expose_raw_app_runtime() {
     let path = manifest_path("src/ui/pages/mod.rs");
     let source = read_path(&path);
-    assert_default_app_surface(
-        &path,
-        &source,
-        &["cx: &mut AppComponentCx<'_>"],
-        "app-facing page surface",
-    );
+    assert_no_raw_app_surface(&path, &source);
 }
 
 #[test]
@@ -12658,7 +12550,7 @@ fn schema_display_composable_prefers_context_driven_request_override() {
 
 #[test]
 fn prompt_input_docs_page_tracks_official_examples_sections() {
-    assert_selected_page_helpers_prefer_ui_child(
+    assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/pages/ai_prompt_input_docs_demo.rs",
         &[
             "let cursor_style = snippets::prompt_input_cursor_demo::render(cx);",
@@ -12759,7 +12651,7 @@ fn tool_demo_prefers_docs_shaped_tool_children_and_rich_output_lane() {
 
 #[test]
 fn ai_tool_page_tracks_docs_shaped_sections() {
-    assert_selected_page_helpers_prefer_ui_child(
+    assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/pages/ai_tool_demo.rs",
         &[
             "DocSection::build(cx, \"Usage\", usage)",
@@ -13378,10 +13270,13 @@ fn material3_pages_do_not_route_demo_only_runtime_models() {
 #[test]
 fn gallery_ui_shell_helpers_prefer_ui_cx_on_the_default_app_surface() {
     assert_curated_default_app_paths(
-        &["src/ui/content.rs", "src/ui/nav.rs"],
+        &["src/ui/content.rs"],
         &["cx: &mut AppComponentCx<'_>"],
         "app-facing gallery shell helper surface",
     );
+
+    let nav = manifest_path("src/ui/nav.rs");
+    assert_no_raw_app_surface(&nav, &read_path(&nav));
 }
 
 #[test]

@@ -1,10 +1,10 @@
 use super::super::*;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::typography as snippets;
 
-pub(super) fn preview_typography(cx: &mut AppComponentCx<'_>) -> Vec<AnyElement> {
+pub(super) fn preview_typography(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
     let demo = snippets::demo::render(cx);
     let h1 = snippets::h1::render(cx);
     let h2 = snippets::h2::render(cx);

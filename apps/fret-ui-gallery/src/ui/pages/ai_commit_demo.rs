@@ -2,9 +2,10 @@ use super::super::*;
 
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::ai as snippets;
-use fret::{AppComponentCx, UiChild};
+use fret_ui::ElementContext;
+use fret_ui_kit::IntoUiElement;
 
-fn file_status_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
+fn file_status_table(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     doc_layout::text_table(
         cx,
         ["Status", "Label", "Color"],
@@ -18,7 +19,7 @@ fn file_status_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     )
 }
 
-fn parts_props_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
+fn parts_props_table(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     doc_layout::text_table(
         cx,
         ["Part", "Key inputs", "Notes"],
@@ -104,7 +105,7 @@ fn parts_props_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 }
 
 pub(super) fn preview_ai_commit_demo(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     _theme: &Theme,
 ) -> Vec<AnyElement> {
     let demo = snippets::commit_demo::render(cx);

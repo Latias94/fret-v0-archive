@@ -1,12 +1,12 @@
 use super::super::*;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::tabs as snippets;
 
 const TABS_PAGE_INTRO: &str = "Preview mirrors the current shadcn Tabs docs path first: `Demo` and `Usage`. `Line (Base/Radix)`, `Vertical (Base/Radix)`, `Disabled (Base/Radix)`, `Icons (Base/Radix)`, and `List (Base/Radix)` follow Base/Radix registry examples; `RTL (Fret)`, `API Reference (Fret)`, `Composable Parts (Fret)`, `Vertical Line (Fret)`, `Extras (Fret)`, and `Notes` stay as focused follow-ups.";
 
-pub(super) fn preview_tabs(cx: &mut AppComponentCx<'_>) -> Vec<AnyElement> {
+pub(super) fn preview_tabs(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
     let demo = snippets::demo::render(cx);
     let usage = snippets::usage::render(cx);
     let line = snippets::line::render(cx);

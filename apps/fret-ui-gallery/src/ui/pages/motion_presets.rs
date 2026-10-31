@@ -1,11 +1,11 @@
 use super::super::*;
-use fret::AppComponentCx;
+use fret_ui::ElementContext;
 
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::motion_presets as snippets;
 
 pub(super) fn preview_motion_presets(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     motion_preset: Model<Option<Arc<str>>>,
     motion_preset_open: Model<bool>,
 ) -> Vec<AnyElement> {

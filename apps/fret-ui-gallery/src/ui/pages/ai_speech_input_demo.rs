@@ -2,9 +2,10 @@ use super::super::*;
 
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::ai as snippets;
-use fret::{AppComponentCx, UiChild};
+use fret_ui::ElementContext;
+use fret_ui_kit::IntoUiElement;
 
-fn speech_input_builder_surface_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
+fn speech_input_builder_surface_table(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     doc_layout::text_table(
         cx,
         ["Part", "Method", "Type", "Default", "Description"],
@@ -63,7 +64,7 @@ fn speech_input_builder_surface_table(cx: &mut AppComponentCx<'_>) -> impl UiChi
     )
 }
 
-fn speech_input_backend_mapping_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
+fn speech_input_backend_mapping_table(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     doc_layout::text_table(
         cx,
         ["Concern", "Official AI Elements", "Fret mapping"],
@@ -99,7 +100,7 @@ fn speech_input_backend_mapping_table(cx: &mut AppComponentCx<'_>) -> impl UiChi
 }
 
 pub(super) fn preview_ai_speech_input_demo(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     _theme: &Theme,
 ) -> Vec<AnyElement> {
     let demo = snippets::speech_input_demo::render(cx);

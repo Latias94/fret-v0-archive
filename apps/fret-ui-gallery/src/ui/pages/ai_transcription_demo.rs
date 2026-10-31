@@ -2,9 +2,10 @@ use super::super::*;
 
 use crate::ui::doc_layout::{self, DocSection};
 use crate::ui::snippets::ai as snippets;
-use fret::{AppComponentCx, UiChild};
+use fret_ui::ElementContext;
+use fret_ui_kit::IntoUiElement;
 
-fn transcription_builder_surface_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
+fn transcription_builder_surface_table(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     doc_layout::text_table(
         cx,
         ["Part", "Method", "Type", "Default", "Description"],
@@ -56,7 +57,7 @@ fn transcription_builder_surface_table(cx: &mut AppComponentCx<'_>) -> impl UiCh
     )
 }
 
-fn transcription_docs_mapping_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
+fn transcription_docs_mapping_table(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     doc_layout::text_table(
         cx,
         ["Official docs concept", "Fret surface", "Notes"],
@@ -92,7 +93,7 @@ fn transcription_docs_mapping_table(cx: &mut AppComponentCx<'_>) -> impl UiChild
 }
 
 pub(super) fn preview_ai_transcription_demo(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     _theme: &Theme,
 ) -> Vec<AnyElement> {
     let demo = snippets::transcription_demo::render(cx);
