@@ -2110,7 +2110,15 @@ pub fn render(
 
                         vec![cx.focus_scope(
                             fret_ui::element::FocusScopeProps {
-                                layout: fret_ui::element::LayoutStyle::default(),
+                                // Position stacks against the viewport, not their content envelope.
+                                layout: fret_ui::element::LayoutStyle {
+                                    size: fret_ui::element::SizeStyle {
+                                        width: fret_ui::element::Length::Px(bounds.size.width),
+                                        height: fret_ui::element::Length::Px(bounds.size.height),
+                                        ..Default::default()
+                                    },
+                                    ..Default::default()
+                                },
                                 trap_focus: focus_trap,
                             },
                             move |cx| {

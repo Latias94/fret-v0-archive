@@ -1231,3 +1231,11 @@ author code.
 Do not copy volatile debt counts, digests, package totals, or scanner inventories into
 architecture documents. The owning machine-readable policy or command output is the source of
 truth.
+
+The [toast viewport correction](U15A_PROGRESS_2026-10-31_TOAST_VIEWPORT.md) records an existing bottom-position failure
+before listener migration: both owner regressions fail against original source and pass with
+a definite viewport containing block. The complete default UI-kit library passes 604 with
+zero skips; original-listener gallery integration passes seven, including exact dismissal
+identity, independent owner isolation, Promise reuse/restart and all six positions. All-target strict Clippy passes for UI-kit and gallery; formatting and repository
+receipts are retained with that scope. Native/GPU/package and
+complete facade/U26-U29 acceptance remain open.

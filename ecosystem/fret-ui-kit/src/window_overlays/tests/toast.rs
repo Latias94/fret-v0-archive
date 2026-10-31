@@ -659,6 +659,198 @@ fn toast_request_can_disable_close_button() {
 }
 
 #[test]
+fn toast_layer_six_positions_follow_viewport_bounds() {
+    assert_toast_positions_follow_viewport(false);
+}
+
+#[test]
+fn toast_layer_named_owner_keeps_position_stacks_at_viewport_edges() {
+    assert_toast_positions_follow_viewport(true);
+}
+
+fn assert_toast_positions_follow_viewport(with_probe: bool) {
+    use ToastPosition::*;
+
+    for position in [
+        TopLeft,
+        TopCenter,
+        TopRight,
+        BottomLeft,
+        BottomCenter,
+        BottomRight,
+    ] {
+        let window = AppWindowId::default();
+        let mut app = Application::new();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+        let mut services = FakeServices::default();
+        let viewport_id = GlobalElementId(0xbeef);
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            fret_core::Size::new(Px(1000.0), Px(700.0)),
+        );
+        let store = toast_store(&mut app);
+        // Keep an independently positioned toast alive before the next stack is mounted.
+        let probe_position = if position == BottomCenter {
+            TopCenter
+        } else {
+            BottomCenter
+        };
+        if with_probe {
+            let _ = show_toast(
+                &mut app,
+                store.clone(),
+                window,
+                ToastRequest::new("Existing owner probe")
+                    .toaster_id("position-owner")
+                    .position(probe_position)
+                    .duration(None)
+                    .test_id("position-owner-probe"),
+            );
+        }
+
+        // Exercise the retained owner before adding the toast, as in the gallery listener flow.
+        for _ in 0..2 {
+            begin_frame(&mut app, window);
+            let base = fret_ui::declarative::render_root(
+                &mut ui,
+                &mut app,
+                &mut services,
+                window,
+                bounds,
+                "base",
+                |_cx| Vec::new(),
+            );
+            ui.set_root(base);
+            request_toast_layer_for_window(
+                &mut app,
+                window,
+                ToastLayerRequest::new(viewport_id, store.id())
+                    .position(TopCenter)
+                    .toaster_id_opt(Some(Arc::from("position-owner"))),
+            );
+            render(&mut ui, &mut app, &mut services, window, bounds);
+            ui.layout_all(&mut app, &mut services, bounds, 1.0);
+        }
+
+        let _ = show_toast(
+            &mut app,
+            store.clone(),
+            window,
+            ToastRequest::new("New positioned toast")
+                .toaster_id("position-owner")
+                .position(position)
+                .duration(None)
+                .test_id("position-owner-new"),
+        );
+
+        // Retain default padding and motion; settle entry/stack transitions before measuring.
+        // Reuse the same tree across viewport changes, including the mobile offset breakpoint.
+        for (width, height, offset, toast_width) in [
+            (1000.0, 700.0, 24.0, 356.0),
+            (900.0, 520.0, 24.0, 356.0),
+            (600.0, 420.0, 16.0, 568.0),
+        ] {
+            let bounds = Rect::new(
+                Point::new(Px(0.0), Px(0.0)),
+                fret_core::Size::new(Px(width), Px(height)),
+            );
+            for _ in 0..24 {
+                begin_frame(&mut app, window);
+                let base = fret_ui::declarative::render_root(
+                    &mut ui,
+                    &mut app,
+                    &mut services,
+                    window,
+                    bounds,
+                    "base",
+                    |_cx| Vec::new(),
+                );
+                ui.set_root(base);
+                request_toast_layer_for_window(
+                    &mut app,
+                    window,
+                    ToastLayerRequest::new(viewport_id, store.id())
+                        .position(position)
+                        .toaster_id_opt(Some(Arc::from("position-owner"))),
+                );
+                render(&mut ui, &mut app, &mut services, window, bounds);
+                ui.request_semantics_snapshot();
+                ui.layout_all(&mut app, &mut services, bounds, 1.0);
+            }
+
+            let layer = app.with_global_mut(WindowOverlays::default, |overlays, _app| {
+                overlays.toast_layers[&(window, viewport_id)].layer
+            });
+            let owner = ui.layer_root(layer).expect("named toast owner root");
+            assert_eq!(ui.debug_node_bounds(owner), Some(bounds));
+            let snap = ui.semantics_snapshot().expect("toast semantics snapshot");
+            let expected_toasts = if with_probe { 2 } else { 1 };
+            assert_eq!(
+                snap.nodes
+                    .iter()
+                    .filter(|node| node.role == fret_core::SemanticsRole::Alert)
+                    .count(),
+                expected_toasts,
+            );
+            for (test_id, expected_position) in [
+                ("position-owner-new", position),
+                ("position-owner-probe", probe_position),
+            ] {
+                if !with_probe && test_id == "position-owner-probe" {
+                    continue;
+                }
+                let nodes: Vec<_> = snap
+                    .nodes
+                    .iter()
+                    .filter(|node| node.test_id.as_deref() == Some(test_id))
+                    .collect();
+                assert_eq!(nodes.len(), 1, "{test_id}: unique toast in its named owner");
+                let toast = nodes[0];
+                assert!(
+                    ui.is_descendant(owner, toast.id),
+                    "{test_id}: owner ancestry"
+                );
+                let layout = ui.debug_node_bounds(toast.id).expect("toast layout bounds");
+                let visual = ui
+                    .debug_node_visual_bounds(toast.id)
+                    .expect("toast visual bounds");
+                assert!(layout.size.height.0 > 0.0 && layout.size.height.0 < height * 0.5);
+                let expected_x = if width <= 600.0 {
+                    offset
+                } else {
+                    match expected_position {
+                        TopLeft | BottomLeft => offset,
+                        TopCenter | BottomCenter => (width - toast_width) * 0.5,
+                        TopRight | BottomRight => width - offset - toast_width,
+                    }
+                };
+                let expected_y = match expected_position {
+                    TopLeft | TopCenter | TopRight => offset,
+                    BottomLeft | BottomCenter | BottomRight => {
+                        height - offset - layout.size.height.0
+                    }
+                };
+                // Check exact viewport edges, not merely which half contains the toast.
+                for actual in [layout, visual, toast.bounds] {
+                    for (axis, actual_value, expected_value) in [
+                        ("x", actual.origin.x.0, expected_x),
+                        ("y", actual.origin.y.0, expected_y),
+                        ("width", actual.size.width.0, toast_width),
+                        ("height", actual.size.height.0, layout.size.height.0),
+                    ] {
+                        assert!(
+                            (actual_value - expected_value).abs() <= 1.0,
+                            "{test_id} {expected_position:?} {axis}: expected={expected_value}, actual={actual:?}, layout={layout:?}, viewport={bounds:?}, with_probe={with_probe}",
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn toast_layer_mobile_offset_defaults_to_16px_at_600px_breakpoint() {
     let window = AppWindowId::default();
     let mut app = Application::new();
