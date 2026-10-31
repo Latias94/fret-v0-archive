@@ -609,6 +609,11 @@ pub(crate) fn run(args: Args) -> Result<()> {
         && state.releases_started == 1
         && state.releases_acknowledged == 1
         && state.all_frames_complete()
+        && state.frames.iter().all(|frame| {
+            frame.flat_scene_ops.is_none()
+                && frame.chunk_manifest_entries.is_some()
+                && frame.chunk_manifest_ops.is_some()
+        })
         && input_counts.admitted == input_counts.completed
         && warmup_counts.completed == args.warmup as usize
         && measured_counts.completed == args.frames as usize
@@ -621,8 +626,9 @@ pub(crate) fn run(args: Args) -> Result<()> {
         "heap profiling was active; timing observations include profiler overhead"
     };
     let receipt = json!({
-        "schema_version": 3, "kind": "vnext-real-gpu-probe", "success": success,
-        "workload_version": 2,
+        "schema_version": 4, "kind": "vnext-real-gpu-probe", "success": success,
+        "workload_version": 3,
+        "frame_input": "complete UI-owned Window manifest; assembly is separate from paint and included in native render-phase CPU time",
         "scope": "U26 integration receipt; not a frozen baseline or U29 performance verdict",
         "adapter": state.adapter, "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
         "mounted_rows": args.rows, "warmup_requests": args.warmup,

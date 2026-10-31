@@ -25,6 +25,27 @@ impl From<WindowUiOperationCosts> for UiOperationWork {
 }
 
 #[derive(Debug, Serialize)]
+struct SceneAssemblyWork {
+    operation: UiOperationWork,
+    entries: u64,
+    ops: u64,
+    text_blob_references: u64,
+    arc_slice_payload_bytes: u64,
+}
+
+impl From<fret_ui::publication::WindowUiSceneAssemblyCosts> for SceneAssemblyWork {
+    fn from(costs: fret_ui::publication::WindowUiSceneAssemblyCosts) -> Self {
+        Self {
+            operation: costs.operation.into(),
+            entries: costs.entries,
+            ops: costs.ops,
+            text_blob_references: costs.text_blob_references,
+            arc_slice_payload_bytes: costs.arc_slice_payload_bytes,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
 struct InventoryWork {
     calls: u64,
     incomplete: u64,
@@ -257,6 +278,7 @@ pub(crate) struct UiWork {
     dispatch: UiOperationWork,
     layout: UiOperationWork,
     paint: UiOperationWork,
+    scene_assembly: SceneAssemblyWork,
     publication: UiOperationWork,
     full_rebuild_lower_mount: UiOperationWork,
     full_rebuild_runtime_prepare: UiOperationWork,
@@ -279,6 +301,7 @@ impl From<WindowUiFrameCosts> for UiWork {
             dispatch: costs.dispatch.into(),
             layout: costs.layout.into(),
             paint: costs.paint.into(),
+            scene_assembly: costs.scene_assembly.into(),
             publication: costs.publication.into(),
             full_rebuild_lower_mount: costs.full_rebuild_lower_mount.into(),
             full_rebuild_runtime_prepare: costs.full_rebuild_runtime_prepare.into(),

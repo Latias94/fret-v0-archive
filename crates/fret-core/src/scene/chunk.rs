@@ -15,6 +15,12 @@ pub struct SceneChunk {
     fingerprint: u64,
 }
 
+impl From<SceneRecording> for SceneChunk {
+    fn from(scene: SceneRecording) -> Self {
+        Self::from_ops_and_text_blob_ids(Arc::from(scene.ops), Arc::from(scene.text_blob_ids))
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SceneChunkOpRange {
     pub start: u32,

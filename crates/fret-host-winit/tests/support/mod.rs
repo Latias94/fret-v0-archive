@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::future::{Ready, ready};
 use std::pin::Pin;
 use std::rc::Rc;
@@ -41,6 +41,7 @@ pub struct MockBackend {
     pub present_calls: Rc<Cell<usize>>,
     pub metrics_calls: Rc<Cell<usize>>,
     pub last_metrics: Rc<Cell<Option<SurfaceMetrics>>>,
+    pub chunk_manifests: Rc<RefCell<Vec<fret_core::SceneChunkManifest>>>,
     services: fret_render::NullRenderServices,
 }
 
@@ -66,6 +67,7 @@ impl MockBackend {
             present_calls: Rc::new(Cell::new(0)),
             metrics_calls: Rc::new(Cell::new(0)),
             last_metrics: Rc::new(Cell::new(None)),
+            chunk_manifests: Rc::new(RefCell::new(Vec::new())),
             services: fret_render::NullRenderServices,
         }
     }
@@ -153,6 +155,17 @@ unsafe impl RenderBackend for MockBackend {
     ) -> Result<Self::PreparedFrame, Self::Error> {
         self.render_calls
             .set(self.render_calls.get().saturating_add(1));
+        if let fret_render::RenderFrameSource::ChunkManifest {
+            manifest,
+            debug_scene,
+        } = frame.source()
+        {
+            assert!(
+                debug_scene.is_none(),
+                "native input needs no diagnostic scene"
+            );
+            self.chunk_manifests.borrow_mut().push(manifest.clone());
+        }
         match self.render_mode {
             FrameMode::Accept => Ok(frame.frame_id()),
             FrameMode::Reject => Err("mock render rejected"),

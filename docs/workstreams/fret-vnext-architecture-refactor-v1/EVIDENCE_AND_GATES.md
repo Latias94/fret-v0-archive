@@ -77,6 +77,17 @@ source/binary custody pass. Local-mask origin/recorder and legal effect/clip lif
 retain their original failures. These are offscreen correctness results; native complete
 directory/surface/present, broader resource/mixed semantics and net frame-cost gates remain open.
 
+The later [native-manifest input slice](U18A_PROGRESS_2026-10-31_NATIVE_MANIFEST.md)
+returns a complete UI-owned Window directory to the native lifecycle, with separate assembly
+counters and schema 4/workload 3 receipts. Three focused owner/host and eight required-hardware
+offscreen gates pass, including nonempty effects, image-mask switches and warm viewport metadata
+updates. Full affected default/diagnostics/consumer/renderer tests, actual-adapter reference
+owners and strict lint pass. Exact-binary three-scale observations retain the new full-frame
+conversion cost; independent allocation review passes 1,356 evidence checks and explains all
+tracked end blocks, including 1,344 additional scalar-observation bytes. Original oracle failures
+are retained.
+Actual native surface/present/completion and complete lifetime/release-cost gates stay open.
+
 ## Current planning checkpoint — 2026-10-29
 
 Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.

@@ -173,12 +173,17 @@ unsafe impl RenderBackend for ObservedBackend {
         let perf = self.inner.renderer_mut().take_last_frame_perf_snapshot();
         let mut sample =
             FrameSample::new(frame.frame_id().get(), frame.metrics(), render_cpu_us, perf);
-        sample.flat_scene_ops = match frame.source() {
+        match frame.source() {
             RenderFrameSource::FlatCompat { scene } => {
-                Some(u64::try_from(scene.ops().len()).unwrap_or(u64::MAX))
+                sample.flat_scene_ops = Some(u64::try_from(scene.ops().len()).unwrap_or(u64::MAX));
             }
-            RenderFrameSource::ChunkManifest { .. } => None,
-        };
+            RenderFrameSource::ChunkManifest { manifest, .. } => {
+                sample.chunk_manifest_entries =
+                    Some(u64::try_from(manifest.len()).unwrap_or(u64::MAX));
+                sample.chunk_manifest_ops =
+                    Some(u64::try_from(manifest.ops_len()).unwrap_or(u64::MAX));
+            }
+        }
         self.state.borrow().stamp_frame(&mut sample);
         Ok(ObservedFrame { inner, sample })
     }

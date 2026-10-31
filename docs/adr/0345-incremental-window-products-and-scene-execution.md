@@ -326,6 +326,17 @@ preparation may already have occurred. This is not transactional rollback or com
 lifetime/producer synchronization. Retain the admitted resource-free payload route and charge
 full replay, validation, preparation and upload costs; a correctness cutover is not net-cost proof.
 
+The native lifecycle consumes the complete manifest returned by the lifecycle UI paint owner,
+without selecting an input policy or retaining a parallel diagnostic scene. The initial native
+directory may contain one independently closed chunk for the entire Window, including base
+chrome, interleaved children and overlays. This is a full-frame assembly strategy, not fragment
+locality or native presentation acceptance. Consuming the temporary recording avoids extra
+intermediate vector clones; immutable slice construction, complete fingerprints/resource closure
+scans, directory construction and renderer replay remain real work. Scene assembly is measured
+separately from UI paint, with explicit operation/index payload counts; those payload counts are
+not total allocated/copied bytes or a complete live set. Workload/report versions advance with
+this input/cost boundary; historical FlatCompat measurements remain historical.
+
 ### Preserve visible order, allow proven equivalent batching
 
 ADR 0009 is amended to permit non-adjacent scheduling only inside a region where equivalence is established.

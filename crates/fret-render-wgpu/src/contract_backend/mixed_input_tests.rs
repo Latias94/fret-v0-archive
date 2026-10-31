@@ -1,5 +1,10 @@
 //! Required-adapter renderer input tests. These submit offscreen work, without a native surface.
 
+#[path = "mixed_effect_tests.rs"]
+mod mixed_effect_tests;
+#[path = "mixed_viewport_tests.rs"]
+mod mixed_viewport_tests;
+
 use super::{clear_color, source_selection};
 use crate::{
     ImageDescriptor, RenderSceneParams, RenderTargetColorSpace, RenderTargetDescriptor, Renderer,

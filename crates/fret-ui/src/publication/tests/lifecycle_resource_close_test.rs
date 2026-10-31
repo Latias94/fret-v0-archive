@@ -41,26 +41,23 @@ pub(super) fn assert_same_plan_close_poll_failure(
             1.0,
         )
         .unwrap();
-    let mut scene = Scene::default();
-    port.ui
+    let manifest = port
+        .ui
         .paint_window(
             app,
             authority,
             window.platform_window(),
             &mut services,
             bounds,
-            &mut scene,
             1.0,
         )
         .unwrap();
-    assert_eq!(
-        scene.text_blob_ids().len(),
-        1,
-        "InitialBatchView emits one Text"
-    );
+    assert_eq!(manifest.len(), 1);
+    let text_blob_ids = manifest.entries()[0].chunk().text_blob_ids();
+    assert_eq!(text_blob_ids.len(), 1, "InitialBatchView emits one Text");
     // Select the actual installed Text's primary blob, not a random live-set entry. The
     // synthetic root has no resources, so this is the first release during whole-tree disposal.
-    let blob = scene.text_blob_ids()[0];
+    let blob = text_blob_ids[0];
     assert!(services.live.contains(&blob));
     assert!(!services.released.contains(&blob));
     assert_eq!(

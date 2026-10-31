@@ -67,6 +67,19 @@ pub struct WindowUiNodeWork {
     pub paint_performed: u64,
 }
 
+/// Complete Window recording conversion after paint. Payload bytes count the newly constructed
+/// op/index Arc slices only, excluding closure/directory storage and allocator overhead. They are
+/// not total allocation requests, physical copies, retained-resource bytes or a complete live set.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WindowUiSceneAssemblyCosts {
+    pub operation: WindowUiOperationCosts,
+    pub entries: u64,
+    pub ops: u64,
+    pub text_blob_references: u64,
+    pub arc_slice_payload_bytes: u64,
+}
+
 /// Completed operations in detached publication mounting and preserved-shell construction.
 /// These count explicit source operations, not allocator calls or physical memory copies.
 /// Slice payload bytes exclude Arc headers, allocator overhead and all nested record payloads.
@@ -176,6 +189,8 @@ pub struct WindowUiFrameCosts {
     pub dispatch: WindowUiOperationCosts,
     pub layout: WindowUiOperationCosts,
     pub paint: WindowUiOperationCosts,
+    /// Separate from paint; native render-phase elapsed time includes both operations.
+    pub scene_assembly: WindowUiSceneAssemblyCosts,
     pub publication: WindowUiOperationCosts,
     pub full_rebuild_lower_mount: WindowUiOperationCosts,
     pub full_rebuild_runtime_prepare: WindowUiOperationCosts,

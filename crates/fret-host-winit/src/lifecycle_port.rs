@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::task::Poll;
 
-use fret_core::{AppWindowId, Event, Point, Px, Rect, Scene, Size};
+use fret_core::{AppWindowId, Event, Point, Px, Rect, Size};
 use fret_render::{
     BackendFailure, ClearColor, PresentationTicket, RenderBackend, RenderError, RenderFrame,
     RenderFrameId, RenderFrameSource, SurfaceClockTick, SurfaceMetrics, SurfaceReleaseDeadline,
@@ -685,15 +685,14 @@ impl<B: RenderBackend> ApplicationLifecycleFramePort for NativeLifecyclePort<B> 
         let _paint_activity = app
             .begin_recovery_activity(RecoveryActivityKind::Paint)
             .map_err(|_| LifecyclePortError::new(PORT_UI_PAINT))?;
-        let mut scene = Scene::default();
-        self.ui
+        let manifest = self
+            .ui
             .paint_window(
                 app,
                 authority,
                 window.platform_window(),
                 target.render.services().ui(),
                 bounds,
-                &mut scene,
                 scale_factor,
             )
             .map_err(|_| LifecyclePortError::new(PORT_UI_PAINT))?;
@@ -708,7 +707,10 @@ impl<B: RenderBackend> ApplicationLifecycleFramePort for NativeLifecyclePort<B> 
         let frame = RenderFrame::new(
             coordinates,
             frame_id,
-            RenderFrameSource::FlatCompat { scene: &scene },
+            RenderFrameSource::ChunkManifest {
+                manifest: &manifest,
+                debug_scene: None,
+            },
             ClearColor::default(),
             metrics,
         );

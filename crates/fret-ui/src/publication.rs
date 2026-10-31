@@ -103,7 +103,8 @@ use measurements::FrameMeasurements;
 pub use measurements::{
     WindowUiConstructionWork, WindowUiFrameCosts, WindowUiFrameRecordStorage, WindowUiFrameStorage,
     WindowUiInventoryCosts, WindowUiInventoryVisits, WindowUiNodeWork, WindowUiOperationCosts,
-    WindowUiPublicationStorage, WindowUiStorageObservations, WindowUiStoreStorage,
+    WindowUiPublicationStorage, WindowUiSceneAssemblyCosts, WindowUiStorageObservations,
+    WindowUiStoreStorage,
 };
 
 /// One complete detached Window UI product addressed by the runtime publication head.
@@ -5550,7 +5551,7 @@ impl LifecycleWindowUiStore {
         Ok(())
     }
 
-    /// Paint the current lifecycle-owned Window publication into one borrowed frame scene.
+    /// Paint the complete lifecycle-owned Window and return its authoritative frame directory.
     #[doc(hidden)]
     pub fn paint_window(
         &mut self,
@@ -5559,9 +5560,9 @@ impl LifecycleWindowUiStore {
         window: AppWindowId,
         services: &mut dyn UiServices,
         bounds: Rect,
-        scene: &mut fret_core::Scene,
         scale_factor: f32,
-    ) -> Result<(), AuthoringError> {
+    ) -> Result<fret_core::SceneChunkManifest, AuthoringError> {
+        let mut scene = fret_core::Scene::default();
         with_current_product_phase(
             &mut self.publications,
             app,
@@ -5573,10 +5574,39 @@ impl LifecycleWindowUiStore {
                 .filter(|sample| sample.window == window)
                 .map(|sample| &mut sample.costs),
             |tree, app, phase| {
-                tree.paint_all_in_phase(app, services, phase, bounds, scene, scale_factor);
+                tree.paint_all_in_phase(app, services, phase, bounds, &mut scene, scale_factor);
             },
         )?;
-        Ok(())
+        let mut costs = self
+            .frame_measurements
+            .as_mut()
+            .filter(|sample| sample.window == window)
+            .map(|sample| &mut sample.costs.scene_assembly);
+        let manifest =
+            measurements::measure_result(costs.as_mut().map(|costs| &mut costs.operation), || {
+                let mut manifest = fret_core::SceneChunkManifest::default();
+                manifest.push(fret_core::SceneChunkManifestEntry::new(
+                    fret_core::SceneChunk::from(scene),
+                    bounds,
+                    fret_core::Point::default(),
+                ));
+                Ok::<_, AuthoringError>(manifest)
+            })?;
+        if let Some(costs) = costs {
+            costs.entries = costs.entries.saturating_add(manifest.len() as u64);
+            for entry in manifest.entries() {
+                let chunk = entry.chunk();
+                costs.ops = costs.ops.saturating_add(chunk.ops_len() as u64);
+                costs.text_blob_references = costs
+                    .text_blob_references
+                    .saturating_add(chunk.text_blob_ids().len() as u64);
+                costs.arc_slice_payload_bytes = costs.arc_slice_payload_bytes.saturating_add(
+                    std::mem::size_of_val(chunk.ops()) as u64
+                        + std::mem::size_of_val(chunk.text_blob_ids()) as u64,
+                );
+            }
+        }
+        Ok(manifest)
     }
 
     /// Dispatch one event only through the current lifecycle-owned Window publication.

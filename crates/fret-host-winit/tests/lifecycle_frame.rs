@@ -22,8 +22,10 @@ use fret_runtime::platform_completion::{PlatformCompletion, PlatformCompletionPa
 use fret_runtime::resource::ScopeKey;
 use fret_runtime::{Application, TextFontStackKey};
 use fret_ui::action::ActivateReason;
-use fret_ui::authoring::pressable;
-use fret_ui::element::{LayoutStyle, Length, PressableProps, SizeStyle, TextProps};
+use fret_ui::authoring::{ElementNode, pressable};
+use fret_ui::element::{
+    ContainerProps, ElementKind, LayoutStyle, Length, PressableProps, SizeStyle, TextProps,
+};
 use fret_ui::environment::TEXT_FONT_STACK;
 use fret_ui::publication::InitialWindowUiBatchMember;
 use fret_ui::{ActionFailure, ActivateOutcome, IntoElement, ParentElement, View, ViewCx};
@@ -90,6 +92,17 @@ fn open_lifecycle_with_backend(
     ApplicationLifecycle<NativeLifecyclePort<MockBackend>>,
     LifecycleWindowId,
 ) {
+    open_lifecycle_with_root(platform_window, backend, RootView)
+}
+
+fn open_lifecycle_with_root<V: View>(
+    platform_window: AppWindowId,
+    backend: MockBackend,
+    root_view: V,
+) -> (
+    ApplicationLifecycle<NativeLifecyclePort<MockBackend>>,
+    LifecycleWindowId,
+) {
     let mut port = NativeLifecyclePort::new();
     port.register_opaque(
         platform_window,
@@ -111,7 +124,7 @@ fn open_lifecycle_with_backend(
         None,
     );
     let outcome = lifecycle.open_initial_window_batch(
-        vec![LifecycleInitialWindowRequest::new(request, RootView)],
+        vec![LifecycleInitialWindowRequest::new(request, root_view)],
         |cx| {
             let window = cx.window(0).expect("staged Window");
             let root = cx.take_root(0).expect("staged root");
@@ -137,6 +150,154 @@ fn open_lifecycle_with_backend(
         _ => panic!("initial Window must commit"),
     };
     (lifecycle, window)
+}
+
+#[test]
+fn lifecycle_frame_submits_the_complete_ui_manifest_without_a_diagnostic_scene() {
+    let backend = MockBackend::new(0);
+    let manifests = Rc::clone(&backend.chunk_manifests);
+    let (mut lifecycle, window) = open_lifecycle_with_backend(AppWindowId::default(), backend);
+    let mut frames = NativeLifecycleFrameDriver::default();
+    frames.set_frame_timings_enabled(true);
+    frames.drive_window(&mut lifecycle, window).unwrap();
+
+    let observed = manifests.borrow();
+    assert_eq!(
+        observed.len(),
+        1,
+        "native frames must consume the UI manifest"
+    );
+    let manifest = &observed[0];
+    assert_eq!(manifest.len(), 1);
+    let entry = &manifest.entries()[0];
+    assert_eq!(entry.order_index(), 0);
+    assert_eq!(entry.scene_origin(), Point::new(Px(0.0), Px(0.0)));
+    assert_eq!(
+        entry.local_bounds(),
+        Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(640.0), Px(480.0))
+        )
+    );
+    assert!(
+        entry
+            .chunk()
+            .closure()
+            .scope_unsupported_reasons()
+            .is_empty()
+    );
+    assert_eq!(
+        entry.chunk().text_blob_ids().len(),
+        1,
+        "the root Text is included"
+    );
+    assert_eq!(
+        entry
+            .chunk()
+            .ops()
+            .iter()
+            .filter(|op| matches!(op, fret_core::SceneOp::Text { .. }))
+            .count(),
+        1
+    );
+    let costs = frames.last_ui_frame_costs().unwrap();
+    assert_eq!(costs.scene_assembly.operation.calls, 1);
+    assert_eq!(costs.scene_assembly.operation.failures, 0);
+    assert_eq!(costs.scene_assembly.entries, 1);
+    assert_eq!(costs.scene_assembly.ops, manifest.ops_len() as u64);
+    assert_eq!(costs.scene_assembly.text_blob_references, 1);
+    assert_eq!(
+        costs.scene_assembly.arc_slice_payload_bytes,
+        (std::mem::size_of_val(entry.chunk().ops())
+            + std::mem::size_of_val(entry.chunk().text_blob_ids())) as u64
+    );
+    drop(observed);
+
+    assert!(matches!(
+        lifecycle.close_window(window),
+        LifecycleWindowCloseOutcome::Closed { .. }
+    ));
+    let mut exit = lifecycle.begin_final_exit();
+    assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+}
+
+fn painted_container(color: fret_core::Color, width: f32, height: f32) -> ElementNode {
+    ElementNode::new(ElementKind::Container(ContainerProps {
+        background: Some(color),
+        layout: LayoutStyle {
+            size: SizeStyle {
+                width: Length::Px(Px(width)),
+                height: Length::Px(Px(height)),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        ..Default::default()
+    }))
+}
+
+struct CompleteWindowView;
+
+impl View for CompleteWindowView {
+    fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        use fret_core::Color;
+        fret_ui::authoring::overlay::publication_overlay(
+            true,
+            painted_container(Color::from_srgb_hex_rgb(0xff0000), 640.0, 480.0).child(
+                painted_container(Color::from_srgb_hex_rgb(0x0000ff), 160.0, 40.0)
+                    .child(TextProps::new("base child")),
+            ),
+            painted_container(Color::from_srgb_hex_rgb(0x00ff00), 640.0, 480.0),
+            painted_container(Color::from_srgb_hex_rgb(0xffff00), 240.0, 120.0)
+                .child(TextProps::new("overlay content")),
+        )
+    }
+}
+
+#[test]
+fn lifecycle_manifest_keeps_chrome_child_backdrop_and_overlay_paint_order() {
+    use fret_core::Color;
+    use fret_core::scene::Paint;
+    let backend = MockBackend::new(0);
+    let manifests = Rc::clone(&backend.chunk_manifests);
+    let (mut lifecycle, window) =
+        open_lifecycle_with_root(AppWindowId::default(), backend, CompleteWindowView);
+    NativeLifecycleFrameDriver::default()
+        .drive_window(&mut lifecycle, window)
+        .unwrap();
+    let observed = manifests.borrow();
+    assert_eq!(observed.len(), 1);
+    let manifest = &observed[0];
+    assert_eq!(manifest.len(), 1);
+    let chunk = manifest.entries()[0].chunk();
+    assert!(chunk.closure().scope_unsupported_reasons().is_empty());
+    let paints: Vec<_> = chunk
+        .ops()
+        .iter()
+        .filter_map(|op| match op {
+            fret_core::SceneOp::Quad { background, .. } => Some(match background.paint {
+                Paint::Solid(color) if color == Color::from_srgb_hex_rgb(0xff0000) => "chrome",
+                Paint::Solid(color) if color == Color::from_srgb_hex_rgb(0x0000ff) => "child",
+                Paint::Solid(color) if color == Color::from_srgb_hex_rgb(0x00ff00) => "backdrop",
+                Paint::Solid(color) if color == Color::from_srgb_hex_rgb(0xffff00) => "overlay",
+                _ => panic!("unexpected painted chrome"),
+            }),
+            fret_core::SceneOp::Text { .. } => Some("text"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        paints,
+        ["chrome", "child", "text", "backdrop", "overlay", "text"]
+    );
+    assert_eq!(chunk.text_blob_ids().len(), 2);
+    drop(observed);
+    assert!(matches!(
+        lifecycle.close_window(window),
+        LifecycleWindowCloseOutcome::Closed { .. }
+    ));
+    let mut exit = lifecycle.begin_final_exit();
+    assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
 }
 
 #[test]

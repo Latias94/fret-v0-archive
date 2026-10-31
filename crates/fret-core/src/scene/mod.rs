@@ -1433,6 +1433,40 @@ mod tests {
     }
 
     #[test]
+    fn consuming_scene_chunk_preserves_order_and_duplicate_text_indices_after_storage_swap() {
+        let first = text_blob_id(1);
+        let second = text_blob_id(2);
+        let mut ops = vec![text_op(second), text_op(first), text_op(second)];
+        let mut text_ids = vec![second, first, second];
+        let mut external_fingerprint = 123;
+        let mut recording = Scene::default();
+        recording.swap_storage(&mut ops, &mut text_ids, &mut external_fingerprint);
+        let borrowed = SceneChunk::from_scene(&recording);
+        let consumed = SceneChunk::from(recording);
+
+        assert_eq!(consumed.text_blob_ids(), &[second, first, second]);
+        assert_eq!(consumed.ops_len(), 3);
+        for (op, expected) in consumed.ops().iter().zip([second, first, second]) {
+            assert!(matches!(op, SceneOp::Text { text, .. } if *text == expected));
+        }
+        assert_eq!(consumed.fingerprint(), borrowed.fingerprint());
+        assert_ne!(
+            consumed.fingerprint(),
+            123,
+            "the external hash is not authority"
+        );
+        assert_eq!(consumed.closure(), borrowed.closure());
+        assert_eq!(
+            consumed.closure().resources().text_blobs(),
+            &[second, first]
+        );
+        let empty = SceneChunk::from(Scene::default());
+        assert!(empty.is_empty());
+        assert!(empty.text_blob_ids().is_empty());
+        assert_eq!(empty.fingerprint(), 0);
+    }
+
+    #[test]
     fn scene_chunk_replay_matches_flat_replay_and_keeps_text_blob_index() {
         let first = text_blob_id(1);
         let second = text_blob_id(2);

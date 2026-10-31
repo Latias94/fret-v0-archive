@@ -214,12 +214,21 @@ mod native_lifecycle_resources {
             _surface: &mut Self::Surface,
             frame: RenderFrame<'_>,
         ) -> Result<Self::PreparedFrame, Self::Error> {
-            let RenderFrameSource::FlatCompat { scene } = frame.source() else {
-                panic!("this bounded native workload must supply the existing flat scene");
+            let RenderFrameSource::ChunkManifest {
+                manifest,
+                debug_scene,
+            } = frame.source()
+            else {
+                panic!("this bounded native workload must supply the complete UI manifest");
             };
+            assert!(debug_scene.is_none());
             let mut text_ops = 0;
             let mut distinct = HashSet::new();
-            for op in scene.ops() {
+            for op in manifest
+                .entries()
+                .iter()
+                .flat_map(|entry| entry.chunk().ops())
+            {
                 if let SceneOp::Text { text, .. } = op {
                     text_ops += 1;
                     distinct.insert(*text);

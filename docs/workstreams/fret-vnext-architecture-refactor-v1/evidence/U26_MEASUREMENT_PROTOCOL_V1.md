@@ -71,6 +71,12 @@ keyed topology. Its newly changed content starts a new workload tuple; historica
 that version must not be reused as its comparative baseline. Scenario implementation alone does
 not admit release timing, compact-reference comparisons, or the remaining workload matrix.
 
+The later [native-manifest input cutover](../U18A_PROGRESS_2026-10-31_NATIVE_MANIFEST.md)
+records workload version 3 and GPU receipt schema 4: complete Window scene assembly belongs to
+the UI owner and is counted separately from paint. Historical version 2 FlatCompat costs retain
+their original scope. A version 3 release campaign requires a new frozen tuple; these attribution
+and input changes neither admit a campaign nor alter the predetermined sampling or decision caps.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

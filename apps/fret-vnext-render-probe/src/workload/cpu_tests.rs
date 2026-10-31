@@ -67,13 +67,19 @@ unsafe impl RenderBackend for HeadlessBackend {
         _surface: &mut Self::Surface,
         frame: RenderFrame<'_>,
     ) -> Result<Self::PreparedFrame, Self::Error> {
-        let fret_render::RenderFrameSource::FlatCompat { scene } = frame.source() else {
-            panic!("the current workload oracle requires the actual flat scene");
+        let fret_render::RenderFrameSource::ChunkManifest {
+            manifest,
+            debug_scene,
+        } = frame.source()
+        else {
+            panic!("the native workload must submit its complete UI-owned manifest");
         };
+        assert!(debug_scene.is_none());
         self.backgrounds.borrow_mut().push(
-            scene
-                .ops()
+            manifest
+                .entries()
                 .iter()
+                .flat_map(|entry| entry.chunk().ops())
                 .filter_map(|op| match op {
                     SceneOp::Quad { background, .. } => Some(*background),
                     _ => None,
@@ -612,7 +618,8 @@ fn u27_injected_backend_warmed_local_update_heap_profile() {
         "timing_baseline": false,
         "u26_gate_closed": false,
         "u27_gate_closed": false,
-        "workload_version": 2,
+        "workload_version": 3,
+        "frame_input": "complete UI-owned Window manifest; assembly is separate from paint and included in the driven frame",
         "requested_rows": cycle.requested_rows,
         "profiled_actions": 1,
         "source_path": file!(),
@@ -684,6 +691,8 @@ fn u26_injected_backend_structural_scaling_evidence() {
     // JSON construction and stdout are deliberately outside DHAT's profiling interval.
     let evidence = serde_json::json!({
         "evidence": "U26 injected-backend CPU structural scaling",
+        "workload_version": 3,
+        "frame_input": "complete UI-owned Window manifest; assembly is separate from paint and included in the driven frame",
         "backend": "injected NativeLifecyclePort + NullRenderServices",
         "actual_gpu": false,
         "timing_baseline": false,
@@ -691,7 +700,7 @@ fn u26_injected_backend_structural_scaling_evidence() {
         "iterations_per_scale": 1,
         "observation_boundary": "frame UI costs read after actual layout, paint and injected present",
         "startup_publication_costs": null,
-        "startup_publication_scope": "initial batch publication runs before the first driven frame and is not instrumented by the current owner API; startup ui_work covers layout/paint only",
+        "startup_publication_scope": "initial batch publication runs before the first driven frame and is not instrumented by the current owner API; startup ui_work covers layout/paint/scene assembly only",
         "render_counts": "actual View::render counters and per-step deltas; startup authoring includes initial publication",
         "construction_scope": "local-update mounts only LocalPanel's pressable/text and a synthetic Window root while rewriting the full frame directory; physical_* counters record successful post-head-swap owner installation; all-dirty actions require zero physical_owner_handoffs",
         "storage_scope": "named ownership-boundary snapshots, not a simultaneous live set or heap peak",
