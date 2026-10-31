@@ -5,8 +5,9 @@
 //! retirement is requested through the lifecycle's existing safe port method; the target is not
 //! dropped until both runtime retirement and renderer release acknowledgement have completed.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::rc::Rc;
 use std::task::Poll;
 
 use fret_core::{AppWindowId, Event, Point, Px, Rect, Size};
@@ -31,6 +32,7 @@ use winit::window::Window;
 
 use crate::completions::NativePlatformCompletionQueue;
 use crate::render_driver::{NativeRenderDriver, NativeRenderError};
+use crate::window_install::NativeWindowInstallIdentity;
 use fret_ui::publication::{LifecycleWindowUiStore, PreparedLifecycleWindowUiRetirement};
 
 const PORT_MISSING_TARGET: u32 = 0x13_01;
@@ -38,6 +40,7 @@ const PORT_BAD_RETIREMENT: u32 = 0x13_03;
 const PORT_RENDER_RELEASE: u32 = 0x13_04;
 const PORT_RUNTIME_RETIREMENT: u32 = 0x13_05;
 const PORT_TARGET_RELEASE: u32 = 0x13_06;
+pub(crate) const PORT_TARGET_RELEASE_PENDING: u32 = 0x13_0e;
 const PORT_UI_INPUT: u32 = 0x13_07;
 const PORT_UI_PUBLICATION: u32 = 0x13_08;
 const PORT_PRESENT_ABANDON: u32 = 0x13_0d;
@@ -106,7 +109,12 @@ struct NativeRetirement {
 pub struct NativeWindowTarget<B: RenderBackend> {
     platform_window: AppWindowId,
     render: NativeRenderDriver<B>,
+    install_identity: Option<Rc<NativeWindowInstallIdentity>>,
     retirement: Option<NativeRetirement>,
+    // One deterministic release poll budget per target; sibling work cannot spend these ticks.
+    clock: SurfaceClockTick,
+    unpublished_release_attempted: bool,
+    unpublished_release_failed: bool,
 }
 
 impl<B: RenderBackend> std::fmt::Debug for NativeWindowTarget<B> {
@@ -125,7 +133,26 @@ impl<B: RenderBackend> NativeWindowTarget<B> {
         Self {
             platform_window,
             render,
+            install_identity: None,
             retirement: None,
+            clock: SurfaceClockTick::new(0),
+            unpublished_release_attempted: false,
+            unpublished_release_failed: false,
+        }
+    }
+
+    fn for_install(
+        identity: Rc<NativeWindowInstallIdentity>,
+        render: NativeRenderDriver<B>,
+    ) -> Self {
+        let mut target = Self::new(identity.binding().application(), render);
+        target.install_identity = Some(identity);
+        target
+    }
+
+    fn mark_installed(&self) {
+        if let Some(identity) = &self.install_identity {
+            identity.mark_installed(&self.render);
         }
     }
 
@@ -142,6 +169,16 @@ impl<B: RenderBackend> NativeWindowTarget<B> {
     #[doc(hidden)]
     pub fn renderer_mut(&mut self) -> &mut NativeRenderDriver<B> {
         &mut self.render
+    }
+
+    fn advance_clock(&mut self) {
+        self.clock = SurfaceClockTick::new(self.clock.get().saturating_add(1));
+    }
+
+    fn release_deadline(&self, grace_ticks: u64) -> SurfaceReleaseDeadline {
+        SurfaceReleaseDeadline::at(SurfaceClockTick::new(
+            self.clock.get().saturating_add(grace_ticks),
+        ))
     }
 
     fn begin_retirement(
@@ -184,13 +221,20 @@ impl<B: RenderBackend> NativeWindowTarget<B> {
         self.render.retry_release_start()
     }
 
-    fn poll_render_release(
-        &mut self,
-        clock: SurfaceClockTick,
-    ) -> Poll<Result<(), NativeRenderError<B::Error>>> {
-        match self.render.poll_release(clock) {
+    fn poll_render_release(&mut self) -> Poll<Result<(), NativeRenderError<B::Error>>> {
+        match self.render.poll_release(self.clock) {
             Poll::Pending => Poll::Pending,
-            Poll::Ready(Ok(_)) => Poll::Ready(Ok(())),
+            Poll::Ready(Ok(SurfaceReleaseDisposition::CloseTarget)) => {
+                if let Some(identity) = &self.install_identity {
+                    identity.mark_released(&self.render);
+                }
+                Poll::Ready(Ok(()))
+            }
+            Poll::Ready(Ok(SurfaceReleaseDisposition::Rebind)) => {
+                Poll::Ready(Err(NativeRenderError::InvalidState(
+                    "Window retirement requires a CloseTarget acknowledgement",
+                )))
+            }
             Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
         }
     }
@@ -207,14 +251,147 @@ impl<B: RenderBackend> NativeWindowTarget<B> {
                 && active.publication == publication
         })
     }
+
+    fn poll_unpublished_release(
+        &mut self,
+        grace_ticks: u64,
+    ) -> Poll<Result<(), LifecyclePortError>> {
+        if self.unpublished_release_failed || self.retirement.is_some() {
+            return Poll::Ready(Err(LifecyclePortError::new(PORT_TARGET_RELEASE)));
+        }
+        // Set the guard before backend work. An escaping panic cannot authorize another try.
+        self.unpublished_release_failed = true;
+        self.advance_clock();
+        let start = if self.render.release_started() {
+            Ok(())
+        } else if self.unpublished_release_attempted {
+            self.render.retry_release_start()
+        } else {
+            self.unpublished_release_attempted = true;
+            self.render.begin_release(
+                SurfaceReleaseDisposition::CloseTarget,
+                self.release_deadline(grace_ticks),
+            )
+        };
+        match start {
+            Ok(()) => {}
+            Err(NativeRenderError::ReleaseStartRejected(_)) => {
+                self.unpublished_release_failed = false;
+                return Poll::Pending;
+            }
+            Err(error) => {
+                std::mem::forget(error);
+                return Poll::Ready(Err(LifecyclePortError::new(PORT_TARGET_RELEASE)));
+            }
+        }
+        // Even an unbound target goes through begin_release: its driver authenticates that no
+        // backend binding exists and prevents a later bind after the identity reports release.
+        match self.poll_render_release() {
+            Poll::Pending => {
+                self.unpublished_release_failed = false;
+                Poll::Pending
+            }
+            Poll::Ready(Ok(())) => {
+                self.unpublished_release_failed = false;
+                Poll::Ready(Ok(()))
+            }
+            Poll::Ready(Err(error)) => {
+                std::mem::forget(error);
+                Poll::Ready(Err(LifecyclePortError::new(PORT_TARGET_RELEASE)))
+            }
+        }
+    }
+}
+
+pub(crate) enum NativePendingTargetRelease {
+    Missing,
+    Pending,
+    Released,
+    Retained,
+}
+
+/// Restricted access to targets not yet consumed by runtime. Sharing this registry preserves
+/// custody after runtime recovery fences ordinary target installation; it grants no UI access.
+pub(crate) struct NativePendingTargetCleanup<B: RenderBackend> {
+    targets: Rc<RefCell<HashMap<AppWindowId, NativeWindowTarget<B>>>>,
+    release_grace_ticks: u64,
+}
+
+impl<B: RenderBackend> NativePendingTargetCleanup<B> {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.targets.borrow().is_empty()
+    }
+
+    pub(crate) fn poll_installed_release(
+        &mut self,
+        installed: &crate::window_install::NativeWindowInstalled,
+    ) -> NativePendingTargetRelease {
+        let binding = installed.binding();
+        let matches = self
+            .targets
+            .borrow()
+            .get(&binding.application())
+            .map(|target| {
+                target
+                    .install_identity
+                    .as_ref()
+                    .is_some_and(|identity| installed.matches(identity, binding))
+            });
+        match matches {
+            Some(true) => self.poll_release(binding.application()),
+            Some(false) => NativePendingTargetRelease::Retained,
+            None => NativePendingTargetRelease::Missing,
+        }
+    }
+
+    pub(crate) fn register_driver(
+        &mut self,
+        identity: Rc<NativeWindowInstallIdentity>,
+        driver: NativeRenderDriver<B>,
+    ) -> Result<(), NativePortRegistrationError<B>> {
+        let platform_window = identity.binding().application();
+        let mut targets = self.targets.borrow_mut();
+        let target = NativeWindowTarget::for_install(identity, driver);
+        if targets.contains_key(&platform_window) {
+            return Err(NativePortRegistrationError::Duplicate {
+                platform_window,
+                target: Box::new(target),
+            });
+        }
+        target.mark_installed();
+        targets.insert(platform_window, target);
+        Ok(())
+    }
+
+    pub(crate) fn poll_release(&mut self, window: AppWindowId) -> NativePendingTargetRelease {
+        let mut targets = self.targets.borrow_mut();
+        let Some(target) = targets.get_mut(&window) else {
+            return NativePendingTargetRelease::Missing;
+        };
+        match target.poll_unpublished_release(self.release_grace_ticks) {
+            Poll::Pending => NativePendingTargetRelease::Pending,
+            Poll::Ready(Ok(())) => {
+                // The driver certified no binding or consumed its exact CloseTarget ack.
+                let target = targets.remove(&window);
+                drop(targets);
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(target))) {
+                    Ok(()) => NativePendingTargetRelease::Released,
+                    Err(panic) => {
+                        std::mem::forget(panic);
+                        NativePendingTargetRelease::Retained
+                    }
+                }
+            }
+            Poll::Ready(Err(_)) => NativePendingTargetRelease::Retained,
+        }
+    }
 }
 
 /// Winit/native lifecycle port with deterministic target retention and release ordering.
 pub struct NativeLifecyclePort<B: RenderBackend> {
-    pending_targets: HashMap<AppWindowId, NativeWindowTarget<B>>,
+    pending_targets: Rc<RefCell<HashMap<AppWindowId, NativeWindowTarget<B>>>>,
     ui: LifecycleWindowUiStore,
     completions: NativePlatformCompletionQueue,
-    clock: SurfaceClockTick,
     release_grace_ticks: u64,
 }
 
@@ -227,15 +404,15 @@ impl<B: RenderBackend> Default for NativeLifecyclePort<B> {
 impl<B: RenderBackend> NativeLifecyclePort<B> {
     pub fn new() -> Self {
         Self {
-            pending_targets: HashMap::new(),
+            pending_targets: Rc::new(RefCell::new(HashMap::new())),
             ui: LifecycleWindowUiStore::new(),
             completions: NativePlatformCompletionQueue::default(),
-            clock: SurfaceClockTick::new(0),
             release_grace_ticks: 8,
         }
     }
 
-    /// Configure the bounded renderer release window used by future retirements.
+    /// Configure the deterministic per-target release poll budget used by future retirements.
+    /// Polling a sibling does not advance this target's clock; these ticks are not wall time.
     pub const fn with_release_grace_ticks(mut self, ticks: u64) -> Self {
         self.release_grace_ticks = ticks;
         self
@@ -258,22 +435,17 @@ impl<B: RenderBackend> NativeLifecyclePort<B> {
         )
     }
 
-    /// Register the shared winit Window retained by [`crate::NativeEventLoopOwner`]. The lifecycle
-    /// keeps its own strong target reference until renderer release is acknowledged; the event
-    /// loop keeps the sibling reference needed for redraw and physical Window destruction.
-    pub(crate) fn register_shared_window(
+    /// Register the exact event-loop target and retain its install identity with runtime custody.
+    /// Real Window drivers keep their strong Window reference until renderer release completes.
+    pub(crate) fn register_installed_driver(
         &mut self,
-        platform_window: AppWindowId,
-        window: Arc<dyn Window>,
-        metrics: SurfaceMetrics,
-        backend: B,
+        identity: Rc<NativeWindowInstallIdentity>,
+        driver: NativeRenderDriver<B>,
     ) -> Result<(), NativePortRegistrationError<B>> {
+        let platform_window = identity.binding().application();
         self.register_target(
             platform_window,
-            NativeWindowTarget::new(
-                platform_window,
-                NativeRenderDriver::new(window, metrics, backend),
-            ),
+            NativeWindowTarget::for_install(identity, driver),
         )
     }
 
@@ -313,18 +485,27 @@ impl<B: RenderBackend> NativeLifecyclePort<B> {
         platform_window: AppWindowId,
         target: NativeWindowTarget<B>,
     ) -> Result<(), NativePortRegistrationError<B>> {
-        if self.pending_targets.contains_key(&platform_window) {
+        let mut targets = self.pending_targets.borrow_mut();
+        if targets.contains_key(&platform_window) {
             return Err(NativePortRegistrationError::Duplicate {
                 platform_window,
                 target: Box::new(target),
             });
         }
-        self.pending_targets.insert(platform_window, target);
+        target.mark_installed();
+        targets.insert(platform_window, target);
         Ok(())
     }
 
     pub fn pending_target_count(&self) -> usize {
-        self.pending_targets.len()
+        self.pending_targets.borrow().len()
+    }
+
+    pub(crate) fn initial_target_cleanup(&self) -> NativePendingTargetCleanup<B> {
+        NativePendingTargetCleanup {
+            targets: Rc::clone(&self.pending_targets),
+            release_grace_ticks: self.release_grace_ticks,
+        }
     }
 
     /// Bind one registered target on the native event-loop thread before lifecycle opening. A
@@ -335,16 +516,21 @@ impl<B: RenderBackend> NativeLifecyclePort<B> {
     ) -> Result<(), NativePortTargetBindError<B>> {
         let mut target = self
             .pending_targets
+            .borrow_mut()
             .remove(&platform_window)
             .ok_or(NativePortTargetBindError::Missing { platform_window })?;
         match target.render.bind() {
             Ok(()) => {
-                self.pending_targets.insert(platform_window, target);
+                self.pending_targets
+                    .borrow_mut()
+                    .insert(platform_window, target);
                 Ok(())
             }
             Err(error) => {
                 if target.render.can_drop_target() {
-                    self.pending_targets.insert(platform_window, target);
+                    self.pending_targets
+                        .borrow_mut()
+                        .insert(platform_window, target);
                     Err(NativePortTargetBindError::Rejected {
                         platform_window,
                         error: Box::new(error),
@@ -386,35 +572,22 @@ impl<B: RenderBackend> NativeLifecyclePort<B> {
         self.completions.pending_len()
     }
 
-    pub fn advance_clock(&mut self) {
-        self.clock = SurfaceClockTick::new(self.clock.get().saturating_add(1));
-    }
-
-    pub const fn clock(&self) -> SurfaceClockTick {
-        self.clock
-    }
-
-    fn release_deadline(&self) -> SurfaceReleaseDeadline {
-        SurfaceReleaseDeadline::at(SurfaceClockTick::new(
-            self.clock.get().saturating_add(self.release_grace_ticks),
-        ))
-    }
-
     pub(crate) fn begin_window_rebind(
         &mut self,
         target: &mut NativeWindowTarget<B>,
     ) -> Result<(), NativeRenderError<B::Error>> {
-        target
-            .render
-            .begin_release(SurfaceReleaseDisposition::Rebind, self.release_deadline())
+        target.render.begin_release(
+            SurfaceReleaseDisposition::Rebind,
+            target.release_deadline(self.release_grace_ticks),
+        )
     }
 
     pub(crate) fn poll_window_rebind(
         &mut self,
         target: &mut NativeWindowTarget<B>,
     ) -> Poll<Result<(), NativeRenderError<B::Error>>> {
-        self.advance_clock();
-        match target.render.poll_release(self.clock) {
+        target.advance_clock();
+        match target.render.poll_release(target.clock) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(Ok(SurfaceReleaseDisposition::Rebind)) => {
                 Poll::Ready(target.render.rebind())
@@ -437,6 +610,7 @@ impl<B: RenderBackend> ApplicationLifecyclePort for NativeLifecyclePort<B> {
         platform_window: AppWindowId,
     ) -> Result<Self::WindowTarget, LifecyclePortError> {
         self.pending_targets
+            .borrow_mut()
             .remove(&platform_window)
             .ok_or_else(|| LifecyclePortError::new(PORT_MISSING_TARGET))
     }
@@ -445,10 +619,11 @@ impl<B: RenderBackend> ApplicationLifecyclePort for NativeLifecyclePort<B> {
         &mut self,
         target: &mut Self::WindowTarget,
     ) -> Result<(), LifecyclePortError> {
-        if !target.render.can_drop_target() {
-            return Err(LifecyclePortError::new(PORT_TARGET_RELEASE));
+        match target.poll_unpublished_release(self.release_grace_ticks) {
+            Poll::Ready(result) => result,
+            // The runtime's existing rollback protocol quarantines retryable targets.
+            Poll::Pending => Err(LifecyclePortError::new(PORT_TARGET_RELEASE_PENDING)),
         }
-        Ok(())
     }
 
     fn begin_window_retirement(
@@ -477,7 +652,13 @@ impl<B: RenderBackend> ApplicationLifecyclePort for NativeLifecyclePort<B> {
             )
             .map_err(|_| LifecyclePortError::new(PORT_RUNTIME_RETIREMENT))?;
         target
-            .begin_retirement(retirement, window, publication, ui, self.release_deadline())
+            .begin_retirement(
+                retirement,
+                window,
+                publication,
+                ui,
+                target.release_deadline(self.release_grace_ticks),
+            )
             .map_err(|()| LifecyclePortError::new(PORT_BAD_RETIREMENT))
     }
 
@@ -498,7 +679,7 @@ impl<B: RenderBackend> ApplicationLifecyclePort for NativeLifecyclePort<B> {
             ));
         }
 
-        self.advance_clock();
+        target.advance_clock();
         let Some(mut active) = target.retirement.take() else {
             return LifecycleWindowRetirement::RecoveryRequired(LifecyclePortError::new(
                 PORT_BAD_RETIREMENT,
@@ -536,8 +717,8 @@ impl<B: RenderBackend> ApplicationLifecyclePort for NativeLifecyclePort<B> {
                 }
             }
         }
-        if !active.render_recovery_required && !target.render.release_complete() {
-            match target.poll_render_release(self.clock) {
+        if !active.render_recovery_required {
+            match target.poll_render_release() {
                 Poll::Pending => {}
                 Poll::Ready(Ok(())) => {}
                 Poll::Ready(Err(error)) => {

@@ -692,6 +692,11 @@ impl<B: RenderBackend> NativeRenderDriver<B> {
                     "an unavailable binding cannot be released without backend acknowledgement",
                 ));
             }
+            if disposition == SurfaceReleaseDisposition::CloseTarget {
+                self.target
+                    .close_unbound()
+                    .map_err(NativeRenderError::Target)?;
+            }
             self.release_started = true;
             self.release_complete = true;
             self.release_disposition = Some(disposition);

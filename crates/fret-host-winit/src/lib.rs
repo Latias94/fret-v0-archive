@@ -33,11 +33,19 @@ pub use frame::{
     NativeFrameDriver, NativeFrameError, NativeFramePhase, NativeFramePort, NativeFrameReport,
     NativeFrameTimings,
 };
-pub use lifecycle_application::{NativeLifecycleApplication, NativeLifecycleApplicationInitError};
+pub use lifecycle_application::{
+    NativeLifecycleApplication, NativeLifecycleApplicationInitRejected,
+    NativeLifecycleApplicationOwner, NativeLifecycleApplicationStartResult,
+    NativeLifecycleTargetFailure,
+};
 pub use lifecycle_frame::{
     NativeLifecycleFrameDriver, NativeLifecycleFrameFailure, NativeLifecycleFrameOutcome,
 };
-pub use lifecycle_initial_window::NativeLifecycleInitialWindow;
+pub use lifecycle_initial_window::{
+    NativeInitialWindowCleanup, NativeInitialWindowFailure, NativeInitialWindowPublication,
+    NativeInitialWindowPublicationDisposition, NativeInitialWindowStartup,
+    NativeInitialWindowStartupOutcome, NativeInitialWindowTarget, NativeLifecycleInitialWindow,
+};
 pub use lifecycle_port::NativePortTargetBindError;
 pub use lifecycle_port::{NativeLifecyclePort, NativePortRegistrationError, NativeWindowTarget};
 pub use render_driver::{

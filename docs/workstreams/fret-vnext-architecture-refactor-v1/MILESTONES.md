@@ -139,6 +139,11 @@ Compact full-frame assembly/upload remains valid under ADR 0345 and the cost bud
 
 Units: U15a/U15b, U24a, U29.
 
+The [native initial-batch capability](U15B_PROGRESS_2026-10-31_NATIVE_BATCH.md) is a bounded host
+prerequisite with full affected correctness, focused release/offscreen and independent review evidence. It preserves the one prepared lifecycle, typed roots/results,
+exact installed/release receipts and recoverable pending-target cleanup. It does not establish the
+public Spec/native route, full consuming final exit, supervised restart or package acceptance.
+
 Exit requires packaged cold-author/native/Extension use plus U29 Continue on cost, correctness, and authoring friction.
 Simplify or Narrow stops broad migration and records the changed assumption.
 Earlier source-level probes inform design without substituting for package isolation.

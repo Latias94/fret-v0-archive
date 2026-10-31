@@ -12,11 +12,15 @@ use fret_host_winit::{
     NativeWindowEventState, NativeWindowInstallOutcome, NativeWindowInstalled,
     NativeWindowOpenRequest, NativeWindowRegistrationError, NativeWindowTargetLease,
 };
-use fret_render::{BorrowedSurfaceTarget, RenderBackendBootstrap, SurfaceMetrics};
+use fret_render::{
+    BorrowedSurfaceTarget, RenderBackendBootstrap, SurfaceClockTick, SurfaceMetrics,
+    SurfaceReleaseDeadline, SurfaceReleaseDisposition,
+};
 use fret_runtime::lifecycle::{
-    ApplicationLifecycle, ApplicationLifecycleBootstrap, LifecycleInitialWindowBatchOpenOutcome,
-    LifecycleInitialWindowRequest, LifecyclePortError, LifecycleWindowCloseOutcome,
-    LifecycleWindowId, LifecycleWindowRequest,
+    ApplicationLifecycle, ApplicationLifecycleBootstrap, ApplicationLifecyclePort,
+    LifecycleInitialWindowBatchOpenOutcome, LifecycleInitialWindowRequest, LifecyclePortError,
+    LifecycleTargetReleaseOutcome, LifecycleWindowCloseOutcome, LifecycleWindowId,
+    LifecycleWindowRequest,
 };
 use fret_runtime::resource::ScopeKey;
 use fret_ui::element::TextProps;
@@ -751,4 +755,632 @@ fn real_owner_type_implements_the_winit_application_handler_contract() {
         .expect_err("duplicate application request");
     assert_eq!(duplicate.request().application(), application(41));
     assert_eq!(owner.window_count(), 0);
+}
+
+#[test]
+fn released_installed_target_does_not_open_or_redraw_and_requires_its_own_receipt() {
+    let mut core = NativeEventLoopCore::new(RecordingApplication::default());
+    let binding = core
+        .begin_window_install(native(810), application(810))
+        .expect("binding");
+    let installed = opaque_target_lease(&core, binding)
+        .expect("lease")
+        .install(
+            &mut core.application_mut().port,
+            (),
+            SurfaceMetrics::initial(320, 200),
+            MockBackend::new(0),
+        )
+        .expect("installed target");
+    // This target was registered unbound; the existing port release protocol can release it
+    // without manufacturing an acknowledgement for a backend surface that never existed.
+    let mut target = fret_runtime::lifecycle::ApplicationLifecyclePort::prepare_window_target(
+        &mut core.application_mut().port,
+        binding.application(),
+    )
+    .expect("exact registered target");
+    fret_runtime::lifecycle::ApplicationLifecyclePort::release_window_target(
+        &mut core.application_mut().port,
+        &mut target,
+    )
+    .expect("release target");
+    drop(target);
+    let transition = core.finish_window_install(
+        binding,
+        NativeWindowInstallOutcome::released_after_install(
+            installed,
+            NativeEventLoopDirective::WAIT,
+        ),
+    );
+    assert_eq!(
+        transition.disposition(),
+        NativeEventLoopDisposition::InstallReleasedAfterInstall
+    );
+    assert!(transition.releases_window());
+    assert!(!transition.requests_redraw());
+    assert_eq!(
+        core.state(binding),
+        Some(NativeWindowEventState::ReleasedAwaitingDestroyed)
+    );
+    assert_eq!(
+        core.handle_captured_window_event(binding, &WindowEvent::RedrawRequested)
+            .disposition(),
+        NativeEventLoopDisposition::RejectedWindowState
+    );
+}
+
+#[test]
+fn released_installed_target_cannot_release_a_sibling_with_a_foreign_receipt() {
+    let mut core = NativeEventLoopCore::new(RecordingApplication::default());
+    let first = core
+        .begin_window_install(native(811), application(811))
+        .expect("first binding");
+    let second = core
+        .begin_window_install(native(812), application(812))
+        .expect("second binding");
+    let installed = opaque_target_lease(&core, first)
+        .expect("first lease")
+        .install(
+            &mut core.application_mut().port,
+            (),
+            SurfaceMetrics::initial(320, 200),
+            MockBackend::new(0),
+        )
+        .expect("first target installed");
+    let transition = core.finish_window_install(
+        second,
+        NativeWindowInstallOutcome::released_after_install(
+            installed,
+            NativeEventLoopDirective::WAIT,
+        ),
+    );
+    assert_eq!(
+        transition.disposition(),
+        NativeEventLoopDisposition::InstallProofRejected
+    );
+    assert!(!transition.releases_window());
+    assert!(!transition.requests_redraw());
+    assert_eq!(core.state(first), Some(NativeWindowEventState::Installing));
+    assert_eq!(core.state(second), Some(NativeWindowEventState::Closing));
+}
+
+#[test]
+fn installation_receipt_cannot_certify_release_before_any_release_call() {
+    for bind in [false, true] {
+        let mut core = NativeEventLoopCore::new(RecordingApplication::default());
+        let binding = core
+            .begin_window_install(native(813), application(813))
+            .expect("binding");
+        let installed = opaque_target_lease(&core, binding)
+            .expect("lease")
+            .install(
+                &mut core.application_mut().port,
+                (),
+                SurfaceMetrics::initial(320, 200),
+                MockBackend::new(0),
+            )
+            .expect("installed");
+        if bind {
+            core.application_mut()
+                .port
+                .bind_registered_target(binding.application())
+                .expect("bound");
+        }
+        let mut target = core
+            .application_mut()
+            .port
+            .prepare_window_target(binding.application())
+            .expect("exact target");
+        assert!(!target.renderer().release_complete());
+        // Construct the public variant directly: constructor visibility cannot enforce release.
+        let transition = core.finish_window_install(
+            binding,
+            NativeWindowInstallOutcome::ReleasedAfterInstall {
+                installed,
+                directive: NativeEventLoopDirective::WAIT,
+            },
+        );
+        assert_eq!(
+            transition.disposition(),
+            NativeEventLoopDisposition::InstallProofRejected
+        );
+        assert!(transition.directive().exits());
+        assert!(!transition.releases_window());
+        assert!(!transition.requests_redraw());
+        assert_eq!(core.state(binding), Some(NativeWindowEventState::Closing));
+        assert!(!target.renderer().release_complete());
+        core.application_mut()
+            .port
+            .release_window_target(&mut target)
+            .expect("event-loop rejection does not abandon target custody");
+    }
+}
+
+#[test]
+fn installation_receipt_cannot_certify_a_bound_target_while_release_is_pending() {
+    let drops = std::rc::Rc::new(std::cell::Cell::new(0));
+    let mut core = NativeEventLoopCore::new(RecordingApplication::default());
+    let binding = core
+        .begin_window_install(native(814), application(814))
+        .expect("binding");
+    let installed = opaque_target_lease(&core, binding)
+        .expect("lease")
+        .install(
+            &mut core.application_mut().port,
+            support::DropProbe(std::rc::Rc::clone(&drops)),
+            SurfaceMetrics::initial(320, 200),
+            MockBackend::new(1),
+        )
+        .expect("installed");
+    core.application_mut()
+        .port
+        .bind_registered_target(binding.application())
+        .expect("bound");
+    let mut target = core
+        .application_mut()
+        .port
+        .prepare_window_target(binding.application())
+        .expect("exact target");
+    assert!(
+        core.application_mut()
+            .port
+            .release_window_target(&mut target)
+            .is_err()
+    );
+    assert!(target.renderer().release_started());
+    assert!(!target.renderer().release_complete());
+    assert!(!target.renderer().can_drop_target());
+    assert_eq!(drops.get(), 0);
+
+    let transition = core.finish_window_install(
+        binding,
+        NativeWindowInstallOutcome::released_after_install(
+            installed,
+            NativeEventLoopDirective::WAIT,
+        ),
+    );
+    assert_eq!(
+        transition.disposition(),
+        NativeEventLoopDisposition::InstallProofRejected
+    );
+    assert!(transition.directive().exits());
+    assert!(!transition.releases_window());
+    assert!(!transition.requests_redraw());
+    assert_eq!(core.state(binding), Some(NativeWindowEventState::Closing));
+    assert!(!target.renderer().release_complete());
+    assert_eq!(drops.get(), 0);
+
+    core.application_mut()
+        .port
+        .release_window_target(&mut target)
+        .expect("same target can still consume its exact acknowledgement");
+    drop(target);
+    assert_eq!(drops.get(), 1);
+}
+
+#[test]
+fn installed_target_release_is_authenticated_only_after_the_exact_close_ack() {
+    let drops = std::rc::Rc::new(std::cell::Cell::new(0));
+    let mut core = NativeEventLoopCore::new(RecordingApplication::default());
+    let binding = core
+        .begin_window_install(native(815), application(815))
+        .expect("binding");
+    let installed = opaque_target_lease(&core, binding)
+        .expect("lease")
+        .install(
+            &mut core.application_mut().port,
+            support::DropProbe(std::rc::Rc::clone(&drops)),
+            SurfaceMetrics::initial(320, 200),
+            MockBackend::new(1),
+        )
+        .expect("installed");
+    core.application_mut()
+        .port
+        .bind_registered_target(binding.application())
+        .expect("bound");
+    let mut target = core
+        .application_mut()
+        .port
+        .prepare_window_target(binding.application())
+        .expect("exact target");
+    assert!(
+        core.application_mut()
+            .port
+            .release_window_target(&mut target)
+            .is_err()
+    );
+    assert!(!target.renderer().release_complete());
+    assert!(!target.renderer().can_drop_target());
+    assert_eq!(drops.get(), 0);
+    core.application_mut()
+        .port
+        .release_window_target(&mut target)
+        .expect("exact CloseTarget acknowledgement");
+    assert!(target.renderer().release_complete());
+    assert!(target.renderer().can_drop_target());
+    assert_eq!(drops.get(), 0);
+    drop(target);
+    assert_eq!(drops.get(), 1);
+
+    let transition = core.finish_window_install(
+        binding,
+        NativeWindowInstallOutcome::released_after_install(
+            installed,
+            NativeEventLoopDirective::WAIT,
+        ),
+    );
+    assert_eq!(
+        transition.disposition(),
+        NativeEventLoopDisposition::InstallReleasedAfterInstall
+    );
+    assert!(transition.releases_window());
+    assert!(!transition.requests_redraw());
+    assert_eq!(
+        core.state(binding),
+        Some(NativeWindowEventState::ReleasedAwaitingDestroyed)
+    );
+}
+
+#[test]
+fn rebind_ack_cannot_certify_close_even_when_the_driver_can_drop_its_old_binding() {
+    let mut core = NativeEventLoopCore::new(RecordingApplication::default());
+    let binding = core
+        .begin_window_install(native(816), application(816))
+        .expect("binding");
+    let installed = opaque_target_lease(&core, binding)
+        .expect("lease")
+        .install(
+            &mut core.application_mut().port,
+            (),
+            SurfaceMetrics::initial(320, 200),
+            MockBackend::new(0),
+        )
+        .expect("installed");
+    core.application_mut()
+        .port
+        .bind_registered_target(binding.application())
+        .expect("bound");
+    let mut target = core
+        .application_mut()
+        .port
+        .prepare_window_target(binding.application())
+        .expect("exact target");
+    target
+        .renderer_mut()
+        .begin_release(
+            SurfaceReleaseDisposition::Rebind,
+            SurfaceReleaseDeadline::at(SurfaceClockTick::new(8)),
+        )
+        .expect("real Rebind ticket");
+    assert!(matches!(
+        target.renderer_mut().poll_release(SurfaceClockTick::new(1)),
+        Poll::Ready(Ok(SurfaceReleaseDisposition::Rebind))
+    ));
+    assert!(target.renderer().release_complete());
+    assert!(target.renderer().can_drop_target());
+    assert!(
+        core.application_mut()
+            .port
+            .release_window_target(&mut target)
+            .is_err()
+    );
+    let transition = core.finish_window_install(
+        binding,
+        NativeWindowInstallOutcome::ReleasedAfterInstall {
+            installed,
+            directive: NativeEventLoopDirective::WAIT,
+        },
+    );
+    assert_eq!(
+        transition.disposition(),
+        NativeEventLoopDisposition::InstallProofRejected
+    );
+    assert!(!transition.releases_window());
+    assert!(!transition.requests_redraw());
+    assert_eq!(core.state(binding), Some(NativeWindowEventState::Closing));
+}
+
+#[test]
+fn released_receipt_from_another_core_cannot_certify_a_structurally_equal_binding() {
+    let mut first = NativeEventLoopCore::new(RecordingApplication::default());
+    let mut second = NativeEventLoopCore::new(RecordingApplication::default());
+    let first_binding = first
+        .begin_window_install(native(817), application(817))
+        .expect("first binding");
+    let second_binding = second
+        .begin_window_install(native(817), application(817))
+        .expect("second binding");
+    assert_eq!(first_binding, second_binding);
+    let installed = opaque_target_lease(&first, first_binding)
+        .expect("first lease")
+        .install(
+            &mut first.application_mut().port,
+            (),
+            SurfaceMetrics::initial(320, 200),
+            MockBackend::new(0),
+        )
+        .expect("installed");
+    let mut target = first
+        .application_mut()
+        .port
+        .prepare_window_target(first_binding.application())
+        .expect("first target");
+    first
+        .application_mut()
+        .port
+        .release_window_target(&mut target)
+        .expect("released");
+    drop(target);
+
+    let transition = second.finish_window_install(
+        second_binding,
+        NativeWindowInstallOutcome::released_after_install(
+            installed,
+            NativeEventLoopDirective::WAIT,
+        ),
+    );
+    assert_eq!(
+        transition.disposition(),
+        NativeEventLoopDisposition::InstallProofRejected
+    );
+    assert!(!transition.releases_window());
+    assert!(!transition.requests_redraw());
+    assert_eq!(
+        second.state(second_binding),
+        Some(NativeWindowEventState::Closing)
+    );
+    assert_eq!(
+        first.state(first_binding),
+        Some(NativeWindowEventState::Installing)
+    );
+}
+
+#[test]
+fn released_receipt_cannot_certify_a_reused_native_generation() {
+    let mut core = NativeEventLoopCore::new(RecordingApplication::default());
+    let previous = core
+        .begin_window_install(native(818), application(818))
+        .expect("previous binding");
+    let installed = opaque_target_lease(&core, previous)
+        .expect("previous lease")
+        .install(
+            &mut core.application_mut().port,
+            (),
+            SurfaceMetrics::initial(320, 200),
+            MockBackend::new(0),
+        )
+        .expect("installed");
+    let mut target = core
+        .application_mut()
+        .port
+        .prepare_window_target(previous.application())
+        .expect("previous target");
+    core.application_mut()
+        .port
+        .release_window_target(&mut target)
+        .expect("released");
+    drop(target);
+    core.application_mut()
+        .close_outcomes
+        .push_back(NativeWindowCloseOutcome::released(
+            NativeEventLoopDirective::WAIT,
+        ));
+    assert!(
+        core.handle_window_event(previous.native(), &WindowEvent::CloseRequested)
+            .releases_window()
+    );
+    assert_eq!(
+        core.handle_window_event(previous.native(), &WindowEvent::Destroyed)
+            .disposition(),
+        NativeEventLoopDisposition::DestroyedAfterRelease,
+    );
+    let current = core
+        .begin_window_install(previous.native(), previous.application())
+        .expect("same native and application IDs with a new generation");
+    assert!(current.generation() > previous.generation());
+
+    let transition = core.finish_window_install(
+        current,
+        NativeWindowInstallOutcome::released_after_install(
+            installed,
+            NativeEventLoopDirective::WAIT,
+        ),
+    );
+    assert_eq!(
+        transition.disposition(),
+        NativeEventLoopDisposition::InstallProofRejected
+    );
+    assert!(!transition.releases_window());
+    assert!(!transition.requests_redraw());
+    assert_eq!(core.state(current), Some(NativeWindowEventState::Closing));
+}
+
+#[test]
+fn lifecycle_close_records_release_on_the_original_install_identity() {
+    let drops = std::rc::Rc::new(std::cell::Cell::new(0));
+    let mut core = NativeEventLoopCore::new(RecordingApplication::default());
+    let binding = core
+        .begin_window_install(native(819), application(819))
+        .expect("binding");
+    let mut port = NativeLifecyclePort::new();
+    let installed = opaque_target_lease(&core, binding)
+        .expect("lease")
+        .install(
+            &mut port,
+            support::DropProbe(std::rc::Rc::clone(&drops)),
+            SurfaceMetrics::initial(320, 200),
+            MockBackend::new(1),
+        )
+        .expect("installed");
+    let (mut lifecycle, window) = open_lifecycle_application(port, binding.application());
+    assert!(matches!(
+        lifecycle.close_window(window),
+        LifecycleWindowCloseOutcome::Pending { .. }
+    ));
+    assert_eq!(drops.get(), 0);
+    assert!(matches!(
+        lifecycle.poll_window_close(window),
+        LifecycleWindowCloseOutcome::Closed { .. }
+    ));
+    assert_eq!(drops.get(), 1);
+
+    let transition = core.finish_window_install(
+        binding,
+        NativeWindowInstallOutcome::released_after_install(
+            installed,
+            NativeEventLoopDirective::WAIT,
+        ),
+    );
+    assert_eq!(
+        transition.disposition(),
+        NativeEventLoopDisposition::InstallReleasedAfterInstall
+    );
+    assert!(transition.releases_window());
+    assert!(!transition.requests_redraw());
+}
+
+#[test]
+fn runtime_quarantine_retry_records_release_on_the_original_install_identity() {
+    let drops = std::rc::Rc::new(std::cell::Cell::new(0));
+    let mut core = NativeEventLoopCore::new(RecordingApplication::default());
+    let binding = core
+        .begin_window_install(native(820), application(820))
+        .expect("binding");
+    let installed = opaque_target_lease(&core, binding)
+        .expect("lease")
+        .install(
+            &mut core.application_mut().port,
+            support::DropProbe(std::rc::Rc::clone(&drops)),
+            SurfaceMetrics::initial(320, 200),
+            MockBackend::new(2),
+        )
+        .expect("installed");
+    core.application_mut()
+        .port
+        .bind_registered_target(binding.application())
+        .expect("bound");
+    let port = std::mem::take(&mut core.application_mut().port);
+    let mut lifecycle = match ApplicationLifecycleBootstrap::new(port).attach_ui() {
+        Ok(lifecycle) => lifecycle,
+        Err(_) => panic!("UI authority must attach once"),
+    };
+    let outcome = lifecycle.open_initial_window_batch(
+        vec![
+            LifecycleInitialWindowRequest::new(
+                LifecycleWindowRequest::new(
+                    binding.application(),
+                    ScopeKey::from_u128(0x13_820),
+                    "first",
+                    None,
+                ),
+                RootView,
+            ),
+            LifecycleInitialWindowRequest::new(
+                LifecycleWindowRequest::new(
+                    application(821),
+                    ScopeKey::from_u128(0x13_821),
+                    "missing target",
+                    None,
+                ),
+                RootView,
+            ),
+        ],
+        |_| panic!("a missing second target must reject before publication"),
+    );
+    assert!(
+        matches!(outcome, LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired { windows, .. } if windows.is_empty())
+    );
+    assert_eq!(drops.get(), 0);
+    assert!(matches!(
+        lifecycle.retry_quarantined_target_release(binding.application()),
+        LifecycleTargetReleaseOutcome::RecoveryRequired { .. },
+    ));
+    assert_eq!(drops.get(), 0);
+    assert!(matches!(
+        lifecycle.retry_quarantined_target_release(binding.application()),
+        LifecycleTargetReleaseOutcome::Released { .. },
+    ));
+    assert_eq!(drops.get(), 1);
+    let transition = core.finish_window_install(
+        binding,
+        NativeWindowInstallOutcome::released_after_install(
+            installed,
+            NativeEventLoopDirective::WAIT,
+        ),
+    );
+    assert_eq!(
+        transition.disposition(),
+        NativeEventLoopDisposition::InstallReleasedAfterInstall
+    );
+    assert!(transition.releases_window());
+    assert!(!transition.requests_redraw());
+}
+
+#[test]
+fn a_replacement_driver_cannot_certify_release_of_the_original_installed_target() {
+    let drops = std::rc::Rc::new(std::cell::Cell::new(0));
+    let mut core = NativeEventLoopCore::new(RecordingApplication::default());
+    let binding = core
+        .begin_window_install(native(825), application(825))
+        .expect("binding");
+    let installed = opaque_target_lease(&core, binding)
+        .expect("lease")
+        .install(
+            &mut core.application_mut().port,
+            support::DropProbe(std::rc::Rc::clone(&drops)),
+            SurfaceMetrics::initial(320, 200),
+            MockBackend::new(0),
+        )
+        .expect("installed");
+    core.application_mut()
+        .port
+        .bind_registered_target(binding.application())
+        .expect("bound");
+    let mut target = core
+        .application_mut()
+        .port
+        .prepare_window_target(binding.application())
+        .expect("target");
+    let replacement = fret_host_winit::NativeRenderDriver::new_opaque(
+        (),
+        SurfaceMetrics::initial(320, 200),
+        MockBackend::new(0),
+    );
+    let mut original = std::mem::replace(target.renderer_mut(), replacement);
+    assert_ne!(target.renderer().target_id(), original.target_id());
+    core.application_mut()
+        .port
+        .release_window_target(&mut target)
+        .expect("only replacement released");
+    assert!(!original.release_complete());
+    assert!(!original.can_drop_target());
+    assert_eq!(drops.get(), 0);
+
+    let transition = core.finish_window_install(
+        binding,
+        NativeWindowInstallOutcome::released_after_install(
+            installed,
+            NativeEventLoopDirective::WAIT,
+        ),
+    );
+    assert_eq!(
+        transition.disposition(),
+        NativeEventLoopDisposition::InstallProofRejected
+    );
+    assert!(!transition.releases_window());
+    assert!(!transition.requests_redraw());
+    assert_eq!(core.state(binding), Some(NativeWindowEventState::Closing));
+    assert_eq!(drops.get(), 0);
+    original
+        .begin_release(
+            SurfaceReleaseDisposition::CloseTarget,
+            SurfaceReleaseDeadline::at(SurfaceClockTick::new(8)),
+        )
+        .expect("original target retains its own release protocol");
+    assert!(matches!(
+        original.poll_release(SurfaceClockTick::new(1)),
+        Poll::Ready(Ok(SurfaceReleaseDisposition::CloseTarget))
+    ));
+    drop(original);
+    assert_eq!(drops.get(), 1);
 }

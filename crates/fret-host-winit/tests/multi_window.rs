@@ -148,3 +148,148 @@ fn panicking_bind_returns_exact_recovery_custody() {
     assert_eq!(port.pending_target_count(), 0);
     drop(target);
 }
+
+#[test]
+fn prepublication_release_waits_for_exact_ack_without_dropping_a_sibling_target() {
+    let first = window(81);
+    let second = window(82);
+    let first_drops = std::rc::Rc::new(std::cell::Cell::new(0));
+    let second_drops = std::rc::Rc::new(std::cell::Cell::new(0));
+    let mut port = NativeLifecyclePort::new();
+    for (id, drops) in [(first, &first_drops), (second, &second_drops)] {
+        port.register_opaque(
+            id,
+            support::DropProbe(std::rc::Rc::clone(drops)),
+            SurfaceMetrics::initial(320, 200),
+            MockBackend::new(1),
+        )
+        .expect("registration");
+        port.bind_registered_target(id).expect("bound target");
+    }
+    let mut target = port.prepare_window_target(first).expect("first target");
+    assert!(port.release_window_target(&mut target).is_err());
+    assert_eq!(first_drops.get(), 0);
+    assert_eq!(second_drops.get(), 0);
+    assert_eq!(port.pending_target_count(), 1);
+    assert!(port.release_window_target(&mut target).is_ok());
+    drop(target);
+    assert_eq!(first_drops.get(), 1);
+    assert_eq!(second_drops.get(), 0);
+    let mut sibling = port
+        .prepare_window_target(second)
+        .expect("second target remains registered");
+    assert!(port.release_window_target(&mut sibling).is_err());
+    assert!(port.release_window_target(&mut sibling).is_ok());
+    drop(sibling);
+    assert_eq!(second_drops.get(), 1);
+}
+
+#[test]
+fn exact_close_ack_for_one_installed_target_cannot_release_its_pending_sibling() {
+    use fret_host_winit::{
+        NativeEventLoopCore, NativeEventLoopDirective, NativeEventLoopDisposition,
+        NativeWindowEventState, NativeWindowInstallOutcome,
+    };
+    use winit::window::WindowId;
+
+    let first_drops = std::rc::Rc::new(std::cell::Cell::new(0));
+    let second_drops = std::rc::Rc::new(std::cell::Cell::new(0));
+    let mut core = NativeEventLoopCore::new(NativeLifecyclePort::<MockBackend>::new());
+    let first = core
+        .begin_window_install(WindowId::from_raw(823), window(823))
+        .expect("first binding");
+    let second = core
+        .begin_window_install(WindowId::from_raw(824), window(824))
+        .expect("second binding");
+    // SAFETY: this complete headless composition owns no real winit Window.
+    let first_lease = unsafe { core.opaque_target_lease_unchecked(first) }.expect("first lease");
+    // SAFETY: the sibling is also an opaque headless target, never a real Window substitute.
+    let second_lease = unsafe { core.opaque_target_lease_unchecked(second) }.expect("second lease");
+    let first_installed = first_lease
+        .install(
+            core.application_mut(),
+            support::DropProbe(std::rc::Rc::clone(&first_drops)),
+            SurfaceMetrics::initial(320, 200),
+            MockBackend::new(1),
+        )
+        .expect("first installed");
+    let second_installed = second_lease
+        .install(
+            core.application_mut(),
+            support::DropProbe(std::rc::Rc::clone(&second_drops)),
+            SurfaceMetrics::initial(320, 200),
+            MockBackend::new(1),
+        )
+        .expect("second installed");
+    core.application_mut()
+        .bind_registered_target(first.application())
+        .expect("first bound");
+    core.application_mut()
+        .bind_registered_target(second.application())
+        .expect("second bound");
+    let mut first_target = core
+        .application_mut()
+        .prepare_window_target(first.application())
+        .expect("first target");
+    let mut second_target = core
+        .application_mut()
+        .prepare_window_target(second.application())
+        .expect("second target");
+    assert!(
+        core.application_mut()
+            .release_window_target(&mut first_target)
+            .is_err()
+    );
+    assert!(
+        core.application_mut()
+            .release_window_target(&mut second_target)
+            .is_err()
+    );
+    assert_eq!(first_drops.get(), 0);
+    assert_eq!(second_drops.get(), 0);
+    core.application_mut()
+        .release_window_target(&mut first_target)
+        .expect("first exact ack");
+    assert!(first_target.renderer().release_complete());
+    assert!(!second_target.renderer().release_complete());
+    assert!(!second_target.renderer().can_drop_target());
+    drop(first_target);
+    assert_eq!(first_drops.get(), 1);
+
+    let transition = core.finish_window_install(
+        second,
+        NativeWindowInstallOutcome::released_after_install(
+            first_installed,
+            NativeEventLoopDirective::WAIT,
+        ),
+    );
+    assert_eq!(
+        transition.disposition(),
+        NativeEventLoopDisposition::InstallProofRejected
+    );
+    assert!(!transition.releases_window());
+    assert!(!transition.requests_redraw());
+    assert_eq!(core.state(first), Some(NativeWindowEventState::Installing));
+    assert_eq!(core.state(second), Some(NativeWindowEventState::Closing));
+    assert!(!second_target.renderer().release_complete());
+    assert_eq!(second_drops.get(), 0);
+    core.application_mut()
+        .release_window_target(&mut second_target)
+        .expect("second exact ack");
+    drop(second_target);
+    assert_eq!(second_drops.get(), 1);
+    // A genuine released receipt for B is still not a receipt for A.
+    let transition = core.finish_window_install(
+        first,
+        NativeWindowInstallOutcome::released_after_install(
+            second_installed,
+            NativeEventLoopDirective::WAIT,
+        ),
+    );
+    assert_eq!(
+        transition.disposition(),
+        NativeEventLoopDisposition::InstallProofRejected
+    );
+    assert!(!transition.releases_window());
+    assert!(!transition.requests_redraw());
+}

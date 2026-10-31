@@ -8,13 +8,20 @@ use std::time::{Duration, Instant};
 
 use fret_core::AppWindowId;
 use fret_host_winit::{
-    NativeEventLoopOwner, NativeLifecycleApplication, NativeLifecycleInitialWindow,
-    NativeLifecyclePort, NativeWindowBinding, NativeWindowEventState,
-    NativeWindowSurfaceSizeRequestError, NativeWindowSurfaceSizeRequestOutcome,
+    NativeEventLoopOwner, NativeInitialWindowPublication,
+    NativeInitialWindowPublicationDisposition, NativeInitialWindowTarget,
+    NativeLifecycleApplication, NativeLifecycleInitialWindow, NativeLifecyclePort,
+    NativeWindowBinding, NativeWindowEventState, NativeWindowSurfaceSizeRequestError,
+    NativeWindowSurfaceSizeRequestOutcome,
 };
-use fret_runtime::lifecycle::LifecycleWindowRequest;
+use fret_runtime::lifecycle::{
+    ApplicationLifecycle, ApplicationLifecycleBootstrap, LifecycleInitialWindowRequest,
+    LifecycleInitialWindowStaticBatchOpenOutcome, LifecycleInitialWindowStaticOpenOutcome,
+    LifecyclePortError, LifecycleWindowRequest,
+};
 use fret_runtime::resource::ScopeKey;
 use fret_ui::element::TextProps;
+use fret_ui::publication::InitialWindowUiBatchMember;
 use fret_ui::{IntoElement, View, ViewCx};
 use slotmap::KeyData;
 use winit::application::ApplicationHandler;
@@ -23,7 +30,7 @@ use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{WindowAttributes, WindowId};
 
-use backend::{BackendSignals, SmokeBootstrap};
+use backend::{BackendSignals, SmokeBackend, SmokeBootstrap};
 
 const RUN_ENV: &str = "FRET_RUN_DISPLAY_SMOKE";
 const SMOKE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -75,10 +82,20 @@ struct SmokeResult {
     device_loss_rebind_observed: Cell<bool>,
 }
 
-type LifecycleApplication = NativeLifecycleApplication<RootView, SmokeBootstrap>;
+type PreparedLifecycle = ApplicationLifecycle<NativeLifecyclePort<SmokeBackend>>;
+type SmokeStartup = LifecycleInitialWindowStaticBatchOpenOutcome<
+    LifecycleInitialWindowRequest<RootView>,
+    LifecyclePortError,
+>;
 
-struct HiddenWindowSmoke {
-    owner: NativeEventLoopOwner<LifecycleApplication>,
+struct HiddenWindowSmoke<F>
+where
+    F: FnOnce(
+        &mut PreparedLifecycle,
+        &[NativeInitialWindowTarget],
+    ) -> NativeInitialWindowPublication<SmokeStartup>,
+{
+    owner: NativeEventLoopOwner<NativeLifecycleApplication<SmokeBootstrap, F, SmokeStartup>>,
     application: AppWindowId,
     signals: Rc<BackendSignals>,
     result: Rc<SmokeResult>,
@@ -88,7 +105,13 @@ struct HiddenWindowSmoke {
     binding: Option<NativeWindowBinding>,
 }
 
-impl HiddenWindowSmoke {
+impl<F> HiddenWindowSmoke<F>
+where
+    F: FnOnce(
+        &mut PreparedLifecycle,
+        &[NativeInitialWindowTarget],
+    ) -> NativeInitialWindowPublication<SmokeStartup>,
+{
     fn fail(&self, event_loop: &dyn ActiveEventLoop, message: impl Into<String>) {
         let mut failure = self.result.failure.borrow_mut();
         if failure.is_none() {
@@ -164,7 +187,12 @@ impl HiddenWindowSmoke {
             );
             return;
         }
-        if self.owner.application().lifecycle_window().is_none() {
+        if self
+            .owner
+            .application()
+            .lifecycle_window(self.application)
+            .is_none()
+        {
             self.fail(
                 event_loop,
                 "release timeout cleared the lifecycle Window despite closed=false",
@@ -201,7 +229,11 @@ impl HiddenWindowSmoke {
                 .owner
                 .binding_for_application(self.application)
                 .is_none()
-            || self.owner.application().lifecycle_window().is_none()
+            || self
+                .owner
+                .application()
+                .lifecycle_window(self.application)
+                .is_none()
         {
             self.fail(
                 event_loop,
@@ -251,7 +283,12 @@ impl HiddenWindowSmoke {
         self.phase = SmokePhase::AwaitReboundPresent {
             presents_before: self.signals.present_calls.get(),
         };
-        if self.owner.application().lifecycle_window().is_none() {
+        if self
+            .owner
+            .application()
+            .lifecycle_window(self.application)
+            .is_none()
+        {
             self.fail(
                 event_loop,
                 "successful native rebind lost the lifecycle Window before redraw",
@@ -613,7 +650,13 @@ impl HiddenWindowSmoke {
     }
 }
 
-impl ApplicationHandler for HiddenWindowSmoke {
+impl<F> ApplicationHandler for HiddenWindowSmoke<F>
+where
+    F: FnOnce(
+        &mut PreparedLifecycle,
+        &[NativeInitialWindowTarget],
+    ) -> NativeInitialWindowPublication<SmokeStartup>,
+{
     fn new_events(&mut self, event_loop: &dyn ActiveEventLoop, cause: StartCause) {
         if self.check_timeout(event_loop) {
             return;
@@ -703,7 +746,8 @@ fn run_smoke_with_config(
         },
         None,
     );
-    let initial = NativeLifecycleInitialWindow::new(request, RootView).with_window_attributes(
+    let initial = NativeLifecycleInitialWindow::new(
+        platform_window,
         WindowAttributes::default()
             .with_title(match kind {
                 SmokeKind::SuccessfulClose => "Fret hidden-window smoke",
@@ -713,8 +757,14 @@ fn run_smoke_with_config(
             .with_visible(false)
             .with_surface_size(INITIAL_SIZE),
     );
-    let application = NativeLifecycleApplication::new_with_port(
-        initial,
+    let lifecycle = ApplicationLifecycleBootstrap::new(
+        NativeLifecyclePort::new().with_release_grace_ticks(release_grace_ticks),
+    )
+    .attach_ui()
+    .unwrap_or_else(|_| panic!("one smoke UI authority"));
+    let (application, startup) = NativeLifecycleApplication::new(
+        lifecycle,
+        vec![initial],
         SmokeBootstrap::new(
             Rc::clone(&signals),
             expected_thread,
@@ -722,9 +772,50 @@ fn run_smoke_with_config(
             render_failure_after,
             kind == SmokeKind::DeviceLoss,
         ),
-        NativeLifecyclePort::new().with_release_grace_ticks(release_grace_ticks),
+        move |lifecycle, targets| {
+            let value = lifecycle.open_initial_window_static_batch(
+                LifecycleInitialWindowRequest::new(request, RootView),
+                |cx| {
+                    let window = cx.window(0).expect("one staged smoke Window");
+                    let root = cx
+                        .take_static_roots::<LifecycleInitialWindowRequest<RootView>>()
+                        .expect("one concrete smoke root");
+                    let (port, authorization) = cx
+                        .take_port_and_ui_authorization()
+                        .expect("one smoke authorization");
+                    port.ui_mut()
+                        .publish_initial_window_static_batch(
+                            authorization,
+                            InitialWindowUiBatchMember::new(
+                                window.platform_window(),
+                                targets[0].bounds,
+                                "smoke-root",
+                                root,
+                            ),
+                            false,
+                        )
+                        .into_lifecycle_outcome(|_| LifecyclePortError::new(0x13_80))
+                },
+            );
+            let disposition = match &value {
+                LifecycleInitialWindowStaticOpenOutcome::Committed { windows } => {
+                    NativeInitialWindowPublicationDisposition::Committed {
+                        windows: windows.clone(),
+                    }
+                }
+                LifecycleInitialWindowStaticOpenOutcome::Rejected { .. } => {
+                    NativeInitialWindowPublicationDisposition::Rejected
+                }
+                LifecycleInitialWindowStaticOpenOutcome::RecoveryRequired { windows, .. } => {
+                    NativeInitialWindowPublicationDisposition::RecoveryRequired {
+                        windows: windows.clone(),
+                    }
+                }
+            };
+            NativeInitialWindowPublication { disposition, value }
+        },
     )
-    .expect("hidden-window smoke must acquire one lifecycle UI authority");
+    .unwrap_or_else(|_| panic!("prepared smoke lifecycle owner"));
     let smoke = HiddenWindowSmoke {
         owner: NativeEventLoopOwner::new(application),
         application: platform_window,
@@ -740,6 +831,7 @@ fn run_smoke_with_config(
         .expect("display-backed smoke requires an available native display")
         .run_app(smoke)
         .expect("display-backed hidden-window event loop failed");
+    let _startup_outcome = startup.take();
 
     if let Some(failure) = result.failure.borrow().as_ref() {
         panic!("{failure}");

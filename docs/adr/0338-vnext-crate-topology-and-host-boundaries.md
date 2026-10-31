@@ -308,6 +308,42 @@ renderer-owned, while target lifetime and metrics remain host-owned.
 
 ### Focused native host
 
+The private native initial-batch seam accepts the already-prepared Application lifecycle, a
+bounded family of one through eight target descriptions, and one generic one-shot continuation
+owned by composition. Only composition interprets the application specification and concrete
+root family. The continuation borrows exact per-member native bindings and metrics, then uses
+the existing runtime/UI static-batch protocol and its single publication authorization. No
+native root trait, erased root family, or second Application is introduced.
+
+Native installation retains each member's authentic installed receipt behind an all-targets
+barrier. A ready member stays pending until the complete initial batch commits; each member then
+polls its own receipt exactly once before the event loop opens/redraws it. Typed terminal startup
+results, including rejected or recovered values, remain owned until composition takes them.
+Failure before invocation returns the uncalled continuation instead. Installed targets require
+exact release or quarantine even when publication rejects cleanly. This capability alone does
+not establish complete native final-exit, execution-port, or supervised-recovery integration.
+
+The host authenticates publication disposition against the same lifecycle's actual poststate;
+callback projection, a recovery-fenced missing lookup, or absence from quarantine cannot certify
+target release. A consuming handler transfers the same lifecycle and its pending bootstrap/error
+custody into the typed terminal slot before field destruction. Composition can take that owner for
+the existing consuming teardown; an abandoned slot's retention is not a recoverable handback.
+Extracting the bare lifecycle refuses while the original native pending-target registry is nonempty;
+runtime-owned Windows and quarantines remain available to their existing consuming protocols. The
+returned native owner retains its restricted cleanup handle and may poll an unpublished target only
+against its original installed identity. A missing registry entry is not a release proof. Closing a
+never-bound target terminally closes its actual target owner without inventing an acknowledgement;
+that owner cannot later issue another lease or target-thread borrow. Active or pending bindings still
+require their exact renderer release acknowledgement, and ordinary Rebind retains its target.
+The deterministic native port counts release opportunities per exact target. Polling a sibling does
+not spend another target's configured grace budget; registry transfer, rebind, retirement and terminal
+handback preserve the same target's monotonic counter. These poll ticks are not wall-clock time and
+do not establish the still-required host deadline/wake scheduler.
+Already-issued queued members cancel with their exact bindings after a clean startup failure while
+started siblings drain. Closing one member during normal pending rebind records its close intent
+and resumes the same release/rebind before closing, leaving other members admitted. Actual failures
+still enter the runtime's existing sticky recovery policy.
+
 `fret-host-winit` owns winit translation/thread affinity; OS Window creation and target leases;
 resize/scale/lifecycle; native clipboard, file, cursor, IME, timer, wake, and origin-tagged
 completion adapters; fixed-point/frame ordering; render-driver invocation; supervisor signalling;

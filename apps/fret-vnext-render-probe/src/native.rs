@@ -15,11 +15,18 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, ensure};
 use fret_core::{AppWindowId, Event, MouseButton, Point, PointerEvent, PointerId, PointerType, Px};
 use fret_host_winit::{
-    NativeEventLoopOwner, NativeLifecycleApplication, NativeLifecycleInitialWindow,
+    NativeEventLoopOwner, NativeInitialWindowPublication,
+    NativeInitialWindowPublicationDisposition, NativeInitialWindowTarget,
+    NativeLifecycleApplication, NativeLifecycleInitialWindow, NativeLifecyclePort,
     NativeWindowSurfaceSizeRequestOutcome,
 };
-use fret_runtime::lifecycle::LifecycleWindowRequest;
+use fret_runtime::lifecycle::{
+    ApplicationLifecycle, ApplicationLifecycleBootstrap, LifecycleInitialWindowRequest,
+    LifecycleInitialWindowStaticBatchOpenOutcome, LifecycleInitialWindowStaticOpenOutcome,
+    LifecyclePortError, LifecycleWindowRequest,
+};
 use fret_runtime::resource::ScopeKey;
+use fret_ui::publication::InitialWindowUiBatchMember;
 use serde_json::json;
 use slotmap::KeyData;
 use winit::application::ApplicationHandler;
@@ -28,7 +35,7 @@ use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{WindowAttributes, WindowId};
 
-use crate::backend::ObservedBootstrap;
+use crate::backend::{ObservedBackend, ObservedBootstrap};
 use crate::report::{
     GpuCompletion, HeapDelta, HeapSnapshot, INPUT_DEADLINE_US, InputKind, ProbeState,
     RedrawHeapSample, SamplePhase, micros,
@@ -36,7 +43,11 @@ use crate::report::{
 use crate::workload::{Workbench, WorkloadSignals};
 use crate::{Args, Scenario};
 
-type Application = NativeLifecycleApplication<Workbench, ObservedBootstrap>;
+type PreparedLifecycle = ApplicationLifecycle<NativeLifecyclePort<ObservedBackend>>;
+type ProbeStartup = LifecycleInitialWindowStaticBatchOpenOutcome<
+    LifecycleInitialWindowRequest<Workbench>,
+    LifecyclePortError,
+>;
 const RESIZED_SIZE: (u32, u32) = (1000, 700);
 
 fn poll_gpu(
@@ -61,8 +72,14 @@ enum Journey {
     Close,
 }
 
-struct Probe {
-    owner: NativeEventLoopOwner<Application>,
+struct Probe<F>
+where
+    F: FnOnce(
+        &mut PreparedLifecycle,
+        &[NativeInitialWindowTarget],
+    ) -> NativeInitialWindowPublication<ProbeStartup>,
+{
+    owner: NativeEventLoopOwner<NativeLifecycleApplication<ObservedBootstrap, F, ProbeStartup>>,
     application: AppWindowId,
     state: Rc<RefCell<ProbeState>>,
     signals: Rc<WorkloadSignals>,
@@ -111,7 +128,13 @@ fn profile_file_status(path: &Path) -> (bool, bool) {
     (non_empty, valid_json)
 }
 
-impl Probe {
+impl<F> Probe<F>
+where
+    F: FnOnce(
+        &mut PreparedLifecycle,
+        &[NativeInitialWindowTarget],
+    ) -> NativeInitialWindowPublication<ProbeStartup>,
+{
     fn begin_resize(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
@@ -169,7 +192,7 @@ impl Probe {
             ensure!(
                 self.owner
                     .application_mut()
-                    .enqueue_window_event(Event::Pointer(event)),
+                    .enqueue_window_event(binding, Event::Pointer(event)),
                 "native lifecycle rejected a portable scripted event"
             );
         }
@@ -376,7 +399,13 @@ impl Probe {
     }
 }
 
-impl ApplicationHandler for Probe {
+impl<F> ApplicationHandler for Probe<F>
+where
+    F: FnOnce(
+        &mut PreparedLifecycle,
+        &[NativeInitialWindowTarget],
+    ) -> NativeInitialWindowPublication<ProbeStartup>,
+{
     fn new_events(&mut self, event_loop: &dyn ActiveEventLoop, cause: StartCause) {
         self.owner.new_events(event_loop, cause);
         self.finish_callback(event_loop);
@@ -514,21 +543,20 @@ pub(crate) fn run(args: Args) -> Result<()> {
     let (sender, receiver) = mpsc::channel();
     let application = AppWindowId::from(KeyData::from_ffi(0x26_0001));
     let event_result = (|| -> Result<_> {
+        let request = LifecycleWindowRequest::new(
+            application,
+            ScopeKey::from_u128(0x26_0001),
+            "Fret vNext GPU probe",
+            None,
+        );
+        let root = Workbench {
+            rows: args.rows,
+            signals: Rc::clone(&signals),
+            panel: None,
+            scene_revision: 0,
+        };
         let initial = NativeLifecycleInitialWindow::new(
-            LifecycleWindowRequest::new(
-                application,
-                ScopeKey::from_u128(0x26_0001),
-                "Fret vNext GPU probe",
-                None,
-            ),
-            Workbench {
-                rows: args.rows,
-                signals: Rc::clone(&signals),
-                panel: None,
-                scene_revision: 0,
-            },
-        )
-        .with_window_attributes(
+            application,
             WindowAttributes::default()
                 .with_title("Fret vNext GPU probe")
                 .with_visible(!args.hidden)
@@ -540,8 +568,57 @@ pub(crate) fn run(args: Args) -> Result<()> {
             diagnostics: args.diagnostics,
             bundled_fonts: args.bundled_fonts,
         };
-        let mut app = NativeLifecycleApplication::new(initial, bootstrap)
-            .map_err(|failure| anyhow::anyhow!("native lifecycle startup rejected: {failure:?}"))?;
+        let lifecycle = ApplicationLifecycleBootstrap::new(NativeLifecyclePort::new())
+            .attach_ui()
+            .map_err(|_| anyhow::anyhow!("native UI authority unavailable"))?;
+        let (mut app, startup) = NativeLifecycleApplication::new(
+            lifecycle,
+            vec![initial],
+            bootstrap,
+            move |lifecycle, targets| {
+                let value = lifecycle.open_initial_window_static_batch(
+                    LifecycleInitialWindowRequest::new(request, root),
+                    |cx| {
+                        let window = cx.window(0).expect("probe Window is staged");
+                        let root = cx
+                            .take_static_roots::<LifecycleInitialWindowRequest<Workbench>>()
+                            .expect("probe retains its concrete root");
+                        let (port, authorization) = cx
+                            .take_port_and_ui_authorization()
+                            .expect("one probe publication authorization");
+                        port.ui_mut()
+                            .publish_initial_window_static_batch(
+                                authorization,
+                                InitialWindowUiBatchMember::new(
+                                    window.platform_window(),
+                                    targets[0].bounds,
+                                    "Fret vNext GPU probe",
+                                    root,
+                                ),
+                                false,
+                            )
+                            .into_lifecycle_outcome(|_| LifecyclePortError::new(0x13_80))
+                    },
+                );
+                let disposition = match &value {
+                    LifecycleInitialWindowStaticOpenOutcome::Committed { windows } => {
+                        NativeInitialWindowPublicationDisposition::Committed {
+                            windows: windows.clone(),
+                        }
+                    }
+                    LifecycleInitialWindowStaticOpenOutcome::Rejected { .. } => {
+                        NativeInitialWindowPublicationDisposition::Rejected
+                    }
+                    LifecycleInitialWindowStaticOpenOutcome::RecoveryRequired {
+                        windows, ..
+                    } => NativeInitialWindowPublicationDisposition::RecoveryRequired {
+                        windows: windows.clone(),
+                    },
+                };
+                NativeInitialWindowPublication { disposition, value }
+            },
+        )
+        .map_err(|_| anyhow::anyhow!("native lifecycle startup rejected"))?;
         app.set_frame_timings_enabled(args.diagnostics);
         let deadline = Instant::now() + Duration::from_secs(args.timeout_secs);
         let probe = Probe {
@@ -557,9 +634,12 @@ pub(crate) fn run(args: Args) -> Result<()> {
             deadline,
             heap_profile_active,
         };
-        Ok(EventLoop::new()
+        let result = EventLoop::new()
             .context("actual GPU probe requires a native display")?
-            .run_app(probe))
+            .run_app(probe);
+        // Keep concrete startup custody alive across the consuming event-loop runner.
+        let _startup_outcome = startup.take();
+        Ok(result)
     })();
     let heap_after_event_loop = heap_snapshot(heap_profile_active);
 

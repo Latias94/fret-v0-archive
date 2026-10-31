@@ -113,6 +113,16 @@ does not adopt the isolated summary: three uncensored 30-execution campaigns inc
 control without UI owner samples, retain every slow pair and do not show stable sparse-edit/
 total-cycle improvement across scales. Production storage/full inventories stay unchanged.
 
+The [bounded native initial-batch owner](U15B_PROGRESS_2026-10-31_NATIVE_BATCH.md) consumes the
+same prepared lifecycle and concrete typed family through the existing static publication.
+Independent focused reviews close the actual-poststate, terminal owner handback, exact release,
+never-bound reactivation, unpublished-registry extraction, UI preparation-stack and sibling-budget
+counterexamples in their stated source scopes. The final default UI/native/render run passes
+1,902 tests with one existing manual skip, including default-stack eight-root publication and
+close/final exit. Earlier compiler/test failures and intermediate debugger observations remain
+separate. Full native final-exit/execution-port/deadline/supervisor composition, the public
+Spec/native route, real OS display, U24a and U29 remain open.
+
 ## Current planning checkpoint — 2026-10-29
 
 Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.

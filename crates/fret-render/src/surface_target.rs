@@ -503,6 +503,22 @@ impl SurfaceTargetOwner {
         Ok(outcome)
     }
 
+    /// Permanently close a target with no active or pending renderer binding.
+    /// No acknowledgement is synthesized: there is no backend surface to release.
+    pub fn close_unbound(&mut self) -> Result<(), SurfaceTargetError> {
+        if self.closed {
+            return Err(SurfaceTargetError::Closed);
+        }
+        if self.shared.pending_release.get().is_some() {
+            return Err(SurfaceTargetError::ReleaseAlreadyPending);
+        }
+        if self.shared.active_binding.get().is_some() {
+            return Err(SurfaceTargetError::BindingAlreadyActive);
+        }
+        self.closed = true;
+        Ok(())
+    }
+
     pub fn lease(&mut self) -> Result<SurfaceTargetLease, SurfaceTargetError> {
         if self.closed {
             return Err(SurfaceTargetError::Closed);
@@ -884,6 +900,56 @@ mod tests {
     use super::*;
     use std::cell::Cell;
     use std::rc::Rc;
+
+    #[test]
+    fn closing_unbound_target_is_terminal_without_an_acknowledgement() {
+        let metrics = SurfaceMetrics::initial(10, 10);
+        let mut owner = SurfaceTargetOwner::new_opaque(
+            (),
+            metrics,
+            SurfaceRecoveryAction::NativeSupervisedRestart,
+        );
+        let target = owner.target();
+        let generation = owner.target_generation();
+        owner.close_unbound().expect("no renderer owns a binding");
+        assert_eq!(owner.target(), target);
+        assert_eq!(owner.target_generation(), generation);
+        assert!(matches!(owner.lease(), Err(SurfaceTargetError::Closed)));
+        assert_eq!(
+            owner.with_target_thread(|_| ()),
+            Err(SurfaceTargetError::Closed)
+        );
+        let rejected = owner
+            .recreate_opaque((), metrics)
+            .err()
+            .expect("terminal close cannot recreate the original target");
+        assert_eq!(rejected.error, SurfaceTargetError::ReleaseNotAcknowledged);
+    }
+
+    #[test]
+    fn closing_unbound_target_cannot_bypass_an_active_or_pending_binding() {
+        let mut owner = SurfaceTargetOwner::new_opaque(
+            (),
+            SurfaceMetrics::initial(10, 10),
+            SurfaceRecoveryAction::NativeSupervisedRestart,
+        );
+        let lease = owner.lease().expect("real active lease");
+        assert_eq!(
+            owner.close_unbound(),
+            Err(SurfaceTargetError::BindingAlreadyActive)
+        );
+        let _ticket = owner
+            .begin_release(
+                SurfaceReleaseDisposition::CloseTarget,
+                SurfaceReleaseDeadline::at(SurfaceClockTick::new(10)),
+            )
+            .expect("exact pending release");
+        assert_eq!(
+            owner.close_unbound(),
+            Err(SurfaceTargetError::ReleaseAlreadyPending)
+        );
+        drop(lease);
+    }
 
     #[test]
     fn metrics_revisions_apply_in_order_and_reject_gaps() {

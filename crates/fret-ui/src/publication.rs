@@ -3907,7 +3907,9 @@ trait PreparedInitialWindowUiStaticBatch {
     ) -> Self::Restorer;
 }
 
-impl<V: View> PreparedInitialWindowUiStaticBatch for PreparedInitialWindowUiMember<V> {
+// Keep each concrete prepared sibling behind one owner allocation. Recursive static families
+// otherwise retain and move the large UI products in every parent stack frame during preparation.
+impl<V: View> PreparedInitialWindowUiStaticBatch for Box<PreparedInitialWindowUiMember<V>> {
     type Roots = Entity<V>;
     type Restorer = InitialWindowRootReifier<V>;
 
@@ -3927,14 +3929,14 @@ impl<V: View> PreparedInitialWindowUiStaticBatch for PreparedInitialWindowUiMemb
         products: &mut InitialWindowUiProductLedger,
     ) -> Self::Restorer {
         let publication = self.publication();
-        let (runtime, reifier, route, product, reporter, placement_routes) = self.into_parts();
+        let (runtime, reifier, route, product, reporter, placement_routes) = (*self).into_parts();
         runtime_members.push(runtime);
         products.insert(publication, route, product, reporter, placement_routes);
         reifier
     }
 }
 
-impl<V, T> PreparedInitialWindowUiStaticBatch for (PreparedInitialWindowUiMember<V>, T)
+impl<V, T> PreparedInitialWindowUiStaticBatch for (Box<PreparedInitialWindowUiMember<V>>, T)
 where
     V: View,
     T: PreparedInitialWindowUiStaticBatch,
@@ -3979,7 +3981,7 @@ where
     A: LifecycleInitialWindowRootAdapter<R, Root = Entity<V>>,
 {
     type Roots = Entity<V>;
-    type Prepared = PreparedInitialWindowUiMember<V>;
+    type Prepared = Box<PreparedInitialWindowUiMember<V>>;
 
     const LEN: usize = 1;
 
@@ -4016,7 +4018,7 @@ where
         let mut root = Some(root);
         match prepare_initial_window_ui_member(app, authority, window, bounds, root_name, &mut root)
         {
-            Ok(prepared) => InitialWindowUiStaticPrepareOutcome::Prepared(prepared),
+            Ok(prepared) => InitialWindowUiStaticPrepareOutcome::Prepared(Box::new(prepared)),
             Err(error) => InitialWindowUiStaticPrepareOutcome::Rejected {
                 roots: root.expect("a rejected static initial Window member returns its root"),
                 error,
@@ -4038,7 +4040,7 @@ where
 {
     type Roots = (Entity<H>, <T as InitialWindowUiStaticBatch>::Roots);
     type Prepared = (
-        PreparedInitialWindowUiMember<H>,
+        Box<PreparedInitialWindowUiMember<H>>,
         <T as InitialWindowUiStaticBatchImplementation>::Prepared,
     );
 

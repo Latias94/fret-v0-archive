@@ -84,6 +84,7 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 - [ ] U13/U11a: finish real backend composition/recreation, input/IME/services, dynamic Windows, and actual first-frame restart acknowledgement.
 - [ ] U15a/U15b: close facade/defaults/diagnostics and public native startup without raw seams.
+  The [bounded native initial-batch owner](U15B_PROGRESS_2026-10-31_NATIVE_BATCH.md) passes independent source review, full UI/native/render correctness, default/heap consumer lint, focused release and required-adapter offscreen gates. It consumes one prepared lifecycle and a typed concrete family through the existing static publication; exact per-member receipts and terminal cleanup custody stay owned. Full final-exit/execution-port/supervisor composition, facade isolation and public native/package journeys remain open.
   U26 S1 preserves the first failed result as migration feedback; the second public-only trial passes after the target-owner neutral composition and initial observation work. V2 S2 attempt one now passes the independent dynamic-child/Dialog source task within its original budget. Do not add a compatibility facade or treat either source/path trial as U24a packaged evidence; native startup/defaults and packaged tasks remain open.
 - [ ] U24a: package-isolated native cold-author and third-party Extension proof; source probes do not count as this gate.
 - [ ] U19/U14b/U15c: actual browser Canvas/input/IME/accessibility and full reload with shared interaction semantics.

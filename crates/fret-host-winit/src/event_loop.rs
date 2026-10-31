@@ -191,6 +191,12 @@ pub enum NativeWindowInstallOutcome {
     },
     /// Installation rejected before any target entered the lifecycle port.
     Rejected { directive: NativeEventLoopDirective },
+    /// Publication did not open the Window, but this installed target has completed exact
+    /// renderer release. The original receipt must also carry the target's release fact.
+    ReleasedAfterInstall {
+        installed: NativeWindowInstalled,
+        directive: NativeEventLoopDirective,
+    },
     /// Installation crossed a boundary that requires fail-closed target retirement.
     RecoveryRequired { directive: NativeEventLoopDirective },
 }
@@ -216,6 +222,16 @@ impl NativeWindowInstallOutcome {
 
     pub const fn recovery_required(directive: NativeEventLoopDirective) -> Self {
         Self::RecoveryRequired { directive }
+    }
+
+    pub const fn released_after_install(
+        installed: NativeWindowInstalled,
+        directive: NativeEventLoopDirective,
+    ) -> Self {
+        Self::ReleasedAfterInstall {
+            installed,
+            directive,
+        }
     }
 }
 
@@ -293,6 +309,7 @@ pub enum NativeEventLoopDisposition {
     InstallPending,
     InstallAccepted,
     InstallRejected,
+    InstallReleasedAfterInstall,
     InstallRecoveryRequired,
     InstallProofRejected,
     EventDispatched,
@@ -496,6 +513,12 @@ impl<A> NativeEventLoopCore<A> {
         &mut self.application
     }
 
+    /// Return the framework-owned composition after a headless driver has settled its targets.
+    /// Concrete OS Window retention remains the responsibility of NativeEventLoopOwner.
+    pub fn into_application(self) -> A {
+        self.application
+    }
+
     pub fn registry(&self) -> &NativeWindowRegistry {
         &self.registry
     }
@@ -687,6 +710,38 @@ impl<A> NativeEventLoopCore<A> {
                 NativeEventLoopTransition::for_binding(
                     binding,
                     NativeEventLoopDisposition::InstallRejected,
+                    directive,
+                    false,
+                    true,
+                )
+            }
+            NativeWindowInstallOutcome::ReleasedAfterInstall {
+                installed,
+                directive,
+            } => {
+                let matches = self
+                    .install_identities
+                    .get(&binding.native())
+                    .is_some_and(|expected| installed.matches_released(expected, binding));
+                self.install_identities.remove(&binding.native());
+                if !matches {
+                    self.states
+                        .insert(binding.native(), NativeWindowEventState::Closing);
+                    return NativeEventLoopTransition::for_binding(
+                        binding,
+                        NativeEventLoopDisposition::InstallProofRejected,
+                        directive.merge(NativeEventLoopDirective::EXIT),
+                        false,
+                        false,
+                    );
+                }
+                self.states.insert(
+                    binding.native(),
+                    NativeWindowEventState::ReleasedAwaitingDestroyed,
+                );
+                NativeEventLoopTransition::for_binding(
+                    binding,
+                    NativeEventLoopDisposition::InstallReleasedAfterInstall,
                     directive,
                     false,
                     true,

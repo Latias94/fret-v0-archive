@@ -1,0 +1,12 @@
+{
+  "archive": "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u15b-native-static-batch-2026-10-31/raw-validation.zip",
+  "entries": 181,
+  "uncompressed_bytes": 1817129,
+  "archive_bytes": 1115369,
+  "sha256": "0ed616815ba8364f2cf33e0323a4db5b89a39581cd64f09a095588ffc8994e83",
+  "every_entry_checked": true,
+  "excluded_local_executables": [
+    "failed-eight-root-test-binary",
+    "stack-fixed-close-failure-test-binary"
+  ]
+}

@@ -11,7 +11,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use fret_render::{RenderBackend, RenderBackendBootstrap, SurfaceMetrics, SurfaceTargetError};
+use fret_render::{
+    RenderBackend, RenderBackendBootstrap, SurfaceMetrics, SurfaceTargetError,
+    SurfaceTargetGeneration, SurfaceTargetId,
+};
 use winit::window::Window;
 
 use crate::lifecycle_port::{NativeLifecyclePort, NativePortRegistrationError};
@@ -26,7 +29,11 @@ use crate::window_registry::NativeWindowBinding;
 enum NativeWindowInstallIdentityState {
     Available,
     Issued,
-    Installed,
+    Installed {
+        target: SurfaceTargetId,
+        generation: SurfaceTargetGeneration,
+    },
+    Released,
 }
 
 #[derive(Debug)]
@@ -43,7 +50,7 @@ impl NativeWindowInstallIdentity {
         }
     }
 
-    const fn binding(&self) -> NativeWindowBinding {
+    pub(crate) const fn binding(&self) -> NativeWindowBinding {
         self.binding
     }
 
@@ -55,17 +62,40 @@ impl NativeWindowInstallIdentity {
         true
     }
 
-    fn mark_installed(&self) {
+    pub(crate) fn mark_installed<B: RenderBackend>(&self, render: &NativeRenderDriver<B>) {
         debug_assert_eq!(
             self.state.get(),
             NativeWindowInstallIdentityState::Issued,
             "only one event-loop-issued target lease can install a native target"
         );
-        self.state.set(NativeWindowInstallIdentityState::Installed);
+        self.state.set(NativeWindowInstallIdentityState::Installed {
+            target: render.target_id(),
+            generation: render.target_generation(),
+        });
+    }
+
+    /// Called only by the registered target after never-bound release or an exact CloseTarget ack.
+    pub(crate) fn mark_released<B: RenderBackend>(&self, render: &NativeRenderDriver<B>) {
+        if let NativeWindowInstallIdentityState::Installed { target, generation } = self.state.get()
+            && target == render.target_id()
+            && generation == render.target_generation()
+            && render.release_complete()
+            && render.can_drop_target()
+        {
+            self.state.set(NativeWindowInstallIdentityState::Released);
+        }
     }
 
     pub(crate) fn target_installed(&self) -> bool {
-        self.state.get() == NativeWindowInstallIdentityState::Installed
+        matches!(
+            self.state.get(),
+            NativeWindowInstallIdentityState::Installed { .. }
+                | NativeWindowInstallIdentityState::Released
+        )
+    }
+
+    fn target_released(&self) -> bool {
+        self.state.get() == NativeWindowInstallIdentityState::Released
     }
 }
 
@@ -90,12 +120,25 @@ impl NativeWindowInstalled {
         self.identity.binding()
     }
 
+    /// Observe native target release only; this does not certify UI or application teardown.
+    pub(crate) fn target_released(&self) -> bool {
+        self.identity.target_released()
+    }
+
     pub(crate) fn matches(
         &self,
         expected: &Rc<NativeWindowInstallIdentity>,
         binding: NativeWindowBinding,
     ) -> bool {
         self.binding() == binding && Rc::ptr_eq(&self.identity, expected)
+    }
+
+    pub(crate) fn matches_released(
+        &self,
+        expected: &Rc<NativeWindowInstallIdentity>,
+        binding: NativeWindowBinding,
+    ) -> bool {
+        self.matches(expected, binding) && self.target_released()
     }
 }
 
@@ -157,13 +200,10 @@ impl<'a> NativeWindowTargetLease<'a> {
         port: &mut NativeLifecyclePort<B>,
         backend: B,
     ) -> Result<NativeWindowInstalled, NativePortRegistrationError<B>> {
-        port.register_shared_window(
-            self.binding().application(),
-            Arc::clone(self.window),
-            self.metrics,
-            backend,
+        port.register_installed_driver(
+            Rc::clone(&self.identity),
+            NativeRenderDriver::new(Arc::clone(self.window), self.metrics, backend),
         )?;
-        self.identity.mark_installed();
         Ok(NativeWindowInstalled {
             identity: self.identity,
         })
@@ -236,8 +276,10 @@ impl NativeOpaqueWindowTargetLease {
         metrics: SurfaceMetrics,
         backend: B,
     ) -> Result<NativeWindowInstalled, NativePortRegistrationError<B>> {
-        port.register_opaque(self.binding().application(), target, metrics, backend)?;
-        self.identity.mark_installed();
+        port.register_installed_driver(
+            Rc::clone(&self.identity),
+            NativeRenderDriver::new_opaque(target, metrics, backend),
+        )?;
         Ok(NativeWindowInstalled {
             identity: self.identity,
         })
@@ -360,13 +402,23 @@ impl<B: RenderBackend> Debug for PreparedNativeWindowTarget<B> {
 }
 
 impl<B: RenderBackend> PreparedNativeWindowTarget<B> {
+    /// A failed sibling closes publication admission, but ready targets still enter the same
+    /// native registry for exact release. This capability cannot open a logical Window.
+    pub(crate) fn install_for_cleanup(
+        self,
+        cleanup: &mut crate::lifecycle_port::NativePendingTargetCleanup<B>,
+    ) -> Result<NativeWindowInstalled, NativePortRegistrationError<B>> {
+        let Self { identity, driver } = self;
+        cleanup.register_driver(Rc::clone(&identity), driver)?;
+        Ok(NativeWindowInstalled { identity })
+    }
+
     pub fn install(
         self,
         port: &mut NativeLifecyclePort<B>,
     ) -> Result<NativeWindowInstalled, NativePortRegistrationError<B>> {
         let Self { identity, driver } = self;
-        port.register_driver(identity.binding().application(), driver)?;
-        identity.mark_installed();
+        port.register_installed_driver(Rc::clone(&identity), driver)?;
         Ok(NativeWindowInstalled { identity })
     }
 }
@@ -425,5 +477,159 @@ impl<BE: Debug, RE: Debug> NativeWindowTargetBootstrapFailure<BE, RE> {
             Self::Bootstrap { failure, .. } => Some(failure),
             Self::Invariant { .. } => None,
         }
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod test_support;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event_loop::{
+        NativeEventLoopCore, NativeEventLoopDirective, NativeEventLoopDisposition,
+        NativeWindowInstallOutcome,
+    };
+    use crate::lifecycle_port::NativePendingTargetRelease;
+    use fret_core::AppWindowId;
+    use fret_runtime::lifecycle::ApplicationLifecyclePort;
+    use slotmap::KeyData;
+    use std::cell::Cell;
+    use winit::window::WindowId;
+
+    use super::test_support::{DropProbe, MockBackend, ReadyBootstrap, poll_once};
+
+    #[test]
+    fn cleanup_install_keeps_the_original_identity_pending_until_exact_close_ack() {
+        let drops = Rc::new(Cell::new(0));
+        let mut core = NativeEventLoopCore::new(());
+        let binding = core
+            .begin_window_install(
+                WindowId::from_raw(822),
+                AppWindowId::from(KeyData::from_ffi(822)),
+            )
+            .expect("binding");
+        // SAFETY: this complete headless composition owns no real winit Window.
+        let lease = unsafe { core.opaque_target_lease_unchecked(binding) }.expect("lease");
+        let mut bootstrap = ReadyBootstrap::new(1);
+        let mut pending = Box::pin(
+            lease
+                .begin_bootstrap(
+                    DropProbe(Rc::clone(&drops)),
+                    SurfaceMetrics::initial(320, 200),
+                    &mut bootstrap,
+                )
+                .expect("bootstrap starts"),
+        );
+        let prepared = match poll_once(pending.as_mut()) {
+            Poll::Ready(Ok(prepared)) => prepared,
+            other => panic!("expected a prepared bound target, got {other:?}"),
+        };
+        let port = NativeLifecyclePort::<MockBackend>::new();
+        let mut cleanup = port.initial_target_cleanup();
+        let installed = prepared
+            .install_for_cleanup(&mut cleanup)
+            .expect("cleanup registration");
+        let expected = Rc::clone(&installed.identity);
+        assert!(installed.matches(&expected, binding));
+        assert!(!installed.matches_released(&expected, binding));
+        assert_eq!(port.pending_target_count(), 1);
+
+        assert!(matches!(
+            cleanup.poll_release(binding.application()),
+            NativePendingTargetRelease::Pending
+        ));
+        assert!(!installed.matches_released(&expected, binding));
+        assert_eq!(drops.get(), 0);
+        assert_eq!(port.pending_target_count(), 1);
+
+        assert!(matches!(
+            cleanup.poll_release(binding.application()),
+            NativePendingTargetRelease::Released
+        ));
+        assert!(installed.matches_released(&expected, binding));
+        assert_eq!(drops.get(), 1);
+        assert_eq!(port.pending_target_count(), 0);
+        let transition = core.finish_window_install(
+            binding,
+            NativeWindowInstallOutcome::released_after_install(
+                installed,
+                NativeEventLoopDirective::WAIT,
+            ),
+        );
+        assert_eq!(
+            transition.disposition(),
+            NativeEventLoopDisposition::InstallReleasedAfterInstall
+        );
+        assert!(transition.releases_window());
+        assert!(!transition.requests_redraw());
+    }
+
+    #[test]
+    fn never_bound_release_seals_the_driver_before_certifying_the_install_identity() {
+        let mut core = NativeEventLoopCore::new(());
+        let binding = core
+            .begin_window_install(
+                WindowId::from_raw(826),
+                AppWindowId::from(KeyData::from_ffi(826)),
+            )
+            .expect("binding");
+        // SAFETY: this complete headless composition owns no real winit Window.
+        let lease = unsafe { core.opaque_target_lease_unchecked(binding) }.expect("lease");
+        let backend = MockBackend::new(0);
+        let surface_calls = Rc::clone(&backend.create_surface_calls);
+        let mut port = NativeLifecyclePort::new();
+        let installed = lease
+            .install(&mut port, (), SurfaceMetrics::initial(320, 200), backend)
+            .expect("installed unbound target");
+        let expected = Rc::clone(&installed.identity);
+        let mut target = port
+            .prepare_window_target(binding.application())
+            .expect("target");
+        assert!(target.renderer().can_drop_target());
+        assert!(!installed.matches_released(&expected, binding));
+        port.release_window_target(&mut target)
+            .expect("no binding needs acknowledgement");
+        assert!(installed.matches_released(&expected, binding));
+        assert!(target.renderer().release_complete());
+        assert!(target.renderer_mut().bind().is_err());
+        assert_eq!(surface_calls.get(), 0);
+        let closed_driver = std::mem::replace(
+            target.renderer_mut(),
+            NativeRenderDriver::new_opaque(
+                (),
+                SurfaceMetrics::initial(320, 200),
+                MockBackend::new(0),
+            ),
+        );
+        let mut original_owner = closed_driver
+            .into_target()
+            .expect("completed original close");
+        assert!(matches!(
+            original_owner.lease(),
+            Err(fret_render::SurfaceTargetError::Closed)
+        ));
+        assert_eq!(
+            original_owner.with_target_thread(|_| ()),
+            Err(fret_render::SurfaceTargetError::Closed)
+        );
+        assert!(installed.matches_released(&expected, binding));
+        drop(original_owner);
+        drop(target);
+
+        let transition = core.finish_window_install(
+            binding,
+            NativeWindowInstallOutcome::released_after_install(
+                installed,
+                NativeEventLoopDirective::WAIT,
+            ),
+        );
+        assert_eq!(
+            transition.disposition(),
+            NativeEventLoopDisposition::InstallReleasedAfterInstall
+        );
+        assert!(transition.releases_window());
+        assert!(!transition.requests_redraw());
     }
 }

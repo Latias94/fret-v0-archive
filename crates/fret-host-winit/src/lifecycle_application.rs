@@ -1,13 +1,12 @@
-//! Production-shaped native lifecycle composition.
+//! Native target ownership around one prepared lifecycle and one typed initial publication.
 //!
-//! The event-loop owner authenticates one native target lease. This module keeps the matching
-//! renderer bootstrap alive until it is ready, installs the prepared target through the same
-//! runtime lifecycle port, opens the initial typed root, and drives the exact lifecycle frame from
-//! `RedrawRequested`. No raw runtime or renderer authority crosses the host trait boundary.
+//! Composition owns concrete roots and startup policy. The host retains exact per-target
+//! bootstrap/install/release custody and never interprets an application specification.
 
 use std::fmt::Debug;
 use std::future::Future;
 use std::mem;
+use std::ops::{Deref, DerefMut};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
@@ -15,12 +14,9 @@ use std::task::{Context, Poll, Waker};
 use fret_core::{AppWindowId, Event, Point, Px, Rect, Size};
 use fret_render::{RenderBackend, RenderBackendBootstrap, SurfaceMetrics};
 use fret_runtime::lifecycle::{
-    ApplicationLifecycle, ApplicationLifecycleBootstrap, LifecycleInitialWindowBatchOpenOutcome,
-    LifecyclePortError, LifecycleWindowCloseOutcome, LifecycleWindowId,
-    LifecycleWindowTargetAccessError,
+    ApplicationLifecycle, LifecycleTargetReleaseError, LifecycleTargetReleaseOutcome,
+    LifecycleWindowCloseOutcome, LifecycleWindowId,
 };
-use fret_ui::View;
-use fret_ui::publication::InitialWindowUiBatchMember;
 use winit::event::{StartCause, WindowEvent};
 
 use crate::event_loop::{
@@ -29,175 +25,1031 @@ use crate::event_loop::{
 };
 use crate::frame::NativeFrameTimings;
 use crate::lifecycle_frame::{NativeLifecycleFrameDriver, NativeLifecycleFrameFailure};
-use crate::lifecycle_initial_window::NativeLifecycleInitialWindow;
-use crate::lifecycle_port::NativeLifecyclePort;
-use crate::render_driver::NativeRenderError;
+use crate::lifecycle_initial_window::{
+    NativeInitialWindowCleanup, NativeInitialWindowFailure, NativeInitialWindowPublication,
+    NativeInitialWindowPublicationDisposition, NativeInitialWindowStartup,
+    NativeInitialWindowTarget, NativeLifecycleInitialWindow,
+};
+use crate::lifecycle_port::{
+    NativeLifecyclePort, NativePendingTargetCleanup, NativePendingTargetRelease,
+    NativePortRegistrationError, PORT_TARGET_RELEASE_PENDING,
+};
+use crate::render_driver::{NativeRenderBootstrapFailure, NativeRenderBootstrapStartFailure};
 use crate::window_install::{
-    NativeOpaqueWindowTargetLease, NativeWindowTargetBootstrapFailure,
+    NativeOpaqueWindowTargetLease, NativeWindowInstalled, NativeWindowTargetBootstrapFailure,
     NativeWindowTargetBootstrapStartFailure, NativeWindowTargetLease,
     PendingNativeWindowTargetBootstrap, PreparedNativeWindowTarget,
 };
 use crate::window_metrics::{DeferredNativeMetricsEvent, NativeSurfaceMetricState};
 use crate::window_registry::NativeWindowBinding;
 
-/// Failure while creating the hidden lifecycle owner used by the native composition.
+/// Constructor rejection returns every input, including the sole prepared lifecycle.
 #[doc(hidden)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NativeLifecycleApplicationInitError {
-    UiAuthorityUnavailable,
+#[must_use = "constructor rejection retains prepared startup custody"]
+pub struct NativeLifecycleApplicationInitRejected<S: RenderBackendBootstrap, F> {
+    pub reason: NativeInitialWindowFailure,
+    pub lifecycle: ApplicationLifecycle<NativeLifecyclePort<S::Backend>>,
+    pub initial_windows: Vec<NativeLifecycleInitialWindow>,
+    pub backend_bootstrap: S,
+    pub continuation: F,
 }
 
-#[derive(Debug)]
+/// Exact uncertain backend custody; these values are never used as rollback by dropping them.
+#[doc(hidden)]
+pub enum NativeLifecycleTargetFailure<S: RenderBackendBootstrap> {
+    Start(Box<NativeRenderBootstrapStartFailure<S::Error>>),
+    Bootstrap(Box<NativeRenderBootstrapFailure<S::Error, <S::Backend as RenderBackend>::Error>>),
+    Registration(NativePortRegistrationError<S::Backend>),
+}
+
 struct PendingNativeRebind {
-    binding: NativeWindowBinding,
-    window: LifecycleWindowId,
     deferred_metrics: Option<DeferredNativeMetricsEvent>,
 }
 
-/// Lifecycle-owned native application composition consumed by [`crate::NativeEventLoopOwner`].
-///
-/// This first production slice owns one initial Window. The underlying lifecycle and frame driver
-/// are intentionally the same objects used by TestApp; later dynamic Window requests can extend
-/// this composition without introducing another host state machine.
-#[doc(hidden)]
-pub struct NativeLifecycleApplication<R, S>
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MemberCleanup {
+    Unstarted,
+    Active,
+    Released,
+    Retained,
+}
+
+struct NativeInitialMember<S>
 where
-    R: View + 'static,
     S: RenderBackendBootstrap,
     S::Future: Future<Output = Result<S::Backend, S::Error>> + 'static,
-    S::Error: Debug,
-    <S::Backend as RenderBackend>::Error: Debug,
 {
+    initial: NativeLifecycleInitialWindow,
+    binding: Option<NativeWindowBinding>,
+    metrics: Option<SurfaceMetrics>,
+    pending: Option<Pin<Box<PendingNativeWindowTargetBootstrap<S>>>>,
+    installed: Option<NativeWindowInstalled>,
+    window: Option<LifecycleWindowId>,
+    accepted: bool,
+    rebind: Option<PendingNativeRebind>,
+    close_requested: bool,
+    close_started: bool,
+    cleanup: MemberCleanup,
+    failure: Option<NativeLifecycleTargetFailure<S>>,
+}
+
+impl<S: RenderBackendBootstrap> Drop for NativeInitialMember<S> {
+    fn drop(&mut self) {
+        // This is only the abandoned-owner fallback. Handler Drop first transfers these exact
+        // values with the lifecycle into the externally retained terminal slot.
+        if let Some(pending) = self.pending.take() {
+            mem::forget(pending);
+        }
+        if let Some(failure) = self.failure.take() {
+            mem::forget(failure);
+        }
+    }
+}
+
+/// Transferable custody of the same prepared lifecycle and every native member.
+/// This owner contains no startup-slot reference, so terminal handback cannot create an Rc cycle.
+#[doc(hidden)]
+#[must_use = "terminal native custody must be returned to composition"]
+pub struct NativeLifecycleApplicationOwner<S: RenderBackendBootstrap> {
     lifecycle: ApplicationLifecycle<NativeLifecyclePort<S::Backend>>,
     backend_bootstrap: S,
-    initial_window: Option<NativeLifecycleInitialWindow<R>>,
-    initial_request_issued: bool,
-    pending_install: Option<Pin<Box<PendingNativeWindowTargetBootstrap<S>>>>,
-    pending_binding: Option<NativeWindowBinding>,
-    pending_metrics: Option<SurfaceMetrics>,
-    lifecycle_window: Option<LifecycleWindowId>,
+    members: Vec<NativeInitialMember<S>>,
+    pending_targets: NativePendingTargetCleanup<S::Backend>,
+    requests_issued: bool,
+    committed: bool,
+    stopping: bool,
     frame_driver: NativeLifecycleFrameDriver,
-    pending_rebind: Option<PendingNativeRebind>,
     redraw_requests: Vec<AppWindowId>,
 }
 
-impl<R, S> NativeLifecycleApplication<R, S>
+impl<S: RenderBackendBootstrap> NativeLifecycleApplicationOwner<S> {
+    pub fn lifecycle(&self) -> &ApplicationLifecycle<NativeLifecyclePort<S::Backend>> {
+        &self.lifecycle
+    }
+
+    pub fn target_failure(
+        &self,
+        binding: NativeWindowBinding,
+    ) -> Option<&NativeLifecycleTargetFailure<S>> {
+        self.members
+            .iter()
+            .find(|member| member.binding == Some(binding))?
+            .failure
+            .as_ref()
+    }
+
+    pub fn take_target_failure(
+        &mut self,
+        binding: NativeWindowBinding,
+    ) -> Option<NativeLifecycleTargetFailure<S>> {
+        self.members
+            .iter_mut()
+            .find(|member| member.binding == Some(binding))?
+            .failure
+            .take()
+    }
+
+    pub fn take_pending_bootstrap(
+        &mut self,
+        binding: NativeWindowBinding,
+    ) -> Option<Pin<Box<PendingNativeWindowTargetBootstrap<S>>>> {
+        self.members
+            .iter_mut()
+            .find(|member| member.binding == Some(binding))?
+            .pending
+            .take()
+    }
+
+    /// Release one original target still held by the native registry, including after recovery
+    /// fences runtime installation. This never operates on a runtime-owned Window or quarantine.
+    pub fn poll_unpublished_target_release(
+        &mut self,
+        binding: NativeWindowBinding,
+    ) -> Poll<Result<(), NativeInitialWindowFailure>> {
+        let Some(member) = self.members.iter_mut().find(|member| {
+            member.binding == Some(binding)
+                && member.pending.is_none()
+                && member.failure.is_none()
+                && member.installed.is_some()
+        }) else {
+            return Poll::Ready(Err(NativeInitialWindowFailure::TargetRelease));
+        };
+        let release = catch_unwind(AssertUnwindSafe(|| {
+            self.pending_targets
+                .poll_installed_release(member.installed.as_ref().expect("installed member"))
+        }));
+        match release {
+            Ok(NativePendingTargetRelease::Pending) => Poll::Pending,
+            Ok(NativePendingTargetRelease::Released) | Ok(NativePendingTargetRelease::Missing)
+                if member
+                    .installed
+                    .as_ref()
+                    .is_some_and(NativeWindowInstalled::target_released) =>
+            {
+                member.cleanup = MemberCleanup::Released;
+                Poll::Ready(Ok(()))
+            }
+            Err(panic) => {
+                mem::forget(panic);
+                member.cleanup = MemberCleanup::Retained;
+                Poll::Ready(Err(NativeInitialWindowFailure::TargetRelease))
+            }
+            _ => {
+                member.cleanup = MemberCleanup::Retained;
+                Poll::Ready(Err(NativeInitialWindowFailure::TargetRelease))
+            }
+        }
+    }
+
+    /// Runtime-owned Windows and quarantines stay in this exact lifecycle for consuming teardown.
+    /// Native registry targets must first be released, and pending futures/errors taken by
+    /// composition. Refusal returns this owner with its original cleanup capability intact.
+    pub fn into_lifecycle(
+        self,
+    ) -> Result<ApplicationLifecycle<NativeLifecyclePort<S::Backend>>, Box<Self>> {
+        if !self.pending_targets.is_empty()
+            || self.members.iter().any(|member| {
+                member.pending.is_some()
+                    || member.failure.is_some()
+                    || (member.cleanup == MemberCleanup::Released
+                        && member
+                            .installed
+                            .as_ref()
+                            .is_some_and(|installed| !installed.target_released()))
+            })
+        {
+            return Err(Box::new(self));
+        }
+        Ok(self.lifecycle)
+    }
+}
+
+/// Framework-owned native composition. `F` captures the complete concrete initial root family.
+/// Keep the startup slot outside a consuming runner to recover the same owner on handler Drop.
+#[doc(hidden)]
+pub struct NativeLifecycleApplication<S, F, T>
 where
-    R: View + 'static,
+    S: RenderBackendBootstrap,
+    F: FnOnce(
+        &mut ApplicationLifecycle<NativeLifecyclePort<S::Backend>>,
+        &[NativeInitialWindowTarget],
+    ) -> NativeInitialWindowPublication<T>,
+{
+    owner: Option<NativeLifecycleApplicationOwner<S>>,
+    startup: NativeInitialWindowStartup<S, F, T>,
+}
+
+/// Concrete startup custody returned by the framework-owned native constructor.
+#[doc(hidden)]
+pub type NativeLifecycleApplicationStartResult<S, F, T> = Result<
+    (
+        NativeLifecycleApplication<S, F, T>,
+        NativeInitialWindowStartup<S, F, T>,
+    ),
+    Box<NativeLifecycleApplicationInitRejected<S, F>>,
+>;
+
+impl<S, F, T> Deref for NativeLifecycleApplication<S, F, T>
+where
+    S: RenderBackendBootstrap,
+    F: FnOnce(
+        &mut ApplicationLifecycle<NativeLifecyclePort<S::Backend>>,
+        &[NativeInitialWindowTarget],
+    ) -> NativeInitialWindowPublication<T>,
+{
+    type Target = NativeLifecycleApplicationOwner<S>;
+
+    fn deref(&self) -> &Self::Target {
+        self.owner.as_ref().expect("live native owner")
+    }
+}
+
+impl<S, F, T> DerefMut for NativeLifecycleApplication<S, F, T>
+where
+    S: RenderBackendBootstrap,
+    F: FnOnce(
+        &mut ApplicationLifecycle<NativeLifecyclePort<S::Backend>>,
+        &[NativeInitialWindowTarget],
+    ) -> NativeInitialWindowPublication<T>,
+{
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.owner.as_mut().expect("live native owner")
+    }
+}
+
+impl<S, F, T> Drop for NativeLifecycleApplication<S, F, T>
+where
+    S: RenderBackendBootstrap,
+    F: FnOnce(
+        &mut ApplicationLifecycle<NativeLifecyclePort<S::Backend>>,
+        &[NativeInitialWindowTarget],
+    ) -> NativeInitialWindowPublication<T>,
+{
+    fn drop(&mut self) {
+        if self.owner.is_none() {
+            return;
+        }
+        self.event_loop_exited();
+        let owner = self.owner.take().expect("one terminal owner transfer");
+        // Moving the owner does not invoke lifecycle, backend, root, F, or T destructors.
+        // Any abandoned slot retains this custody in its own fail-closed Drop path.
+        let previous = self.startup.state.borrow_mut().owner.replace(owner);
+        if let Some(previous) = previous {
+            mem::forget(previous);
+        }
+    }
+}
+
+impl<S, F, T> NativeLifecycleApplication<S, F, T>
+where
     S: RenderBackendBootstrap,
     S::Future: Future<Output = Result<S::Backend, S::Error>> + 'static,
     S::Error: Debug,
     <S::Backend as RenderBackend>::Error: Debug,
+    F: FnOnce(
+        &mut ApplicationLifecycle<NativeLifecyclePort<S::Backend>>,
+        &[NativeInitialWindowTarget],
+    ) -> NativeInitialWindowPublication<T>,
 {
-    /// Create a lifecycle composition with a fresh native port.
     pub fn new(
-        initial_window: NativeLifecycleInitialWindow<R>,
+        mut lifecycle: ApplicationLifecycle<NativeLifecyclePort<S::Backend>>,
+        initial_windows: Vec<NativeLifecycleInitialWindow>,
         backend_bootstrap: S,
-    ) -> Result<Self, NativeLifecycleApplicationInitError> {
-        Self::new_with_port(
-            initial_window,
-            backend_bootstrap,
-            NativeLifecyclePort::new(),
-        )
-    }
-
-    /// Create a lifecycle composition with an explicitly configured native port.
-    #[doc(hidden)]
-    pub fn new_with_port(
-        initial_window: NativeLifecycleInitialWindow<R>,
-        backend_bootstrap: S,
-        port: NativeLifecyclePort<S::Backend>,
-    ) -> Result<Self, NativeLifecycleApplicationInitError> {
-        let bootstrap = ApplicationLifecycleBootstrap::new(port);
-        let lifecycle = match bootstrap.attach_ui() {
-            Ok(lifecycle) => lifecycle,
-            Err(failure) => {
-                drop(failure);
-                return Err(NativeLifecycleApplicationInitError::UiAuthorityUnavailable);
+        continuation: F,
+    ) -> NativeLifecycleApplicationStartResult<S, F, T> {
+        let valid = (1..=8).contains(&initial_windows.len())
+            && initial_windows.iter().enumerate().all(|(index, member)| {
+                initial_windows[..index]
+                    .iter()
+                    .all(|other| other.platform_window() != member.platform_window())
+            });
+        if !valid {
+            return Err(Box::new(NativeLifecycleApplicationInitRejected {
+                reason: NativeInitialWindowFailure::InvalidFamily,
+                lifecycle,
+                initial_windows,
+                backend_bootstrap,
+                continuation,
+            }));
+        }
+        let pending_targets = match lifecycle
+            .with_window_target_install(initial_windows[0].platform_window(), |port| {
+                port.initial_target_cleanup()
+            }) {
+            Ok(custody) => custody,
+            Err(_) => {
+                return Err(Box::new(NativeLifecycleApplicationInitRejected {
+                    reason: NativeInitialWindowFailure::LifecycleUnavailable,
+                    lifecycle,
+                    initial_windows,
+                    backend_bootstrap,
+                    continuation,
+                }));
             }
         };
-        Ok(Self {
+        let startup = NativeInitialWindowStartup::new(continuation);
+        let owner = NativeLifecycleApplicationOwner {
             lifecycle,
             backend_bootstrap,
-            initial_window: Some(initial_window),
-            initial_request_issued: false,
-            pending_install: None,
-            pending_binding: None,
-            pending_metrics: None,
-            lifecycle_window: None,
+            members: initial_windows
+                .into_iter()
+                .map(|initial| NativeInitialMember {
+                    initial,
+                    binding: None,
+                    metrics: None,
+                    pending: None,
+                    installed: None,
+                    window: None,
+                    accepted: false,
+                    rebind: None,
+                    close_requested: false,
+                    close_started: false,
+                    cleanup: MemberCleanup::Unstarted,
+                    failure: None,
+                })
+                .collect(),
+            pending_targets,
+            requests_issued: false,
+            committed: false,
+            stopping: false,
             frame_driver: NativeLifecycleFrameDriver::default(),
-            pending_rebind: None,
             redraw_requests: Vec::new(),
-        })
+        };
+        let application = Self {
+            owner: Some(owner),
+            startup: startup.clone(),
+        };
+        Ok((application, startup))
     }
 
-    /// Return the exact lifecycle Window after the initial publication commits.
-    pub const fn lifecycle_window(&self) -> Option<LifecycleWindowId> {
-        self.lifecycle_window
+    pub fn lifecycle_window(&self, platform_window: AppWindowId) -> Option<LifecycleWindowId> {
+        self.members
+            .iter()
+            .find(|member| member.initial.platform_window() == platform_window)
+            .and_then(|member| member.window)
     }
 
-    /// Enable host frame phase timings. Timing is disabled by default.
+    pub fn startup_custody(&self) -> NativeInitialWindowStartup<S, F, T> {
+        self.startup.clone()
+    }
+
+    /// Mark return from a borrowed/headless event-loop driver. A consuming runner instead drops
+    /// this handler, transferring the same owner. This reports native custody only, not final exit.
+    pub fn event_loop_exited(&mut self) {
+        if self.stopping {
+            self.settle_failed_startup();
+        } else {
+            let released = self.members.iter().all(|member| {
+                matches!(
+                    member.cleanup,
+                    MemberCleanup::Released | MemberCleanup::Unstarted
+                )
+            });
+            let mut state = self.startup.state.borrow_mut();
+            state.cleanup = if released {
+                NativeInitialWindowCleanup::Released
+            } else {
+                NativeInitialWindowCleanup::RetainedForRecovery
+            };
+            state.settled = true;
+        }
+        let mut state = self.startup.state.borrow_mut();
+        state.loop_exited = true;
+        if !state.settled {
+            state.cleanup = NativeInitialWindowCleanup::RetainedForRecovery;
+            state.settled = true;
+        }
+        if !state.invoked {
+            state
+                .failure
+                .get_or_insert(NativeInitialWindowFailure::HostWindowRequest);
+        }
+    }
+
+    /// Return the same lifecycle for the existing consuming recovery/final-exit protocols only
+    /// after all native targets are released and composition has taken its typed startup result.
+    pub fn into_lifecycle(
+        mut self,
+    ) -> Result<ApplicationLifecycle<NativeLifecyclePort<S::Backend>>, Box<Self>> {
+        let startup_taken = {
+            let state = self.startup.state.borrow();
+            state.continuation.is_none() && state.value.is_none() && !state.panicked
+        };
+        if !startup_taken
+            || !self.pending_targets.is_empty()
+            || self.members.iter().any(|member| {
+                member.pending.is_some()
+                    || member.failure.is_some()
+                    || member
+                        .installed
+                        .as_ref()
+                        .is_some_and(|installed| !installed.target_released())
+                    || member.window.is_some()
+                    || !matches!(
+                        member.cleanup,
+                        MemberCleanup::Unstarted | MemberCleanup::Released
+                    )
+            })
+        {
+            return Err(Box::new(self));
+        }
+        Ok(self.owner.take().expect("live native owner").lifecycle)
+    }
+
+    pub fn target_failure(
+        &self,
+        binding: NativeWindowBinding,
+    ) -> Option<&NativeLifecycleTargetFailure<S>> {
+        self.member_index(binding)
+            .and_then(|index| self.members[index].failure.as_ref())
+    }
+
+    pub fn take_target_failure(
+        &mut self,
+        binding: NativeWindowBinding,
+    ) -> Option<NativeLifecycleTargetFailure<S>> {
+        let index = self.member_index(binding)?;
+        self.members[index].failure.take()
+    }
+
     pub fn set_frame_timings_enabled(&mut self, enabled: bool) {
         self.frame_driver.set_frame_timings_enabled(enabled);
     }
 
-    /// Timings of the latest attempted lifecycle frame, without runtime or renderer access.
-    ///
-    /// Returns `None` before the first timed frame, after a failed frame, or while disabled.
     pub fn last_frame_timings(&self) -> Option<NativeFrameTimings> {
         self.frame_driver.last_frame_timings()
     }
 
-    /// UI-owner costs for the latest successful timed frame, without retained UI access.
     pub fn last_ui_frame_costs(&self) -> Option<fret_ui::publication::WindowUiFrameCosts> {
         self.frame_driver.last_ui_frame_costs()
     }
 
-    /// Queue one already-translated portable event for the next exact frame.
-    #[doc(hidden)]
-    pub fn enqueue_window_event(&mut self, event: Event) -> bool {
-        let Some(window) = self.lifecycle_window else {
+    /// Queue input only for the exact current accepted native generation.
+    pub fn enqueue_window_event(&mut self, binding: NativeWindowBinding, event: Event) -> bool {
+        let Some(index) = self.member_index(binding) else {
             return false;
         };
+        let member = &self.members[index];
+        let Some(window) = member
+            .window
+            .filter(|_| member.accepted && !member.close_requested)
+        else {
+            return false;
+        };
+        if self.stopping || self.recovery_requested() {
+            return false;
+        }
         self.frame_driver.enqueue_window_event(window, event);
         true
     }
 
-    /// Whether the shared lifecycle has entered sticky recovery.
-    #[doc(hidden)]
     pub fn recovery_requested(&self) -> bool {
         self.lifecycle.recovery_requested()
     }
 
-    fn begin_window_rebind(&mut self, binding: NativeWindowBinding) -> NativeEventLoopDirective {
-        if let Some(pending) = self.pending_rebind.as_ref() {
-            if pending.binding == binding {
-                return NativeEventLoopDirective::POLL;
-            }
-            self.request_recovery();
-            return NativeEventLoopDirective::EXIT;
+    fn member_index(&self, binding: NativeWindowBinding) -> Option<usize> {
+        self.members
+            .iter()
+            .position(|member| member.binding == Some(binding))
+    }
+
+    fn begin_member(&mut self, binding: NativeWindowBinding) -> Option<usize> {
+        if self.committed || (!self.stopping && self.recovery_requested()) {
+            return None;
         }
-        let Some(window) = self
-            .lifecycle_window
-            .filter(|window| window.platform_window() == binding.application())
-        else {
+        if self.stopping && !self.requests_issued {
+            return None;
+        }
+        let index = self.members.iter().position(|member| {
+            member.initial.platform_window() == binding.application()
+                && member.binding.is_none()
+                && member.cleanup == MemberCleanup::Unstarted
+        })?;
+        self.members[index].binding = Some(binding);
+        self.members[index].cleanup = MemberCleanup::Active;
+        Some(index)
+    }
+
+    fn request_recovery(&mut self) {
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            self.lifecycle.request_recovery(
+                fret_runtime::recovery::RecoveryMode::NativeRestart,
+                fret_runtime::recovery::RecoveryTarget::Runtime,
+                fret_runtime::RuntimeRestartReason::UiPlacementWorkFailed,
+            )
+        }));
+    }
+
+    fn fail(&mut self, failure: NativeInitialWindowFailure, operational: bool) {
+        self.stopping = true;
+        {
+            let mut state = self.startup.state.borrow_mut();
+            state.failure.get_or_insert(failure);
+            state.settled = false;
+            state.cleanup = NativeInitialWindowCleanup::Pending;
+        }
+        if operational {
             self.request_recovery();
-            return NativeEventLoopDirective::EXIT;
+        }
+    }
+
+    fn invalid_install(&mut self) -> NativeWindowInstallOutcome {
+        // A stale callback does not replace any member's binding, receipt, or first failure.
+        self.fail(NativeInitialWindowFailure::TargetInstall, true);
+        NativeWindowInstallOutcome::recovery_required(NativeEventLoopDirective::EXIT)
+    }
+
+    /// Mock-target counterpart of the real native installation callback.
+    pub fn begin_opaque_window_install<U: 'static>(
+        &mut self,
+        binding: NativeWindowBinding,
+        lease: NativeOpaqueWindowTargetLease,
+        target: U,
+        metrics: SurfaceMetrics,
+    ) -> NativeWindowInstallOutcome {
+        if lease.binding() != binding {
+            return self.invalid_install();
+        }
+        let Some(index) = self.begin_member(binding) else {
+            return self.invalid_install();
         };
-        let result = self
+        if self.stopping {
+            drop(lease);
+            return self.finish_cancelled_target(index, target);
+        }
+        let pending = match lease.begin_bootstrap(target, metrics, &mut self.backend_bootstrap) {
+            Ok(pending) => pending,
+            Err(failure) => return self.finish_start_failure(index, *failure),
+        };
+        self.members[index].metrics = Some(metrics);
+        self.members[index].pending = Some(Box::pin(pending));
+        NativeWindowInstallOutcome::pending(NativeEventLoopDirective::POLL)
+    }
+
+    fn finish_start_failure(
+        &mut self,
+        index: usize,
+        failure: NativeWindowTargetBootstrapStartFailure<S::Error>,
+    ) -> NativeWindowInstallOutcome {
+        match failure.into_failure().try_reclaim() {
+            Ok(target) => self.finish_reclaimed_target(index, target),
+            Err(failure) => {
+                self.members[index].failure = Some(NativeLifecycleTargetFailure::Start(failure));
+                self.members[index].cleanup = MemberCleanup::Retained;
+                self.fail(NativeInitialWindowFailure::TargetBootstrap, true);
+                self.failed_install_outcome(index)
+            }
+        }
+    }
+
+    fn finish_bootstrap_failure(
+        &mut self,
+        index: usize,
+        failure: NativeWindowTargetBootstrapFailure<S::Error, <S::Backend as RenderBackend>::Error>,
+    ) -> NativeWindowInstallOutcome {
+        let Some(failure) = failure.into_failure() else {
+            self.members[index].cleanup = MemberCleanup::Retained;
+            self.fail(NativeInitialWindowFailure::TargetBootstrap, true);
+            return self.failed_install_outcome(index);
+        };
+        match failure.try_reclaim() {
+            Ok(target) => self.finish_reclaimed_target(index, target),
+            Err(failure) => {
+                self.members[index].failure =
+                    Some(NativeLifecycleTargetFailure::Bootstrap(failure));
+                self.members[index].cleanup = MemberCleanup::Retained;
+                self.fail(NativeInitialWindowFailure::TargetBootstrap, true);
+                self.failed_install_outcome(index)
+            }
+        }
+    }
+
+    fn finish_reclaimed_target<U>(
+        &mut self,
+        index: usize,
+        target: U,
+    ) -> NativeWindowInstallOutcome {
+        match catch_unwind(AssertUnwindSafe(|| drop(target))) {
+            Ok(()) => {
+                self.members[index].cleanup = MemberCleanup::Released;
+                self.fail(NativeInitialWindowFailure::TargetBootstrap, false);
+            }
+            Err(panic) => {
+                mem::forget(panic);
+                self.members[index].cleanup = MemberCleanup::Retained;
+                self.fail(NativeInitialWindowFailure::TargetBootstrap, true);
+            }
+        }
+        self.failed_install_outcome(index)
+    }
+
+    fn finish_cancelled_target<U>(
+        &mut self,
+        index: usize,
+        target: U,
+    ) -> NativeWindowInstallOutcome {
+        // This exact queued member never entered bootstrap or installed a renderer. Its binding
+        // remains recorded so later close/destroy callbacks still resolve the same generation.
+        match catch_unwind(AssertUnwindSafe(|| drop(target))) {
+            Ok(()) => self.members[index].cleanup = MemberCleanup::Released,
+            Err(panic) => {
+                mem::forget(panic);
+                self.members[index].cleanup = MemberCleanup::Retained;
+                self.fail(NativeInitialWindowFailure::TargetRelease, true);
+            }
+        }
+        self.failed_install_outcome(index)
+    }
+
+    fn poll_pending_install(&mut self, index: usize) -> NativeWindowInstallOutcome {
+        let Some(mut pending) = self.members[index].pending.take() else {
+            return self.invalid_install();
+        };
+        let polled = catch_unwind(AssertUnwindSafe(|| {
+            let mut context = Context::from_waker(Waker::noop());
+            pending.as_mut().poll(&mut context)
+        }));
+        match polled {
+            Ok(Poll::Pending) => {
+                self.members[index].pending = Some(pending);
+                NativeWindowInstallOutcome::pending(NativeEventLoopDirective::POLL)
+            }
+            Ok(Poll::Ready(Ok(prepared))) => self.install_prepared_target(index, prepared),
+            Ok(Poll::Ready(Err(failure))) => self.finish_bootstrap_failure(index, failure),
+            Err(panic) => {
+                mem::forget(panic);
+                // Unknown future custody is retained, never retried or destroyed as rollback.
+                self.members[index].pending = Some(pending);
+                self.members[index].cleanup = MemberCleanup::Retained;
+                self.fail(NativeInitialWindowFailure::TargetBootstrap, true);
+                self.failed_install_outcome(index)
+            }
+        }
+    }
+
+    fn install_prepared_target(
+        &mut self,
+        index: usize,
+        prepared: PreparedNativeWindowTarget<S::Backend>,
+    ) -> NativeWindowInstallOutcome {
+        let binding = self.members[index]
+            .binding
+            .expect("bootstrap retains its binding");
+        let mut prepared = Some(prepared);
+        let installed = self
             .lifecycle
-            .with_window_target(window, |port, target| port.begin_window_rebind(target));
-        match result {
+            .with_window_target_install(binding.application(), |port| {
+                prepared
+                    .take()
+                    .expect("one prepared target transfer")
+                    .install(port)
+            });
+        match installed {
+            Ok(Ok(installed)) if installed.binding() == binding => {
+                self.members[index].installed = Some(installed);
+            }
+            Ok(Ok(installed)) => {
+                self.members[index].installed = Some(installed);
+                self.members[index].cleanup = MemberCleanup::Retained;
+                self.fail(NativeInitialWindowFailure::TargetInstall, true);
+                return self.failed_install_outcome(index);
+            }
+            Ok(Err(error)) => {
+                self.members[index].failure =
+                    Some(NativeLifecycleTargetFailure::Registration(error));
+                self.members[index].cleanup = MemberCleanup::Retained;
+                self.fail(NativeInitialWindowFailure::TargetInstall, true);
+                return self.failed_install_outcome(index);
+            }
+            Err(_) => {
+                if let Some(prepared) = prepared.take() {
+                    match prepared.install_for_cleanup(&mut self.pending_targets) {
+                        Ok(installed) => self.members[index].installed = Some(installed),
+                        Err(error) => {
+                            self.members[index].failure =
+                                Some(NativeLifecycleTargetFailure::Registration(error));
+                            self.members[index].cleanup = MemberCleanup::Retained;
+                        }
+                    }
+                } else {
+                    self.members[index].cleanup = MemberCleanup::Retained;
+                }
+                self.fail(NativeInitialWindowFailure::TargetInstall, true);
+                return self.failed_install_outcome(index);
+            }
+        }
+        self.publish_when_ready();
+        // Even the member completing the barrier polls its own receipt on a subsequent turn.
+        NativeWindowInstallOutcome::pending(NativeEventLoopDirective::POLL)
+    }
+
+    fn publish_when_ready(&mut self) {
+        if self.stopping || self.committed || self.members.iter().any(|m| m.installed.is_none()) {
+            return;
+        }
+        let mut targets = Vec::with_capacity(self.members.len());
+        for member in &self.members {
+            let metrics = member
+                .metrics
+                .expect("an installed target retains its metrics");
+            let Some(bounds) = logical_bounds(metrics) else {
+                self.fail(NativeInitialWindowFailure::InvalidMetrics, true);
+                return;
+            };
+            targets.push(NativeInitialWindowTarget {
+                binding: member
+                    .binding
+                    .expect("an installed target retains its binding"),
+                metrics,
+                bounds,
+            });
+        }
+        let continuation = {
+            let mut state = self.startup.state.borrow_mut();
+            state.invoked = true;
+            state.continuation.take().expect("one initial continuation")
+        };
+        let published = catch_unwind(AssertUnwindSafe(|| {
+            continuation(&mut self.lifecycle, &targets)
+        }));
+        let publication = match published {
+            Ok(publication) => publication,
+            Err(panic) => {
+                mem::forget(panic);
+                self.startup.state.borrow_mut().panicked = true;
+                self.reconcile_publication();
+                self.retain_publication_targets();
+                self.fail(NativeInitialWindowFailure::PublicationPanicked, true);
+                return;
+            }
+        };
+        let previous = self
+            .startup
+            .state
+            .borrow_mut()
+            .value
+            .replace(publication.value);
+        if let Some(previous) = previous {
+            mem::forget(previous);
+            self.reconcile_publication();
+            self.retain_publication_targets();
+            self.fail(NativeInitialWindowFailure::PublicationProtocol, true);
+            return;
+        }
+        let absent = self.reconcile_publication();
+        match publication.disposition {
+            NativeInitialWindowPublicationDisposition::Committed { windows } => {
+                let valid = windows.len() == self.members.len()
+                    && windows.iter().zip(&self.members).all(|(window, member)| {
+                        window.platform_window() == member.initial.platform_window()
+                            && member.window == Some(*window)
+                    });
+                if !valid {
+                    self.retain_publication_targets();
+                    self.fail(NativeInitialWindowFailure::PublicationProtocol, true);
+                    return;
+                }
+                self.committed = true;
+                let mut state = self.startup.state.borrow_mut();
+                state.cleanup = NativeInitialWindowCleanup::Live;
+                state.settled = true;
+            }
+            NativeInitialWindowPublicationDisposition::Rejected => {
+                if !absent {
+                    self.retain_publication_targets();
+                }
+                self.fail(NativeInitialWindowFailure::PublicationProtocol, !absent);
+            }
+            NativeInitialWindowPublicationDisposition::RecoveryRequired { .. } => {
+                // Reported IDs are advisory. Recovery-fenced queries cannot authenticate their
+                // identity or prove absence; the same lifecycle retains the actual Windows.
+                self.retain_publication_targets();
+                self.fail(NativeInitialWindowFailure::PublicationProtocol, true);
+            }
+        }
+    }
+
+    fn reconcile_publication(&mut self) -> bool {
+        let mut absent = true;
+        for index in 0..self.members.len() {
+            let platform = self.members[index].initial.platform_window();
+            let window = self.lifecycle.window_for_platform(platform);
+            self.members[index].window = window;
+            // Unlike window_for_platform(None), admission through this existing capability
+            // certifies that neither a Window nor a quarantined target exists in the lifecycle.
+            // Recovery, retirement, and other uncertain states must not masquerade as absence.
+            let certified_absent = window.is_none()
+                && self
+                    .lifecycle
+                    .with_window_target_install(platform, |_| ())
+                    .is_ok();
+            absent &= certified_absent;
+        }
+        absent
+    }
+
+    fn retain_publication_targets(&mut self) {
+        for member in &mut self.members {
+            member.cleanup = MemberCleanup::Retained;
+        }
+    }
+
+    fn poll_failed_member(&mut self, index: usize) {
+        if self.members[index].cleanup != MemberCleanup::Active {
+            return;
+        }
+        if self.members[index].pending.is_some() {
+            // Continue bootstrap under its own existing custody, even after a sibling failed.
+            // A ready driver cannot enter a recovery-fenced lifecycle; retain it in the pending
+            // registry through the restricted native cleanup capability instead.
+            let mut pending = self.members[index]
+                .pending
+                .take()
+                .expect("pending bootstrap");
+            let polled = catch_unwind(AssertUnwindSafe(|| {
+                pending
+                    .as_mut()
+                    .poll(&mut Context::from_waker(Waker::noop()))
+            }));
+            match polled {
+                Ok(Poll::Pending) => {
+                    self.members[index].pending = Some(pending);
+                    return;
+                }
+                Ok(Poll::Ready(Ok(prepared))) => {
+                    match prepared.install_for_cleanup(&mut self.pending_targets) {
+                        Ok(installed) => self.members[index].installed = Some(installed),
+                        Err(error) => {
+                            self.members[index].failure =
+                                Some(NativeLifecycleTargetFailure::Registration(error));
+                            self.members[index].cleanup = MemberCleanup::Retained;
+                            self.request_recovery();
+                            return;
+                        }
+                    }
+                }
+                Ok(Poll::Ready(Err(failure))) => {
+                    let _ = self.finish_bootstrap_failure(index, failure);
+                    return;
+                }
+                Err(panic) => {
+                    mem::forget(panic);
+                    self.members[index].pending = Some(pending);
+                    self.members[index].cleanup = MemberCleanup::Retained;
+                    self.request_recovery();
+                    return;
+                }
+            }
+        }
+        if let Some(window) = self.members[index].window {
+            let outcome = if self.members[index].close_started {
+                self.lifecycle.poll_window_close(window)
+            } else {
+                self.members[index].close_started = true;
+                self.lifecycle.close_window(window)
+            };
+            match outcome {
+                LifecycleWindowCloseOutcome::Pending { .. } => {}
+                LifecycleWindowCloseOutcome::Closed { .. }
+                | LifecycleWindowCloseOutcome::RecoveryRequired { closed: true, .. } => {
+                    self.members[index].window = None;
+                    self.members[index].cleanup = MemberCleanup::Released;
+                }
+                _ => {
+                    self.members[index].cleanup = MemberCleanup::Retained;
+                    self.request_recovery();
+                }
+            }
+            return;
+        }
+        let platform = self.members[index].initial.platform_window();
+        let release = catch_unwind(AssertUnwindSafe(|| {
+            self.pending_targets.poll_release(platform)
+        }));
+        match release {
+            Ok(NativePendingTargetRelease::Pending) => {}
+            Ok(NativePendingTargetRelease::Released) => {
+                self.members[index].cleanup = MemberCleanup::Released
+            }
+            Ok(NativePendingTargetRelease::Missing) => {
+                match self.lifecycle.retry_quarantined_target_release(platform) {
+                    LifecycleTargetReleaseOutcome::NotQuarantined { .. }
+                        if self.members[index]
+                            .installed
+                            .as_ref()
+                            .is_some_and(NativeWindowInstalled::target_released) =>
+                    {
+                        // Runtime may already have released a rejected batch synchronously. Only
+                        // this exact target's authenticated CloseTarget fact certifies that case.
+                        self.members[index].cleanup = MemberCleanup::Released;
+                    }
+                    LifecycleTargetReleaseOutcome::Released { .. } => {
+                        self.members[index].cleanup = MemberCleanup::Released;
+                    }
+                    LifecycleTargetReleaseOutcome::RecoveryRequired {
+                        error: LifecycleTargetReleaseError::Release(error),
+                        ..
+                    } if error.code() == PORT_TARGET_RELEASE_PENDING => {}
+                    LifecycleTargetReleaseOutcome::NotQuarantined { .. }
+                    | LifecycleTargetReleaseOutcome::RecoveryRequired { .. } => {
+                        // Runtime retains retryable or uncertain target custody. Final exit owns
+                        // any further retry; no host-side drop can certify successful release.
+                        self.members[index].cleanup = MemberCleanup::Retained;
+                        self.request_recovery();
+                    }
+                }
+            }
+            Ok(NativePendingTargetRelease::Retained) => {
+                self.members[index].cleanup = MemberCleanup::Retained;
+                self.request_recovery();
+            }
+            Err(panic) => {
+                mem::forget(panic);
+                self.members[index].cleanup = MemberCleanup::Retained;
+                self.request_recovery();
+            }
+        }
+    }
+
+    fn settle_failed_startup(&mut self) -> NativeEventLoopDirective {
+        let pending = self.members.iter().any(|member| {
+            member.cleanup == MemberCleanup::Active
+                || (member.cleanup == MemberCleanup::Released && member.installed.is_some())
+        });
+        let retained = self
+            .members
+            .iter()
+            .any(|member| member.cleanup == MemberCleanup::Retained);
+        let mut state = self.startup.state.borrow_mut();
+        state.settled = !pending;
+        state.cleanup = if pending {
+            NativeInitialWindowCleanup::Pending
+        } else if retained {
+            NativeInitialWindowCleanup::RetainedForRecovery
+        } else {
+            NativeInitialWindowCleanup::Released
+        };
+        if pending {
+            NativeEventLoopDirective::POLL
+        } else {
+            NativeEventLoopDirective::EXIT
+        }
+    }
+
+    fn failed_install_outcome(&mut self, index: usize) -> NativeWindowInstallOutcome {
+        self.poll_failed_member(index);
+        if self.members[index].cleanup == MemberCleanup::Released
+            && self.members[index]
+                .installed
+                .as_ref()
+                .is_some_and(|installed| !installed.target_released())
+        {
+            self.members[index].cleanup = MemberCleanup::Retained;
+            self.fail(NativeInitialWindowFailure::TargetRelease, true);
+        }
+        let cleanup = self.members[index].cleanup;
+        let installed = if cleanup == MemberCleanup::Released {
+            self.members[index].installed.take()
+        } else {
+            None
+        };
+        let directive = self.settle_failed_startup();
+        match cleanup {
+            MemberCleanup::Active => {
+                NativeWindowInstallOutcome::pending(NativeEventLoopDirective::POLL)
+            }
+            MemberCleanup::Released => {
+                if let Some(installed) = installed {
+                    NativeWindowInstallOutcome::released_after_install(installed, directive)
+                } else {
+                    NativeWindowInstallOutcome::rejected(directive)
+                }
+            }
+            MemberCleanup::Retained | MemberCleanup::Unstarted => {
+                NativeWindowInstallOutcome::recovery_required(directive)
+            }
+        }
+    }
+
+    fn begin_window_rebind(&mut self, index: usize) -> NativeEventLoopDirective {
+        if self.members[index].rebind.is_some() {
+            return NativeEventLoopDirective::POLL;
+        }
+        let window = self.members[index]
+            .window
+            .expect("frame retains its exact Window");
+        match self
+            .lifecycle
+            .with_window_target(window, |port, target| port.begin_window_rebind(target))
+        {
             Ok(Ok(())) => {
-                self.pending_rebind = Some(PendingNativeRebind {
-                    binding,
-                    window,
+                self.members[index].rebind = Some(PendingNativeRebind {
                     deferred_metrics: None,
                 });
                 NativeEventLoopDirective::POLL
             }
             Ok(Err(error)) => {
-                std::mem::forget(error);
+                mem::forget(error);
                 self.request_recovery();
                 NativeEventLoopDirective::EXIT
             }
@@ -208,345 +1060,146 @@ where
         }
     }
 
-    fn poll_pending_rebind(&mut self) -> NativeEventLoopDirective {
-        let Some(pending) = self.pending_rebind.as_ref() else {
+    fn poll_pending_rebind(&mut self, index: usize) -> NativeEventLoopDirective {
+        let Some(window) = self.members[index]
+            .window
+            .filter(|_| self.members[index].rebind.is_some())
+        else {
             return NativeEventLoopDirective::WAIT;
         };
-        let binding = pending.binding;
-        let window = pending.window;
-        let result = self
+        match self
             .lifecycle
-            .with_window_target(window, |port, target| port.poll_window_rebind(target));
-        match result {
-            Ok(std::task::Poll::Pending) => NativeEventLoopDirective::POLL,
-            Ok(std::task::Poll::Ready(Ok(()))) => {
-                let deferred_metrics = std::mem::take(
-                    &mut self
-                        .pending_rebind
-                        .as_mut()
-                        .expect("a rebind completion retains its pending transaction")
-                        .deferred_metrics,
-                );
-                let translated = self.lifecycle.with_window_target(
-                    window,
-                    |_,
-                     target|
-                     -> Result<
-                        Option<Event>,
-                        NativeRenderError<<S::Backend as RenderBackend>::Error>,
-                    > {
-                        deferred_metrics
-                            .map(|deferred| deferred.apply(target))
-                            .transpose()
-                            .map(Option::flatten)
-                    },
-                );
+            .with_window_target(window, |port, target| port.poll_window_rebind(target))
+        {
+            Ok(Poll::Pending) => NativeEventLoopDirective::POLL,
+            Ok(Poll::Ready(Ok(()))) => {
+                let deferred = self.members[index]
+                    .rebind
+                    .as_mut()
+                    .and_then(|pending| pending.deferred_metrics.take());
+                let translated = self.lifecycle.with_window_target(window, |_, target| {
+                    deferred
+                        .map(|event| event.apply(target))
+                        .transpose()
+                        .map(Option::flatten)
+                });
                 match translated {
                     Ok(Ok(event)) => {
-                        if let Some(event) = event {
-                            self.frame_driver.enqueue_window_event(window, event);
+                        self.members[index].rebind = None;
+                        if !self.members[index].close_requested {
+                            if let Some(event) = event {
+                                self.frame_driver.enqueue_window_event(window, event);
+                            }
+                            self.redraw_requests.push(window.platform_window());
                         }
-                        self.pending_rebind = None;
-                        self.redraw_requests.push(binding.application());
                         NativeEventLoopDirective::WAIT
                     }
                     Ok(Err(error)) => {
-                        std::mem::forget(error);
+                        mem::forget(error);
                         self.request_recovery();
                         NativeEventLoopDirective::EXIT
                     }
-                    Err(LifecycleWindowTargetAccessError::RuntimeRecovery(_))
-                    | Err(LifecycleWindowTargetAccessError::Protocol(_))
-                    | Err(LifecycleWindowTargetAccessError::OperationPanicked) => {
+                    Err(_) => {
                         self.request_recovery();
                         NativeEventLoopDirective::EXIT
                     }
                 }
             }
-            Ok(std::task::Poll::Ready(Err(error))) => {
-                std::mem::forget(error);
-                self.request_recovery();
-                NativeEventLoopDirective::EXIT
-            }
-            Err(LifecycleWindowTargetAccessError::RuntimeRecovery(_))
-            | Err(LifecycleWindowTargetAccessError::Protocol(_))
-            | Err(LifecycleWindowTargetAccessError::OperationPanicked) => {
-                self.request_recovery();
-                NativeEventLoopDirective::EXIT
-            }
-        }
-    }
-
-    /// Headless counterpart of the real event-loop install callback used by contract tests.
-    ///
-    /// It follows the same bootstrap and lifecycle-port path as [`Self::install_window`], but the
-    /// opaque target is only available to owner-crate tests.
-    #[doc(hidden)]
-    pub fn begin_opaque_window_install<T: 'static>(
-        &mut self,
-        binding: NativeWindowBinding,
-        lease: NativeOpaqueWindowTargetLease,
-        target: T,
-        metrics: SurfaceMetrics,
-    ) -> NativeWindowInstallOutcome {
-        if !self.can_begin_install(binding) {
-            return self.install_recovery();
-        }
-        let pending = match lease.begin_bootstrap(target, metrics, &mut self.backend_bootstrap) {
-            Ok(pending) => pending,
-            Err(failure) => return self.finish_bootstrap_start_failure(binding, failure),
-        };
-        self.retain_pending_install(binding, metrics, pending)
-    }
-
-    fn can_begin_install(&self, binding: NativeWindowBinding) -> bool {
-        self.initial_window
-            .as_ref()
-            .is_some_and(|initial| initial.platform_window() == binding.application())
-            && self.lifecycle_window.is_none()
-            && self.pending_install.is_none()
-            && self.pending_binding.is_none()
-    }
-
-    fn retain_pending_install(
-        &mut self,
-        binding: NativeWindowBinding,
-        metrics: SurfaceMetrics,
-        pending: PendingNativeWindowTargetBootstrap<S>,
-    ) -> NativeWindowInstallOutcome {
-        self.pending_binding = Some(binding);
-        self.pending_metrics = Some(metrics);
-        self.pending_install = Some(Box::pin(pending));
-        NativeWindowInstallOutcome::pending(NativeEventLoopDirective::POLL)
-    }
-
-    fn install_recovery(&mut self) -> NativeWindowInstallOutcome {
-        self.request_recovery();
-        NativeWindowInstallOutcome::recovery_required(NativeEventLoopDirective::EXIT)
-    }
-
-    fn finish_bootstrap_start_failure(
-        &mut self,
-        binding: NativeWindowBinding,
-        failure: Box<NativeWindowTargetBootstrapStartFailure<S::Error>>,
-    ) -> NativeWindowInstallOutcome {
-        if failure.binding() != binding {
-            mem::forget(failure);
-            return self.install_recovery();
-        }
-        match (*failure).into_failure().try_reclaim() {
-            Ok(target) => self.finish_reclaimed_target(target),
-            Err(failure) => {
-                mem::forget(failure);
-                self.install_recovery()
-            }
-        }
-    }
-
-    fn finish_bootstrap_failure(
-        &mut self,
-        binding: NativeWindowBinding,
-        failure: NativeWindowTargetBootstrapFailure<S::Error, <S::Backend as RenderBackend>::Error>,
-    ) -> NativeWindowInstallOutcome {
-        if failure.binding() != binding {
-            mem::forget(failure);
-            return self.install_recovery();
-        }
-        let Some(failure) = failure.into_failure() else {
-            return self.install_recovery();
-        };
-        match failure.try_reclaim() {
-            Ok(target) => self.finish_reclaimed_target(target),
-            Err(failure) => {
-                mem::forget(failure);
-                self.install_recovery()
-            }
-        }
-    }
-
-    fn finish_reclaimed_target<T>(&mut self, target: T) -> NativeWindowInstallOutcome {
-        match catch_unwind(AssertUnwindSafe(|| drop(target))) {
-            Ok(()) => {
-                let initial_window = self.initial_window.take();
-                match catch_unwind(AssertUnwindSafe(|| drop(initial_window))) {
-                    Ok(()) => NativeWindowInstallOutcome::rejected(NativeEventLoopDirective::EXIT),
-                    Err(panic) => {
-                        mem::forget(panic);
-                        self.install_recovery()
-                    }
-                }
-            }
-            Err(panic) => {
-                mem::forget(panic);
-                self.install_recovery()
-            }
-        }
-    }
-
-    fn request_recovery(&mut self) {
-        if let Some(initial_window) = self.initial_window.take() {
-            mem::forget(initial_window);
-        }
-        let _ = catch_unwind(AssertUnwindSafe(|| {
-            self.lifecycle.request_recovery(
-                fret_runtime::recovery::RecoveryMode::NativeRestart,
-                fret_runtime::recovery::RecoveryTarget::Runtime,
-                fret_runtime::RuntimeRestartReason::UiPlacementWorkFailed,
-            )
-        }));
-    }
-
-    fn poll_pending_install(&mut self, binding: NativeWindowBinding) -> NativeWindowInstallOutcome {
-        if self.pending_binding != Some(binding) {
-            return self.install_recovery();
-        }
-        let Some(mut pending) = self.pending_install.take() else {
-            return self.install_recovery();
-        };
-        let polled = catch_unwind(AssertUnwindSafe(|| {
-            let mut context = Context::from_waker(Waker::noop());
-            Pin::as_mut(&mut pending).poll(&mut context)
-        }));
-        match polled {
-            Ok(Poll::Pending) => {
-                self.pending_install = Some(pending);
-                NativeWindowInstallOutcome::pending(NativeEventLoopDirective::POLL)
-            }
-            Ok(Poll::Ready(Ok(prepared))) => {
-                let metrics = self
-                    .pending_metrics
-                    .take()
-                    .expect("a pending native install retains its metrics");
-                self.pending_binding = None;
-                self.install_prepared_target(binding, metrics, prepared)
-            }
-            Ok(Poll::Ready(Err(failure))) => {
-                self.pending_metrics = None;
-                self.pending_binding = None;
-                self.finish_bootstrap_failure(binding, failure)
-            }
-            Err(panic) => {
-                self.pending_metrics = None;
-                self.pending_binding = None;
-                mem::forget(panic);
-                drop(pending);
-                self.install_recovery()
-            }
-        }
-    }
-
-    fn install_prepared_target(
-        &mut self,
-        binding: NativeWindowBinding,
-        metrics: SurfaceMetrics,
-        prepared: PreparedNativeWindowTarget<S::Backend>,
-    ) -> NativeWindowInstallOutcome {
-        let installed = self
-            .lifecycle
-            .with_window_target_install(binding.application(), |port| prepared.install(port));
-        let installed = match installed {
-            Ok(Ok(installed)) if installed.binding() == binding => installed,
-            Ok(Ok(installed)) => {
-                drop(installed);
-                return self.install_recovery();
-            }
-            Ok(Err(error)) => {
+            Ok(Poll::Ready(Err(error))) => {
                 mem::forget(error);
-                return self.install_recovery();
+                self.request_recovery();
+                NativeEventLoopDirective::EXIT
             }
-            Err(_) => return self.install_recovery(),
-        };
-
-        match self.open_initial_window(binding.application(), metrics) {
-            Ok(()) => {
-                NativeWindowInstallOutcome::accepted(installed, NativeEventLoopDirective::WAIT)
-            }
-            Err(()) => {
-                drop(installed);
-                self.install_recovery()
+            Err(_) => {
+                self.request_recovery();
+                NativeEventLoopDirective::EXIT
             }
         }
     }
 
-    fn open_initial_window(
+    fn close_member(
         &mut self,
-        platform_window: AppWindowId,
-        metrics: SurfaceMetrics,
-    ) -> Result<(), ()> {
-        let Some(bounds) = logical_bounds(metrics) else {
-            self.request_recovery();
-            return Err(());
-        };
-        let Some(initial) = self.initial_window.take() else {
-            return Err(());
-        };
-        if initial.platform_window() != platform_window {
-            self.initial_window = Some(initial);
-            return Err(());
-        }
-        let Some((request, root_name)) = initial.into_lifecycle_request() else {
-            return Err(());
-        };
-        let outcome = catch_unwind(AssertUnwindSafe(|| {
-            self.lifecycle
-                .open_initial_window_batch(vec![request], move |cx| {
-                    let window = cx.window(0).expect("the staged native Window must exist");
-                    let root = cx.take_root(0).expect("the staged native root must exist");
-                    let members = vec![InitialWindowUiBatchMember::new(
-                        window.platform_window(),
-                        bounds,
-                        root_name,
-                        root,
-                    )];
-                    let (port, authorization) = cx
-                        .take_port_and_ui_authorization()
-                        .expect("one exact native startup authorization");
-                    port.ui_mut()
-                        .publish_initial_window_batch(authorization, members)
-                        .into_lifecycle_outcome(|_| LifecyclePortError::new(0x13_80))
-                })
-        }));
-        match outcome {
-            Ok(LifecycleInitialWindowBatchOpenOutcome::Committed { windows })
-                if windows.len() == 1 =>
-            {
-                self.lifecycle_window = windows.first().copied();
-                Ok(())
-            }
-            Ok(LifecycleInitialWindowBatchOpenOutcome::Rejected { values, .. }) => {
-                discard_values(values);
-                Err(())
-            }
-            Ok(LifecycleInitialWindowBatchOpenOutcome::RecoveryRequired { values, .. }) => {
-                discard_recovery_values(values);
-                Err(())
-            }
-            Ok(LifecycleInitialWindowBatchOpenOutcome::Committed { windows }) => {
-                let _ = windows;
-                Err(())
-            }
-            Err(panic) => {
-                mem::forget(panic);
-                Err(())
-            }
-        }
-    }
-
-    fn map_close(
-        &mut self,
-        outcome: LifecycleWindowCloseOutcome<LifecyclePortError>,
+        binding: NativeWindowBinding,
+        poll: bool,
     ) -> NativeWindowCloseOutcome {
+        let Some(index) = self.member_index(binding) else {
+            return NativeWindowCloseOutcome::recovery_required(
+                false,
+                NativeEventLoopDirective::EXIT,
+            );
+        };
+        if !self.committed || self.stopping {
+            self.fail(
+                NativeInitialWindowFailure::WindowClosedBeforePublication,
+                false,
+            );
+            self.poll_failed_member(index);
+            if self.members[index].cleanup == MemberCleanup::Released {
+                // The event loop already entered Closing and no longer expects install proof.
+                self.members[index].installed.take();
+            }
+            let directive = self.settle_failed_startup();
+            return match self.members[index].cleanup {
+                MemberCleanup::Released => NativeWindowCloseOutcome::released(directive),
+                MemberCleanup::Active => NativeWindowCloseOutcome::pending(directive),
+                _ => NativeWindowCloseOutcome::recovery_required(false, directive),
+            };
+        }
+        self.members[index].close_requested = true;
+        if self.recovery_requested() {
+            return NativeWindowCloseOutcome::recovery_required(
+                false,
+                NativeEventLoopDirective::EXIT,
+            );
+        }
+        if self.members[index].rebind.is_some() {
+            if !poll {
+                return NativeWindowCloseOutcome::pending(NativeEventLoopDirective::POLL);
+            }
+            let directive = self.poll_pending_rebind(index);
+            if directive.exits() || self.recovery_requested() {
+                return NativeWindowCloseOutcome::recovery_required(
+                    false,
+                    NativeEventLoopDirective::EXIT,
+                );
+            }
+            if self.members[index].rebind.is_some() {
+                return NativeWindowCloseOutcome::pending(NativeEventLoopDirective::POLL);
+            }
+        }
+        let Some(window) = self.members[index].window else {
+            return NativeWindowCloseOutcome::recovery_required(
+                false,
+                NativeEventLoopDirective::EXIT,
+            );
+        };
+        let outcome = if self.members[index].close_started {
+            self.lifecycle.poll_window_close(window)
+        } else {
+            self.members[index].close_started = true;
+            self.lifecycle.close_window(window)
+        };
         match outcome {
             LifecycleWindowCloseOutcome::Pending { .. } => {
                 NativeWindowCloseOutcome::pending(NativeEventLoopDirective::POLL)
             }
             LifecycleWindowCloseOutcome::Closed { .. } => {
-                self.lifecycle_window = None;
+                self.members[index].window = None;
+                self.members[index].accepted = false;
+                self.members[index].cleanup = MemberCleanup::Released;
+                if self
+                    .members
+                    .iter()
+                    .all(|member| member.cleanup == MemberCleanup::Released)
+                {
+                    self.startup.state.borrow_mut().cleanup = NativeInitialWindowCleanup::Released;
+                }
                 NativeWindowCloseOutcome::released(NativeEventLoopDirective::WAIT)
             }
             LifecycleWindowCloseOutcome::RecoveryRequired { closed, .. } => {
                 if closed {
-                    self.lifecycle_window = None;
+                    self.members[index].window = None;
+                    self.members[index].cleanup = MemberCleanup::Released;
                 }
                 NativeWindowCloseOutcome::recovery_required(closed, NativeEventLoopDirective::EXIT)
             }
@@ -555,42 +1208,32 @@ where
             }
         }
     }
-
-    fn cancel_pending_install_for_close(&mut self) -> NativeWindowCloseOutcome {
-        self.pending_install.take();
-        self.pending_binding = None;
-        self.pending_metrics = None;
-        self.request_recovery();
-        NativeWindowCloseOutcome::recovery_required(false, NativeEventLoopDirective::EXIT)
-    }
 }
 
-impl<R, S> NativeEventLoopApplication for NativeLifecycleApplication<R, S>
+impl<S, F, T> NativeEventLoopApplication for NativeLifecycleApplication<S, F, T>
 where
-    R: View + 'static,
     S: RenderBackendBootstrap,
     S::Future: Future<Output = Result<S::Backend, S::Error>> + 'static,
     S::Error: Debug,
     <S::Backend as RenderBackend>::Error: Debug,
+    F: FnOnce(
+        &mut ApplicationLifecycle<NativeLifecyclePort<S::Backend>>,
+        &[NativeInitialWindowTarget],
+    ) -> NativeInitialWindowPublication<T>,
 {
     fn take_window_open_requests(&mut self) -> Vec<NativeWindowOpenRequest> {
-        if self.initial_request_issued {
+        if self.requests_issued || self.stopping {
             return Vec::new();
         }
-        let request = self
-            .initial_window
-            .as_mut()
-            .and_then(NativeLifecycleInitialWindow::take_open_request);
-        let Some(request) = request else {
-            self.request_recovery();
-            return Vec::new();
-        };
-        self.initial_request_issued = true;
-        vec![request]
+        self.requests_issued = true;
+        self.members
+            .iter_mut()
+            .filter_map(|member| member.initial.take_open_request())
+            .collect()
     }
 
     fn take_window_redraw_requests(&mut self) -> Vec<AppWindowId> {
-        std::mem::take(&mut self.redraw_requests)
+        mem::take(&mut self.redraw_requests)
     }
 
     fn install_window(
@@ -598,19 +1241,46 @@ where
         binding: NativeWindowBinding,
         target: NativeWindowTargetLease<'_>,
     ) -> NativeWindowInstallOutcome {
-        if !self.can_begin_install(binding) {
-            return self.install_recovery();
+        if target.binding() != binding {
+            return self.invalid_install();
+        }
+        let Some(index) = self.begin_member(binding) else {
+            return self.invalid_install();
+        };
+        if self.stopping {
+            return self.finish_cancelled_target(index, target);
         }
         let metrics = target.metrics();
         let pending = match target.begin_bootstrap(&mut self.backend_bootstrap) {
             Ok(pending) => pending,
-            Err(failure) => return self.finish_bootstrap_start_failure(binding, failure),
+            Err(failure) => return self.finish_start_failure(index, *failure),
         };
-        self.retain_pending_install(binding, metrics, pending)
+        self.members[index].metrics = Some(metrics);
+        self.members[index].pending = Some(Box::pin(pending));
+        NativeWindowInstallOutcome::pending(NativeEventLoopDirective::POLL)
     }
 
     fn poll_window_install(&mut self, binding: NativeWindowBinding) -> NativeWindowInstallOutcome {
-        self.poll_pending_install(binding)
+        let Some(index) = self.member_index(binding) else {
+            return self.invalid_install();
+        };
+        if self.stopping {
+            return self.failed_install_outcome(index);
+        }
+        if self.members[index].accepted {
+            return self.invalid_install();
+        }
+        if self.committed {
+            let Some(installed) = self.members[index].installed.take() else {
+                return self.invalid_install();
+            };
+            self.members[index].accepted = true;
+            return NativeWindowInstallOutcome::accepted(installed, NativeEventLoopDirective::WAIT);
+        }
+        if self.members[index].installed.is_some() {
+            return NativeWindowInstallOutcome::pending(NativeEventLoopDirective::POLL);
+        }
+        self.poll_pending_install(index)
     }
 
     fn dispatch_window_event(
@@ -618,20 +1288,22 @@ where
         binding: NativeWindowBinding,
         event: &WindowEvent,
     ) -> NativeEventLoopDirective {
-        let pending_rebind = self
-            .pending_rebind
-            .as_ref()
-            .filter(|pending| pending.binding == binding)
-            .map(|pending| {
-                (
-                    pending.window,
-                    pending
-                        .deferred_metrics
-                        .map(DeferredNativeMetricsEvent::metrics),
-                )
-            });
-        if let Some((window, queued_basis)) = pending_rebind {
-            let basis = match queued_basis {
+        let Some(index) = self.member_index(binding) else {
+            return NativeEventLoopDirective::EXIT;
+        };
+        let Some(window) = self.members[index]
+            .window
+            .filter(|_| self.members[index].accepted && !self.members[index].close_requested)
+        else {
+            return NativeEventLoopDirective::EXIT;
+        };
+        if self.members[index].rebind.is_some() {
+            let deferred = self.members[index]
+                .rebind
+                .as_ref()
+                .expect("pending rebind")
+                .deferred_metrics;
+            let basis = match deferred.map(DeferredNativeMetricsEvent::metrics) {
                 Some(basis) => basis,
                 None => match self.lifecycle.with_window_target(window, |_, target| {
                     NativeSurfaceMetricState::from_metrics(target.renderer().metrics())
@@ -644,26 +1316,17 @@ where
                 },
             };
             if let Some(deferred) = DeferredNativeMetricsEvent::from_window_event(basis, event) {
-                self.pending_rebind
+                self.members[index]
+                    .rebind
                     .as_mut()
-                    .expect("a deferred metrics event retains its rebind transaction")
-                    .deferred_metrics
-                    .replace(deferred);
+                    .expect("pending rebind")
+                    .deferred_metrics = Some(deferred);
             }
             return NativeEventLoopDirective::POLL;
         }
-
-        let Some(window) = self
-            .lifecycle_window
-            .filter(|window| window.platform_window() == binding.application())
-        else {
-            return NativeEventLoopDirective::EXIT;
-        };
-
-        let translated = self.lifecycle.with_window_target(window, |_, target| {
+        match self.lifecycle.with_window_target(window, |_, target| {
             crate::window_metrics::translate_event(target, event)
-        });
-        match translated {
+        }) {
             Ok(Ok(Some(event))) => {
                 self.frame_driver.enqueue_window_event(window, event);
                 NativeEventLoopDirective::WAIT
@@ -677,20 +1340,23 @@ where
     }
 
     fn drive_window_frame(&mut self, binding: NativeWindowBinding) -> NativeEventLoopDirective {
-        let Some(window) = self.lifecycle_window else {
+        let Some(index) = self.member_index(binding) else {
             return NativeEventLoopDirective::EXIT;
         };
-        if window.platform_window() != binding.application() {
+        let Some(window) = self.members[index]
+            .window
+            .filter(|_| self.members[index].accepted && !self.members[index].close_requested)
+        else {
             return NativeEventLoopDirective::EXIT;
-        }
-        if self
-            .pending_rebind
-            .as_ref()
-            .is_some_and(|pending| pending.binding == binding)
-        {
+        };
+        if self.members[index].rebind.is_some() {
             return NativeEventLoopDirective::POLL;
         }
-        match self.frame_driver.drive_window(&mut self.lifecycle, window) {
+        let owner = self.owner.as_mut().expect("live native owner");
+        match owner
+            .frame_driver
+            .drive_window(&mut owner.lifecycle, window)
+        {
             Ok(outcome) => {
                 if outcome.needs_poll() || outcome.needs_redraw() {
                     NativeEventLoopDirective::POLL
@@ -699,61 +1365,18 @@ where
                 }
             }
             Err(error) if *error.source() == NativeLifecycleFrameFailure::RebindRequired => {
-                self.begin_window_rebind(binding)
+                self.begin_window_rebind(index)
             }
             Err(_) => NativeEventLoopDirective::EXIT,
         }
     }
 
     fn begin_window_close(&mut self, binding: NativeWindowBinding) -> NativeWindowCloseOutcome {
-        if self
-            .pending_rebind
-            .as_ref()
-            .is_some_and(|pending| pending.binding == binding)
-        {
-            self.request_recovery();
-            return NativeWindowCloseOutcome::recovery_required(
-                false,
-                NativeEventLoopDirective::EXIT,
-            );
-        }
-        if self.pending_binding == Some(binding) {
-            return self.cancel_pending_install_for_close();
-        }
-        let Some(window) = self.lifecycle_window else {
-            return NativeWindowCloseOutcome::recovery_required(
-                false,
-                NativeEventLoopDirective::EXIT,
-            );
-        };
-        if window.platform_window() != binding.application() {
-            return NativeWindowCloseOutcome::recovery_required(
-                false,
-                NativeEventLoopDirective::EXIT,
-            );
-        }
-        let outcome = self.lifecycle.close_window(window);
-        self.map_close(outcome)
+        self.close_member(binding, false)
     }
 
     fn poll_window_close(&mut self, binding: NativeWindowBinding) -> NativeWindowCloseOutcome {
-        if self.pending_binding == Some(binding) {
-            return self.cancel_pending_install_for_close();
-        }
-        let Some(window) = self.lifecycle_window else {
-            return NativeWindowCloseOutcome::recovery_required(
-                false,
-                NativeEventLoopDirective::EXIT,
-            );
-        };
-        if window.platform_window() != binding.application() {
-            return NativeWindowCloseOutcome::recovery_required(
-                false,
-                NativeEventLoopDirective::EXIT,
-            );
-        }
-        let outcome = self.lifecycle.poll_window_close(window);
-        self.map_close(outcome)
+        self.close_member(binding, true)
     }
 
     fn window_destroyed(
@@ -761,35 +1384,56 @@ where
         binding: NativeWindowBinding,
         disposition: NativeWindowDestroyedDisposition,
     ) -> NativeEventLoopDirective {
-        if disposition == NativeWindowDestroyedDisposition::AfterRelease
-            && self
-                .lifecycle_window
-                .is_some_and(|window| window.platform_window() == binding.application())
-        {
-            self.lifecycle_window = None;
+        let Some(index) = self.member_index(binding) else {
+            return NativeEventLoopDirective::EXIT;
+        };
+        if disposition == NativeWindowDestroyedDisposition::BeforeRelease {
+            self.fail(NativeInitialWindowFailure::TargetRelease, true);
+            self.members[index].cleanup = MemberCleanup::Retained;
+            NativeEventLoopDirective::EXIT
+        } else if self.members[index].cleanup == MemberCleanup::Released {
+            if self
+                .members
+                .iter()
+                .all(|member| member.cleanup == MemberCleanup::Released)
+            {
+                self.startup.state.borrow_mut().cleanup = NativeInitialWindowCleanup::Released;
+            }
             NativeEventLoopDirective::WAIT
-        } else if disposition == NativeWindowDestroyedDisposition::BeforeRelease {
+        } else {
             self.request_recovery();
             NativeEventLoopDirective::EXIT
-        } else {
-            NativeEventLoopDirective::WAIT
         }
     }
 
     fn window_request_rejected(
         &mut self,
-        _rejected: Box<crate::event_loop::NativeWindowOpenRejected>,
+        rejected: Box<crate::event_loop::NativeWindowOpenRejected>,
     ) -> NativeEventLoopDirective {
-        NativeEventLoopDirective::EXIT
+        let platform = rejected.request().application();
+        if let Some(member) = self.members.iter_mut().find(|member| {
+            member.initial.platform_window() == platform
+                && member.cleanup == MemberCleanup::Unstarted
+        }) {
+            member.cleanup = MemberCleanup::Released;
+        }
+        self.fail(NativeInitialWindowFailure::HostWindowRequest, false);
+        NativeEventLoopDirective::POLL
     }
 
     fn window_creation_failed(
         &mut self,
-        _application: AppWindowId,
+        application: AppWindowId,
         _error: &winit::error::RequestError,
     ) -> NativeEventLoopDirective {
-        self.request_recovery();
-        NativeEventLoopDirective::EXIT
+        if let Some(member) = self.members.iter_mut().find(|member| {
+            member.initial.platform_window() == application
+                && member.cleanup == MemberCleanup::Unstarted
+        }) {
+            member.cleanup = MemberCleanup::Released;
+        }
+        self.fail(NativeInitialWindowFailure::HostWindowRequest, false);
+        NativeEventLoopDirective::POLL
     }
 
     fn window_registration_failed(
@@ -798,40 +1442,46 @@ where
         _native: winit::window::WindowId,
         _error: crate::event_loop::NativeWindowRegistrationError,
     ) -> NativeEventLoopDirective {
-        self.request_recovery();
-        NativeEventLoopDirective::EXIT
+        self.fail(NativeInitialWindowFailure::HostWindowRequest, true);
+        NativeEventLoopDirective::POLL
     }
 
     fn poll_host(&mut self) -> NativeEventLoopDirective {
+        if self.stopping {
+            for index in 0..self.members.len() {
+                self.poll_failed_member(index);
+            }
+            return self.settle_failed_startup();
+        }
         if self.recovery_requested() {
             return NativeEventLoopDirective::EXIT;
         }
-        let rebind_directive = self.poll_pending_rebind();
-        if rebind_directive.exits() || self.pending_rebind.is_some() {
-            return rebind_directive;
+        let mut directive = NativeEventLoopDirective::WAIT;
+        for index in 0..self.members.len() {
+            directive = directive.merge(self.poll_pending_rebind(index));
         }
         if self.lifecycle.poll_async_work().needs_repoll() {
-            rebind_directive.merge(NativeEventLoopDirective::POLL)
-        } else {
-            rebind_directive
+            directive = directive.merge(NativeEventLoopDirective::POLL);
         }
+        directive
     }
 
     fn new_events(&mut self, _cause: StartCause) -> NativeEventLoopDirective {
         NativeEventLoopDirective::WAIT
     }
-
     fn resumed(&mut self) -> NativeEventLoopDirective {
         NativeEventLoopDirective::WAIT
     }
-
     fn surfaces_available(&mut self) -> NativeEventLoopDirective {
         NativeEventLoopDirective::WAIT
     }
-
     fn surfaces_destroyed(&mut self) -> NativeEventLoopDirective {
-        if self.lifecycle_window.is_some() {
-            self.request_recovery();
+        if self
+            .members
+            .iter()
+            .any(|member| member.cleanup == MemberCleanup::Active)
+        {
+            self.fail(NativeInitialWindowFailure::TargetRelease, true);
             NativeEventLoopDirective::EXIT
         } else {
             NativeEventLoopDirective::WAIT
@@ -856,16 +1506,4 @@ fn logical_bounds(metrics: SurfaceMetrics) -> Option<Rect> {
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(logical_width as f32), Px(logical_height as f32)),
     ))
-}
-
-fn discard_values<T>(values: Vec<T>) {
-    if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(values))) {
-        mem::forget(panic);
-    }
-}
-
-fn discard_recovery_values<T>(values: Vec<Option<T>>) {
-    if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(values))) {
-        mem::forget(panic);
-    }
 }
