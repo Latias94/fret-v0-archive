@@ -88,6 +88,13 @@ schema 4 and their scripts, but the typed composition branch changes internal au
 coordinates; earlier non-scroll receipts are not same-source performance controls. This
 integration evidence changes neither the workload matrix nor its admission and budget gates.
 
+A subsequent [bounded native scroll attempt](u26-native-scroll-surface-attempt-2026-11-01/README.md)
+on clean `ebd54ba3e4` creates a real Metal surface but fails its first drawable acquisition with
+`SurfaceAcquireFailed { source: Other }` under the recorded locked-console state. It presents
+zero frames and admits zero scripted inputs. Bootstrap font configuration, exact source/binary
+identity and normal failure exit are retained; successful native completion/presentation and
+resolved first-frame fonts remain unverified. This failed integration is not a cost sample.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

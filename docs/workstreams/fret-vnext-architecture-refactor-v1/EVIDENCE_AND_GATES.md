@@ -233,6 +233,13 @@ ignored provide no GPU evidence. Offscreen completion/readback is separate from 
 presentation and the five-pair release campaign. Historical non-scroll receipts are not a
 same-source performance control for the new typed composition branch.
 
+The later [native scroll surface attempt](evidence/u26-native-scroll-surface-attempt-2026-11-01/README.md)
+directly tests the current visible Window under a documented display assertion and locked console.
+It creates one Metal surface and fails first drawable acquisition with `Other`: no presented
+frames or admitted inputs, normal exit 1 and unchanged 1,290-input/binary identity. All raw records
+and bootstrap font configuration are preserved. This is a failed native capability result,
+separate from the offscreen trio, with no native presentation or timing admission.
+
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four
