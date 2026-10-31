@@ -142,6 +142,14 @@ and focused source review pass. The earlier ENOSPC attempt remains recorded. The
 explicitly, so these outcomes do not establish native invalidation-only scheduling or complete
 facade isolation.
 
+The [action-first lesson disposition](U15A_PROGRESS_2026-10-31_ACTION_FIRST_RETIREMENT.md)
+extracts shared-state activation/emission into the facade-only neutral corpus and actual
+Button/Badge command consumption/readouts/availability into the existing recipe owner. Fourteen
+Badge-owner, four public-corpus, five Command-page and five affected policy cases pass, as do strict
+lint, formatting and repository gates. Exact deleted-source custody and distinct evidence limits
+are retained. Retiring this single lesson does not establish public recipe or complete facade
+acceptance.
+
 ## Current planning checkpoint — 2026-10-29
 
 Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.

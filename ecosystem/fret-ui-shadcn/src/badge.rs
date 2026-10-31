@@ -1348,6 +1348,358 @@ mod tests {
         }
     }
 
+    mod action_first {
+        use super::*;
+
+        use crate::button::Button;
+        use fret_core::{
+            Event, FrameId, KeyCode, Modifiers, MouseButton, MouseButtons, PointerEvent, PointerId,
+            PointerType, SemanticsNode,
+        };
+        use fret_runtime::{
+            CommandId, CommandMeta, CommandScope, Effect, Model,
+            WindowCommandActionAvailabilityService,
+        };
+        use fret_ui::{CommandAvailability, tree::UiTree};
+
+        const PING: &str = "ui-gallery.command.action_first.ping.v1";
+        const BUTTON: &str = "ui-gallery-command-action-first-view-runtime.button-ping";
+        const BADGE: &str = "ui-gallery-command-action-first-view-runtime.ping";
+
+        struct PingActionOwner;
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        struct PingState {
+            count: u32,
+            last_action: &'static str,
+        }
+
+        fn render_frame(
+            ui: &mut UiTree,
+            app: &mut Application,
+            services: &mut FakeServices,
+            state: &Model<PingState>,
+        ) {
+            let window = AppWindowId::default();
+            app.set_frame_id(FrameId(app.frame_id().0 + 1));
+            let root = fret_ui::declarative::render_root(
+                ui,
+                app,
+                services,
+                window,
+                bounds(),
+                "action-first-recipe-oracle",
+                |cx| {
+                    let snapshot = cx
+                        .app
+                        .models()
+                        .get_copied(state)
+                        .expect("shared Ping state");
+                    let state = state.clone();
+                    let content = ui::v_flex(|cx| {
+                        [
+                            decl_text::text_control_readout(
+                                cx,
+                                format!("Count: {}", snapshot.count),
+                            )
+                            .test_id("action-first-count"),
+                            decl_text::text_control_readout(
+                                cx,
+                                format!("Last action: {}", snapshot.last_action),
+                            )
+                            .test_id("action-first-last-action"),
+                            Button::new("Ping")
+                                .action(CommandId::from(PING))
+                                .test_id(BUTTON)
+                                .into_element(cx),
+                            Badge::new("Ping via activate sugar")
+                                .action(CommandId::from(PING))
+                                .test_id(BADGE)
+                                .into_element(cx),
+                        ]
+                    })
+                    .gap(Space::N2)
+                    .into_element(cx);
+
+                    cx.action_on_command_for_owner::<PingActionOwner>(
+                        content.id,
+                        Arc::new(move |acx, command| {
+                            if command.as_str() != PING {
+                                return false;
+                            }
+                            acx.update_model(&state, |state| {
+                                state.count = state.count.saturating_add(1);
+                                state.last_action = "Ping (view runtime)";
+                            })
+                            .expect("update shared Ping state");
+                            acx.notify();
+                            acx.request_redraw();
+                            true
+                        }),
+                    );
+                    cx.action_on_command_availability_for_command_for_owner::<PingActionOwner>(
+                        content.id,
+                        CommandId::from(PING),
+                        Arc::new(|_acx, command| {
+                            if command.as_str() == PING {
+                                CommandAvailability::Available
+                            } else {
+                                CommandAvailability::NotHandled
+                            }
+                        }),
+                    );
+                    cx.action_route_fallback_root(content.id);
+                    vec![content]
+                },
+            );
+            ui.set_root(root);
+            ui.request_semantics_snapshot();
+            ui.layout_all(app, services, bounds(), 1.0);
+        }
+
+        fn published_node<'a>(ui: &'a UiTree, test_id: &str) -> &'a SemanticsNode {
+            ui.semantics_snapshot()
+                .expect("published recipe semantics")
+                .nodes
+                .iter()
+                .find(|node| node.test_id.as_deref() == Some(test_id))
+                .expect("published action-first node")
+        }
+
+        fn assert_readouts(ui: &UiTree, count: u32, last_action: &str) {
+            for (test_id, expected) in [
+                ("action-first-count", format!("Count: {count}")),
+                (
+                    "action-first-last-action",
+                    format!("Last action: {last_action}"),
+                ),
+            ] {
+                let node = published_node(ui, test_id);
+                assert_eq!(node.label.as_deref(), Some(expected.as_str()));
+                assert!(node.bounds.size.width.0 > 0.0 && node.bounds.size.height.0 > 0.0);
+            }
+        }
+
+        fn take_commands(app: &mut Application) -> Vec<(Option<AppWindowId>, CommandId)> {
+            app.flush_effects()
+                .into_iter()
+                .filter_map(|effect| match effect {
+                    Effect::Command { window, command } => Some((window, command)),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        fn activate_and_route_ping(
+            ui: &mut UiTree,
+            app: &mut Application,
+            services: &mut FakeServices,
+            state: &Model<PingState>,
+            test_id: &str,
+            key: Option<KeyCode>,
+        ) {
+            assert!(
+                take_commands(app).is_empty(),
+                "no stale command before activation",
+            );
+            let before = app
+                .models()
+                .get_copied(state)
+                .expect("state before activation");
+            let node = published_node(ui, test_id);
+            if let Some(key) = key {
+                ui.set_focus(Some(node.id));
+                ui.dispatch_event(
+                    app,
+                    services,
+                    &Event::KeyDown {
+                        key,
+                        modifiers: Modifiers::default(),
+                        repeat: false,
+                    },
+                );
+                ui.dispatch_event(
+                    app,
+                    services,
+                    &Event::KeyUp {
+                        key,
+                        modifiers: Modifiers::default(),
+                    },
+                );
+            } else {
+                let position = Point::new(
+                    Px(node.bounds.origin.x.0 + node.bounds.size.width.0 * 0.5),
+                    Px(node.bounds.origin.y.0 + node.bounds.size.height.0 * 0.5),
+                );
+                for event in [
+                    PointerEvent::Move {
+                        pointer_id: PointerId(0),
+                        position,
+                        buttons: MouseButtons::default(),
+                        modifiers: Modifiers::default(),
+                        pointer_type: PointerType::Mouse,
+                    },
+                    PointerEvent::Down {
+                        pointer_id: PointerId(0),
+                        position,
+                        button: MouseButton::Left,
+                        modifiers: Modifiers::default(),
+                        pointer_type: PointerType::Mouse,
+                        click_count: 1,
+                    },
+                    PointerEvent::Up {
+                        pointer_id: PointerId(0),
+                        position,
+                        button: MouseButton::Left,
+                        modifiers: Modifiers::default(),
+                        is_click: true,
+                        pointer_type: PointerType::Mouse,
+                        click_count: 1,
+                    },
+                ] {
+                    ui.dispatch_event(app, services, &Event::Pointer(event));
+                }
+            }
+
+            assert_eq!(
+                app.models().get_copied(state),
+                Some(before),
+                "activation emits a command; only the routed handler may mutate state",
+            );
+            let commands = take_commands(app);
+            assert_eq!(
+                commands,
+                vec![(Some(AppWindowId::default()), CommandId::from(PING))],
+            );
+            let (_, observed) = &commands[0];
+            assert!(ui.dispatch_command(app, services, observed));
+            assert!(
+                take_commands(app).is_empty(),
+                "handling Ping must not enqueue another command",
+            );
+        }
+
+        #[test]
+        fn button_and_badge_actions_update_one_state_after_republication() {
+            let mut app = Application::new();
+            let mut ui = UiTree::new();
+            ui.set_window(AppWindowId::default());
+            let mut services = FakeServices;
+            let state = app.models_mut().insert(PingState {
+                count: 0,
+                last_action: "<none>",
+            });
+
+            render_frame(&mut ui, &mut app, &mut services, &state);
+            assert_readouts(&ui, 0, "<none>");
+            for (test_id, key, count) in [
+                (BUTTON, None, 1),
+                (BADGE, None, 2),
+                (BUTTON, Some(KeyCode::Enter), 3),
+                (BADGE, Some(KeyCode::Space), 4),
+                (BUTTON, Some(KeyCode::Space), 5),
+                (BADGE, Some(KeyCode::Enter), 6),
+            ] {
+                activate_and_route_ping(&mut ui, &mut app, &mut services, &state, test_id, key);
+                assert_eq!(
+                    app.models().get_copied(&state),
+                    Some(PingState {
+                        count,
+                        last_action: "Ping (view runtime)",
+                    }),
+                    "each activation must update the same pair exactly once",
+                );
+                render_frame(&mut ui, &mut app, &mut services, &state);
+                assert_readouts(&ui, count, "Ping (view runtime)");
+            }
+
+            render_frame(&mut ui, &mut app, &mut services, &state);
+            assert_readouts(&ui, 6, "Ping (view runtime)");
+            assert!(
+                take_commands(&mut app).is_empty(),
+                "idle rebuild must not activate",
+            );
+
+            app.models_mut()
+                .update(&state, |state| {
+                    *state = PingState {
+                        count: u32::MAX,
+                        last_action: "<none>",
+                    };
+                })
+                .expect("seed saturation boundary in the same model");
+            render_frame(&mut ui, &mut app, &mut services, &state);
+            assert_readouts(&ui, u32::MAX, "<none>");
+            activate_and_route_ping(
+                &mut ui,
+                &mut app,
+                &mut services,
+                &state,
+                BADGE,
+                Some(KeyCode::Space),
+            );
+            assert_eq!(
+                app.models().get_copied(&state),
+                Some(PingState {
+                    count: u32::MAX,
+                    last_action: "Ping (view runtime)",
+                }),
+            );
+            render_frame(&mut ui, &mut app, &mut services, &state);
+            assert_readouts(&ui, u32::MAX, "Ping (view runtime)");
+        }
+
+        #[test]
+        fn shared_ping_action_remains_available_with_and_without_focus() {
+            let mut app = Application::new();
+            let window = AppWindowId::default();
+            let command = CommandId::from(PING);
+            app.commands_mut().register(
+                command.clone(),
+                CommandMeta::new("Ping").with_scope(CommandScope::FocusedNode),
+            );
+            let mut ui = UiTree::new();
+            ui.set_window(window);
+            let mut services = FakeServices;
+            let state = app.models_mut().insert(PingState {
+                count: 0,
+                last_action: "<none>",
+            });
+
+            for (count, last_action) in [(0, "<none>"), (1, "Ping (view runtime)")] {
+                render_frame(&mut ui, &mut app, &mut services, &state);
+                assert_readouts(&ui, count, last_action);
+                for test_id in [None, Some(BUTTON), Some(BADGE)] {
+                    let focused = test_id.map(|test_id| published_node(&ui, test_id).id);
+                    ui.set_focus(focused);
+                    assert_eq!(
+                        ui.command_availability(&mut app, &command),
+                        CommandAvailability::Available,
+                    );
+                    ui.publish_window_runtime_snapshots(&mut app);
+                    assert_eq!(ui.focus(), focused);
+                    assert_eq!(
+                        app.global::<WindowCommandActionAvailabilityService>()
+                            .and_then(|service| service.available(window, &command)),
+                        Some(true),
+                    );
+                }
+                if count == 0 {
+                    ui.set_focus(None);
+                    assert!(ui.dispatch_command(&mut app, &mut services, &command));
+                    assert_eq!(
+                        app.models().get_copied(&state),
+                        Some(PingState {
+                            count: 1,
+                            last_action: "Ping (view runtime)",
+                        }),
+                        "the shared action route must also handle Ping without focus",
+                    );
+                }
+            }
+        }
+    }
+
     fn find_pressable_with_test_id<'a>(
         node: &'a AnyElement,
         test_id: &str,

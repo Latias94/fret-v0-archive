@@ -5,8 +5,6 @@ const ASYNC_PLAYGROUND_DEMO: &str =
     include_str!("../../../../apps/fret-examples/src/async_playground_demo.rs");
 const IMUI_EDITOR_PROOF_DEMO: &str =
     include_str!("../../../../apps/fret-examples/src/imui_editor_proof_demo.rs");
-const ACTION_FIRST_VIEW: &str =
-    include_str!("../../../../apps/fret-ui-gallery/src/ui/snippets/command/action_first_view.rs");
 
 fn advanced_prelude_slice() -> &'static str {
     ADVANCED_PRELUDE_RS
@@ -161,19 +159,5 @@ fn advanced_call_sites_import_component_prelude_explicitly_when_needed() {
         !IMUI_EDITOR_PROOF_DEMO.contains("advanced::prelude::*")
             && !IMUI_EDITOR_PROOF_DEMO.contains("component::prelude::*"),
         "imui_editor_proof_demo should not reacquire broad advanced/component preludes",
-    );
-
-    assert!(
-        !ACTION_FIRST_VIEW.contains("advanced::prelude::*"),
-        "action_first_view should stay on the default app-facing lane"
-    );
-    assert!(
-        !ACTION_FIRST_VIEW.contains("advanced::raw"),
-        "action_first_view should not teach raw model/store seams"
-    );
-    assert!(
-        ACTION_FIRST_VIEW.contains("fret::app::view_child::<ActionFirstViewRuntimeDemo>(")
-            && !ACTION_FIRST_VIEW.contains("view_child_with("),
-        "action_first_view should use the app-facing embedded View helper"
     );
 }

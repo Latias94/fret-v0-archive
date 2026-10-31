@@ -4103,7 +4103,6 @@ mod tests {
             "ui-gallery-command-behavior-demos-title",
             "ui-gallery-command-composable-shell-title",
             "ui-gallery-command-loading-title",
-            "ui-gallery-command-action-first-view-runtime-title",
         ] {
             scroll_test_id_into_gallery_viewport(&mut rendered, target);
             let bounds = visual_bounds_by_test_id(&rendered, target);

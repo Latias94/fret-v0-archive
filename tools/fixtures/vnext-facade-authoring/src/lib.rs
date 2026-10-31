@@ -696,6 +696,154 @@ mod neutral_public_composition {
         trigger_has_id: bool,
     }
 
+    struct SharedPing {
+        count: u32,
+        last_action: &'static str,
+    }
+
+    impl View for SharedPing {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            column()
+                .fill()
+                .child(
+                    pressable()
+                        .layout(fixed_height(40.0))
+                        .test_id("shared-ping.first")
+                        .on_activate(cx.listener(|view, _, _| {
+                            view.count = view.count.saturating_add(1);
+                            view.last_action = "Ping (view runtime)";
+                            Ok(ActivateOutcome::dispatch(
+                                "ui-gallery.command.action_first.ping.v1",
+                            ))
+                        }))
+                        .child(text("Ping")),
+                )
+                .child(
+                    pressable()
+                        .layout(fixed_height(40.0))
+                        .test_id("shared-ping.second")
+                        .on_activate(cx.listener(|view, _, _| {
+                            view.count = view.count.saturating_add(1);
+                            view.last_action = "Ping (view runtime)";
+                            Ok(ActivateOutcome::dispatch(
+                                "ui-gallery.command.action_first.ping.v1",
+                            ))
+                        }))
+                        .child(text("Ping again")),
+                )
+                .child(
+                    text(format!("Count: {}", self.count))
+                        .test_id(format!("shared-ping.count.{}", self.count)),
+                )
+                .child(
+                    text(format!("Last action: {}", self.last_action))
+                        .test_id(format!("shared-ping.last-action.{}", self.last_action)),
+                )
+        }
+    }
+
+    #[test]
+    fn public_action_first_controls_share_one_saturating_state() {
+        use fret::commands::{Binding, KEYMAP, KeyChord, KeymapService, PlatformFilter};
+
+        for initial in [0, u32::MAX] {
+            let mut service = KeymapService::default();
+            service.keymap.push_binding(Binding {
+                platform: PlatformFilter::All,
+                sequence: vec![KeyChord::new(KeyCode::Tab, Modifiers::default())],
+                when: None,
+                command: Some("focus.next".into()),
+            });
+            let mut app = TestApp::start(
+                application::new(move |cx| {
+                    cx.window(
+                        WindowKey::new("main"),
+                        SharedPing {
+                            count: initial,
+                            last_action: "<none>",
+                        },
+                    )
+                })
+                .resource(KEYMAP, service),
+            )
+            .unwrap_or_else(|error| panic!("shared Ping startup failed: {error:?}"));
+            let window = app.window(WindowKey::new("main")).unwrap();
+            let ids = app.published_test_ids(window);
+            assert!(
+                ids.iter()
+                    .any(|id| id.as_ref() == format!("shared-ping.count.{initial}"))
+            );
+            assert!(
+                ids.iter()
+                    .any(|id| id.as_ref() == "shared-ping.last-action.<none>")
+            );
+            assert!(app.take_commands(window).is_empty());
+            assert_eq!(app.frame(), TestFrameOutcome::Idle);
+
+            for (index, y) in [20.0, 60.0].into_iter().enumerate() {
+                assert_eq!(app.press_at(window, 20.0, y), TestPressOutcome::Pressed);
+                assert_eq!(
+                    app.take_commands(window),
+                    vec![fret::CommandId::from(
+                        "ui-gallery.command.action_first.ping.v1"
+                    )]
+                );
+                assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 1 });
+                let expected = initial.saturating_add(index as u32 + 1);
+                let ids = app.published_test_ids(window);
+                assert!(
+                    ids.iter()
+                        .any(|id| id.as_ref() == format!("shared-ping.count.{expected}"))
+                );
+                assert!(
+                    ids.iter()
+                        .any(|id| id.as_ref() == "shared-ping.last-action.Ping (view runtime)")
+                );
+                assert_eq!(app.frame(), TestFrameOutcome::Idle);
+                assert!(app.take_commands(window).is_empty());
+            }
+
+            assert_eq!(
+                app.press_key(window, KeyCode::Tab, Modifiers::default()),
+                TestPressOutcome::Pressed
+            );
+            assert_eq!(
+                app.focused_test_id(window).as_deref(),
+                Some("shared-ping.first")
+            );
+            assert!(
+                app.take_commands(window).is_empty(),
+                "Tab must only move focus"
+            );
+            for (index, key) in [KeyCode::Enter, KeyCode::Space].into_iter().enumerate() {
+                assert_eq!(
+                    app.press_key(window, key, Modifiers::default()),
+                    TestPressOutcome::Pressed
+                );
+                assert_eq!(
+                    app.take_commands(window),
+                    vec![fret::CommandId::from(
+                        "ui-gallery.command.action_first.ping.v1"
+                    )]
+                );
+                assert_eq!(app.frame(), TestFrameOutcome::Published { windows: 1 });
+                let expected = initial.saturating_add(index as u32 + 3);
+                let ids = app.published_test_ids(window);
+                assert!(
+                    ids.iter()
+                        .any(|id| id.as_ref() == format!("shared-ping.count.{expected}"))
+                );
+                assert!(
+                    ids.iter()
+                        .any(|id| id.as_ref() == "shared-ping.last-action.Ping (view runtime)")
+                );
+                assert_eq!(app.frame(), TestFrameOutcome::Idle);
+                assert!(app.take_commands(window).is_empty());
+            }
+            close_and_exit(app, window);
+        }
+    }
+
     impl View for Modal {
         fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
             let mut trigger = pressable()

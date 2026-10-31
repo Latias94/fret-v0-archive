@@ -10,7 +10,6 @@ pub(super) fn preview_command_palette(cx: &mut AppComponentCx<'_>) -> Vec<AnyEle
     let basic_dialog = snippets::basic::render(cx);
     let composable_shell = snippets::composable_shell::render(cx);
     let shortcuts_section = snippets::shortcuts::render(cx);
-    let action_first_view_runtime = snippets::action_first_view::render(cx);
     let behavior_demos = snippets::behavior_demos::render(cx);
     let groups_palette = snippets::groups::render(cx);
     let scrollable_palette = snippets::scrollable::render(cx);
@@ -115,21 +114,10 @@ pub(super) fn preview_command_palette(cx: &mut AppComponentCx<'_>) -> Vec<AnyEle
             "In Fret this maps to `shadcn::CommandLoading` as an extra `CommandEntry`.",
         ])
         .code_rust_from_file_region(snippets::loading::SOURCE, "example");
-    let action_first_view_runtime =
-        DocSection::build(cx, "Action-first (View runtime)", action_first_view_runtime)
-            .test_id_prefix("ui-gallery-command-action-first-view-runtime")
-            .descriptions([
-                "This section demonstrates action-first authoring using the ecosystem view runtime (`View` + `AppUi`).",
-                "The button binds a stable `ActionId` via `.action(...)`, while one cohesive local state value is updated through `cx.actions().local(...).update::<...>(...)`.",
-                "The section embeds the view through `fret::app::view_child(...)`, so copyable code no longer needs `ViewWindowState`, `view_init_window`, or `view_view`.",
-                "Advanced host-side action-handler cases stay in cookbook/reference docs; the gallery keeps the default teaching path small on purpose.",
-            ])
-            .code_rust_from_file_region(snippets::action_first_view::SOURCE, "example");
-
     let body = doc_layout::render_doc_page(
         cx,
         Some(
-            "Preview follows shadcn Command docs order after skipping `Installation`: Demo, About, Usage, Basic, Shortcuts, Groups, Scrollable, RTL, API Reference. Fret-specific Composable Shell, Behavior Demos, Loading, and Action-first sections stay explicit follow-ups.",
+            "Preview follows shadcn Command docs order after skipping `Installation`: Demo, About, Usage, Basic, Shortcuts, Groups, Scrollable, RTL, API Reference. Fret-specific Composable Shell, Behavior Demos, and Loading sections stay explicit follow-ups.",
         ),
         vec![
             docs_demo,
@@ -145,7 +133,6 @@ pub(super) fn preview_command_palette(cx: &mut AppComponentCx<'_>) -> Vec<AnyEle
             composable_shell,
             behavior_demos,
             loading,
-            action_first_view_runtime,
             notes_stack,
         ],
     );

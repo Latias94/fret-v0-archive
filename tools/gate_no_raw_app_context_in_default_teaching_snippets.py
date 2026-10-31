@@ -11,7 +11,6 @@ GATE_NAME = "default teaching snippets use AppComponentCx"
 def curated_default_snippet_paths() -> list[Path]:
     root = WORKSPACE_ROOT / "apps/fret-ui-gallery/src/ui/snippets"
     paths = [
-        root / "command/action_first_view.rs",
         root / "navigation_menu/demo.rs",
         root / "navigation_menu/docs_demo.rs",
         root / "navigation_menu/rtl.rs",

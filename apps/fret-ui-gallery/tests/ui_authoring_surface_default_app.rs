@@ -247,53 +247,7 @@ fn assert_sources_absent_normalized(relative_root: &str, forbidden_markers: &[&s
 #[test]
 fn gallery_sources_do_not_depend_on_the_legacy_fret_prelude() {
     let menubar = read("src/driver/menubar.rs");
-    let action_first_view = read("src/ui/snippets/command/action_first_view.rs");
-    let action_first_view_normalized = action_first_view.split_whitespace().collect::<String>();
-
     assert!(!menubar.contains("fret::prelude"));
-
-    assert!(!action_first_view.contains("use fret::prelude::*;"));
-    assert!(!action_first_view.contains("use fret::advanced::prelude::*;"));
-    assert!(!action_first_view.contains("use fret::advanced::raw::"));
-    assert!(!action_first_view.contains("fret::advanced::view::"));
-    assert!(!action_first_view.contains("ViewWindowState"));
-    assert!(!action_first_view.contains("view_init_window"));
-    assert!(!action_first_view.contains("view_view"));
-    assert!(action_first_view.contains("use fret::app::prelude::*;"));
-    assert!(action_first_view.contains("use fret_ui_kit::declarative::text as decl_text;"));
-    assert!(!action_first_view.contains("IntoUiElementInExt as _"));
-    assert!(
-        action_first_view.contains("fn init(_app: &mut Application, _window: WindowId) -> Self")
-    );
-    assert!(!action_first_view.contains("ViewCx<'_, '_, App>"));
-    assert!(!action_first_view.contains("ViewCx<'_, '_, KernelApp>"));
-    assert!(!action_first_view.contains(") -> Elements {"));
-    assert!(action_first_view.contains("fn render(&mut self, cx: &mut AppUi<'_, '_>) -> Ui"));
-    assert!(action_first_view.contains("cx.state().local::<ActionFirstDemoState>()"));
-    assert!(
-        action_first_view_normalized
-            .contains("cx.actions().local(&demo_state).update::<act::Ping>")
-    );
-    assert!(!action_first_view.contains("LocalStateModelStoreExt"));
-    assert!(!action_first_view.contains("cx.actions().locals_with("));
-    assert!(!action_first_view.contains("cx.actions().models::<act::Ping>"));
-    assert!(!action_first_view.contains("ModelStore"));
-    assert!(action_first_view_normalized.contains("content.into_element(cx.elements())"));
-    assert!(action_first_view_normalized.contains(
-        "cx.actions().availability::<act::Ping>(|_host|CommandAvailability::Available);"
-    ));
-    assert!(
-        action_first_view
-            .contains("pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>")
-    );
-    assert!(action_first_view.contains("fret::app::view_child::<ActionFirstViewRuntimeDemo>("));
-    assert!(!action_first_view.contains("view_child_with("));
-    assert!(!action_first_view.contains("last_action_model(cx)"));
-    assert!(!action_first_view.contains("KernelApp"));
-    assert!(!action_first_view.contains("ElementContext<'_>"));
-    assert!(!action_first_view.contains("cx.use_local"));
-    assert!(!action_first_view.contains("cx.on_action_notify_"));
-    assert!(!action_first_view.contains("cx.on_action_availability"));
 }
 
 #[test]
@@ -541,23 +495,6 @@ fn selected_ai_snippets_prefer_grouped_app_actions_when_widgets_have_native_acti
             );
         }
     }
-}
-
-#[test]
-fn action_first_view_snippet_prefers_action_alias_for_activation_only_widgets() {
-    let normalized = assert_normalized_markers_present(
-        "src/ui/snippets/command/action_first_view.rs",
-        &["shadcn::Badge::new(\"Ping via activate sugar\").action(act::Ping)"],
-    );
-
-    assert!(
-        !normalized.contains("usefret::app::AppActivateExtas_;"),
-        "action-first view snippet should stay on native widget action slots instead of importing activation bridge sugar"
-    );
-    assert!(
-        !normalized.contains(".dispatch::<act::Ping>()"),
-        "action-first view snippet should prefer the value-based activation alias over turbofish dispatch"
-    );
 }
 
 #[test]
@@ -5321,20 +5258,6 @@ fn command_snippet_chrome_text_uses_shared_roles() {
                 "cx.text(\"Grouped keyboard navigation\")",
             ],
         ),
-        (
-            "src/ui/snippets/command/action_first_view.rs",
-            &[
-                "declarative::text as decl_text",
-                "decl_text::text_control_readout(cx, format!(\"Count: {}\", snapshot.count))",
-                "decl_text::text_control_readout(cx, format!(\"Last action: {}\", snapshot.last_action))",
-                "decl_text::text_paragraph(cx, \"This demo is desktop-only in v1.\")",
-            ],
-            &[
-                "cx.text(format!(\"Count: {}\", snapshot.count))",
-                "cx.text(format!(\"Last action: {}\", snapshot.last_action))",
-                "cx.text(\"This demo is desktop-only in v1.\")",
-            ],
-        ),
     ];
 
     for &(relative_path, required_markers, forbidden_markers) in cases {
@@ -5562,7 +5485,6 @@ fn avatar_page_api_reference_lists_family_parts_and_builder_lanes() {
 fn command_snippets_prefer_ui_cx_on_the_default_app_surface() {
     assert_curated_default_app_paths(
         &[
-            "src/ui/snippets/command/action_first_view.rs",
             "src/ui/snippets/command/basic.rs",
             "src/ui/snippets/command/docs_demo.rs",
             "src/ui/snippets/command/composable_shell.rs",
@@ -5585,7 +5507,6 @@ fn command_snippets_prefer_ui_cx_on_the_default_app_surface() {
         &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
     for relative_path in [
-        "src/ui/snippets/command/action_first_view.rs",
         "src/ui/snippets/command/basic.rs",
         "src/ui/snippets/command/docs_demo.rs",
         "src/ui/snippets/command/groups.rs",
@@ -5635,7 +5556,6 @@ fn command_page_uses_typed_doc_sections_for_app_facing_snippets() {
             "DocSection::build(cx, \"RTL\", rtl)",
             "DocSection::build(cx, \"Composable Shell (Fret)\", composable_shell)",
             "DocSection::build(cx, \"Loading\", loading_palette)",
-            "DocSection::build(cx, \"Action-first (View runtime)\", action_first_view_runtime)",
             "DocSection::build(cx, \"Notes\", notes_stack)",
         ],
         &[
