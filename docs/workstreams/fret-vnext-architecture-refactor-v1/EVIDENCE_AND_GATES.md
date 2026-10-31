@@ -1248,3 +1248,11 @@ mobile-predicate refinement are distinguished. All 375 policy cases remain, 370 
 whole cases, and 945 other corpus files retain their identities. All 403 policy/affected docs/source checks, strict lint and repository gates pass with raw
 scope-specific receipts in the immutable archive; no full facade/native/GPU/
 package or U26-U29 completion is inferred.
+
+The [hello composed-owner follow-up](U15A_PROGRESS_2026-10-31_IMUI_LESSONS.md#hello-composed-owner-preservation-with-nativepixel-chain-retained)
+adds one actual-input default IMUI composition case, retaining all old test bytes and the other
+eleven accepted owner files. The final complete default library passes 194/194 with
+zero skips; strict lint, format and repository gates pass. Initial focused/full results and
+the narrow lint cleanup remain separately attributable. Hello's executable, wrappers,
+source policy, script/suite/registry and changed-count-pixel policy remain unchanged. This is
+CPU semantic/layout/response evidence and supplies no native/GPU/pixel or complete U15a-U29 gate.

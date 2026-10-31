@@ -192,6 +192,257 @@ fn imui_default_mount_paints_text_on_top_of_control_chrome() {
 }
 
 #[test]
+fn imui_default_mount_button_checkbox_publish_readouts_and_feedback() {
+    use fret_ui::Invalidation;
+
+    let window = AppWindowId::default();
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(520.0), Px(240.0)),
+    );
+    let mut ui = UiTree::new();
+    ui.set_window(window);
+    let mut app = Application::new();
+    app.set_global(PlatformCapabilities::default());
+    let mut services = FakeTextService::default();
+    let count_model = app.models_mut().insert(0_u32);
+    let enabled_model = app.models_mut().insert(false);
+    let root_name = "imui-hello-owner-composition";
+
+    // Preserve the lesson's mixed emission and response timing using existing owner Models.
+    let render = |cx: &mut ElementContext<'_>| {
+        let count = cx
+            .get_model_copied(&count_model, Invalidation::Layout)
+            .unwrap();
+        let enabled = cx
+            .get_model_copied(&enabled_model, Invalidation::Paint)
+            .unwrap();
+        crate::imui_in(cx, |ui| {
+            ui.mount(|cx| vec![cx.text(format!("Count: {count}")).test_id("hello.count")]);
+            if ui.button("Increment").clicked() {
+                ui.cx_mut()
+                    .app
+                    .models_mut()
+                    .update(&count_model, |count| *count += 1)
+                    .unwrap();
+            }
+            ui.separator();
+            ui.mount(|cx| {
+                vec![
+                    cx.text(format!("Enabled: {enabled}"))
+                        .test_id("hello.enabled"),
+                ]
+            });
+            if ui.checkbox_model("Enabled", &enabled_model).changed() {
+                let enabled = ui
+                    .cx_mut()
+                    .get_model_copied(&enabled_model, Invalidation::Paint)
+                    .unwrap();
+                ui.text(format!("Toggled to: {enabled}"));
+            }
+        })
+    };
+    let check = |ui: &mut UiTree,
+                 app: &mut Application,
+                 services: &mut FakeTextService,
+                 count: u32,
+                 enabled: bool,
+                 feedback: bool| {
+        ui.request_semantics_snapshot();
+        ui.layout_all(app, services, bounds, 1.0);
+        assert_eq!(app.models().get_copied(&count_model), Some(count));
+        assert_eq!(app.models().get_copied(&enabled_model), Some(enabled));
+        let snapshot = ui.semantics_snapshot().expect("composed hello semantics");
+        for (id, expected) in [
+            ("hello.count", format!("Count: {count}")),
+            ("hello.enabled", format!("Enabled: {enabled}")),
+        ] {
+            let nodes: Vec<_> = snapshot
+                .nodes
+                .iter()
+                .filter(|node| node.test_id.as_deref() == Some(id))
+                .collect();
+            assert_eq!(nodes.len(), 1, "one current readout for {id}");
+            assert_eq!(nodes[0].role, SemanticsRole::Text);
+            assert_eq!(nodes[0].label.as_deref(), Some(expected.as_str()));
+            assert!(nodes[0].bounds.size.width.0 > 0.0 && nodes[0].bounds.size.height.0 > 0.0);
+        }
+        let checkboxes: Vec<_> = snapshot
+            .nodes
+            .iter()
+            .filter(|node| {
+                node.role == SemanticsRole::Checkbox && node.label.as_deref() == Some("Enabled")
+            })
+            .collect();
+        assert_eq!(checkboxes.len(), 1);
+        assert_eq!(checkboxes[0].flags.checked, Some(enabled));
+        let reports: Vec<_> = snapshot
+            .nodes
+            .iter()
+            .filter(|node| {
+                node.label
+                    .as_deref()
+                    .is_some_and(|label| label.starts_with("Toggled to:"))
+            })
+            .collect();
+        assert_eq!(
+            reports.len(),
+            usize::from(feedback),
+            "feedback is emitted once per changed response"
+        );
+        if feedback {
+            assert_eq!(reports[0].role, SemanticsRole::Text);
+            assert_eq!(
+                reports[0].label.as_deref(),
+                Some(format!("Toggled to: {enabled}").as_str())
+            );
+        }
+    };
+
+    let root = run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        root_name,
+        |cx| render(cx),
+    );
+    check(&mut ui, &mut app, &mut services, 0, false, false);
+    assert_eq!(ui.children(root).len(), 1);
+    let host = ui.children(root)[0];
+    assert_eq!(ui.children(host).len(), 5);
+    assert_eq!(ui.debug_node_bounds(host), Some(bounds));
+    let snapshot = ui.semantics_snapshot().unwrap();
+    let mut previous_bottom = 0.0_f32;
+    for (role, label) in [
+        (SemanticsRole::Text, "Count: 0"),
+        (SemanticsRole::Button, "Increment"),
+        (SemanticsRole::Text, "Enabled: false"),
+        (SemanticsRole::Checkbox, "Enabled"),
+    ] {
+        let node = snapshot
+            .nodes
+            .iter()
+            .find(|node| node.role == role && node.label.as_deref() == Some(label))
+            .expect("mixed mounted control/readout");
+        assert!(ui.is_descendant(host, node.id));
+        assert!(node.bounds.origin.y.0 >= previous_bottom);
+        previous_bottom = node.bounds.origin.y.0 + node.bounds.size.height.0;
+        assert!(node.bounds.size.width.0 > 0.0 && node.bounds.size.height.0 > 0.0);
+        assert!(previous_bottom <= bounds.size.height.0);
+    }
+
+    let button = snapshot
+        .nodes
+        .iter()
+        .find(|node| {
+            node.role == SemanticsRole::Button && node.label.as_deref() == Some("Increment")
+        })
+        .unwrap()
+        .bounds;
+    let button_point = Point::new(
+        Px(button.origin.x.0 + button.size.width.0 * 0.5),
+        Px(button.origin.y.0 + button.size.height.0 * 0.5),
+    );
+    pointer_down_at(&mut ui, &mut app, &mut services, button_point);
+    for _ in 0..3 {
+        advance_and_run_frame(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            root_name,
+            &render,
+        );
+        check(&mut ui, &mut app, &mut services, 0, false, false);
+    }
+    pointer_up_at(&mut ui, &mut app, &mut services, button_point);
+    // The count text is sampled before clicked() mutates the model; publish on the next frame.
+    advance_and_run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        root_name,
+        &render,
+    );
+    for _ in 0..3 {
+        advance_and_run_frame(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            root_name,
+            &render,
+        );
+        check(&mut ui, &mut app, &mut services, 1, false, false);
+    }
+    click_at(&mut ui, &mut app, &mut services, button_point);
+    advance_and_run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        root_name,
+        &render,
+    );
+    advance_and_run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        root_name,
+        &render,
+    );
+    check(&mut ui, &mut app, &mut services, 2, false, false);
+
+    for enabled in [true, false] {
+        let snapshot = ui.semantics_snapshot().unwrap();
+        let checkbox = snapshot
+            .nodes
+            .iter()
+            .find(|node| {
+                node.role == SemanticsRole::Checkbox && node.label.as_deref() == Some("Enabled")
+            })
+            .unwrap()
+            .bounds;
+        let at = Point::new(
+            Px(checkbox.origin.x.0 + checkbox.size.width.0 * 0.5),
+            Px(checkbox.origin.y.0 + checkbox.size.height.0 * 0.5),
+        );
+        click_at(&mut ui, &mut app, &mut services, at);
+        advance_and_run_frame(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            root_name,
+            &render,
+        );
+        check(&mut ui, &mut app, &mut services, 2, enabled, true);
+        for _ in 0..3 {
+            advance_and_run_frame(
+                &mut ui,
+                &mut app,
+                &mut services,
+                window,
+                bounds,
+                root_name,
+                &render,
+            );
+            check(&mut ui, &mut app, &mut services, 2, enabled, false);
+        }
+    }
+}
+
+#[test]
 fn response_lifecycle_counters_render_once_after_edit() {
     use fret_ui_kit::imui::{ButtonOptions, UiWriterUiKitExt as _};
 

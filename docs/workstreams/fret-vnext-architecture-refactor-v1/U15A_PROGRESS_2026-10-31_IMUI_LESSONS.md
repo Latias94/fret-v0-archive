@@ -154,3 +154,49 @@ retirement delta, review, unchanged owner hashes and raw argv/streams. The adjac
 the digest and entry count. Only older generated incremental caches are reclaimed for capacity;
 sources, test binaries and historical evidence remain. The locked-console read-only preflight
 does not attempt an OS surface or establish native presentation evidence.
+
+## Hello: composed owner preservation with native/pixel chain retained
+
+The separate follow-up starts from `aff03a5780` and adds one test in the existing registered
+`composition/mount_smoke.rs`. It recreates hello's default `imui_in` host, mixed mounted text,
+button, separator, model-backed checkbox and conditional changed feedback using existing owner
+Models. It does not copy or move the old View/AppUi/LocalState bridge. Every byte of the original
+test file outside the inserted case is retained; the other eleven accepted owner Rust files
+remain byte-identical to `309c7d8faa`.
+
+At CPU bounds 520x240, the test checks exactly one fill host and nonoverlapping vertical readout/
+control geometry, initial Count 0 / Enabled false / unchecked state and no feedback. A real
+pointer-down held over three frames must not increment; complete release and the next publication
+produce Count 1. A second complete click produces Count 2. Actual checkbox clicks then change
+false -> true -> false, preserve Count 2 and publish the corresponding checked state and Enabled
+text. Each `Toggled to` semantic text appears only when consuming `changed()`, disappears on the
+next render, and remains absent during three idle frames while models/readouts stay stable.
+The count is sampled before the button response mutates it; the test allows the original next-
+render readout rather than requiring an already-built text node to change inside the same render.
+
+The new focused case and all 194 default IMUI library cases pass initially with zero skips.
+The compiler reports one new redundant trait import; removing exactly that unused import changes
+no test behavior. The next full-library run still passes 194; strict Clippy then rejects a needless closure
+borrow in the first run_frame call. That call adopts the existing `|cx| render(cx)` form, leaving
+all input/response/readout assertions unchanged. Final complete-library, strict lint, formatting
+and repository acceptance are recorded separately on that final source: all 194 default
+IMUI cases pass with zero skips, strict all-target Clippy and formatting pass, and layering,
+topology, ADR, workstream, skill and whitespace gates pass. Independent source review finds no P0-P2 oracle gap in
+the exact pre-cleanup source; the parent records the import/closure-only cleanup separately.
+No production API, manifest, dependency, feature, harness module, script or registry changes.
+
+The hello lesson, both wrappers, module/re-export, include-string policy, canonical script,
+suite/registry and fret-diag suite-specific changed-count-pixel default all remain unchanged.
+This CPU combination test closes the identified owner gap; it does not prove legacy LocalState
+invalidation, OS launch/input, GPU pixels, screenshots or native count-region pixel changes.
+Hello cannot be retired while silently reporting that native chain as preserved by CPU results.
+The bounded read-only disposition and these exact retained input identities are archived with
+original/final complete sources, source review and raw argv/streams in
+`evidence/u15a-imui-hello-owner-2026-10-31/raw-validation.zip`. Its adjacent README records the
+archive digest and entry count. Other lesson/native/pixel dispositions and complete U15a/U15b/
+U24a/U26-U29 remain open.
+
+All 243 final scoped behavior/build input hashes remain identical through acceptance. Sources,
+binaries and prior evidence remain; no generated-cache cleanup is needed for this slice. The
+archive also preserves the original two narrow lint issues and the parent's exact cleanup/source
+comparisons. No diagnostic, native or pixel outcome is withdrawn or inferred.
