@@ -197,4 +197,24 @@ fn slider_lifecycle_reports_edit_and_deactivated_after_pointer_commit() {
     assert!(!edited.get());
     assert!(after_edit.get());
     assert!(value.get() > 0.0);
+
+    let committed_value = value.get();
+    for _ in 0..3 {
+        advance_app_frame(&mut app);
+        let _root = run_frame(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            "imui-slider-lifecycle",
+            |cx| render(cx, &activated, &deactivated, &edited, &after_edit, &value),
+        );
+        assert!(!activated.get());
+        assert!(!deactivated.get());
+        assert!(!edited.get());
+        assert!(!after_edit.get());
+        assert_eq!(value.get(), committed_value);
+        assert_eq!(app.models().get_copied(&model), Some(committed_value));
+    }
 }

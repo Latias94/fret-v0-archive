@@ -84,4 +84,23 @@ fn input_text_lifecycle_tracks_focus_edit_and_blur_edges() {
     assert!(after_edit.get());
     assert_eq!(text.borrow().as_str(), "hello");
     assert_eq!(scenario.model_text(&model).as_deref(), Some("hello"));
+
+    for _ in 0..3 {
+        scenario.advance_frame();
+        let _root = scenario.render_lifecycle_frame(
+            "imui-input-text-lifecycle",
+            &model,
+            &activated,
+            &deactivated,
+            &edited,
+            &after_edit,
+            &text,
+        );
+        assert!(!activated.get());
+        assert!(!deactivated.get());
+        assert!(!edited.get());
+        assert!(!after_edit.get());
+        assert_eq!(text.borrow().as_str(), "hello");
+        assert_eq!(scenario.model_text(&model).as_deref(), Some("hello"));
+    }
 }

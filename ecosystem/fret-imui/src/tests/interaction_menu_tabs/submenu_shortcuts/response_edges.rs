@@ -20,6 +20,9 @@ fn menu_and_submenu_helpers_report_toggle_and_trigger_edges() {
     let menu_closed = Rc::new(Cell::new(false));
     let menu_activated = Rc::new(Cell::new(false));
     let menu_deactivated = Rc::new(Cell::new(false));
+    let menu_click_count = Rc::new(Cell::new(0_u32));
+    let menu_open_count = Rc::new(Cell::new(0_u32));
+    let menu_close_count = Rc::new(Cell::new(0_u32));
     let submenu_open = Rc::new(Cell::new(false));
     let submenu_opened = Rc::new(Cell::new(false));
     let submenu_clicked = Rc::new(Cell::new(false));
@@ -30,6 +33,9 @@ fn menu_and_submenu_helpers_report_toggle_and_trigger_edges() {
         let menu_closed = menu_closed.clone();
         let menu_activated = menu_activated.clone();
         let menu_deactivated = menu_deactivated.clone();
+        let menu_click_count = menu_click_count.clone();
+        let menu_open_count = menu_open_count.clone();
+        let menu_close_count = menu_close_count.clone();
         let submenu_open = submenu_open.clone();
         let submenu_opened = submenu_opened.clone();
         let submenu_clicked = submenu_clicked.clone();
@@ -46,6 +52,7 @@ fn menu_and_submenu_helpers_report_toggle_and_trigger_edges() {
                         "File",
                         fret_ui_kit::imui::BeginMenuOptions {
                             test_id: Some(Arc::from("imui-menu-response.file")),
+                            activate_shortcut: Some(ctrl_shortcut(KeyCode::KeyK)),
                             ..Default::default()
                         },
                         |ui| {
@@ -78,6 +85,9 @@ fn menu_and_submenu_helpers_report_toggle_and_trigger_edges() {
                     menu_closed.set(menu.closed());
                     menu_activated.set(menu.response().activated());
                     menu_deactivated.set(menu.response().deactivated());
+                    menu_click_count.set(menu_click_count.get() + u32::from(menu.clicked()));
+                    menu_open_count.set(menu_open_count.get() + u32::from(menu.opened()));
+                    menu_close_count.set(menu_close_count.get() + u32::from(menu.closed()));
                 },
             );
         })
@@ -138,6 +148,9 @@ fn menu_and_submenu_helpers_report_toggle_and_trigger_edges() {
     assert!(menu_opened.get());
     assert!(menu_deactivated.get());
     assert!(!submenu_open.get());
+    assert_eq!(menu_click_count.get(), 1);
+    assert_eq!(menu_open_count.get(), 1);
+    assert_eq!(menu_close_count.get(), 0);
 
     let submenu_trigger = point_for_test_id(
         &mut ui,
@@ -168,4 +181,66 @@ fn menu_and_submenu_helpers_report_toggle_and_trigger_edges() {
         bounds,
         "imui-menu-response.file.recent.project",
     ));
+    assert_eq!(menu_click_count.get(), 1);
+    assert_eq!(menu_open_count.get(), 1);
+    assert_eq!(menu_close_count.get(), 0);
+
+    let _file_node = focus_test_id(
+        &mut ui,
+        &mut app,
+        &mut services,
+        bounds,
+        "imui-menu-response.file",
+    );
+    key_down_ctrl(&mut ui, &mut app, &mut services, KeyCode::KeyK);
+
+    let _root = advance_and_run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "imui-menu-response",
+        &render,
+    );
+    assert!(!menu_open.get());
+    assert!(!menu_opened.get());
+    assert!(menu_closed.get());
+    assert_eq!(menu_click_count.get(), 2);
+    assert_eq!(menu_open_count.get(), 1);
+    assert_eq!(menu_close_count.get(), 1);
+    assert!(!has_test_id(
+        &mut ui,
+        &mut app,
+        &mut services,
+        bounds,
+        "imui-menu-response.file.recent",
+    ));
+    assert!(!has_test_id(
+        &mut ui,
+        &mut app,
+        &mut services,
+        bounds,
+        "imui-menu-response.file.recent.project",
+    ));
+
+    for _ in 0..3 {
+        let _root = advance_and_run_frame(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            "imui-menu-response",
+            &render,
+        );
+        assert!(!menu_open.get());
+        assert!(!menu_opened.get());
+        assert!(!menu_closed.get());
+        assert!(!menu_activated.get());
+        assert!(!menu_deactivated.get());
+        assert_eq!(menu_click_count.get(), 2);
+        assert_eq!(menu_open_count.get(), 1);
+        assert_eq!(menu_close_count.get(), 1);
+    }
 }

@@ -1,6 +1,133 @@
 use super::*;
 
 #[test]
+fn default_submenu_arrow_open_focuses_first_enabled_child_after_timer() {
+    let window = AppWindowId::default();
+    let bounds = Rect::new(Point::default(), Size::new(Px(420.0), Px(220.0)));
+    let mut ui = UiTree::new();
+    ui.set_window(window);
+    let mut app = Application::new();
+    app.set_global(PlatformCapabilities::default());
+    let mut services = FakeTextService::default();
+    let render = |cx: &mut ElementContext<'_>| {
+        crate::imui_raw(cx, |ui| {
+            ui.menu_bar_with_options(Default::default(), |ui| {
+                ui.begin_menu_with_options(
+                    "file",
+                    "File",
+                    fret_ui_kit::imui::BeginMenuOptions {
+                        test_id: Some(Arc::from("submenu-keyboard.file")),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        ui.begin_submenu_with_options(
+                            "recent",
+                            "Recent",
+                            fret_ui_kit::imui::BeginSubmenuOptions {
+                                test_id: Some(Arc::from("submenu-keyboard.recent")),
+                                ..Default::default()
+                            },
+                            |ui| {
+                                for (label, enabled, test_id) in [
+                                    ("Disabled", false, "submenu-keyboard.disabled"),
+                                    ("Project", true, "submenu-keyboard.project"),
+                                ] {
+                                    ui.menu_item_with_options(
+                                        label,
+                                        MenuItemOptions {
+                                            enabled,
+                                            test_id: Some(Arc::from(test_id)),
+                                            ..Default::default()
+                                        },
+                                    );
+                                }
+                            },
+                        );
+                    },
+                );
+            });
+        })
+    };
+    run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "submenu-keyboard",
+        render,
+    );
+    let file = point_for_test_id(
+        &mut ui,
+        &mut app,
+        &mut services,
+        bounds,
+        "submenu-keyboard.file",
+    );
+    click_at(&mut ui, &mut app, &mut services, file);
+    advance_and_run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "submenu-keyboard",
+        &render,
+    );
+    focus_test_id(
+        &mut ui,
+        &mut app,
+        &mut services,
+        bounds,
+        "submenu-keyboard.recent",
+    );
+    key_down(
+        &mut ui,
+        &mut app,
+        &mut services,
+        KeyCode::ArrowRight,
+        Modifiers::default(),
+    );
+    advance_and_run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "submenu-keyboard",
+        &render,
+    );
+    let child = node_for_test_id(
+        &mut ui,
+        &mut app,
+        &mut services,
+        bounds,
+        "submenu-keyboard.project",
+    );
+    let disabled = node_for_test_id(
+        &mut ui,
+        &mut app,
+        &mut services,
+        bounds,
+        "submenu-keyboard.disabled",
+    );
+    assert!(dispatch_all_timers(&mut ui, &mut app, &mut services) > 0);
+    for _ in 0..3 {
+        advance_and_run_frame(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            "submenu-keyboard",
+            &render,
+        );
+        assert_eq!(ui.focus(), Some(child));
+        assert_ne!(ui.focus(), Some(disabled));
+    }
+}
+
+#[test]
 fn begin_submenu_activate_shortcut_is_scoped_to_focused_trigger() {
     let window = AppWindowId::default();
     let bounds = Rect::new(

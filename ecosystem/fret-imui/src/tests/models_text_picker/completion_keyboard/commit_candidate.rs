@@ -87,6 +87,14 @@ fn input_text_completion_picker_keyboard_navigation_commits_active_candidate() {
         "imui-input-text-completion-picker-keyboard",
         |cx| render(cx, &changed_out, &picked_index_out, &picked_out),
     );
+    let input_node = node_for_test_id(
+        &mut ui,
+        &mut app,
+        &mut services,
+        bounds,
+        "imui-input-text-completion-picker-keyboard.input",
+    );
+    assert_eq!(ui.focus(), Some(input_node));
     key_down(
         &mut ui,
         &mut app,
@@ -120,6 +128,7 @@ fn input_text_completion_picker_keyboard_navigation_commits_active_candidate() {
         "imui-input-text-completion-picker-keyboard",
         |cx| render(cx, &changed_out, &picked_index_out, &picked_out),
     );
+    assert_eq!(ui.focus(), Some(input_node));
     key_down(
         &mut ui,
         &mut app,
@@ -153,6 +162,7 @@ fn input_text_completion_picker_keyboard_navigation_commits_active_candidate() {
         "imui-input-text-completion-picker-keyboard",
         |cx| render(cx, &changed_out, &picked_index_out, &picked_out),
     );
+    assert_eq!(ui.focus(), Some(input_node));
     key_down(
         &mut ui,
         &mut app,

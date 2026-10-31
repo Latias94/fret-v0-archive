@@ -1,0 +1,121 @@
+# U15a: preserve response-signals outcomes before lesson retirement
+
+Date: 2026-10-31. Integration base: `cf878aa74f`; source intake: `b5c40f0d08`.
+Status: bounded response preservation and existing picker-focus correction validated. Final
+IMUI/UI-kit owner run passes 915 cases with no skips; strict lint, repository gates and focused
+follow-up review pass. All five lesson executables and their diagnostic callers remain present.
+
+## Finite consumer disposition
+
+The five facade-backed IMUI lessons are not an alias-only migration or an authorized package
+deletion. Their source-derived disposition preserves existing IMUI owners and extracts missing
+behavior before an exact lesson can retire. The smallest current slice is response-signals;
+hello still needs its pixel-gate disposition, floating windows need child activation/context and
+stale-paint evidence, and showcase/adapter need actual feedback/shell/sort/width outcomes. None
+of those remaining gaps is closed by a generic counter or an unrelated green test.
+
+The initial extraction changes six existing, already registered IMUI owner-test files. Full
+validation and review lead to the bounded menu-close, picker-focus and submenu handoff corrections
+described below, for twelve Rust files in total. There is no new production API, harness framework,
+dependency, manifest, feature or compatibility facade, and no moved View/AppUi/LocalState runtime.
+The lesson, both binary wrappers, module/
+re-export registrations, source policy, promoted scripts, suite and registry remain untouched.
+Retiring response-signals and withdrawing its exact callers is a separate subsequent patch.
+
+## Extracted owner outcomes
+
+- The existing input-focus bounds test now checks initial, focused and edited height within
+  24 +/- 1 pixels, width at least 120 pixels, exact origin/size stability, and the actual typed
+  model value. Its original test name is retained so two sealed 2026-04-28 closeout commands
+  still select it; no wrapper, duplicate test or historical-record edit is added.
+- A mounted owner scene consumes actual slider/input lifecycle responses into persistent counters
+  and renders three semantic text readouts. Complete drag/release and focus/type/blur input must
+  produce slider after-edit 0 -> 1 and text activation/deactivation/after-edit 0/0/0 -> 1/1/1.
+  Each intermediate phase and three-frame idle tail checks the exact accumulated text, not just
+  response accessors. Model values persist and no idle frame repeats a counter increment.
+- The existing slider and text lifecycle tests add post-commit/blur idle tails: all one-shot
+  edges reset while committed model and observed values remain unchanged.
+- The button's existing right-click test now checks its actual pointer anchor while retaining
+  one-shot request/secondary-click reset. It does not invent an anchor-reset guarantee.
+- The existing drag test retains start/drag/stop and frame-delta assertions, adds total
+  displacement over another held move, and checks the warmed response rectangle against actual
+  mounted bounds. Frame delta and accumulated displacement are observed separately.
+- Focused review identifies one more required response outcome before retirement: top-level
+  `closed()`. The existing menu/submenu test now uses a real scoped Ctrl+K activation on the same
+  menu to close it, checks the positive close edge and content removal, and verifies three idle
+  frames reset that edge without repeating click/open/close counts (2/1/1). Its original opening
+  and submenu assertions remain intact.
+
+The promoted response scripts check numeric input bounds and rendered lifecycle counters.
+These owner tests preserve those CPU interaction/layout/readout outcomes. They do not execute
+native Window sizing, diagnostic bundles/sidecars, OS input, GPU pixels or screenshots. The
+existing response scripts request no screenshots and have neither hello's pixel policy nor the
+floating demo's stale-paint policy; that fact does not turn owner tests into native evidence.
+
+## Validation receipt
+
+The worker's source-only patch and full five-lesson disposition are retained separately from
+the parent's execution. The first focused run passes all six cases under the proposed renamed
+bounds selector. The parent then restores only that test's original name for historical command
+custody; its strengthened assertions remain. The first final-name full suite runs 192 cases with no
+skips: 190 pass and two unchanged completion/history keyboard picker cases fail. Source review
+finds no must-fix issue in R1-R4, but identifies a missing positive top-level menu-close response
+edge that must be preserved before the later exact lesson retirement. The additional menu-close
+oracle described above addresses that gap; the lesson remains present. All original assertions
+remain intact.
+
+The first attempted baseline control reuses the candidate test binary from the shared target:
+its listing contains the new mounted counter test absent from the baseline source. That control
+is explicitly rejected. Refreshing only the unchanged baseline crate root's mtime forces an actual
+rebuild; the resulting 191-test binary omits the new case, all six original-source hashes match,
+and both picker assertions fail identically. The candidate root's mtime is then refreshed before
+returning to candidate validation. Source bytes remain unchanged by those refreshes. Exact binary/
+source custody, the rejected control and real control remain separate raw records.
+
+## Existing picker regression discovered by full-owner validation
+
+Temporary diagnostics show the first arrow updates the highlighted candidate, then the open
+popup takes focus and subsequent renders no longer install the input's focused keyboard handler.
+The existing `auto_focus = false` adapter supplied no initial target, which still permits the
+overlay's default first-descendant fallback. The adapter now supplies the existing open
+auto-focus hook and prevents that default when the explicit option is false. The true branch
+keeps its modality-derived entry targets. This honors the existing option through ADR 0067's
+policy hook; no focus mechanism, recipe API or compatibility layer is added.
+
+Both original failing regressions retain all their assertions and now additionally require the
+input's actual focus through repeated navigation/idle publications. The fix and positive menu-close
+oracle pass a three-case focused run. All temporary diagnostics are removed and both diagnostic
+files match their exact pre-diagnostic hashes. A combined full-owner run passes 914 cases with
+no skips; strict lint, format and repository gates also pass on that intermediate source. These
+are preliminary results: independent review identifies that default submenus also disable overlay
+auto-focus and previously relied on its fallback because their explicit focus target was not
+registered. A real opening-arrow/timer/idle first-enabled-child oracle is added to preserve that
+keyboard entry through the existing submenu focus mechanism. The initial test setup omits the
+menubar owner needed to open its root and fails before reaching the focus assertion; that result
+is retained as setup feedback. The corrected scene reproduces the focus failure after the actual
+timer boundary. The adapter now registers the built first-enabled child into the inherited
+parent's existing focus target only when its selected submenu ID matches this popup. No new
+context, timer or runtime owner is added. The same regression and both pickers plus menu-close
+pass a four-case run. Final combined execution passes all 193 IMUI and 722 UI-kit cases (915 total,
+zero skips); strict all-target Clippy, formatting, layering, topology, ADR, workstream and skill
+gates pass again on that source. Independent follow-up review identifies no remaining must-fix
+issue in the bounded handoff correction and closes the original P2. Nested/sibling isolation is
+checked in source; the new runtime case covers default LTR keyboard entry, not every direction or
+dynamic-content change. The historical failed full-suite, preliminary green run, source-review P2
+and true baseline stay visible.
+
+## Final evidence custody and limits
+
+Twenty-eight scoped behavior/build inputs remain identical across final validation, including
+the diagnostic sites restored to their original bytes, manifests/lockfile and both retained
+promoted scripts. Older generated incremental caches alone are reclaimed to preserve disk
+capacity; sources, test binaries and evidence remain. The complete original twelve Rust files,
+worker patches/reports, source reviews and their findings, parent corrections, source/binary
+custody, original failures and final gates are retained in
+`evidence/u15a-imui-response-preservation-2026-10-31/raw-validation.zip`. The adjacent README records
+the archive digest and entry count. A follow-up reviewer that ended without a report receives no
+review credit; the final report and exact hashes are present separately.
+
+Cargo runs serially on Rust 1.92 with the shared target, one build job, `--locked --offline` and
+two test threads. No native/GPU/performance campaign or public recipe acceptance is inferred.
+Complete facade isolation, other lesson dispositions, U15b/U24a and U26-U29 remain open.

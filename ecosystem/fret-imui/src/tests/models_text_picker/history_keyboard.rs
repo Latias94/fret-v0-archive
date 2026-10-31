@@ -32,6 +32,7 @@ fn assert_history_active_descendant(
         .expect("expected history picker popup panel semantics node");
 
     assert_eq!(input_node.role, SemanticsRole::ComboBox);
+    assert_eq!(ui.focus(), Some(input_node.id));
     assert!(input_node.flags.expanded);
     assert_eq!(input_node.active_descendant, Some(active_option.id));
     assert!(input_node.controls.contains(&popup_panel.id));

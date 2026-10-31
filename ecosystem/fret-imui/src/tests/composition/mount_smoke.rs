@@ -192,6 +192,318 @@ fn imui_default_mount_paints_text_on_top_of_control_chrome() {
 }
 
 #[test]
+fn response_lifecycle_counters_render_once_after_edit() {
+    use fret_ui_kit::imui::{ButtonOptions, UiWriterUiKitExt as _};
+
+    let window = AppWindowId::default();
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(360.0), Px(240.0)),
+    );
+
+    let mut ui = UiTree::new();
+    ui.set_window(window);
+
+    let mut app = Application::new();
+    app.set_global(PlatformCapabilities::default());
+    let mut services = FakeTextService::default();
+
+    let slider_model = app.models_mut().insert(24.0_f32);
+    let text_model = app.models_mut().insert(String::new());
+    let slider_after_edit = Cell::new(0_u32);
+    let text_activations = Cell::new(0_u32);
+    let text_deactivations = Cell::new(0_u32);
+    let text_after_edit = Cell::new(0_u32);
+
+    let render = |cx: &mut ElementContext<'_>| {
+        crate::imui(cx, |ui| {
+            let slider = ui.slider_f32_model_with_options(
+                "Edited slider",
+                &slider_model,
+                SliderOptions {
+                    min: 0.0,
+                    max: 100.0,
+                    step: 1.0,
+                    test_id: Some(Arc::from("imui-response-lifecycle.slider")),
+                    ..Default::default()
+                },
+            );
+            if slider.deactivated_after_edit() {
+                slider_after_edit.set(slider_after_edit.get() + 1);
+            }
+
+            let input = ui.input_text_model_with_options(
+                &text_model,
+                InputTextOptions {
+                    test_id: Some(Arc::from("imui-response-lifecycle.text")),
+                    ..Default::default()
+                },
+            );
+            if input.activated() {
+                text_activations.set(text_activations.get() + 1);
+            }
+            if input.deactivated() {
+                text_deactivations.set(text_deactivations.get() + 1);
+            }
+            if input.deactivated_after_edit() {
+                text_after_edit.set(text_after_edit.get() + 1);
+            }
+
+            ui.button_with_options(
+                "Blur target",
+                ButtonOptions {
+                    test_id: Some(Arc::from("imui-response-lifecycle.blur-target")),
+                    ..Default::default()
+                },
+            );
+            ui.add_ui(
+                fret_ui_kit::ui::text(format!("slider after edit: {}", slider_after_edit.get()))
+                    .test_id("imui-response-lifecycle.slider-after-edit"),
+            );
+            ui.add_ui(
+                fret_ui_kit::ui::text(format!(
+                    "text a/d/after: {}/{}/{}",
+                    text_activations.get(),
+                    text_deactivations.get(),
+                    text_after_edit.get()
+                ))
+                .test_id("imui-response-lifecycle.text-report"),
+            );
+            ui.add_ui(
+                fret_ui_kit::ui::text(format!(
+                    "lifecycle: slider after={} text a/d/after={}/{}/{}",
+                    slider_after_edit.get(),
+                    text_activations.get(),
+                    text_deactivations.get(),
+                    text_after_edit.get()
+                ))
+                .test_id("imui-response-lifecycle.report"),
+            );
+        })
+    };
+
+    let assert_readouts = |ui: &mut UiTree,
+                           app: &mut Application,
+                           services: &mut FakeTextService,
+                           slider_after: u32,
+                           text_counts: (u32, u32, u32)| {
+        ui.request_semantics_snapshot();
+        ui.layout_all(app, services, bounds, 1.0);
+        let snapshot = ui.semantics_snapshot().expect("semantics snapshot");
+        let (activated, deactivated, after_edit) = text_counts;
+        for (test_id, expected) in [
+            (
+                "imui-response-lifecycle.slider-after-edit",
+                format!("slider after edit: {slider_after}"),
+            ),
+            (
+                "imui-response-lifecycle.text-report",
+                format!("text a/d/after: {activated}/{deactivated}/{after_edit}"),
+            ),
+            (
+                "imui-response-lifecycle.report",
+                format!(
+                    "lifecycle: slider after={slider_after} text a/d/after={activated}/{deactivated}/{after_edit}"
+                ),
+            ),
+        ] {
+            let readout = snapshot
+                .nodes
+                .iter()
+                .find(|node| node.test_id.as_deref() == Some(test_id))
+                .unwrap_or_else(|| panic!("expected readout with test_id={test_id}"));
+            assert_eq!(readout.role, SemanticsRole::Text);
+            assert_eq!(readout.label.as_deref(), Some(expected.as_str()));
+            assert!(readout.bounds.size.width.0 > 0.0);
+            assert!(readout.bounds.size.height.0 > 0.0);
+        }
+    };
+
+    let root = run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "imui-response-lifecycle-counters",
+        |cx| render(cx),
+    );
+    assert_eq!(ui.children(root).len(), 1);
+    assert_readouts(&mut ui, &mut app, &mut services, 0, (0, 0, 0));
+
+    let slider_node = node_for_test_id(
+        &mut ui,
+        &mut app,
+        &mut services,
+        bounds,
+        "imui-response-lifecycle.slider",
+    );
+    let slider_bounds = ui.debug_node_bounds(slider_node).expect("slider bounds");
+    let start = Point::new(
+        Px(slider_bounds.origin.x.0 + slider_bounds.size.width.0 * 0.1),
+        Px(slider_bounds.origin.y.0 + slider_bounds.size.height.0 * 0.5),
+    );
+    let drag = Point::new(
+        Px(slider_bounds.origin.x.0 + slider_bounds.size.width.0 * 0.9),
+        Px(slider_bounds.origin.y.0 + slider_bounds.size.height.0 * 0.5),
+    );
+    pointer_down_at(&mut ui, &mut app, &mut services, start);
+    let _root = advance_and_run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "imui-response-lifecycle-counters",
+        &render,
+    );
+    assert_readouts(&mut ui, &mut app, &mut services, 0, (0, 0, 0));
+
+    pointer_move_at(
+        &mut ui,
+        &mut app,
+        &mut services,
+        drag,
+        MouseButtons {
+            left: true,
+            ..Default::default()
+        },
+    );
+    let _root = advance_and_run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "imui-response-lifecycle-counters",
+        &render,
+    );
+    assert_readouts(&mut ui, &mut app, &mut services, 0, (0, 0, 0));
+    let committed_value = app
+        .models()
+        .get_copied(&slider_model)
+        .expect("slider value");
+    assert!(committed_value >= 70.0);
+
+    pointer_up_at(&mut ui, &mut app, &mut services, drag);
+    let _root = advance_and_run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "imui-response-lifecycle-counters",
+        &render,
+    );
+    assert_readouts(&mut ui, &mut app, &mut services, 1, (0, 0, 0));
+
+    for _ in 0..3 {
+        let _root = advance_and_run_frame(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            "imui-response-lifecycle-counters",
+            &render,
+        );
+        assert_readouts(&mut ui, &mut app, &mut services, 1, (0, 0, 0));
+        assert_eq!(
+            app.models().get_copied(&slider_model),
+            Some(committed_value)
+        );
+    }
+
+    let input = point_for_test_id(
+        &mut ui,
+        &mut app,
+        &mut services,
+        bounds,
+        "imui-response-lifecycle.text",
+    );
+    click_at(&mut ui, &mut app, &mut services, input);
+    let _root = advance_and_run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "imui-response-lifecycle-counters",
+        &render,
+    );
+    assert_readouts(&mut ui, &mut app, &mut services, 1, (1, 0, 0));
+
+    text_input_event(&mut ui, &mut app, &mut services, "typed");
+    let _root = advance_and_run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "imui-response-lifecycle-counters",
+        &render,
+    );
+    assert_readouts(&mut ui, &mut app, &mut services, 1, (1, 0, 0));
+    assert_eq!(
+        app.models().get_cloned(&text_model).as_deref(),
+        Some("typed")
+    );
+
+    for _ in 0..3 {
+        let _root = advance_and_run_frame(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            "imui-response-lifecycle-counters",
+            &render,
+        );
+        assert_readouts(&mut ui, &mut app, &mut services, 1, (1, 0, 0));
+    }
+
+    let blur_target = point_for_test_id(
+        &mut ui,
+        &mut app,
+        &mut services,
+        bounds,
+        "imui-response-lifecycle.blur-target",
+    );
+    click_at(&mut ui, &mut app, &mut services, blur_target);
+    let _root = advance_and_run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "imui-response-lifecycle-counters",
+        &render,
+    );
+    assert_readouts(&mut ui, &mut app, &mut services, 1, (1, 1, 1));
+
+    for _ in 0..3 {
+        let _root = advance_and_run_frame(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            "imui-response-lifecycle-counters",
+            &render,
+        );
+        assert_readouts(&mut ui, &mut app, &mut services, 1, (1, 1, 1));
+        assert_eq!(
+            app.models().get_copied(&slider_model),
+            Some(committed_value)
+        );
+        assert_eq!(
+            app.models().get_cloned(&text_model).as_deref(),
+            Some("typed")
+        );
+    }
+}
+
+#[test]
 fn imui_raw_preserves_direct_sibling_emission() {
     let window = AppWindowId::default();
     let bounds = Rect::new(

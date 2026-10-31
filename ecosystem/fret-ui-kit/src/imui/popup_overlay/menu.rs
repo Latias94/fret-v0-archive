@@ -43,6 +43,23 @@ pub(super) fn begin_popup_menu_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Si
     };
 
     ui.with_cx_mut(|cx| {
+        if let Some(first_item) = built.first_item
+            && let Some(parent_policy) = cx.provided::<ImUiPopupMenuPolicyState>().cloned()
+            && cx
+                .app
+                .models()
+                .get_cloned(&parent_policy.submenu_models.open_value)
+                .flatten()
+                .as_deref()
+                == Some(id)
+        {
+            crate::primitives::menu::sub::focus_first_available_on_open(
+                cx,
+                &parent_policy.submenu_models,
+                first_item,
+                false,
+            );
+        }
         request_popup_menu_overlay(
             cx,
             PopupMenuOverlayRequestInput {

@@ -1,9 +1,12 @@
+use std::sync::Arc;
+
 use fret_ui::{ElementContext, GlobalElementId};
 
 use super::panel::PopupMenuBuilt;
 use super::policy::ImUiPopupMenuPolicyState;
 use crate::imui::menu_family_controls::ImUiMenubarPolicyState;
 use crate::imui::{PopupMenuOptions, with_popup_store_for_id};
+use crate::primitives::focus_scope::{AutoFocusRequestCx, OnOpenAutoFocus};
 use crate::primitives::menu::root as menu_root;
 use crate::{OverlayController, OverlayPresence};
 use handlers::{popup_menu_on_close_auto_focus, popup_menu_on_dismiss_request};
@@ -36,6 +39,13 @@ pub(super) fn request_popup_menu_overlay(
     } else {
         menu_root::MenuInitialFocusTargets::new()
     };
+    let on_open_auto_focus = (!input.options.auto_focus).then(|| {
+        Arc::new(
+            |_host: &mut fret_ui::action::FocusActionCx<'_>, request: &mut AutoFocusRequestCx| {
+                request.prevent_default();
+            },
+        ) as OnOpenAutoFocus
+    });
     let on_dismiss_request = popup_menu_on_dismiss_request(
         input.preserve_focus_outside_while_submenu_open,
         input.popup_policy.clone(),
@@ -51,7 +61,7 @@ pub(super) fn request_popup_menu_overlay(
         built.children,
         input.root_name,
         initial_focus,
-        None,
+        on_open_auto_focus,
         on_close_auto_focus,
         on_dismiss_request,
         Some(menu_root::submenu_pointer_move_handler(

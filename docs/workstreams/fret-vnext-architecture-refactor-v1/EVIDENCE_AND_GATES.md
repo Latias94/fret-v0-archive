@@ -150,6 +150,17 @@ lint, formatting and repository gates. Exact deleted-source custody and distinct
 are retained. Retiring this single lesson does not establish public recipe or complete facade
 acceptance.
 
+The [IMUI response-owner extraction](U15A_PROGRESS_2026-10-31_IMUI_LESSONS.md) adds actual
+mounted lifecycle readouts, stable edited-input bounds, idle resets, pointer anchors, drag
+displacement and a positive menu-close response before lesson retirement. The original focused
+six pass. A full-owner run exposes two existing picker failures, reproduced after rejecting a
+shared-target stale-binary control and forcing the real unchanged baseline to rebuild. The
+explicit `auto_focus = false` fix also preserves keyboard submenu entry with the existing parent
+target/timer; a new actual focus assertion fails before that registration and passes after it.
+Final combined execution passes 193 IMUI plus 722 UI-kit cases, with zero skips; strict lint,
+repository gates and independent follow-up review pass. The rejected control, preliminary passes,
+P2 finding and correction remain distinct. Native scripts and all lesson callers remain intact.
+
 ## Current planning checkpoint — 2026-10-29
 
 Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.

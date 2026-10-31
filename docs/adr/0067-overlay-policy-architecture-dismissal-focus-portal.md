@@ -131,6 +131,15 @@ Modal surfaces:
 Non-modal surfaces:
 
 - Do not trap focus by default, but may implement focus restore when dismissed.
+- An explicit component policy that disables open auto-focus must prevent the default focus
+  handoff; leaving the initial target empty still permits the first-descendant fallback. The
+  frozen IMUI popup-menu adapter implements `auto_focus = false` through the existing open hook.
+  Its completion/history picker owner regressions retain input focus through popup publication,
+  idle frames, repeated arrow navigation and candidate commit. This is owner CPU evidence, not a
+  new ordinary-author control or native presentation claim.
+- Keyboard submenu entry remains an explicit component action: register the selected submenu's
+  actual first enabled child with the existing parent focus target/timer, rather than relying
+  on disabled overlay auto-focus to transfer focus accidentally.
 
 Runtime dependencies:
 

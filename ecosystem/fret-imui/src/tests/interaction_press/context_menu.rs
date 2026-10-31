@@ -17,8 +17,10 @@ fn right_click_sets_context_menu_requested_true_once() {
 
     let requested = Rc::new(Cell::new(false));
     let secondary_clicked = Rc::new(Cell::new(false));
+    let anchor = Rc::new(Cell::new(None));
     let requested_out = requested.clone();
     let secondary_clicked_out = secondary_clicked.clone();
+    let anchor_out = anchor.clone();
     let root = run_frame(
         &mut ui,
         &mut app,
@@ -31,6 +33,7 @@ fn right_click_sets_context_menu_requested_true_once() {
                 let resp = ui.button("OK");
                 requested_out.set(resp.context_menu_requested());
                 secondary_clicked_out.set(resp.secondary_clicked());
+                anchor_out.set(resp.context_menu_anchor());
             })
         },
     );
@@ -43,6 +46,7 @@ fn right_click_sets_context_menu_requested_true_once() {
     advance_app_frame(&mut app);
     let requested_out = requested.clone();
     let secondary_clicked_out = secondary_clicked.clone();
+    let anchor_out = anchor.clone();
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -55,11 +59,13 @@ fn right_click_sets_context_menu_requested_true_once() {
                 let resp = ui.button("OK");
                 requested_out.set(resp.context_menu_requested());
                 secondary_clicked_out.set(resp.secondary_clicked());
+                anchor_out.set(resp.context_menu_anchor());
             })
         },
     );
     assert!(requested.get());
     assert!(secondary_clicked.get());
+    assert_eq!(anchor.get(), Some(at));
 
     advance_app_frame(&mut app);
     let requested_out = requested.clone();
