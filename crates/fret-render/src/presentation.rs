@@ -189,6 +189,7 @@ pub enum SurfaceReleaseStartRejection {
     PresentationPending,
     ReleasePending,
     StaleCoordinates,
+    StaleMetrics,
 }
 
 #[derive(Debug)]
@@ -200,6 +201,10 @@ pub struct SurfaceReleaseStartRejected {
 #[derive(Debug)]
 pub enum SurfaceReleaseStartError<E: Debug> {
     Rejected(SurfaceReleaseStartRejected),
+    TimedOut {
+        coordinates: crate::SurfaceCoordinates,
+        action: crate::SurfaceRecoveryAction,
+    },
     Backend {
         coordinates: crate::SurfaceCoordinates,
         failure: BackendFailure,
@@ -495,9 +500,12 @@ impl<B: RenderBackend> RenderCoordinator<B> {
         Ok(())
     }
 
+    /// Authenticate and start release within the ticket's original clock budget.
+    /// Expiration quarantines the exact binding, including any prepared presentation.
     pub fn begin_release(
         &mut self,
         ticket: SurfaceReleaseTicket,
+        now: SurfaceClockTick,
     ) -> Result<(), SurfaceReleaseStartError<B::Error>> {
         let Some(binding) = self.binding.as_ref() else {
             return Err(SurfaceReleaseStartError::Rejected(
@@ -514,6 +522,24 @@ impl<B: RenderBackend> RenderCoordinator<B> {
                     ticket,
                 },
             ));
+        }
+        if binding.metrics.revision() != ticket.metrics_revision() {
+            return Err(SurfaceReleaseStartError::Rejected(
+                SurfaceReleaseStartRejected {
+                    reason: SurfaceReleaseStartRejection::StaleMetrics,
+                    ticket,
+                },
+            ));
+        }
+        if ticket.deadline().has_elapsed(now) {
+            let coordinates = ticket.coordinates();
+            let action = ticket.recovery_action();
+            self.pending_release = None;
+            self.quarantine_current();
+            return Err(SurfaceReleaseStartError::TimedOut {
+                coordinates,
+                action,
+            });
         }
         if self.pending_presentation.is_some() {
             return Err(SurfaceReleaseStartError::Rejected(

@@ -38,6 +38,7 @@ fn release_ack_is_required_before_the_native_target_can_be_dropped() {
         .begin_release(
             SurfaceReleaseDisposition::CloseTarget,
             SurfaceReleaseDeadline::at(SurfaceClockTick::new(4)),
+            SurfaceClockTick::new(0),
         )
         .expect("release begins");
 
@@ -61,6 +62,246 @@ fn release_ack_is_required_before_the_native_target_can_be_dropped() {
 }
 
 #[test]
+fn rejected_release_start_expires_without_a_false_ack_or_target_drop() {
+    for disposition in [
+        SurfaceReleaseDisposition::CloseTarget,
+        SurfaceReleaseDisposition::Rebind,
+    ] {
+        let drops = std::rc::Rc::new(std::cell::Cell::new(0));
+        let metrics = SurfaceMetrics::initial(320, 200);
+        let backend = MockBackend::new(1);
+        let release_polls = backend.release_polls.clone();
+        let present_calls = backend.present_calls.clone();
+        let mut driver = NativeRenderDriver::new_opaque(DropProbe(drops.clone()), metrics, backend);
+        driver.bind().expect("bind");
+        let coordinates = driver.coordinates().expect("bound coordinates");
+        let pending_frame = driver
+            .render(frame_for(coordinates, metrics, 1))
+            .expect("pending presentation");
+        assert!(matches!(
+            driver.begin_release(
+                disposition,
+                SurfaceReleaseDeadline::at(SurfaceClockTick::new(3)),
+                SurfaceClockTick::new(0),
+            ),
+            Err(NativeRenderError::ReleaseStartRejected(
+                fret_render::SurfaceReleaseStartRejection::PresentationPending
+            ))
+        ));
+        for now in [1, 2] {
+            assert!(matches!(
+                driver.poll_release(SurfaceClockTick::new(now)),
+                Poll::Pending
+            ));
+            assert!(driver.is_bound());
+            assert!(!driver.release_complete());
+            assert!(!driver.can_drop_target());
+        }
+        assert!(
+            matches!(
+                driver.poll_release(SurfaceClockTick::new(3)),
+                Poll::Ready(Err(NativeRenderError::ReleaseStart(
+                    fret_render::SurfaceReleaseStartError::TimedOut {
+                        coordinates: expired,
+                        action: fret_render::SurfaceRecoveryAction::NativeSupervisedRestart,
+                    }
+                ))) if expired == coordinates
+            ),
+            "a presentation blocking release must not bypass the original deadline"
+        );
+        assert!(
+            !driver.is_bound(),
+            "timeout detaches the quarantined binding"
+        );
+        assert!(
+            !driver.release_complete(),
+            "timeout is not an acknowledgement"
+        );
+        assert!(!driver.can_drop_target());
+        assert_eq!(
+            release_polls.get(),
+            1,
+            "unstarted release must not poll the backend"
+        );
+        assert_eq!(present_calls.get(), 0);
+        assert_eq!(drops.get(), 0);
+        assert!(
+            driver.present(pending_frame).is_err(),
+            "the old presentation cannot revive a timed-out binding"
+        );
+        assert_eq!(present_calls.get(), 0);
+        assert!(driver.rebind().is_err());
+        drop(driver);
+        assert_eq!(drops.get(), 0, "recovery retains the exact native target");
+    }
+}
+
+#[test]
+fn rejected_release_start_can_complete_after_its_exact_pending_presentation() {
+    let metrics = SurfaceMetrics::initial(320, 200);
+    let mut driver = NativeRenderDriver::new_opaque((), metrics, MockBackend::new(0));
+    driver.bind().expect("bind");
+    let coordinates = driver.coordinates().expect("bound coordinates");
+    let pending_frame = driver
+        .render(frame_for(coordinates, metrics, 1))
+        .expect("render");
+    assert!(matches!(
+        driver.begin_release(
+            SurfaceReleaseDisposition::CloseTarget,
+            SurfaceReleaseDeadline::at(SurfaceClockTick::new(4)),
+            SurfaceClockTick::new(0),
+        ),
+        Err(NativeRenderError::ReleaseStartRejected(
+            fret_render::SurfaceReleaseStartRejection::PresentationPending
+        ))
+    ));
+    driver
+        .present(pending_frame)
+        .expect("the outstanding exact presentation finishes");
+    assert!(
+        matches!(
+            driver.render(frame_for(coordinates, metrics, 2)),
+            Err(NativeRenderError::InvalidState(_))
+        ),
+        "new frames cannot prolong the admitted release"
+    );
+    assert!(
+        driver
+            .begin_release(
+                SurfaceReleaseDisposition::CloseTarget,
+                SurfaceReleaseDeadline::at(SurfaceClockTick::new(100)),
+                SurfaceClockTick::new(1)
+            )
+            .is_err(),
+        "a new deadline cannot replace the retained release ticket"
+    );
+    assert!(matches!(
+        driver.poll_release(SurfaceClockTick::new(2)),
+        Poll::Ready(Ok(SurfaceReleaseDisposition::CloseTarget))
+    ));
+    assert!(driver.release_complete());
+    assert!(driver.can_drop_target());
+    driver
+        .into_target()
+        .expect("only the exact accepted acknowledgement yields the target");
+}
+
+#[test]
+fn rejected_release_start_resolved_at_deadline_still_times_out() {
+    let metrics = SurfaceMetrics::initial(320, 200);
+    let mut driver = NativeRenderDriver::new_opaque((), metrics, MockBackend::new(0));
+    driver.bind().expect("bind");
+    let coordinates = driver.coordinates().expect("coordinates");
+    let pending = driver
+        .render(frame_for(coordinates, metrics, 1))
+        .expect("render");
+    assert!(matches!(
+        driver.begin_release(
+            SurfaceReleaseDisposition::CloseTarget,
+            SurfaceReleaseDeadline::at(SurfaceClockTick::new(2)),
+            SurfaceClockTick::new(0)
+        ),
+        Err(NativeRenderError::ReleaseStartRejected(_))
+    ));
+    driver
+        .present(pending)
+        .expect("exact pending presentation finishes");
+    assert!(matches!(
+        driver.poll_release(SurfaceClockTick::new(2)),
+        Poll::Ready(Err(NativeRenderError::ReleaseStart(
+            fret_render::SurfaceReleaseStartError::TimedOut { .. }
+        )))
+    ));
+    assert!(!driver.release_complete());
+    assert!(!driver.can_drop_target());
+    assert!(!driver.is_bound());
+}
+
+#[test]
+fn release_start_zero_budget_and_saturation_do_not_create_an_ack() {
+    for tick in [0, u64::MAX] {
+        let drops = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut driver = NativeRenderDriver::new_opaque(
+            DropProbe(drops.clone()),
+            SurfaceMetrics::initial(100, 100),
+            MockBackend::new(0),
+        );
+        driver.bind().expect("bind");
+        assert!(matches!(
+            driver.begin_release(
+                SurfaceReleaseDisposition::CloseTarget,
+                SurfaceReleaseDeadline::at(SurfaceClockTick::new(tick)),
+                SurfaceClockTick::new(tick)
+            ),
+            Err(NativeRenderError::ReleaseStart(
+                fret_render::SurfaceReleaseStartError::TimedOut { .. }
+            ))
+        ));
+        assert!(!driver.release_complete());
+        assert!(!driver.can_drop_target());
+        assert!(!driver.is_bound());
+        drop(driver);
+        assert_eq!(drops.get(), 0);
+    }
+    let mut unbound =
+        NativeRenderDriver::new_opaque((), SurfaceMetrics::initial(100, 100), MockBackend::new(0));
+    unbound
+        .begin_release(
+            SurfaceReleaseDisposition::CloseTarget,
+            SurfaceReleaseDeadline::at(SurfaceClockTick::new(0)),
+            SurfaceClockTick::new(0),
+        )
+        .expect("never-bound target needs no backend acknowledgement");
+    assert!(unbound.release_complete());
+    assert!(unbound.can_drop_target());
+}
+
+#[test]
+fn release_start_metrics_rejection_is_terminal_for_poll_without_quarantining_another_revision() {
+    let metrics = SurfaceMetrics::initial(100, 100);
+    let backend = MockBackend::new(0).with_metrics_mode(support::FrameMode::Reject);
+    let mut driver = NativeRenderDriver::new_opaque((), metrics, backend);
+    driver.bind().expect("bind");
+    let coordinates = driver.coordinates().expect("coordinates");
+    let resized = SurfaceMetrics::new(
+        metrics.revision().next(),
+        200,
+        100,
+        1.0,
+        fret_render::RenderTargetColorSpace::Srgb,
+        true,
+    )
+    .expect("resized metrics");
+    assert!(driver.update_metrics(resized).is_err());
+    assert!(matches!(
+        driver.begin_release(
+            SurfaceReleaseDisposition::CloseTarget,
+            SurfaceReleaseDeadline::at(SurfaceClockTick::new(2)),
+            SurfaceClockTick::new(0)
+        ),
+        Err(NativeRenderError::ReleaseStartRejected(
+            fret_render::SurfaceReleaseStartRejection::StaleMetrics
+        ))
+    ));
+    for now in [1, 2, 3] {
+        assert!(matches!(
+            driver.poll_release(SurfaceClockTick::new(now)),
+            Poll::Ready(Err(NativeRenderError::ReleaseStartRejected(
+                fret_render::SurfaceReleaseStartRejection::StaleMetrics
+            )))
+        ));
+        assert_eq!(
+            driver
+                .coordinates()
+                .expect("mismatched ticket cannot isolate this binding"),
+            coordinates
+        );
+        assert!(!driver.release_complete());
+        assert!(!driver.can_drop_target());
+    }
+}
+
+#[test]
 fn stale_render_after_release_is_rejected_without_backend_access() {
     let metrics = SurfaceMetrics::initial(100, 100);
     let mut driver = NativeRenderDriver::new_opaque((), metrics, MockBackend::new(0));
@@ -70,6 +311,7 @@ fn stale_render_after_release_is_rejected_without_backend_access() {
         .begin_release(
             SurfaceReleaseDisposition::CloseTarget,
             SurfaceReleaseDeadline::at(SurfaceClockTick::new(4)),
+            SurfaceClockTick::new(0),
         )
         .expect("release");
     let error = driver
@@ -91,6 +333,7 @@ fn acknowledged_rebind_preserves_target_and_advances_binding_generation() {
         .begin_release(
             SurfaceReleaseDisposition::Rebind,
             SurfaceReleaseDeadline::at(SurfaceClockTick::new(4)),
+            SurfaceClockTick::new(0),
         )
         .expect("rebind release begins");
     assert!(matches!(
@@ -135,6 +378,7 @@ fn reversible_rebind_rejection_preserves_acknowledged_state_for_retry() {
         .begin_release(
             SurfaceReleaseDisposition::Rebind,
             SurfaceReleaseDeadline::at(SurfaceClockTick::new(4)),
+            SurfaceClockTick::new(0),
         )
         .expect("rebind release begins");
     assert!(matches!(
@@ -169,6 +413,7 @@ fn panicking_rebind_keeps_the_rebound_target_quarantined() {
         .begin_release(
             SurfaceReleaseDisposition::Rebind,
             SurfaceReleaseDeadline::at(SurfaceClockTick::new(4)),
+            SurfaceClockTick::new(0),
         )
         .expect("rebind release begins");
     assert!(matches!(
@@ -200,6 +445,7 @@ fn rebind_requires_the_exact_acknowledged_disposition() {
         .begin_release(
             SurfaceReleaseDisposition::CloseTarget,
             SurfaceReleaseDeadline::at(SurfaceClockTick::new(4)),
+            SurfaceClockTick::new(0),
         )
         .expect("close release begins");
     assert!(matches!(

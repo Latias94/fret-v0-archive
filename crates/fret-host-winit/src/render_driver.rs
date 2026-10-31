@@ -512,7 +512,7 @@ impl<B: RenderBackend> NativeRenderDriver<B> {
 
     /// Bind the injected backend on the host/event-loop thread.
     pub fn bind(&mut self) -> Result<(), NativeRenderError<B::Error>> {
-        if self.release_started || self.release_complete {
+        if self.release_started || self.release_complete || self.pending_release_start.is_some() {
             return Err(NativeRenderError::InvalidState(
                 "cannot bind a target after release begins",
             ));
@@ -598,7 +598,7 @@ impl<B: RenderBackend> NativeRenderDriver<B> {
         &mut self,
         metrics: SurfaceMetrics,
     ) -> Result<MetricsUpdateOutcome, NativeRenderError<B::Error>> {
-        if self.release_started || self.release_complete {
+        if self.release_started || self.release_complete || self.pending_release_start.is_some() {
             return Err(NativeRenderError::InvalidState(
                 "cannot update metrics after release begins",
             ));
@@ -625,7 +625,7 @@ impl<B: RenderBackend> NativeRenderDriver<B> {
         &mut self,
         frame: RenderFrame<'_>,
     ) -> Result<PresentationTicket, NativeRenderError<B::Error>> {
-        if self.release_started || self.release_complete {
+        if self.release_started || self.release_complete || self.pending_release_start.is_some() {
             return Err(NativeRenderError::InvalidState(
                 "cannot render after release begins",
             ));
@@ -675,13 +675,14 @@ impl<B: RenderBackend> NativeRenderDriver<B> {
         &mut self,
         disposition: SurfaceReleaseDisposition,
         deadline: SurfaceReleaseDeadline,
+        now: SurfaceClockTick,
     ) -> Result<(), NativeRenderError<B::Error>> {
         if self.release_complete {
             return Err(NativeRenderError::InvalidState(
                 "target release has already completed",
             ));
         }
-        if self.release_started {
+        if self.release_started || self.pending_release_start.is_some() {
             return Err(NativeRenderError::InvalidState(
                 "target release has already started",
             ));
@@ -706,34 +707,16 @@ impl<B: RenderBackend> NativeRenderDriver<B> {
             .target
             .begin_release(disposition, deadline)
             .map_err(NativeRenderError::Target)?;
-        match self.coordinator.begin_release(ticket) {
-            Ok(()) => {
-                self.release_started = true;
-                self.release_disposition = Some(disposition);
-                Ok(())
-            }
-            Err(SurfaceReleaseStartError::Rejected(rejected)) => {
-                let reason = rejected.reason;
-                self.pending_release_start = Some(rejected.ticket);
-                Err(NativeRenderError::ReleaseStartRejected(reason))
-            }
-            Err(error) => {
-                self.release_started = true;
-                Err(NativeRenderError::ReleaseStart(error))
-            }
-        }
+        self.start_release_ticket(ticket, now)
     }
 
-    /// Retry a release start rejected because a presentation was still pending.
-    pub fn retry_release_start(&mut self) -> Result<(), NativeRenderError<B::Error>> {
-        let ticket = self
-            .pending_release_start
-            .take()
-            .ok_or(NativeRenderError::InvalidState(
-                "no rejected release start is pending",
-            ))?;
+    fn start_release_ticket(
+        &mut self,
+        ticket: fret_render::SurfaceReleaseTicket,
+        now: SurfaceClockTick,
+    ) -> Result<(), NativeRenderError<B::Error>> {
         let disposition = ticket.disposition();
-        match self.coordinator.begin_release(ticket) {
+        match self.coordinator.begin_release(ticket, now) {
             Ok(()) => {
                 self.release_started = true;
                 self.release_disposition = Some(disposition);
@@ -751,7 +734,7 @@ impl<B: RenderBackend> NativeRenderDriver<B> {
         }
     }
 
-    /// Poll backend release and consume the exact acknowledgement into the host target.
+    /// Retry the original start ticket, poll release, and accept only the exact acknowledgement.
     pub fn poll_release(
         &mut self,
         now: SurfaceClockTick,
@@ -766,7 +749,16 @@ impl<B: RenderBackend> NativeRenderDriver<B> {
                 "a quarantined binding cannot produce a release acknowledgement",
             )));
         }
-        if !self.release_started || self.pending_release_start.is_some() {
+        if let Some(ticket) = self.pending_release_start.take() {
+            match self.start_release_ticket(ticket, now) {
+                Ok(()) => {}
+                Err(NativeRenderError::ReleaseStartRejected(
+                    fret_render::SurfaceReleaseStartRejection::PresentationPending,
+                )) => return Poll::Pending,
+                Err(error) => return Poll::Ready(Err(error)),
+            }
+        }
+        if !self.release_started {
             return Poll::Pending;
         }
         match self.coordinator.poll_release(now) {

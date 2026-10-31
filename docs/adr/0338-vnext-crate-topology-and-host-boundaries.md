@@ -339,6 +339,13 @@ The deterministic native port counts release opportunities per exact target. Pol
 not spend another target's configured grace budget; registry transfer, rebind, retirement and terminal
 handback preserve the same target's monotonic counter. These poll ticks are not wall-clock time and
 do not establish the still-required host deadline/wake scheduler.
+A retained release-start ticket is subject to that same budget even while an exact prepared
+presentation blocks backend start. Coordinator start authenticates current coordinates and applied
+metrics before timeout authority; an expired foreign or stale-metrics ticket cannot quarantine the
+current binding. The native driver's ordinary release poll retries the original ticket at the
+same target tick, treats only PresentationPending as retryable, and surfaces terminal start errors
+through existing recovery. Expiration retains surface, prepared frame and target lease without an
+acknowledgement. Deadline refresh, forced target Drop and a second public retry lane are absent.
 Already-issued queued members cancel with their exact bindings after a clean startup failure while
 started siblings drain. Closing one member during normal pending rebind records its close intent
 and resumes the same release/rebind before closing, leaving other members admitted. Actual failures

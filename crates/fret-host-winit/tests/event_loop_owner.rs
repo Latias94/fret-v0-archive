@@ -1050,6 +1050,7 @@ fn rebind_ack_cannot_certify_close_even_when_the_driver_can_drop_its_old_binding
         .begin_release(
             SurfaceReleaseDisposition::Rebind,
             SurfaceReleaseDeadline::at(SurfaceClockTick::new(8)),
+            SurfaceClockTick::new(0),
         )
         .expect("real Rebind ticket");
     assert!(matches!(
@@ -1375,6 +1376,7 @@ fn a_replacement_driver_cannot_certify_release_of_the_original_installed_target(
         .begin_release(
             SurfaceReleaseDisposition::CloseTarget,
             SurfaceReleaseDeadline::at(SurfaceClockTick::new(8)),
+            SurfaceClockTick::new(0),
         )
         .expect("original target retains its own release protocol");
     assert!(matches!(

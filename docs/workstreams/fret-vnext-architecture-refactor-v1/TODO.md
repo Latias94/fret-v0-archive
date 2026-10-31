@@ -113,3 +113,10 @@ U25/U10b/U11b are post-V1 follow-on work, not an open prerequisite for this rele
 V1 keeps the in-process profile absent and records it as deferred/not evaluated.
 Ordinary lifecycle safety and restart-before-Closing for retained-UI Extension departure remain required.
 Broader component work, universal GPU residency, and generic graph scheduling require separate evidence.
+
+- [x] U15b release-start budget follow-up: [focused correction](U15B_PROGRESS_2026-11-01_RELEASE_START_DEADLINE.md) removes
+  the indefinitely Pending presentation/start branch using the original target ticket and tick.
+  Original driver/prepublication regressions fail; the candidate focused 33-case owner set passes.
+  Final complete renderer/host execution passes 149/149, default probe 16, and two explicitly
+  required Apple M4/Metal offscreen cases. Strict owner/consumer lint, format and repository gates
+  pass. Full native wall-clock, wake, execution, final-exit and supervisor work is still open.

@@ -1256,3 +1256,10 @@ zero skips; strict lint, format and repository gates pass. Initial focused/full 
 the narrow lint cleanup remain separately attributable. Hello's executable, wrappers,
 source policy, script/suite/registry and changed-count-pixel policy remain unchanged. This is
 CPU semantic/layout/response evidence and supplies no native/GPU/pixel or complete U15a-U29 gate.
+
+The [native release-start budget correction](U15B_PROGRESS_2026-11-01_RELEASE_START_DEADLINE.md) retains original driver and
+prepublication REDs, then passes 33 focused renderer/driver/port cases. Exact coordinate/metrics
+authority precedes expiry, pending starts reuse their original deadline, and timeout retains
+prepared/surface/target custody without acknowledgement. Final renderer/host all-target tests pass 149/149; default probe passes 16, and two
+explicit required-hardware Apple M4/Metal offscreen cases pass. Strict owner/consumer lint,
+format and repository gates pass with their separate raw receipts. This does not close wall-clock/wake/final-exit/supervisor or U26-U29 gates.

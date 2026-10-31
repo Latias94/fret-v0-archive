@@ -34,6 +34,7 @@ fn target_value_outlives_pending_renderer_release() {
         .begin_release(
             SurfaceReleaseDisposition::CloseTarget,
             SurfaceReleaseDeadline::at(SurfaceClockTick::new(4)),
+            SurfaceClockTick::new(0),
         )
         .expect("release");
 

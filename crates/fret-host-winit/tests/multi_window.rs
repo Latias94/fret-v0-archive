@@ -96,6 +96,7 @@ fn asynchronously_bootstrapped_driver_enters_the_same_target_registry() {
         .begin_release(
             SurfaceReleaseDisposition::CloseTarget,
             SurfaceReleaseDeadline::at(SurfaceClockTick::new(2)),
+            SurfaceClockTick::new(0),
         )
         .expect("release starts");
     assert!(matches!(
@@ -182,6 +183,65 @@ fn prepublication_release_waits_for_exact_ack_without_dropping_a_sibling_target(
     assert!(port.release_window_target(&mut sibling).is_ok());
     drop(sibling);
     assert_eq!(second_drops.get(), 1);
+}
+
+#[test]
+fn prepublication_release_start_expires_while_a_sibling_acknowledges_normally() {
+    let blocked_id = window(83);
+    let sibling_id = window(84);
+    let blocked_drops = std::rc::Rc::new(std::cell::Cell::new(0));
+    let sibling_drops = std::rc::Rc::new(std::cell::Cell::new(0));
+    let metrics = SurfaceMetrics::initial(320, 200);
+    let mut port = NativeLifecyclePort::new().with_release_grace_ticks(2);
+    for (id, drops) in [(blocked_id, &blocked_drops), (sibling_id, &sibling_drops)] {
+        port.register_opaque(
+            id,
+            support::DropProbe(std::rc::Rc::clone(drops)),
+            metrics,
+            MockBackend::new(1),
+        )
+        .expect("registration");
+        port.bind_registered_target(id).expect("bound target");
+    }
+    let mut blocked = port
+        .prepare_window_target(blocked_id)
+        .expect("blocked target");
+    let coordinates = blocked.renderer().coordinates().expect("coordinates");
+    let pending = blocked
+        .renderer_mut()
+        .render(support::frame_for(coordinates, metrics, 1))
+        .expect("a presentation remains outstanding");
+    assert!(port.release_window_target(&mut blocked).is_err());
+    let mut sibling = port
+        .prepare_window_target(sibling_id)
+        .expect("sibling target");
+    assert!(port.release_window_target(&mut sibling).is_err());
+    port.release_window_target(&mut sibling)
+        .expect("sibling's exact release ack");
+    drop(sibling);
+    assert_eq!(sibling_drops.get(), 1);
+    assert_eq!(blocked_drops.get(), 0);
+
+    assert!(port.release_window_target(&mut blocked).is_err());
+    assert!(
+        blocked.renderer().is_bound(),
+        "sibling polls cannot spend this target's budget"
+    );
+    assert!(port.release_window_target(&mut blocked).is_err());
+    assert!(
+        !blocked.renderer().is_bound(),
+        "original deadline also bounds release-start rejection"
+    );
+    assert!(!blocked.renderer().release_complete());
+    assert!(!blocked.renderer().can_drop_target());
+    assert!(blocked.renderer_mut().present(pending).is_err());
+    assert!(port.release_window_target(&mut blocked).is_err());
+    drop(blocked);
+    assert_eq!(
+        blocked_drops.get(),
+        0,
+        "timeout retains unresolved native target custody"
+    );
 }
 
 #[test]

@@ -192,11 +192,15 @@ impl<B: RenderBackend> NativeWindowTarget<B> {
         if self.retirement.is_some() {
             return Err(());
         }
-        let render_recovery_required = match self
-            .render
-            .begin_release(SurfaceReleaseDisposition::CloseTarget, deadline)
-        {
-            Ok(()) | Err(NativeRenderError::ReleaseStartRejected(_)) => false,
+        let render_recovery_required = match self.render.begin_release(
+            SurfaceReleaseDisposition::CloseTarget,
+            deadline,
+            self.clock,
+        ) {
+            Ok(())
+            | Err(NativeRenderError::ReleaseStartRejected(
+                fret_render::SurfaceReleaseStartRejection::PresentationPending,
+            )) => false,
             Err(error) => {
                 // The coordinator may have crossed an irreversible backend boundary. Keep its
                 // target and UI plan under lifecycle custody and do not run backend error Drop
@@ -215,10 +219,6 @@ impl<B: RenderBackend> NativeWindowTarget<B> {
             render_recovery_required,
         });
         Ok(())
-    }
-
-    fn retry_release_start(&mut self) -> Result<(), NativeRenderError<B::Error>> {
-        self.render.retry_release_start()
     }
 
     fn poll_render_release(&mut self) -> Poll<Result<(), NativeRenderError<B::Error>>> {
@@ -262,23 +262,21 @@ impl<B: RenderBackend> NativeWindowTarget<B> {
         // Set the guard before backend work. An escaping panic cannot authorize another try.
         self.unpublished_release_failed = true;
         self.advance_clock();
-        let start = if self.render.release_started() {
+        let start = if self.render.release_started() || self.unpublished_release_attempted {
             Ok(())
-        } else if self.unpublished_release_attempted {
-            self.render.retry_release_start()
         } else {
             self.unpublished_release_attempted = true;
             self.render.begin_release(
                 SurfaceReleaseDisposition::CloseTarget,
                 self.release_deadline(grace_ticks),
+                self.clock,
             )
         };
         match start {
-            Ok(()) => {}
-            Err(NativeRenderError::ReleaseStartRejected(_)) => {
-                self.unpublished_release_failed = false;
-                return Poll::Pending;
-            }
+            Ok(())
+            | Err(NativeRenderError::ReleaseStartRejected(
+                fret_render::SurfaceReleaseStartRejection::PresentationPending,
+            )) => {}
             Err(error) => {
                 std::mem::forget(error);
                 return Poll::Ready(Err(LifecyclePortError::new(PORT_TARGET_RELEASE)));
@@ -579,6 +577,7 @@ impl<B: RenderBackend> NativeLifecyclePort<B> {
         target.render.begin_release(
             SurfaceReleaseDisposition::Rebind,
             target.release_deadline(self.release_grace_ticks),
+            target.clock,
         )
     }
 
@@ -708,15 +707,6 @@ impl<B: RenderBackend> ApplicationLifecyclePort for NativeLifecyclePort<B> {
             }
         }
 
-        if !active.render_recovery_required && !target.render.release_started() {
-            match target.retry_release_start() {
-                Ok(()) | Err(NativeRenderError::ReleaseStartRejected(_)) => {}
-                Err(error) => {
-                    std::mem::forget(error);
-                    active.render_recovery_required = true;
-                }
-            }
-        }
         if !active.render_recovery_required {
             match target.poll_render_release() {
                 Poll::Pending => {}
