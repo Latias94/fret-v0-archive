@@ -20,7 +20,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-07-29
+Last amended: 2026-11-01
 
 Decision owner: advanced Element lifetime, layout/prepaint carrier state, Canvas execution,
 retained node representation, static kernel dispatch, code-free resource release, and frame-carrier
@@ -126,6 +126,29 @@ struct Node {
 
 Retained graphs contain no Widget behavior object, downstream node vtable, callback, typed `Any`,
 user-defined destructor, or general hook bag. Public `Element` is not a retained-node interface.
+
+### Controlled text separates editing data from resource custody
+
+The built-in single-line editor separates a private owned editing record from renderer and host
+resource custody. That record contains the committed working String and revision, directed
+UTF-8 caret/anchor, preedit bytes/cursor/replacement range, and same-tick IME deduplication data.
+It may be cloned to prepare an edit without cloning a resource-owning kernel. It contains no
+text blob, timer, clipboard token, route, callback, user destructor or Model. Existing grapheme,
+UTF-8/UTF-16 and composition helpers remain the editing algorithm; this representation is not a
+second editor implementation.
+
+Resources, geometry, timers and completion tokens remain uniquely owned by the concrete editor
+kernel and are separately invalidated, transferred or retired. A derived Clone or an exhaustive
+data-field audit alone grants no publication/epoch or resource-transfer authority. Controlled
+record admission must distinguish its owned value and sealed handler binding from the frozen
+legacy Model source; the latter remains ineligible rather than receiving a blanket code-free
+classification. Every new receiving and lifecycle slot participates in the existing exhaustive
+kernel dispatch and retained-field inventory.
+
+An ordinary continuation uses ADR 0344's exact kernel custody plan, including pending timer and
+clipboard delivery. It does not reconstruct an unchanged editor and label copied state as
+physical reuse. Structural reconstruction retains no editor/preedit payload through this path;
+draft/checkpoint policy remains with Entity/Resource and ADR 0337.
 
 ### Exhaustive static dispatch
 

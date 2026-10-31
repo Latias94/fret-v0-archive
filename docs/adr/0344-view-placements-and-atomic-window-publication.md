@@ -26,7 +26,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-10-29
+Last amended: 2026-11-01
 
 Decision owner: View placement identity, render-attempt isolation, Window publication coordinates,
 single-head UI visibility, publication-scoped handler and dependency reachability, ordinary
@@ -299,6 +299,50 @@ Sealing ends user rendering and ordinary draft mutation. It validates and normal
 keys, unique placements, observations, bindings, membership, session-state projections, resource
 deltas, and retirement ownership into one closed candidate. Advanced phases and cache replay can
 only stage sealed products; any cached need for user code invalidates the placement.
+
+### Ordinary controlled-text continuation preserves exact kernel custody
+
+Same-epoch ordinary republication is distinct from the structural-reconstruction IME barrier
+above. A controlled single-line field may continue active preedit through an unrelated ordinary
+publication only when the complete editor, focus and route disposition is proven together.
+An idle-only patch is a partial implementation, not complete connected text/IME support.
+
+Preparation authenticates the source and target Window, epoch, scope, stable element/provenance,
+unique Entity placement, receiving kind and current publication heads. It reads the live accepted
+editor bytes, not only source props, and compares them to the candidate controlled value. An
+equal-value echo preserves directed selection, horizontal offset, preedit/replacement ranges and
+same-tick deduplication. An explicit different value may initialize/reset an idle editor under a
+defined selection policy. A different value during active composition requires the declared host
+commit/cancel outcome and a fresh preparation; it cannot silently discard preedit. Removing or
+changing the focused receiving target also requires a complete compatible focus/IME disposition.
+
+The private prepared plan covers changed edited controls as well as preserved shared siblings.
+It stages candidate data and handler advertisements without mutating source editor/resource
+custody. Before consumption it revalidates exact source state and uniqueness. After the single
+head swap, it moves the eligible editor kernel, installs the new record and exact sealed handler
+binding, and establishes fresh geometry before the first presentation or platform query.
+Old-publication bindings and handlers reachable only from the old head cannot execute through
+the new head. An eligible preserved HandlerId may retain code custody with exact fresh
+publication-local membership under the carry-forward contract below. No stale geometry/blob
+identity is copied as proof of current inputs; changed font/style/environment inputs retain their
+ordinary cache and resource invalidation obligations.
+
+Timer and clipboard tokens are not ordinary interaction-snapshot payloads. Their exact existing
+owner routes must be prepared and readdressed to the new target before dispatch, with no duplicate
+delivery, old-target cancellation or early release. A plan without that ownership proof rejects
+before head swap rather than copying tokens or pretending kernel movement alone preserves them.
+Abort leaves the old editor, focus, composition and resources intact. Exclusive authority remains
+held from final validation through installation. Any failure after head swap, including before
+the first kernel move, fences execution and requests recovery under the existing publication
+fault contract.
+
+This continuation does not add preedit bytes to structural `InteractionSnapshot`, cross an epoch,
+infer continuity from a matching NodeId, or introduce a second public binding language. Copying
+the editing record is permitted for a frame-local edit proposal, not as a substitute for unchanged
+physical-kernel custody. All staging, metadata/reference work, allocation and retirement remain
+inside ADR 0345's total-cost and memory obligations. Selection, IME commit/cancel, unrelated
+publication, stale/foreign/abort, pending completion, new binding and close tests must pass before
+the text target is removed from the baseline focus-only exclusion.
 
 ### Prepare performs every fallible operation
 

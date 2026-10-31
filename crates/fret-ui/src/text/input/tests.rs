@@ -488,9 +488,9 @@ fn rejected_ime_commit_clears_composition_without_deleting_selection() {
     let mut services = FakeTextService::default();
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
     let mut input = TextInput::new();
-    input.text = "keep".to_string();
-    input.selection_anchor = 0;
-    input.caret = input.text.len();
+    input.editing.text = "keep".to_string();
+    input.editing.selection_anchor = 0;
+    input.editing.caret = input.editing.text.len();
     input.set_insert_filter(crate::element::TextInputFilterSpec::decimal());
 
     let mut cx = event_cx(
@@ -508,14 +508,20 @@ fn rejected_ime_commit_clears_composition_without_deleting_selection() {
             cursor: Some((0, 3)),
         }),
     );
-    assert_eq!((input.selection_anchor, input.caret), (0, 0));
+    assert_eq!(
+        (input.editing.selection_anchor, input.editing.caret),
+        (0, 0)
+    );
 
     input.event(&mut cx, &Event::Ime(ImeEvent::Commit("abc".to_string())));
 
     assert_eq!(input.text(), "keep");
-    assert_eq!((input.selection_anchor, input.caret), (0, 4));
+    assert_eq!(
+        (input.editing.selection_anchor, input.editing.caret),
+        (0, 4)
+    );
     assert!(!input.is_ime_composing());
-    assert!(input.ime_replace_range.is_none());
+    assert!(input.editing.ime_replace_range.is_none());
 }
 
 #[test]
@@ -541,8 +547,8 @@ fn text_input_filter_spec_applies_to_accessibility_value_mutations() {
     );
     assert_eq!(input.text(), "12");
 
-    input.selection_anchor = 0;
-    input.caret = input.text.len();
+    input.editing.selection_anchor = 0;
+    input.editing.caret = input.editing.text.len();
     let replace = fret_core::SemanticsAction::ReplaceSelectedText("c3 d4".to_string());
     assert_eq!(
         <TextInput as TestNodeBehavior>::validate_accessibility_action(&input, &replace),
@@ -559,9 +565,9 @@ fn text_input_filter_spec_applies_to_accessibility_value_mutations() {
 #[test]
 fn text_input_filter_spec_rejects_empty_accessibility_payload_without_mutation() {
     let mut input = TextInput::new();
-    input.text = "keep".to_string();
-    input.selection_anchor = 0;
-    input.caret = input.text.len();
+    input.editing.text = "keep".to_string();
+    input.editing.selection_anchor = 0;
+    input.editing.caret = input.editing.text.len();
     input.set_insert_filter(crate::element::TextInputFilterSpec::decimal());
 
     for action in [
@@ -575,7 +581,10 @@ fn text_input_filter_spec_rejects_empty_accessibility_payload_without_mutation()
             Err(fret_core::SemanticsActionRejectReason::InvalidPayload)
         );
         assert_eq!(input.text(), "keep");
-        assert_eq!((input.selection_anchor, input.caret), (0, 4));
+        assert_eq!(
+            (input.editing.selection_anchor, input.editing.caret),
+            (0, 4)
+        );
     }
 }
 
@@ -584,9 +593,9 @@ fn text_input_filter_spec_applies_to_platform_replacement() {
     let mut app = Application::new();
     let mut services = FakeTextService::default();
     let mut input = TextInput::new();
-    input.text = "xx".to_string();
-    input.caret = input.text.len();
-    input.selection_anchor = input.caret;
+    input.editing.text = "xx".to_string();
+    input.editing.caret = input.editing.text.len();
+    input.editing.selection_anchor = input.editing.caret;
     input.set_insert_filter(crate::element::TextInputFilterSpec::uppercase().with_no_blank());
     let mut cx = crate::widget::PlatformTextInputCx {
         app: &mut app,
@@ -614,9 +623,9 @@ fn rejected_platform_ime_commit_clears_composition_and_restores_selection() {
     let mut app = Application::new();
     let mut services = FakeTextService::default();
     let mut input = TextInput::new();
-    input.text = "keep".to_string();
-    input.caret = input.text.len();
-    input.selection_anchor = 0;
+    input.editing.text = "keep".to_string();
+    input.editing.caret = input.editing.text.len();
+    input.editing.selection_anchor = 0;
     input.set_insert_filter(crate::element::TextInputFilterSpec::decimal());
     let mut cx = crate::widget::PlatformTextInputCx {
         app: &mut app,
@@ -651,9 +660,12 @@ fn rejected_platform_ime_commit_clears_composition_and_restores_selection() {
         )
     );
     assert_eq!(input.text(), "keep");
-    assert_eq!((input.selection_anchor, input.caret), (0, 4));
+    assert_eq!(
+        (input.editing.selection_anchor, input.editing.caret),
+        (0, 4)
+    );
     assert!(!input.is_ime_composing());
-    assert!(input.ime_replace_range.is_none());
+    assert!(input.editing.ime_replace_range.is_none());
 }
 
 #[test]
@@ -665,9 +677,9 @@ fn right_click_focuses_and_preserves_selection_for_context_menus() {
     ui.set_window(window);
 
     let mut widget = TextInput::new();
-    widget.text = "hello world".to_string();
-    widget.caret = 5;
-    widget.selection_anchor = 0;
+    widget.editing.text = "hello world".to_string();
+    widget.editing.caret = 5;
+    widget.editing.selection_anchor = 0;
     widget.set_chrome_style(crate::TextInputStyle {
         padding: fret_core::Edges::all(Px(0.0)),
         ..Default::default()
@@ -756,7 +768,7 @@ fn text_input_double_click_selection_respects_text_boundary_mode() {
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
 
     let mut input = TextInput::new();
-    input.text = "can't".to_string();
+    input.editing.text = "can't".to_string();
 
     let mut cx = event_cx(
         &mut app,
@@ -780,13 +792,13 @@ fn text_input_double_click_selection_respects_text_boundary_mode() {
         }),
     );
     assert_eq!(
-        (input.selection_anchor, input.caret),
+        (input.editing.selection_anchor, input.editing.caret),
         (0, 5),
         "Unicode word mode should select the whole word"
     );
 
     let mut input = TextInput::new();
-    input.text = "can't".to_string();
+    input.editing.text = "can't".to_string();
 
     let mut cx = event_cx(
         &mut app,
@@ -810,7 +822,7 @@ fn text_input_double_click_selection_respects_text_boundary_mode() {
         }),
     );
     assert_eq!(
-        (input.selection_anchor, input.caret),
+        (input.editing.selection_anchor, input.editing.caret),
         (0, 3),
         "Identifier mode should stop at the apostrophe"
     );
@@ -823,9 +835,9 @@ fn text_input_command_availability_tracks_selection_and_clipboard_caps() {
     ui.set_window(window);
 
     let mut input = TextInput::new();
-    input.text = "hello".to_string();
-    input.caret = 0;
-    input.selection_anchor = 0;
+    input.editing.text = "hello".to_string();
+    input.editing.caret = 0;
+    input.editing.selection_anchor = 0;
     let node = ui.create_node(input);
     ui.set_root(node);
     ui.set_focus(Some(node));
@@ -845,9 +857,9 @@ fn text_input_command_availability_tracks_selection_and_clipboard_caps() {
     let mut ui = UiTree::new();
     ui.set_window(window);
     let mut input = TextInput::new();
-    input.text = "hello".to_string();
-    input.caret = 5;
-    input.selection_anchor = 0;
+    input.editing.text = "hello".to_string();
+    input.editing.caret = 5;
+    input.editing.selection_anchor = 0;
     let node = ui.create_node(input);
     ui.set_root(node);
     ui.set_focus(Some(node));
@@ -883,9 +895,9 @@ fn text_input_copy_clamps_out_of_range_selection_indices() {
     let mut services = FakeTextService::default();
 
     let mut input = TextInput::new();
-    input.text = "hello".to_string();
-    input.selection_anchor = 0;
-    input.caret = 999;
+    input.editing.text = "hello".to_string();
+    input.editing.selection_anchor = 0;
+    input.editing.caret = 999;
 
     let mut cx = command_cx(&mut app, &mut services, &mut ui, node, window);
     assert!(
@@ -899,8 +911,8 @@ fn text_input_copy_clamps_out_of_range_selection_indices() {
             .any(|e| matches!(e, Effect::ClipboardWriteText { text, .. } if text == "hello")),
         "expected edit.copy to clamp indices and copy the selected text"
     );
-    assert_eq!(input.selection_anchor, 0);
-    assert_eq!(input.caret, 5);
+    assert_eq!(input.editing.selection_anchor, 0);
+    assert_eq!(input.editing.caret, 5);
 }
 
 #[test]
@@ -1368,9 +1380,9 @@ fn ime_commit_replaces_original_selection_after_preedit_starts() {
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
 
     let mut input = TextInput::new();
-    input.text = "hello world".to_string();
-    input.caret = 5;
-    input.selection_anchor = 0;
+    input.editing.text = "hello world".to_string();
+    input.editing.caret = 5;
+    input.editing.selection_anchor = 0;
 
     let mut cx = event_cx(
         &mut app,
@@ -1390,8 +1402,8 @@ fn ime_commit_replaces_original_selection_after_preedit_starts() {
     );
     input.event(&mut cx, &Event::Ime(ImeEvent::Commit("yo".to_string())));
 
-    assert_eq!(input.text, "yo world");
-    assert!(input.ime_replace_range.is_none());
+    assert_eq!(input.editing.text, "yo world");
+    assert!(input.editing.ime_replace_range.is_none());
     assert!(!input.is_ime_composing());
 }
 
@@ -1407,11 +1419,11 @@ fn ime_delete_surrounding_deletes_base_text_without_clearing_preedit() {
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
 
     let mut input = TextInput::new();
-    input.text = "hello".to_string();
-    input.caret = 2;
-    input.selection_anchor = 2;
-    input.preedit = "X".to_string();
-    input.preedit_cursor = Some((0, 1));
+    input.editing.text = "hello".to_string();
+    input.editing.caret = 2;
+    input.editing.selection_anchor = 2;
+    input.editing.preedit = "X".to_string();
+    input.editing.preedit_cursor = Some((0, 1));
 
     let mut cx = event_cx(
         &mut app,
@@ -1430,11 +1442,11 @@ fn ime_delete_surrounding_deletes_base_text_without_clearing_preedit() {
         }),
     );
 
-    assert_eq!(input.text, "ho");
-    assert_eq!(input.caret, 1);
-    assert_eq!(input.selection_anchor, 1);
-    assert_eq!(input.preedit, "X");
-    assert_eq!(input.preedit_cursor, Some((0, 1)));
+    assert_eq!(input.editing.text, "ho");
+    assert_eq!(input.editing.caret, 1);
+    assert_eq!(input.editing.selection_anchor, 1);
+    assert_eq!(input.editing.preedit, "X");
+    assert_eq!(input.editing.preedit_cursor, Some((0, 1)));
 }
 
 fn varying_ascii_text(len: usize) -> String {
@@ -1449,9 +1461,9 @@ fn varying_ascii_text(len: usize) -> String {
 #[test]
 fn surrounding_text_snapshot_is_cached_across_frames() {
     let mut input = TextInput::new();
-    input.text = varying_ascii_text(5000);
-    input.caret = 2500;
-    input.selection_anchor = 2500;
+    input.editing.text = varying_ascii_text(5000);
+    input.editing.caret = 2500;
+    input.editing.selection_anchor = 2500;
 
     let s1 = <TextInput as TestNodeBehavior>::platform_text_input_snapshot(&input)
         .expect("expected snapshot");
@@ -1470,8 +1482,8 @@ fn surrounding_text_snapshot_is_cached_across_frames() {
     assert_eq!(t1.anchor, t2.anchor);
 
     // Changing the caret/anchor should produce a different excerpt (and then cache again).
-    input.caret = 2501;
-    input.selection_anchor = 2501;
+    input.editing.caret = 2501;
+    input.editing.selection_anchor = 2501;
     let s3 = <TextInput as TestNodeBehavior>::platform_text_input_snapshot(&input)
         .expect("expected snapshot");
     let s4 = <TextInput as TestNodeBehavior>::platform_text_input_snapshot(&input)
@@ -1511,8 +1523,8 @@ fn text_input_selection_highlight_uses_square_corners() {
     };
 
     let mut input = TextInput::new().with_text("hello world");
-    input.selection_anchor = 0;
-    input.caret = 5;
+    input.editing.selection_anchor = 0;
+    input.editing.caret = 5;
     input.set_chrome_style(chrome);
 
     let root = ui.create_node(input);
@@ -1705,9 +1717,9 @@ fn double_click_cancels_preedit_and_maps_hit_test_from_display_to_base_indices()
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
 
     let mut input = TextInput::new();
-    input.text = "hello world".to_string();
-    input.caret = 5;
-    input.selection_anchor = 5;
+    input.editing.text = "hello world".to_string();
+    input.editing.caret = 5;
+    input.editing.selection_anchor = 5;
     input.text_blob = Some(fret_core::TextBlobId::default());
     input.last_bounds = bounds;
     input.chrome_style.padding.left = Px(0.0);
@@ -1751,10 +1763,10 @@ fn double_click_cancels_preedit_and_maps_hit_test_from_display_to_base_indices()
         !input.is_ime_composing(),
         "expected double-click selection to cancel inline preedit deterministically"
     );
-    assert!(input.preedit.is_empty());
-    assert!(input.preedit_cursor.is_none());
+    assert!(input.editing.preedit.is_empty());
+    assert!(input.editing.preedit_cursor.is_none());
     assert_eq!(
-        (input.selection_anchor, input.caret),
+        (input.editing.selection_anchor, input.editing.caret),
         (6, 11),
         "expected display hit-test index to map to base indices after cancelling preedit"
     );
@@ -1771,9 +1783,9 @@ fn command_navigation_cancels_preedit_deterministically() {
     let mut tree = UiTree::new();
 
     let mut input = TextInput::new();
-    input.text = "hello".to_string();
-    input.caret = input.text.len();
-    input.selection_anchor = input.caret;
+    input.editing.text = "hello".to_string();
+    input.editing.caret = input.editing.text.len();
+    input.editing.selection_anchor = input.editing.caret;
 
     input.event(
         &mut event_cx(
@@ -1798,10 +1810,10 @@ fn command_navigation_cancels_preedit_deterministically() {
         !input.is_ime_composing(),
         "expected command-driven navigation to cancel preedit deterministically"
     );
-    assert_eq!(input.preedit, "");
-    assert_eq!(input.preedit_cursor, None);
-    assert_eq!(input.caret, "hell".len());
-    assert_eq!(input.selection_anchor, input.caret);
+    assert_eq!(input.editing.preedit, "");
+    assert_eq!(input.editing.preedit_cursor, None);
+    assert_eq!(input.editing.caret, "hell".len());
+    assert_eq!(input.editing.selection_anchor, input.editing.caret);
 }
 
 #[test]
@@ -1815,9 +1827,9 @@ fn vertical_navigation_command_does_not_cancel_preedit() {
     let mut tree = UiTree::new();
 
     let mut input = TextInput::new();
-    input.text = "hello".to_string();
-    input.caret = input.text.len();
-    input.selection_anchor = input.caret;
+    input.editing.text = "hello".to_string();
+    input.editing.caret = input.editing.text.len();
+    input.editing.selection_anchor = input.editing.caret;
 
     input.event(
         &mut event_cx(
@@ -1842,9 +1854,9 @@ fn vertical_navigation_command_does_not_cancel_preedit() {
         input.is_ime_composing(),
         "expected vertical navigation to be reserved for IME arbitration while composing"
     );
-    assert_eq!(input.preedit, "yo");
-    assert_eq!(input.caret, input.text.len());
-    assert_eq!(input.selection_anchor, input.caret);
+    assert_eq!(input.editing.preedit, "yo");
+    assert_eq!(input.editing.caret, input.editing.text.len());
+    assert_eq!(input.editing.selection_anchor, input.editing.caret);
 }
 
 #[test]
@@ -1858,9 +1870,9 @@ fn copy_command_does_not_cancel_preedit() {
     let mut tree = UiTree::new();
 
     let mut input = TextInput::new();
-    input.text = "hello".to_string();
-    input.caret = input.text.len();
-    input.selection_anchor = input.caret;
+    input.editing.text = "hello".to_string();
+    input.editing.caret = input.editing.text.len();
+    input.editing.selection_anchor = input.editing.caret;
 
     input.event(
         &mut event_cx(
@@ -2006,8 +2018,8 @@ fn dragging_selection_autoscrolls_horizontally_beyond_viewport() {
         padding: fret_core::Edges::all(Px(0.0)),
         ..Default::default()
     });
-    widget.caret = 0;
-    widget.selection_anchor = 0;
+    widget.editing.caret = 0;
+    widget.editing.selection_anchor = 0;
     widget.offset_x = Px(0.0);
     let input = ui.create_node(widget);
     ui.add_child(root, input);

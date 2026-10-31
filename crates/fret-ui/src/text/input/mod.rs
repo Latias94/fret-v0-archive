@@ -1,5 +1,6 @@
 mod bound;
 mod cx;
+mod editing;
 #[allow(clippy::module_inception)]
 mod input;
 mod widget;
@@ -7,6 +8,8 @@ mod widget;
 use fret_core::{Point, Px, Rect, SemanticsRole, TextMetrics, TextStyle};
 
 use crate::{Invalidation, TextInputStyle};
+
+use editing::EditingState;
 
 pub use bound::BoundTextInput;
 
@@ -47,21 +50,14 @@ pub struct TextInput {
     obscure_text: bool,
     insert_filter: crate::element::TextInputFilterSpec,
     obscure_text_cache: ObscureTextCache,
-    text: String,
-    base_text_revision: u64,
+    editing: EditingState,
     ime_surrounding_text_cache: std::cell::RefCell<ImeSurroundingTextCache>,
     caret_blink_timer: Option<fret_runtime::TimerToken>,
     caret_blink_visible: bool,
-    caret: usize,
-    selection_anchor: usize,
     offset_x: Px,
     selection_dragging: bool,
     last_pointer_pos: Option<Point>,
     selection_autoscroll_timer: Option<fret_runtime::TimerToken>,
-    preedit: String,
-    preedit_cursor: Option<(usize, usize)>,
-    ime_replace_range: Option<(usize, usize)>,
-    ime_deduper: crate::text_edit::ime::Deduper,
     style: TextStyle,
     placeholder: Option<std::sync::Arc<str>>,
     text_blob: Option<fret_core::TextBlobId>,
@@ -103,12 +99,12 @@ impl std::fmt::Debug for TextInput {
             .field("focus_ring_always_paint", &self.focus_ring_always_paint)
             .field("obscure_text", &self.obscure_text)
             .field("insert_filter", &self.insert_filter)
-            .field("text", &self.text)
-            .field("caret", &self.caret)
-            .field("selection_anchor", &self.selection_anchor)
-            .field("preedit", &self.preedit)
-            .field("preedit_cursor", &self.preedit_cursor)
-            .field("ime_replace_range", &self.ime_replace_range)
+            .field("text", &self.editing.text)
+            .field("caret", &self.editing.caret)
+            .field("selection_anchor", &self.editing.selection_anchor)
+            .field("preedit", &self.editing.preedit)
+            .field("preedit_cursor", &self.editing.preedit_cursor)
+            .field("ime_replace_range", &self.editing.ime_replace_range)
             .field("placeholder", &self.placeholder)
             .finish_non_exhaustive()
     }

@@ -240,6 +240,27 @@ frames or admitted inputs, normal exit 1 and unchanged 1,290-input/binary identi
 and bootstrap font configuration are preserved. This is a failed native capability result,
 separate from the offscreen trio, with no native presentation or timing admission.
 
+The [controlled-text state foundation](U26_PROGRESS_2026-11-01_CONTROLLED_TEXT_STATE.md) separates
+eight private editing fields without changing the current Model-backed retention or receiver
+eligibility. Its original ordinary-profile build fails ENOSPC before any test. The subsequent
+explicit low-storage verification omits fret-ui test debug symbols and disables incremental
+cache, preserving test optimization, debug assertions and feature semantics. Commands and
+outcomes remain separate from any release/performance tuple:
+
+```text
+CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 cargo +1.92 nextest run -p fret-ui --locked --offline --no-default-features --all-targets --config profile.test.package.fret-ui.debug=0 --test-threads=2
+CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 cargo +1.92 nextest run -p fret-ui --locked --offline --no-default-features --features diagnostics --all-targets --config profile.test.package.fret-ui.debug=0 --test-threads=2
+```
+
+Final explicit-tuple results are focused text 79 PASS, default UI 1,764 PASS and diagnostics
+UI 1,773 PASS (one manual case unexecuted per full suite), minimal facade/heap probe 104 PASS
+(eight manual cases unexecuted), strict all-target lint in all three modes and repository gates
+PASS. Exact sources, original failures and build-tuple limits are in the linked receipt.
+
+The typed controlled receiver and complete ordinary editor/route continuation still require
+implementation and connected input/GPU/native proof. Private Clone and contract review alone
+provide none of those behavior outcomes.
+
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four

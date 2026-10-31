@@ -872,15 +872,15 @@ mod tests {
         let mut input = BoundTextInput::new(first.id());
 
         assert!(input.sync_from_model(&mut host, None, true));
-        input.input.preedit = String::from("composition");
-        input.input.preedit_cursor = Some((0, 11));
+        input.input.editing.preedit = String::from("composition");
+        input.input.editing.preedit_cursor = Some((0, 11));
         drop(first);
 
         assert!(!input.sync_from_model(&mut host, None, true));
         assert_eq!(input.binding_state, ModelBindingState::Stale);
         assert_eq!(input.input.text(), "");
-        assert!(input.input.preedit.is_empty());
-        assert_eq!(input.input.preedit_cursor, None);
+        assert!(input.input.editing.preedit.is_empty());
+        assert_eq!(input.input.editing.preedit_cursor, None);
         assert!(!input.is_focusable());
         assert_eq!(input.platform_text_input_snapshot(), None);
 

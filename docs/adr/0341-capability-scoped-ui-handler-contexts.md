@@ -26,7 +26,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-08-10
+Last amended: 2026-11-01
 
 Decision owner: UI handler context authority, owner-bound View listeners, typed UI invocation,
 handler signature validation, and the callback-code/retained-product boundary.
@@ -205,6 +205,45 @@ exact enclosing render attempt's Entity origin. The detached candidate revalidat
 before publication; a component without a provable author origin fails closed rather than being
 silently attributed to the runtime root. Task and Subscription callbacks keep App-scope Resource
 resolution, but their re-entry preserves the registration execution origin.
+
+### Controlled single-line text is a receiving protocol
+
+An ordinary controlled field receives an owned value and a View listener. Its Entity owns the
+authoritative committed String; the UI kernel owns its working buffer, caret, selection and
+composition. The focused authoring API fixes the listener to
+`Listener<TextEdit, Result<(), ActionFailure>>`. `TextEdit` contains exact previous committed
+bytes as `Arc<str>` and proposed committed bytes as String. It carries no context, Model,
+callback, resource handle or preedit payload. The listener uses the existing exact receiving-site,
+Entity, epoch, placement, Window and publication admission; it is not a new control-plane noun.
+A RenderOnce component may forward an enclosing View's listener without gaining independent
+persistent state or a new general context.
+
+The kernel prepares text, selection, composition and deduplication changes as private owned data
+before invoking the receiver. A changed committed buffer invokes it once, using the latest
+accepted working buffer as previous bytes even when several inputs precede republication.
+Navigation and preedit-only changes do not invoke a committed-value listener. Successful fresh
+post-invocation admission accepts the exact proposal; staged kernel changes, their effects and
+their invalidation are installed/emitted only after acceptance. Refusal or panic does not install
+that proposal or its effects. The existing non-rollback rule still applies to Entity mutations
+already performed by author code: an entered Entity update advances its revision and invalidates
+its placements even on refusal or panic, independently of kernel proposal acceptance. An author
+failure is distinct from runtime poison/recovery and cannot be reported as a successful edit or
+silently retried as a different proposal.
+
+Authors compare previous bytes when coordinating a programmatic replacement and acknowledge
+the proposed bytes rather than silently normalizing them under the same acceptance. The kernel
+does not inspect arbitrary View fields to prove that an author assigned a String. A later
+different controlled value follows ADR 0344's explicit external-replacement disposition.
+Same-publication stale props never overwrite an accepted working buffer. An equal-value echo
+does not reset caret, composition or deduplication. Equal-byte ABA is equivalent for this value
+protocol; an explicit same-byte reset operation requires a separate contract.
+
+A writable controlled field requires a valid typed receiver before publication. Read-only
+selection/query behavior may omit one. Keyboard, IME commit, command, clipboard, accessibility
+and platform replacement paths share the receiving boundary for committed mutations; an
+unsupported entry fails closed instead of falling back to Model or Region callback state.
+Ordinary same-epoch continuation and resource/route custody are owned by ADRs 0342 and 0344.
+Portable input proofs do not establish native OS text-client or IME integration.
 
 ### State ownership replaces Model-shaped access
 

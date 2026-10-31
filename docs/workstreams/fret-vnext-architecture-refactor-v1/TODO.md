@@ -33,6 +33,11 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   A later [bounded native surface attempt](evidence/u26-native-scroll-surface-attempt-2026-11-01/README.md)
   creates one Metal surface but fails first drawable acquisition: zero frames and zero admitted
   inputs, with normal exit and unchanged scoped source/binary. Native presentation remains open.
+- [ ] U26: connect controlled text/IME to Entity/View and the real Workbench. The
+  [private editing-state foundation](U26_PROGRESS_2026-11-01_CONTROLLED_TEXT_STATE.md) separates
+  proposal data from resource custody and freezes reviewed receiver/ordinary-continuation
+  contracts. Typed receiving, exact active-preedit kernel/route transfer, connected input/pixels
+  and native platform acceptance remain required; Model/Region callbacks are not a replacement.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics. [Owner costs](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) cover inclusive UI phases, full-root subsets, actual frame records, and named renderer upload streams; complete visit/byte/live-set coverage remains open.
   [Borrowed tree-operation counters](U26_PROGRESS_2026-10-29_NODE_WORK.md) add actual layout/measure/prepaint/paint calls; this still does not count every inventory field or byte.
   [Short-circuit inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) cover four named predicate scans; earlier/nested fields and directory work remain outside those counts.

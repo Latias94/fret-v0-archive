@@ -260,7 +260,7 @@ impl TextInput {
             SemanticsAction::SetValue(SemanticsActionValue::Text(value)) => {
                 let normalized = value.replace(['\r', '\n'], " ");
                 let filtered = self.filter_insert_text(&normalized);
-                if self.text == filtered.as_ref() {
+                if self.editing.text == filtered.as_ref() {
                     false
                 } else {
                     self.set_text(filtered.into_owned());
@@ -268,12 +268,12 @@ impl TextInput {
                 }
             }
             SemanticsAction::SetTextSelection(selection) => {
-                let before = (self.selection_anchor, self.caret);
+                let before = (self.editing.selection_anchor, self.editing.caret);
                 self.edit_state().set_selection_grapheme_clamped(
                     selection.anchor() as usize,
                     selection.focus() as usize,
                 );
-                before != (self.selection_anchor, self.caret)
+                before != (self.editing.selection_anchor, self.editing.caret)
             }
             SemanticsAction::ReplaceSelectedText(value) => {
                 let normalized = value.replace(['\r', '\n'], " ");
@@ -294,15 +294,19 @@ impl TextInput {
     pub(crate) fn platform_text_input_snapshot(
         &self,
     ) -> Option<fret_runtime::WindowTextInputSnapshot> {
-        let caret = crate::text_edit::utf8::clamp_to_char_boundary(&self.text, self.caret);
-        let selection_anchor =
-            crate::text_edit::utf8::clamp_to_char_boundary(&self.text, self.selection_anchor);
+        let caret =
+            crate::text_edit::utf8::clamp_to_char_boundary(&self.editing.text, self.editing.caret);
+        let selection_anchor = crate::text_edit::utf8::clamp_to_char_boundary(
+            &self.editing.text,
+            self.editing.selection_anchor,
+        );
 
-        let preedit_len = self.preedit.len();
+        let preedit_len = self.editing.preedit.len();
         let is_composing = self.is_ime_composing();
 
         let (display_anchor, display_focus) = if is_composing {
             let (cursor_start, cursor_end) = self
+                .editing
                 .preedit_cursor
                 .map(|(start, end)| (start.min(preedit_len), end.min(preedit_len)))
                 .unwrap_or((preedit_len, preedit_len));
@@ -318,25 +322,25 @@ impl TextInput {
         };
 
         let anchor_u16 = crate::text_edit::ime::composed_utf16_offset_for_display_byte_offset(
-            &self.text,
+            &self.editing.text,
             caret,
-            &self.preedit,
+            &self.editing.preedit,
             display_anchor,
             fret_core::utf::UtfIndexClamp::Down,
         );
         let focus_u16 = crate::text_edit::ime::composed_utf16_offset_for_display_byte_offset(
-            &self.text,
+            &self.editing.text,
             caret,
-            &self.preedit,
+            &self.editing.preedit,
             display_focus,
             fret_core::utf::UtfIndexClamp::Down,
         );
 
         let marked_utf16 = is_composing.then(|| {
             crate::text_edit::ime::composed_utf16_range_for_display_byte_range(
-                &self.text,
+                &self.editing.text,
                 caret,
-                &self.preedit,
+                &self.editing.preedit,
                 caret,
                 caret.saturating_add(preedit_len),
             )
@@ -345,14 +349,17 @@ impl TextInput {
         Some(fret_runtime::WindowTextInputSnapshot {
             focus_is_text_input: true,
             is_composing,
-            text_len_utf16: crate::text_edit::ime::composed_utf16_len(&self.text, &self.preedit),
+            text_len_utf16: crate::text_edit::ime::composed_utf16_len(
+                &self.editing.text,
+                &self.editing.preedit,
+            ),
             selection_utf16: Some((anchor_u16, focus_u16)),
             marked_utf16,
             ime_cursor_area: self.last_sent_cursor,
             visual: self.last_visual_snapshot,
             surrounding_text: Some({
                 let key = super::ImeSurroundingTextCacheKey {
-                    text_revision: self.base_text_revision,
+                    text_revision: self.editing.base_text_revision,
                     caret,
                     selection_anchor,
                 };
@@ -364,7 +371,7 @@ impl TextInput {
                     cached.clone()
                 } else {
                     let surrounding = fret_runtime::WindowImeSurroundingText::best_effort_for_str(
-                        self.text.as_str(),
+                        self.editing.text.as_str(),
                         caret,
                         selection_anchor,
                     );
@@ -379,15 +386,19 @@ impl TextInput {
     pub(crate) fn platform_text_input_selected_range_utf16(
         &self,
     ) -> Option<fret_runtime::Utf16Range> {
-        let caret = crate::text_edit::utf8::clamp_to_char_boundary(&self.text, self.caret);
-        let selection_anchor =
-            crate::text_edit::utf8::clamp_to_char_boundary(&self.text, self.selection_anchor);
+        let caret =
+            crate::text_edit::utf8::clamp_to_char_boundary(&self.editing.text, self.editing.caret);
+        let selection_anchor = crate::text_edit::utf8::clamp_to_char_boundary(
+            &self.editing.text,
+            self.editing.selection_anchor,
+        );
 
-        let preedit_len = self.preedit.len();
+        let preedit_len = self.editing.preedit.len();
         let is_composing = self.is_ime_composing();
 
         let (display_anchor, display_focus) = if is_composing {
             let (cursor_start, cursor_end) = self
+                .editing
                 .preedit_cursor
                 .map(|(start, end)| (start.min(preedit_len), end.min(preedit_len)))
                 .unwrap_or((preedit_len, preedit_len));
@@ -403,16 +414,16 @@ impl TextInput {
         };
 
         let anchor_u16 = crate::text_edit::ime::composed_utf16_offset_for_display_byte_offset(
-            &self.text,
+            &self.editing.text,
             caret,
-            &self.preedit,
+            &self.editing.preedit,
             display_anchor,
             fret_core::utf::UtfIndexClamp::Down,
         );
         let focus_u16 = crate::text_edit::ime::composed_utf16_offset_for_display_byte_offset(
-            &self.text,
+            &self.editing.text,
             caret,
-            &self.preedit,
+            &self.editing.preedit,
             display_focus,
             fret_core::utf::UtfIndexClamp::Down,
         );
@@ -423,14 +434,15 @@ impl TextInput {
     pub(crate) fn platform_text_input_marked_range_utf16(
         &self,
     ) -> Option<fret_runtime::Utf16Range> {
-        let caret = crate::text_edit::utf8::clamp_to_char_boundary(&self.text, self.caret);
-        let preedit_len = self.preedit.len();
+        let caret =
+            crate::text_edit::utf8::clamp_to_char_boundary(&self.editing.text, self.editing.caret);
+        let preedit_len = self.editing.preedit.len();
         let is_composing = self.is_ime_composing();
         let (start, end) = is_composing.then(|| {
             crate::text_edit::ime::composed_utf16_range_for_display_byte_range(
-                &self.text,
+                &self.editing.text,
                 caret,
-                &self.preedit,
+                &self.editing.preedit,
                 caret,
                 caret.saturating_add(preedit_len),
             )
@@ -442,11 +454,15 @@ impl TextInput {
         &self,
         range: fret_runtime::Utf16Range,
     ) -> Option<String> {
-        let composed = if self.preedit.is_empty() {
-            self.text.clone()
+        let composed = if self.editing.preedit.is_empty() {
+            self.editing.text.clone()
         } else {
-            crate::text_edit::ime::compose_text_at_caret(&self.text, self.caret, &self.preedit)
-                .unwrap_or_else(|| self.text.clone())
+            crate::text_edit::ime::compose_text_at_caret(
+                &self.editing.text,
+                self.editing.caret,
+                &self.editing.preedit,
+            )
+            .unwrap_or_else(|| self.editing.text.clone())
         };
 
         let r = range.normalized();
@@ -463,11 +479,15 @@ impl TextInput {
         cx: &mut PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
     ) -> Option<Rect> {
-        let composed = if self.preedit.is_empty() {
-            self.text.clone()
+        let composed = if self.editing.preedit.is_empty() {
+            self.editing.text.clone()
         } else {
-            crate::text_edit::ime::compose_text_at_caret(&self.text, self.caret, &self.preedit)
-                .unwrap_or_else(|| self.text.clone())
+            crate::text_edit::ime::compose_text_at_caret(
+                &self.editing.text,
+                self.editing.caret,
+                &self.editing.preedit,
+            )
+            .unwrap_or_else(|| self.editing.text.clone())
         };
 
         let padding_left = self.chrome_style.padding.left;
@@ -563,11 +583,15 @@ impl TextInput {
         cx: &mut PlatformTextInputCx<'_>,
         point: fret_core::Point,
     ) -> Option<u32> {
-        let composed = if self.preedit.is_empty() {
-            self.text.clone()
+        let composed = if self.editing.preedit.is_empty() {
+            self.editing.text.clone()
         } else {
-            crate::text_edit::ime::compose_text_at_caret(&self.text, self.caret, &self.preedit)
-                .unwrap_or_else(|| self.text.clone())
+            crate::text_edit::ime::compose_text_at_caret(
+                &self.editing.text,
+                self.editing.caret,
+                &self.editing.preedit,
+            )
+            .unwrap_or_else(|| self.editing.text.clone())
         };
 
         let padding_left = self.chrome_style.padding.left;
@@ -632,11 +656,15 @@ impl TextInput {
         if self.read_only {
             return false;
         }
-        let composed = if self.preedit.is_empty() {
-            self.text.clone()
+        let composed = if self.editing.preedit.is_empty() {
+            self.editing.text.clone()
         } else {
-            crate::text_edit::ime::compose_text_at_caret(&self.text, self.caret, &self.preedit)
-                .unwrap_or_else(|| self.text.clone())
+            crate::text_edit::ime::compose_text_at_caret(
+                &self.editing.text,
+                self.editing.caret,
+                &self.editing.preedit,
+            )
+            .unwrap_or_else(|| self.editing.text.clone())
         };
         let r = range.normalized();
         let (bs, be) = fret_core::utf::utf16_range_to_utf8_byte_range(
@@ -645,8 +673,9 @@ impl TextInput {
             r.end as usize,
         );
 
-        let preedit_len = self.preedit.len();
-        let caret = crate::text_edit::utf8::clamp_to_char_boundary(&self.text, self.caret);
+        let preedit_len = self.editing.preedit.len();
+        let caret =
+            crate::text_edit::utf8::clamp_to_char_boundary(&self.editing.text, self.editing.caret);
         let (start_base, end_base) = if preedit_len == 0 {
             (bs, be)
         } else {
@@ -688,16 +717,19 @@ impl TextInput {
 
         let commit_composition = |this: &mut Self, insert: &str| -> bool {
             if insert.is_empty() {
-                if let Some((start, end)) = this.ime_replace_range.take() {
-                    this.selection_anchor = start;
-                    this.caret = end;
+                if let Some((start, end)) = this.editing.ime_replace_range.take() {
+                    this.editing.selection_anchor = start;
+                    this.editing.caret = end;
                 }
                 this.clear_ime_composition();
                 this.mark_text_blobs_dirty();
                 return true;
             }
 
-            let (start, end) = this.ime_replace_range.unwrap_or((this.caret, this.caret));
+            let (start, end) = this
+                .editing
+                .ime_replace_range
+                .unwrap_or((this.editing.caret, this.editing.caret));
             let mut edit = this.edit_state();
             edit.set_selection_grapheme_clamped(start, end);
             let changed = edit.replace_selection(insert);
@@ -737,17 +769,17 @@ impl TextInput {
         if !self.is_ime_composing() {
             // Starting composition: map the requested (UTF-16) replace range into base UTF-8 bytes.
             let (a, b) = fret_core::utf::utf16_range_to_utf8_byte_range(
-                self.text.as_str(),
+                self.editing.text.as_str(),
                 r.start as usize,
                 r.end as usize,
             );
-            let a = crate::text_edit::utf8::clamp_to_char_boundary(&self.text, a);
-            let b = crate::text_edit::utf8::clamp_to_char_boundary(&self.text, b);
+            let a = crate::text_edit::utf8::clamp_to_char_boundary(&self.editing.text, a);
+            let b = crate::text_edit::utf8::clamp_to_char_boundary(&self.editing.text, b);
             let (start, end) = if a <= b { (a, b) } else { (b, a) };
 
-            self.caret = start;
-            self.selection_anchor = start;
-            self.ime_replace_range = (start != end).then_some((start, end));
+            self.editing.caret = start;
+            self.editing.selection_anchor = start;
+            self.editing.ime_replace_range = (start != end).then_some((start, end));
         } else {
             // When already composing, tolerate unexpected replace ranges by treating the request as
             // a whole-preedit update. This keeps IME integration robust without expanding the v1
@@ -755,23 +787,23 @@ impl TextInput {
             let _ = r;
         }
 
-        self.preedit = insert.into_owned();
-        let preedit_len = self.preedit.len();
-        self.preedit_cursor = selected
+        self.editing.preedit = insert.into_owned();
+        let preedit_len = self.editing.preedit.len();
+        self.editing.preedit_cursor = selected
             .map(|selected| {
                 let composed = crate::text_edit::ime::compose_text_at_caret(
-                    self.text.as_str(),
-                    self.caret,
-                    self.preedit.as_str(),
+                    self.editing.text.as_str(),
+                    self.editing.caret,
+                    self.editing.preedit.as_str(),
                 )
-                .unwrap_or_else(|| self.text.clone());
+                .unwrap_or_else(|| self.editing.text.clone());
                 let selected = selected.normalized();
                 let (bs, be) = fret_core::utf::utf16_range_to_utf8_byte_range(
                     composed.as_str(),
                     usize::try_from(selected.start).unwrap_or(usize::MAX),
                     usize::try_from(selected.end).unwrap_or(usize::MAX),
                 );
-                let caret = self.caret;
+                let caret = self.editing.caret;
                 let preedit_end = caret.saturating_add(preedit_len);
 
                 let rel = |idx: usize| -> usize {
@@ -784,10 +816,14 @@ impl TextInput {
                     }
                 };
 
-                let start_rel =
-                    crate::text_edit::utf8::clamp_to_char_boundary(self.preedit.as_str(), rel(bs));
-                let end_rel =
-                    crate::text_edit::utf8::clamp_to_char_boundary(self.preedit.as_str(), rel(be));
+                let start_rel = crate::text_edit::utf8::clamp_to_char_boundary(
+                    self.editing.preedit.as_str(),
+                    rel(bs),
+                );
+                let end_rel = crate::text_edit::utf8::clamp_to_char_boundary(
+                    self.editing.preedit.as_str(),
+                    rel(be),
+                );
                 (start_rel, end_rel)
             })
             .or(Some((preedit_len, preedit_len)));
@@ -808,24 +844,29 @@ impl TextInput {
         cx.set_placeholder(self.placeholder.as_deref());
 
         let (value, text_selection, text_composition) = if self.is_ime_composing()
-            && let Some(value) =
-                crate::text_edit::ime::compose_text_at_caret(&self.text, self.caret, &self.preedit)
-        {
+            && let Some(value) = crate::text_edit::ime::compose_text_at_caret(
+                &self.editing.text,
+                self.editing.caret,
+                &self.editing.preedit,
+            ) {
             let caret_display = crate::text_edit::ime::caret_display_index(
-                self.caret,
-                &self.preedit,
-                self.preedit_cursor,
+                self.editing.caret,
+                &self.editing.preedit,
+                self.editing.preedit_cursor,
             );
             (
                 value,
                 Some((caret_display as u32, caret_display as u32)),
-                Some((self.caret as u32, (self.caret + self.preedit.len()) as u32)),
+                Some((
+                    self.editing.caret as u32,
+                    (self.editing.caret + self.editing.preedit.len()) as u32,
+                )),
             )
         } else {
-            let mut selection_anchor = self.selection_anchor;
-            let mut caret = self.caret;
+            let mut selection_anchor = self.editing.selection_anchor;
+            let mut caret = self.editing.caret;
             crate::text_edit::utf8::clamp_selection_to_grapheme_boundaries(
-                &self.text,
+                &self.editing.text,
                 &mut selection_anchor,
                 &mut caret,
             );
@@ -866,9 +907,11 @@ impl TextInput {
                 let mut anchor = *anchor as usize;
                 let mut focus = *focus as usize;
                 if self.is_ime_composing() {
-                    let caret =
-                        crate::text_edit::utf8::clamp_to_char_boundary(&self.text, self.caret);
-                    let preedit_len = self.preedit.len();
+                    let caret = crate::text_edit::utf8::clamp_to_char_boundary(
+                        &self.editing.text,
+                        self.editing.caret,
+                    );
+                    let preedit_len = self.editing.preedit.len();
                     anchor =
                         crate::text_edit::ime::display_to_base_index(caret, preedit_len, anchor);
                     focus = crate::text_edit::ime::display_to_base_index(caret, preedit_len, focus);
@@ -916,36 +959,36 @@ impl TextInput {
                     // base-text byte offsets. Map the display index back into base coordinates
                     // before applying selection/navigation and then cancel the inline preedit
                     // deterministically (v1 policy).
-                    if !self.preedit.is_empty() {
+                    if !self.editing.preedit.is_empty() {
                         caret = crate::text_edit::ime::display_to_base_index(
-                            self.caret,
-                            self.preedit.len(),
+                            self.editing.caret,
+                            self.editing.preedit.len(),
                             caret,
                         );
                     }
 
-                    self.caret = caret;
+                    self.editing.caret = caret;
                     match *click_count {
                         2 => {
                             let (anchor, caret) = crate::text_edit::utf8::select_word_range(
-                                self.text.as_str(),
+                                self.editing.text.as_str(),
                                 caret,
                                 cx.input_ctx.text_boundary_mode,
                             );
-                            self.selection_anchor = anchor;
-                            self.caret = caret;
+                            self.editing.selection_anchor = anchor;
+                            self.editing.caret = caret;
                         }
                         3 => {
                             let (anchor, caret) = crate::text_edit::utf8::select_line_range(
-                                self.text.as_str(),
+                                self.editing.text.as_str(),
                                 caret,
                             );
-                            self.selection_anchor = anchor;
-                            self.caret = caret;
+                            self.editing.selection_anchor = anchor;
+                            self.editing.caret = caret;
                         }
                         _ => {
                             if !modifiers.shift {
-                                self.selection_anchor = self.caret;
+                                self.editing.selection_anchor = self.editing.caret;
                             }
                         }
                     }
@@ -968,8 +1011,8 @@ impl TextInput {
                     }
 
                     let (sel_start, sel_end) = crate::text_edit::buffer::selection_range(
-                        self.selection_anchor,
-                        self.caret,
+                        self.editing.selection_anchor,
+                        self.editing.caret,
                     );
 
                     let padding = self.chrome_style.padding.left;
@@ -996,8 +1039,8 @@ impl TextInput {
                         return;
                     }
 
-                    self.caret = caret_at_point;
-                    self.selection_anchor = caret_at_point;
+                    self.editing.caret = caret_at_point;
+                    self.editing.selection_anchor = caret_at_point;
                     self.clear_ime_composition();
                     cx.invalidate_self(Invalidation::Paint);
                     cx.request_redraw();
@@ -1044,8 +1087,8 @@ impl TextInput {
                     } else {
                         caret
                     };
-                    self.caret = caret;
-                    self.selection_anchor = caret;
+                    self.editing.caret = caret;
+                    self.editing.selection_anchor = caret;
                     self.clear_ime_composition();
                     cx.invalidate_self(Invalidation::Layout);
                     cx.request_redraw();
@@ -1075,12 +1118,12 @@ impl TextInput {
                 let local_x = Px((position.x.0 - (self.last_bounds.origin.x.0 + padding.0)
                     + self.offset_x.0)
                     .max(0.0));
-                self.caret = self
+                self.editing.caret = self
                     .text_blob
                     .map(|blob| cx.services.hit_test_x(blob, local_x))
                     .unwrap_or_else(|| self.caret_from_x(local_x));
                 if self.text_blob.is_some() && self.obscure_text_enabled_for_paint() {
-                    self.caret = self.paint_to_base_index(self.caret);
+                    self.editing.caret = self.paint_to_base_index(self.editing.caret);
                 }
                 self.clear_ime_composition();
                 self.selection_autoscroll_tick(cx);
@@ -1114,12 +1157,12 @@ impl TextInput {
                         && !self.is_ime_composing()
                     {
                         let (start, end) = crate::text_edit::buffer::selection_range(
-                            self.selection_anchor,
-                            self.caret,
+                            self.editing.selection_anchor,
+                            self.editing.caret,
                         );
                         if start != end
-                            && end <= self.text.len()
-                            && let Some(sel) = self.text.get(start..end)
+                            && end <= self.editing.text.len()
+                            && let Some(sel) = self.editing.text.get(start..end)
                         {
                             cx.app.push_effect(Effect::PrimarySelectionSetText {
                                 text: sel.to_string(),
@@ -1298,12 +1341,15 @@ impl TextInput {
                 }
                 let tick = cx.app.tick_id();
                 if self
+                    .editing
                     .ime_deduper
                     .ignore_text_input_after_ime_commit(tick, text.as_str())
                 {
                     return;
                 }
-                self.ime_deduper.record_text_input(tick, text.as_str());
+                self.editing
+                    .ime_deduper
+                    .record_text_input(tick, text.as_str());
 
                 if !self.is_ime_composing() {
                     self.reset_caret_blink(cx);
@@ -1413,14 +1459,14 @@ impl TextInput {
                     ime,
                     tick,
                     false,
-                    &mut self.ime_deduper,
+                    &mut self.editing.ime_deduper,
                     crate::text_edit::ime::ImeEditState::new(
-                        &mut self.text,
-                        &mut self.caret,
-                        &mut self.selection_anchor,
-                        &mut self.preedit,
-                        &mut self.preedit_cursor,
-                        &mut self.ime_replace_range,
+                        &mut self.editing.text,
+                        &mut self.editing.caret,
+                        &mut self.editing.selection_anchor,
+                        &mut self.editing.preedit,
+                        &mut self.editing.preedit_cursor,
+                        &mut self.editing.ime_replace_range,
                     ),
                     |text| insert_filter.filter_text(text),
                 );
@@ -1510,11 +1556,11 @@ impl TextInput {
 
         match cmd {
             "text.clear" => {
-                self.text.clear();
+                self.editing.text.clear();
                 self.bump_base_text_revision();
                 self.clear_ime_composition();
-                self.caret = 0;
-                self.selection_anchor = 0;
+                self.editing.caret = 0;
+                self.editing.selection_anchor = 0;
                 self.mark_text_blobs_dirty();
                 cx.invalidate_self(Invalidation::Layout);
                 cx.request_redraw();
@@ -1695,7 +1741,7 @@ impl TextInput {
                 CommandAvailability::Available
             }
             "edit.select_all" => {
-                if !self.text.is_empty() {
+                if !self.editing.text.is_empty() {
                     CommandAvailability::Available
                 } else {
                     CommandAvailability::Blocked
@@ -1705,7 +1751,7 @@ impl TextInput {
                 if self.read_only {
                     return CommandAvailability::Blocked;
                 }
-                if !self.text.is_empty() {
+                if !self.editing.text.is_empty() {
                     CommandAvailability::Available
                 } else {
                     CommandAvailability::Blocked
@@ -1741,7 +1787,7 @@ impl TextInput {
             self.ensure_obscure_cache();
             self.obscure_text_cache.masked.as_str()
         } else {
-            self.text.as_str()
+            self.editing.text.as_str()
         };
         let mut metrics = cx
             .services
@@ -1847,7 +1893,7 @@ impl TextInput {
                 self.ensure_obscure_cache();
                 self.obscure_text_cache.masked.as_str()
             } else {
-                self.text.as_str()
+                self.editing.text.as_str()
             };
             let (blob, metrics) =
                 cx.services
@@ -1859,8 +1905,8 @@ impl TextInput {
             self.remap_caret_stops_from_paint_to_base();
         }
 
-        let show_placeholder = self.preedit.is_empty()
-            && self.text.is_empty()
+        let show_placeholder = self.editing.preedit.is_empty()
+            && self.editing.text.is_empty()
             && self.placeholder.as_ref().is_some_and(|s| !s.is_empty());
         if show_placeholder && self.placeholder_blob.is_none() {
             let Some(placeholder) = self.placeholder.as_deref() else {
@@ -1875,7 +1921,7 @@ impl TextInput {
             self.placeholder_metrics = Some(metrics);
         }
 
-        if self.preedit.is_empty() {
+        if self.editing.preedit.is_empty() {
             if self.prefix_blob.is_some()
                 || self.suffix_blob.is_some()
                 || self.preedit_blob.is_some()
@@ -1887,7 +1933,7 @@ impl TextInput {
                     self.ensure_obscure_cache();
                     self.obscure_text_cache.masked.as_str()
                 } else {
-                    self.text.as_str()
+                    self.editing.text.as_str()
                 };
                 let (blob, metrics) =
                     cx.services
@@ -1906,13 +1952,13 @@ impl TextInput {
             self.queue_release_all_text_blobs();
             self.flush_pending_releases(cx.services);
 
-            let caret_paint = self.base_to_paint_index(self.caret);
+            let caret_paint = self.base_to_paint_index(self.editing.caret);
             let (blob, metrics) = {
                 let paint_text = if self.obscure_text_enabled_for_paint() {
                     self.ensure_obscure_cache();
                     self.obscure_text_cache.masked.as_str()
                 } else {
-                    self.text.as_str()
+                    self.editing.text.as_str()
                 };
                 cx.services
                     .text()
@@ -1927,7 +1973,7 @@ impl TextInput {
                     self.ensure_obscure_cache();
                     self.obscure_text_cache.masked.as_str()
                 } else {
-                    self.text.as_str()
+                    self.editing.text.as_str()
                 };
                 let (prefix_blob, prefix_metrics) = cx.services.text().prepare_str(
                     &paint_text[..caret_paint],
@@ -1942,10 +1988,11 @@ impl TextInput {
                 (prefix_blob, prefix_metrics, suffix_blob, suffix_metrics)
             };
             self.remap_caret_stops_from_paint_to_base();
-            let (pre_blob, pre_metrics) =
-                cx.services
-                    .text()
-                    .prepare_str(self.preedit.as_str(), &self.style, constraints);
+            let (pre_blob, pre_metrics) = cx.services.text().prepare_str(
+                self.editing.preedit.as_str(),
+                &self.style,
+                constraints,
+            );
 
             self.prefix_blob = Some(prefix_blob);
             self.prefix_metrics = Some(prefix_metrics);
@@ -2011,14 +2058,14 @@ impl TextInput {
             self.text_blob
                 .map(|blob| {
                     cx.services
-                        .caret_x(blob, self.base_to_paint_index(self.text.len()))
+                        .caret_x(blob, self.base_to_paint_index(self.editing.text.len()))
                 })
                 .unwrap_or(Px(0.0))
         };
-        let preedit_w = if self.is_ime_composing() && !self.preedit.is_empty() {
+        let preedit_w = if self.is_ime_composing() && !self.editing.preedit.is_empty() {
             cx.services
                 .text()
-                .measure_str(self.preedit.as_str(), &self.style, constraints)
+                .measure_str(self.editing.preedit.as_str(), &self.style, constraints)
                 .size
                 .width
         } else {
@@ -2042,16 +2089,22 @@ impl TextInput {
                 .text_blob
                 .map(|blob| {
                     cx.services
-                        .caret_x(blob, self.base_to_paint_index(self.caret))
+                        .caret_x(blob, self.base_to_paint_index(self.editing.caret))
                 })
                 .unwrap_or(Px(0.0));
-            let caret_x = if self.is_ime_composing() && !self.preedit.is_empty() {
-                let cursor_end =
-                    crate::text_edit::ime::preedit_cursor_end(&self.preedit, self.preedit_cursor);
+            let caret_x = if self.is_ime_composing() && !self.editing.preedit.is_empty() {
+                let cursor_end = crate::text_edit::ime::preedit_cursor_end(
+                    &self.editing.preedit,
+                    self.editing.preedit_cursor,
+                );
                 let pre_w = cx
                     .services
                     .text()
-                    .measure_str(&self.preedit[..cursor_end], &self.style, constraints)
+                    .measure_str(
+                        &self.editing.preedit[..cursor_end],
+                        &self.style,
+                        constraints,
+                    )
                     .size
                     .width;
                 caret_x + pre_w
@@ -2063,13 +2116,13 @@ impl TextInput {
                 .text_blob
                 .map(|blob| {
                     cx.services
-                        .caret_x(blob, self.base_to_paint_index(self.text.len()))
+                        .caret_x(blob, self.base_to_paint_index(self.editing.text.len()))
                 })
                 .unwrap_or(Px(0.0));
-            let preedit_w = if self.is_ime_composing() && !self.preedit.is_empty() {
+            let preedit_w = if self.is_ime_composing() && !self.editing.preedit.is_empty() {
                 cx.services
                     .text()
-                    .measure_str(self.preedit.as_str(), &self.style, constraints)
+                    .measure_str(self.editing.preedit.as_str(), &self.style, constraints)
                     .size
                     .width
             } else {
@@ -2180,7 +2233,7 @@ impl TextInput {
         );
 
         let mut preedit_underline: Option<(Px, Px)> = None;
-        if self.preedit.is_empty() {
+        if self.editing.preedit.is_empty() {
             if show_placeholder {
                 if let Some(blob) = self.placeholder_blob {
                     cx.scene.push(SceneOp::Text {
@@ -2208,7 +2261,7 @@ impl TextInput {
                 .text_blob
                 .map(|blob| {
                     cx.services
-                        .caret_x(blob, self.base_to_paint_index(self.caret))
+                        .caret_x(blob, self.base_to_paint_index(self.editing.caret))
                 })
                 .unwrap_or(Px(0.0));
             let pre_w = self
@@ -2305,7 +2358,7 @@ impl TextInput {
         );
 
         if self.is_ime_composing()
-            && !self.preedit.is_empty()
+            && !self.editing.preedit.is_empty()
             && let Some((prefix_w, pre_w)) = preedit_underline
             && pre_w.0 > 0.0
         {
@@ -2495,7 +2548,7 @@ impl TextInput {
             self.ensure_obscure_cache();
             self.obscure_text_cache.masked.as_str()
         } else {
-            self.text.as_str()
+            self.editing.text.as_str()
         };
         let content_w = cx
             .services
@@ -2518,12 +2571,12 @@ impl TextInput {
         let local_x = Px((pos.x.0 - (self.last_bounds.origin.x.0 + padding_left.0)
             + self.offset_x.0)
             .max(0.0));
-        self.caret = self
+        self.editing.caret = self
             .text_blob
             .map(|blob| cx.services.hit_test_x(blob, local_x))
             .unwrap_or_else(|| self.caret_from_x(local_x));
         if self.text_blob.is_some() && self.obscure_text_enabled_for_paint() {
-            self.caret = self.paint_to_base_index(self.caret);
+            self.editing.caret = self.paint_to_base_index(self.editing.caret);
         }
         self.clear_ime_composition();
 

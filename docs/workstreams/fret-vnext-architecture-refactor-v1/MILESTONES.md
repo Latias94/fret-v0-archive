@@ -56,6 +56,12 @@ and synthetic-ledger proof; an OS-surface receipt remains unexecuted. The bound 
 current fixed physical handoff and the local edit constructs 137 nodes at 32 rows. Neither this
 correctness slice nor selective View authoring closes M1's actual-host/cost or M2's locality gate.
 
+The [controlled-text state foundation](U26_PROGRESS_2026-11-01_CONTROLLED_TEXT_STATE.md) separates
+private proposal data from the existing single-line editor's resource custody. Reviewed ADRs
+define exact typed acceptance and ordinary same-epoch active-preedit continuation rather than
+an idle-only substitute. Those receiving/continuation mechanisms, the connected Workbench and
+native text-client journey remain unimplemented; this foundation does not close M1.
+
 ## M2 - Reusable publication and ordinary rendering (pending)
 
 Units: U27, U28, U18a; U18b completes with M4 before final deletion.

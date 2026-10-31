@@ -23,21 +23,14 @@ impl TextInput {
             obscure_text: false,
             insert_filter: TextInputFilterSpec::none(),
             obscure_text_cache: Default::default(),
-            text: String::new(),
-            base_text_revision: 0,
+            editing: super::EditingState::default(),
             ime_surrounding_text_cache: std::cell::RefCell::default(),
             caret_blink_timer: None,
             caret_blink_visible: true,
-            caret: 0,
-            selection_anchor: 0,
             offset_x: Px(0.0),
             selection_dragging: false,
             last_pointer_pos: None,
             selection_autoscroll_timer: None,
-            preedit: String::new(),
-            preedit_cursor: None,
-            ime_replace_range: None,
-            ime_deduper: crate::text_edit::ime::Deduper::default(),
             style: TextStyle {
                 font: FontId::default(),
                 size: Px(13.0),
@@ -216,10 +209,10 @@ impl TextInput {
     }
 
     pub fn with_text(mut self, text: impl Into<String>) -> Self {
-        self.text = text.into();
-        self.base_text_revision = self.base_text_revision.wrapping_add(1);
-        self.caret = self.text.len();
-        self.selection_anchor = self.caret;
+        self.editing.text = text.into();
+        self.editing.base_text_revision = self.editing.base_text_revision.wrapping_add(1);
+        self.editing.caret = self.editing.text.len();
+        self.editing.selection_anchor = self.editing.caret;
         self.offset_x = Px(0.0);
         self.selection_dragging = false;
         self.last_pointer_pos = None;
@@ -227,13 +220,13 @@ impl TextInput {
     }
 
     pub fn text(&self) -> &str {
-        &self.text
+        &self.editing.text
     }
 
     pub(super) fn obscure_text_enabled_for_paint(&self) -> bool {
         // Keep IME behavior stable for now: when a preedit is active we paint the real base text
         // (plus the preedit run) rather than trying to combine IME display mapping with obscuring.
-        self.obscure_text && self.preedit.is_empty()
+        self.obscure_text && self.editing.preedit.is_empty()
     }
 
     pub(super) fn ensure_obscure_cache(&mut self) {
@@ -242,13 +235,13 @@ impl TextInput {
         }
 
         let key = super::ObscureTextCacheKey {
-            text_revision: self.base_text_revision,
+            text_revision: self.editing.base_text_revision,
         };
         if self.obscure_text_cache.key.as_ref() == Some(&key) {
             return;
         }
 
-        let text = self.text.as_str();
+        let text = self.editing.text.as_str();
         let mut boundaries: Vec<usize> = text.grapheme_indices(true).map(|(idx, _)| idx).collect();
         if boundaries.first().copied() != Some(0) {
             boundaries.insert(0, 0);
@@ -266,7 +259,7 @@ impl TextInput {
 
     pub(super) fn paint_text(&mut self) -> &str {
         if !self.obscure_text_enabled_for_paint() {
-            return self.text.as_str();
+            return self.editing.text.as_str();
         }
         self.ensure_obscure_cache();
         self.obscure_text_cache.masked.as_str()
@@ -321,15 +314,15 @@ impl TextInput {
 
     pub fn set_text(&mut self, text: impl Into<String>) {
         self.queue_release_all_text_blobs();
-        self.text = text.into();
-        self.base_text_revision = self.base_text_revision.wrapping_add(1);
-        self.caret = self.text.len();
-        self.selection_anchor = self.caret;
+        self.editing.text = text.into();
+        self.editing.base_text_revision = self.editing.base_text_revision.wrapping_add(1);
+        self.editing.caret = self.editing.text.len();
+        self.editing.selection_anchor = self.editing.caret;
         self.offset_x = Px(0.0);
         self.selection_dragging = false;
         self.last_pointer_pos = None;
         self.clear_ime_composition();
-        self.ime_deduper = crate::text_edit::ime::Deduper::default();
+        self.editing.ime_deduper = crate::text_edit::ime::Deduper::default();
         self.text_blob = None;
         self.text_metrics = None;
         self.prefix_blob = None;
@@ -361,7 +354,7 @@ impl TextInput {
     }
 
     pub(super) fn bump_base_text_revision(&mut self) {
-        self.base_text_revision = self.base_text_revision.wrapping_add(1);
+        self.editing.base_text_revision = self.editing.base_text_revision.wrapping_add(1);
     }
 
     pub(super) fn apply_basic_command(
@@ -383,18 +376,21 @@ impl TextInput {
     }
 
     pub(super) fn is_ime_composing(&self) -> bool {
-        crate::text_edit::ime::is_composing(&self.preedit, self.preedit_cursor)
+        crate::text_edit::ime::is_composing(&self.editing.preedit, self.editing.preedit_cursor)
     }
 
     pub(super) fn preedit_cursor_end(&self) -> usize {
-        crate::text_edit::ime::preedit_cursor_end(&self.preedit, self.preedit_cursor)
+        crate::text_edit::ime::preedit_cursor_end(
+            &self.editing.preedit,
+            self.editing.preedit_cursor,
+        )
     }
 
     pub(super) fn clear_ime_composition(&mut self) {
         crate::text_edit::ime::clear_state(
-            &mut self.preedit,
-            &mut self.preedit_cursor,
-            &mut self.ime_replace_range,
+            &mut self.editing.preedit,
+            &mut self.editing.preedit_cursor,
+            &mut self.editing.ime_replace_range,
         );
     }
 
@@ -446,14 +442,7 @@ impl TextInput {
     }
 
     pub(super) fn edit_state(&mut self) -> crate::text_edit::state::TextEditState<'_> {
-        crate::text_edit::state::TextEditState::new(
-            &mut self.text,
-            &mut self.caret,
-            &mut self.selection_anchor,
-            &mut self.preedit,
-            &mut self.preedit_cursor,
-            &mut self.ime_replace_range,
-        )
+        self.editing.as_edit_state()
     }
 
     pub(super) fn mark_text_blobs_dirty(&mut self) {
@@ -486,11 +475,11 @@ impl TextInput {
     }
 
     pub(super) fn selection_range(&self) -> (usize, usize) {
-        crate::text_edit::buffer::selection_range(self.selection_anchor, self.caret)
+        crate::text_edit::buffer::selection_range(self.editing.selection_anchor, self.editing.caret)
     }
 
     pub(super) fn has_selection(&self) -> bool {
-        crate::text_edit::buffer::has_selection(self.selection_anchor, self.caret)
+        crate::text_edit::buffer::has_selection(self.editing.selection_anchor, self.editing.caret)
     }
 
     pub(super) fn replace_selection(&mut self, insert: &str) {
@@ -568,15 +557,17 @@ impl TextInput {
             .text_blob
             .map(|blob| {
                 cx.services
-                    .caret_x(blob, self.base_to_paint_index(self.caret))
+                    .caret_x(blob, self.base_to_paint_index(self.editing.caret))
             })
             .unwrap_or(Px(0.0));
 
         let mut x = padding_left + caret_x - self.offset_x;
 
-        if self.is_ime_composing() && !self.preedit.is_empty() {
-            let cursor =
-                crate::text_edit::ime::preedit_cursor_end(&self.preedit, self.preedit_cursor);
+        if self.is_ime_composing() && !self.editing.preedit.is_empty() {
+            let cursor = crate::text_edit::ime::preedit_cursor_end(
+                &self.editing.preedit,
+                self.editing.preedit_cursor,
+            );
             let constraints = TextConstraints {
                 max_width: Some(bounds.size.width),
                 wrap: TextWrap::None,
@@ -584,10 +575,11 @@ impl TextInput {
                 align: fret_core::TextAlign::Start,
                 scale_factor: cx.scale_factor,
             };
-            let pre_metrics =
-                cx.services
-                    .text()
-                    .measure_str(&self.preedit[..cursor], &self.style, constraints);
+            let pre_metrics = cx.services.text().measure_str(
+                &self.editing.preedit[..cursor],
+                &self.style,
+                constraints,
+            );
             x = x + pre_metrics.size.width;
         }
 
