@@ -3,7 +3,7 @@ use std::time::Instant;
 use anyhow::{Result, ensure};
 use serde::Serialize;
 
-use super::{ScrollSnapshot, micros};
+use super::{ScrollSnapshot, TypingSnapshot, micros};
 
 pub(crate) const INPUT_DEADLINE_US: u64 = 8_333;
 
@@ -28,10 +28,11 @@ pub(crate) enum FrameRole {
     ExtraRedraw,
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum InputKind {
     CreatePanel,
+    TextFocus,
     LocalEdit,
     PresentationRequest,
     PointerMotion,
@@ -42,6 +43,10 @@ pub(crate) enum InputKind {
         before: ScrollSnapshot,
         expected: ScrollSnapshot,
         delta_y: f32,
+    },
+    TypingIme {
+        step: &'static str,
+        expected: TypingSnapshot,
     },
     Resize {
         metrics_before: u64,
@@ -140,8 +145,8 @@ impl InputLedger {
         if let InputKind::Resize {
             metrics_before,
             expected_size,
-        } = input.trigger
-            && (metrics_revision <= metrics_before || physical_size != expected_size)
+        } = &input.trigger
+            && (metrics_revision <= *metrics_before || physical_size != *expected_size)
         {
             return None;
         }
@@ -190,7 +195,7 @@ impl InputLedger {
             before,
             expected,
             delta_y,
-        } = input.trigger
+        } = &input.trigger
         else {
             return Ok(());
         };
@@ -213,7 +218,7 @@ impl InputLedger {
                     expected.offset,
                     (
                         before.offset.0,
-                        (before.offset.1 - delta_y).clamp(0.0, before.max_offset.1)
+                        (before.offset.1 - *delta_y).clamp(0.0, before.max_offset.1)
                     )
                 )
                 && before.revision.checked_add(1) == Some(expected.revision)
@@ -226,6 +231,35 @@ impl InputLedger {
                 && near(observed.content_size, expected.content_size)
                 && near(observed.max_offset, expected.max_offset),
             "scroll input {id} frame {frame_id} semantic mismatch: before={before:?}, expected={expected:?}, observed={observed:?}"
+        );
+        Ok(())
+    }
+
+    pub fn validate_typing(
+        &self,
+        id: u64,
+        frame_id: u64,
+        observed: Option<&TypingSnapshot>,
+    ) -> Result<()> {
+        let input = self
+            .records
+            .get(usize::try_from(id)?.wrapping_sub(1))
+            .ok_or_else(|| anyhow::anyhow!("unknown input id {id}"))?;
+        let InputKind::TypingIme { step, expected } = &input.trigger else {
+            return Ok(());
+        };
+        ensure!(
+            matches!(input.outcome, InputOutcome::AwaitingCompletion { frame_id: expected } if expected == frame_id),
+            "typing input {id} step {step} observation does not match its presented frame {frame_id}"
+        );
+        let observed = observed.ok_or_else(|| {
+            anyhow::anyhow!(
+                "typing input {id} step {step} frame {frame_id} has no synchronous redraw observation"
+            )
+        })?;
+        ensure!(
+            observed == expected,
+            "typing input {id} step {step} frame {frame_id} semantic mismatch: expected={expected:?}, observed={observed:?}"
         );
         Ok(())
     }

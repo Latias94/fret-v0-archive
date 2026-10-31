@@ -7,9 +7,11 @@ use serde::Serialize;
 
 mod inputs;
 mod renderer;
+mod typing;
 mod ui;
 pub(crate) use inputs::{FrameRole, INPUT_DEADLINE_US, InputKind, InputLedger, SamplePhase};
 pub(crate) use renderer::RendererWork;
+pub(crate) use typing::TypingSnapshot;
 pub(crate) use ui::UiWork;
 
 pub(crate) fn micros(value: Duration) -> u64 {
@@ -173,6 +175,8 @@ pub(crate) struct FrameSample {
     pub scene_revision: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scroll_observed: Option<ScrollSnapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub typing_observed: Option<TypingSnapshot>,
     pub gpu_completion_observed_us: Option<u64>,
     pub input_to_present_return_us: Option<u64>,
     pub input_to_gpu_completion_observed_us: Option<u64>,
@@ -212,6 +216,7 @@ impl FrameSample {
             local_views_authored: 0,
             scene_revision: 0,
             scroll_observed: None,
+            typing_observed: None,
             gpu_completion_observed_us: None,
             input_to_present_return_us: None,
             input_to_gpu_completion_observed_us: None,
@@ -303,6 +308,14 @@ impl ProbeState {
             {
                 self.failure
                     .get_or_insert_with(|| format!("scroll frame validation failed: {error:#}"));
+                return Err(error);
+            }
+            if let Err(error) =
+                self.inputs
+                    .validate_typing(id, frame.frame_id, frame.typing_observed.as_ref())
+            {
+                self.failure
+                    .get_or_insert_with(|| format!("typing frame validation failed: {error:#}"));
                 return Err(error);
             }
             self.inputs.completed(
@@ -501,6 +514,214 @@ mod tests {
     }
 
     #[test]
+    fn typing_request_completes_only_its_presented_frame_with_frozen_semantics() {
+        let mut state = ProbeState {
+            phase: SamplePhase::Measured,
+            ..Default::default()
+        };
+        let expected = TypingSnapshot {
+            draft: "a😀文".to_owned(),
+            mirror: "a😀文".to_owned(),
+            edits: 2,
+        };
+        let id = state
+            .inputs
+            .begin(
+                SamplePhase::Measured,
+                InputKind::TypingIme {
+                    step: "commit_echo",
+                    expected: expected.clone(),
+                },
+                None,
+                Instant::now(),
+            )
+            .unwrap();
+        assert!(
+            state
+                .inputs
+                .validate_typing(id, 11, Some(&expected))
+                .is_err()
+        );
+        let mut frame = FrameSample::new(11, SurfaceMetrics::initial(960, 640), 0, None);
+        state.stamp_frame(&mut frame);
+        frame.input_to_present_return_us = Some(3);
+        frame.typing_observed = Some(TypingSnapshot {
+            draft: "a😀文".to_owned(),
+            mirror: "a😀文".to_owned(),
+            edits: 2,
+        });
+        state.record_presented(frame);
+        assert!(!state.inputs.is_complete(id));
+        assert!(
+            state
+                .inputs
+                .validate_typing(id, 12, state.frames[0].typing_observed.as_ref())
+                .is_err()
+        );
+
+        let mut later = FrameSample::new(12, SurfaceMetrics::initial(960, 640), 0, None);
+        state.stamp_frame(&mut later);
+        later.typing_observed = Some(TypingSnapshot {
+            draft: "a😀文!".to_owned(),
+            mirror: "a😀文!".to_owned(),
+            edits: 3,
+        });
+        state.record_presented(later);
+        assert_eq!(state.frames[1].role, FrameRole::ExtraRedraw);
+        assert!(state.frames[1].input_id.is_none());
+        assert!(state.accept_completion(completion(13)).is_err());
+        state.accept_completion(completion(12)).unwrap();
+        assert!(!state.inputs.is_complete(id));
+        assert!(!state.all_frames_complete());
+        state.accept_completion(completion(11)).unwrap();
+        assert!(state.inputs.is_complete(id));
+        assert!(state.all_frames_complete());
+        assert!(state.failure.is_none());
+        assert!(state.accept_completion(completion(11)).is_err());
+        assert!(
+            state
+                .inputs
+                .validate_typing(id, 11, Some(&expected))
+                .is_err()
+        );
+        assert!(state.frames[0].gpu_completion_observed_us.is_some());
+        assert!(
+            state.frames[0]
+                .input_to_gpu_completion_observed_us
+                .is_some()
+        );
+        let exported = serde_json::to_value(&state.frames[0]).unwrap();
+        assert_eq!(exported["input_id"], id);
+        assert_eq!(exported["typing_observed"]["draft"], "a😀文");
+        assert_eq!(exported["typing_observed"]["mirror"], "a😀文");
+        assert_eq!(exported["typing_observed"]["edits"], 2);
+        let inputs = serde_json::to_value(&state.inputs.records).unwrap();
+        assert_eq!(inputs[0]["trigger"]["kind"], "typing_ime");
+        assert_eq!(inputs[0]["trigger"]["step"], "commit_echo");
+        assert_eq!(
+            inputs[0]["trigger"]["expected"],
+            exported["typing_observed"]
+        );
+        assert_eq!(inputs[0]["outcome"]["status"], "completed");
+        assert_eq!(inputs[0]["outcome"]["frame_id"], 11);
+    }
+
+    #[test]
+    fn later_correct_typing_redraw_cannot_repair_an_older_wrong_or_missing_snapshot() {
+        let correct = TypingSnapshot {
+            draft: "a😀文".to_owned(),
+            mirror: "a😀文".to_owned(),
+            edits: 2,
+        };
+        for wrong in [
+            None,
+            Some(TypingSnapshot {
+                draft: "a😀文文".to_owned(),
+                ..correct.clone()
+            }),
+            Some(TypingSnapshot {
+                mirror: "a😀z".to_owned(),
+                ..correct.clone()
+            }),
+            Some(TypingSnapshot {
+                edits: 3,
+                ..correct.clone()
+            }),
+        ] {
+            let mut state = ProbeState {
+                phase: SamplePhase::Measured,
+                releases_acknowledged: 1,
+                ..Default::default()
+            };
+            let id = state
+                .inputs
+                .begin(
+                    SamplePhase::Measured,
+                    InputKind::TypingIme {
+                        step: "commit_echo",
+                        expected: correct.clone(),
+                    },
+                    None,
+                    Instant::now(),
+                )
+                .unwrap();
+            let mut first = FrameSample::new(1, SurfaceMetrics::initial(960, 640), 0, None);
+            state.stamp_frame(&mut first);
+            first.input_to_present_return_us = Some(3);
+            first.typing_observed = wrong;
+            state.record_presented(first);
+            assert!(state.accept_completion(completion(1)).is_err());
+            assert!(
+                state
+                    .failure
+                    .as_deref()
+                    .unwrap()
+                    .starts_with("typing frame validation failed:")
+            );
+            assert!(!state.inputs.is_complete(id));
+            assert!(state.frames[0].gpu_completion_observed_us.is_some());
+            assert!(
+                state.all_frames_complete(),
+                "rejected semantics still account physical GPU completion"
+            );
+            assert_eq!(
+                state
+                    .inputs
+                    .counts(Some(SamplePhase::Measured))
+                    .awaiting_completion,
+                1
+            );
+
+            let mut later = FrameSample::new(2, SurfaceMetrics::initial(960, 640), 0, None);
+            state.stamp_frame(&mut later);
+            later.typing_observed = Some(correct.clone());
+            state.record_presented(later);
+            assert_eq!(state.frames[1].role, FrameRole::ExtraRedraw);
+            assert!(state.frames[1].input_id.is_none());
+            assert!(state.frames[1].input_started.is_none());
+            state.accept_completion(completion(2)).unwrap();
+            assert!(state.inputs.validate_typing(id, 2, Some(&correct)).is_err());
+            assert!(state.accept_completion(completion(1)).is_err());
+            assert!(!state.inputs.is_complete(id));
+            assert!(state.all_frames_complete());
+            assert!(!state.complete_close(false, 0).unwrap());
+            state.inputs.finalize_unfinished(false);
+            let counts = state.inputs.counts(Some(SamplePhase::Measured));
+            assert_eq!(
+                (counts.admitted, counts.completed, counts.dropped),
+                (1, 0, 1)
+            );
+        }
+    }
+
+    #[test]
+    fn text_focus_setup_completes_without_a_typing_snapshot() {
+        let mut state = ProbeState {
+            phase: SamplePhase::Setup,
+            ..Default::default()
+        };
+        let id = state
+            .inputs
+            .begin(
+                SamplePhase::Setup,
+                InputKind::TextFocus,
+                None,
+                Instant::now(),
+            )
+            .unwrap();
+        let mut frame = FrameSample::new(1, SurfaceMetrics::initial(960, 640), 0, None);
+        state.stamp_frame(&mut frame);
+        frame.input_to_present_return_us = Some(3);
+        state.record_presented(frame);
+        state.accept_completion(completion(1)).unwrap();
+        assert!(state.inputs.is_complete(id));
+        assert!(state.failure.is_none());
+        assert!(state.all_frames_complete());
+        let inputs = serde_json::to_value(&state.inputs.records).unwrap();
+        assert_eq!(inputs[0]["trigger"]["kind"], "text_focus");
+    }
+
+    #[test]
     fn heap_delta_preserves_cumulative_allocation_and_signed_live_changes() {
         let before = HeapSnapshot {
             total_bytes: 100,
@@ -542,6 +763,7 @@ mod tests {
         let exported = serde_json::to_value(&state.frames[0]).unwrap();
         assert_eq!(exported["phase"], "startup");
         assert_eq!(exported["role"], "startup");
+        assert!(exported.get("typing_observed").is_none());
     }
 
     #[test]

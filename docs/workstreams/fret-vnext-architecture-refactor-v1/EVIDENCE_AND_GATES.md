@@ -291,6 +291,15 @@ FAIL. The request/core tests inject focus,
 native event values and a renderer, while hardware checks use offscreen targets. Neither proves
 live OS callback/candidate behavior, native surface presentation, complete costs or U26 closure.
 
+The [typing/IME probe slice](U26_PROGRESS_2026-11-01_TYPING_IME_PROBE.md) implements an opt-in
+fixed eight-request cycle and exact corresponding-frame committed draft/mirror/edit accounting.
+Ordinary text during both preedits must remain uncommitted, while post-cancel input is accepted.
+Final focused07 passes six tests, including two repeated lifecycle cycles and wrong/missing
+snapshot rejection that later frames cannot repair. Both full consumer configurations08/09
+pass 109 tests; strict10/format11 and four existing M4/Metal offscreen12 cases pass. Own-base13
+passes; inherited workstream14 fails in 14 categories. The native CLI and its Unicode glyph/
+geometry/marked-state/OS journeys remain unexecuted; no workload/cost or U26 closure follows.
+
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four

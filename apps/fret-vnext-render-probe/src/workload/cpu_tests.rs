@@ -920,6 +920,52 @@ fn connected_text_native_lifecycle_preserves_reverse_selection_and_active_preedi
     assert_eq!(signals.draft_observed.borrow().as_str(), "a😀文");
     assert_eq!(signals.mirror_observed.borrow().as_str(), "a😀文");
     assert_eq!(signals.independent_panel_revision.get(), 1);
+
+    // Begin the fixed CLI cycle with an empty real draft after the independent-publication
+    // journey. Expected snapshots are assertions only; all mutations use ordinary input.
+    drive(
+        &mut lifecycle,
+        vec![
+            Event::SetTextSelection {
+                anchor: 0,
+                focus: 8,
+            },
+            Event::KeyDown {
+                key: KeyCode::Backspace,
+                modifiers: Modifiers::default(),
+                repeat: false,
+            },
+        ],
+        true,
+    );
+    let edits_before_cycles = signals.text_edits.get();
+    assert_eq!(edits_before_cycles, 4);
+    assert!(signals.draft_observed.borrow().is_empty());
+    for sequence in 1..=crate::typing::CYCLE_REQUESTS * 2 {
+        let request = crate::typing::request(sequence).expect("fixed typing sequence");
+        let publishes = matches!(
+            request.step,
+            "type" | "commit_echo" | "post_cancel_input" | "clear"
+        );
+        drive(&mut lifecycle, request.events, publishes);
+        assert_eq!(
+            signals.draft_observed.borrow().as_str(),
+            request.expected.draft,
+            "actual committed draft at typing request {sequence} ({})",
+            request.step
+        );
+        assert_eq!(
+            signals.mirror_observed.borrow().as_str(),
+            request.expected.mirror,
+            "authored mirror at typing request {sequence}"
+        );
+        assert_eq!(
+            signals.text_edits.get(),
+            edits_before_cycles + request.expected.edits,
+            "accepted edits at typing request {sequence}"
+        );
+    }
+    assert!(signals.draft_observed.borrow().is_empty());
     assert!(matches!(
         lifecycle.close_window(window),
         LifecycleWindowCloseOutcome::Closed { .. }

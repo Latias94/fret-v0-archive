@@ -57,6 +57,12 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   actual OS activation/candidate behavior and frozen costs are not established by these tests.
 - [ ] U26: prove real OS text-client/IME and presentation. Native pointer acquisition, callbacks
   crossing Redraw, candidate UI and platform focus/DPI/composition behavior remain unexecuted.
+- [x] U26: connect the [fixed typing/IME CLI workload](U26_PROGRESS_2026-11-01_TYPING_IME_PROBE.md).
+  Its prospective eight-request sequence freezes committed draft/mirror/edit-count expectations
+  before implementation; a later sentinel rejects ignored preedit. Corresponding-frame accounting,
+  two repeated lifecycle cycles, both consumer configurations (109 each), strict lint and four
+  existing M4/Metal offscreen oracles pass. Own-base surface delta passes; inherited policy fails.
+  Native CLI execution, live OS and complete text-state/geometry/pixel evidence remain unexecuted.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics. [Owner costs](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) cover inclusive UI phases, full-root subsets, actual frame records, and named renderer upload streams; complete visit/byte/live-set coverage remains open.
   [Borrowed tree-operation counters](U26_PROGRESS_2026-10-29_NODE_WORK.md) add actual layout/measure/prepaint/paint calls; this still does not count every inventory field or byte.
   [Short-circuit inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) cover four named predicate scans; earlier/nested fields and directory work remain outside those counts.

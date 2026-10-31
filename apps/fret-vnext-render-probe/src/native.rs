@@ -38,7 +38,7 @@ use winit::window::{WindowAttributes, WindowId};
 use crate::backend::{ObservedBackend, ObservedBootstrap};
 use crate::report::{
     GpuCompletion, HeapDelta, HeapSnapshot, INPUT_DEADLINE_US, InputKind, ProbeState,
-    RedrawHeapSample, SamplePhase, ScrollSnapshot, micros,
+    RedrawHeapSample, SamplePhase, ScrollSnapshot, TypingSnapshot, micros,
 };
 use crate::workload::{Workbench, WorkloadSignals};
 use crate::{Args, Scenario};
@@ -67,6 +67,7 @@ fn poll_gpu(
 enum Journey {
     Initial,
     CreatePanel { input_id: u64 },
+    TextFocus { input_id: u64 },
     Steady { sequence: u64, input_id: u64 },
     Resize { input_id: u64 },
     Close,
@@ -177,7 +178,7 @@ where
         phase: SamplePhase,
         kind: InputKind,
         revision: Option<u64>,
-        events: impl IntoIterator<Item = PointerEvent>,
+        events: impl IntoIterator<Item = Event>,
     ) -> Result<u64> {
         let binding = self
             .owner
@@ -192,7 +193,7 @@ where
             ensure!(
                 self.owner
                     .application_mut()
-                    .enqueue_window_event(binding, Event::Pointer(event)),
+                    .enqueue_window_event(binding, event),
                 "native lifecycle rejected a portable scripted event"
             );
         }
@@ -230,7 +231,7 @@ where
                 pointer_type: PointerType::Mouse,
             },
         ];
-        self.request_input(phase, kind, revision, events)
+        self.request_input(phase, kind, revision, events.map(Event::Pointer))
     }
 
     fn request_steady(&mut self, sequence: u64) -> Result<u64> {
@@ -249,6 +250,18 @@ where
             ),
             Scenario::UnchangedPresent => {
                 self.request_input(phase, InputKind::PresentationRequest, None, [])
+            }
+            Scenario::TypingIme => {
+                let request = crate::typing::request(sequence)?;
+                self.request_input(
+                    phase,
+                    InputKind::TypingIme {
+                        step: request.step,
+                        expected: request.expected,
+                    },
+                    None,
+                    request.events,
+                )
             }
             Scenario::ScrollResults => {
                 let handle = self
@@ -295,26 +308,26 @@ where
                         delta_y,
                     },
                     None,
-                    [PointerEvent::Wheel {
+                    [Event::Pointer(PointerEvent::Wheel {
                         pointer_id: PointerId(1),
                         position: Point::new(Px(20.0), Px(120.0)),
                         delta: Point::new(Px(0.0), Px(delta_y)),
                         modifiers: Default::default(),
                         pointer_type: PointerType::Mouse,
-                    }],
+                    })],
                 )
             }
             Scenario::PointerOnly => self.request_input(
                 phase,
                 InputKind::PointerMotion,
                 None,
-                [PointerEvent::Move {
+                [Event::Pointer(PointerEvent::Move {
                     pointer_id: PointerId(1),
                     position: Point::new(Px(20.0 + (sequence % 16) as f32), Px(100.0)),
                     buttons: Default::default(),
                     modifiers: Default::default(),
                     pointer_type: PointerType::Mouse,
-                }],
+                })],
             ),
         }
     }
@@ -363,6 +376,21 @@ where
                         self.signals.panel_created.get(),
                         "setup click did not create a child Entity"
                     );
+                    if self.scenario == Scenario::TypingIme {
+                        let input_id =
+                            self.click(100.0, SamplePhase::Setup, InputKind::TextFocus, None)?;
+                        self.phase = Journey::TextFocus { input_id };
+                    } else {
+                        let input_id = self.request_steady(1)?;
+                        self.phase = Journey::Steady {
+                            sequence: 1,
+                            input_id,
+                        };
+                    }
+                }
+                Journey::TextFocus { input_id }
+                    if self.state.borrow().inputs.is_complete(input_id) =>
+                {
                     let input_id = self.request_steady(1)?;
                     self.phase = Journey::Steady {
                         sequence: 1,
@@ -503,11 +531,16 @@ where
                 .results_scroll
                 .as_ref()
                 .map(ScrollSnapshot::capture);
+            let typing_observed = self.signals.connected_text.then(|| TypingSnapshot {
+                draft: self.signals.draft_observed.borrow().clone(),
+                mirror: self.signals.mirror_observed.borrow().clone(),
+                edits: self.signals.text_edits.get(),
+            });
             let after = self.state.borrow().frames.len();
-            let unambiguous_scroll = after == before + 1;
-            if scroll_observed.is_some() && after > before + 1 {
+            let unambiguous_observation = after == before + 1;
+            if (scroll_observed.is_some() || typing_observed.is_some()) && after > before + 1 {
                 self.state.borrow_mut().failure.get_or_insert_with(|| {
-                    "one redraw produced multiple frames; scroll observation cannot identify each frame".to_string()
+                    "one redraw produced multiple frames; semantic observations cannot identify each frame".to_string()
                 });
             }
             let elapsed = micros(started.elapsed());
@@ -519,8 +552,9 @@ where
                 frame.root_views_authored = self.signals.root_renders.get() - roots_before;
                 frame.local_views_authored = self.signals.local_renders.get() - locals_before;
                 frame.scene_revision = self.signals.scene_updates.get();
-                if unambiguous_scroll {
+                if unambiguous_observation {
                     frame.scroll_observed = scroll_observed;
+                    frame.typing_observed = typing_observed.clone();
                 }
                 frame.native_phases_us = timings.map(Into::into);
                 frame.ui_work = ui_costs
@@ -610,6 +644,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
     let heap_before_runtime = heap_snapshot(heap_profile_active);
     let state = Rc::new(RefCell::new(ProbeState::default()));
     let signals = Rc::new(WorkloadSignals {
+        connected_text: args.scenario == Scenario::TypingIme,
         results_scroll: (args.scenario == Scenario::ScrollResults)
             .then(fret_ui::ScrollHandle::default),
         results_viewport_height: if args.scenario == Scenario::ScrollResults {
@@ -786,8 +821,8 @@ pub(crate) fn run(args: Args) -> Result<()> {
         "heap profiling was active; timing observations include profiler overhead"
     };
     let mut receipt = json!({
-        "schema_version": if args.scenario == Scenario::ScrollResults { 5 } else { 4 }, "kind": "vnext-real-gpu-probe", "success": success,
-        "workload_version": if args.scenario == Scenario::ScrollResults { 4 } else { 3 },
+        "schema_version": match args.scenario { Scenario::TypingIme => 6, Scenario::ScrollResults => 5, _ => 4 }, "kind": "vnext-real-gpu-probe", "success": success,
+        "workload_version": match args.scenario { Scenario::TypingIme => 5, Scenario::ScrollResults => 4, _ => 3 },
         "frame_input": "complete UI-owned Window manifest; assembly is separate from paint and included in native render-phase CPU time",
         "scope": "U26 integration receipt; not a frozen baseline or U29 performance verdict",
         "adapter": state.adapter, "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
@@ -816,7 +851,11 @@ pub(crate) fn run(args: Args) -> Result<()> {
             "unprofiled_timing_build": !cfg!(feature = "heap-profile"),
             "attribution": "process-wide Rust global-allocator observations; no exclusive owner attribution",
         },
-        "input_source": "scripted portable pointer events and explicit redraw/resize requests; no physical input timing",
+        "input_source": if args.scenario == Scenario::TypingIme {
+            "scripted portable pointer/text/selection/key/IME values and explicit redraw/resize requests; no physical input or live OS input-method timing"
+        } else {
+            "scripted portable pointer events and explicit redraw/resize requests; no physical input timing"
+        },
         "input_clock": "host admission before enqueue/request; request IDs include unchanged-present and resize requests",
         "input_policy": "one scripted request at a time, await its completed frame; no coalescing",
         "input_deadline_us": INPUT_DEADLINE_US,
@@ -844,6 +883,19 @@ pub(crate) fn run(args: Args) -> Result<()> {
             "sampling_boundary": "scalar snapshot immediately after delegated RedrawRequested returns; only its single presented frame receives the snapshot",
             "oracle": "request before/expected offset, revision and computed extents; validate frozen observed state against the exact presented frame at matching GPU completion",
             "performance_verdict": "not evaluated; authoring, work and latency counters are observations",
+        });
+    }
+    if args.scenario == Scenario::TypingIme {
+        receipt["typing_ime"] = json!({
+            "requests_per_cycle": crate::typing::CYCLE_REQUESTS,
+            "sequence": ["type", "reverse_selection", "preedit", "commit_echo", "preedit_for_cancel", "cancel", "post_cancel_input", "clear"],
+            "ownership": "Workbench draft is authoritative; observations never feed authoring",
+            "sampling_boundary": "actual draft, authored mirror and edit count frozen immediately after delegated RedrawRequested returns; only its single presented frame receives the snapshot",
+            "oracle": "exact committed draft/mirror/edit count on the corresponding presented frame at matching GPU completion; later state cannot repair an earlier frame",
+            "limitations": "portable injected input; selection and composition checked through later edits, not independently inspected editor state; no live OS callback/candidate, native text-client, marked-range/caret/pixel or performance admission",
+            "final_draft": signals.draft_observed.borrow().as_str(),
+            "final_mirror": signals.mirror_observed.borrow().as_str(),
+            "accepted_edits": signals.text_edits.get(),
         });
     }
     let mut stdout = std::io::stdout().lock();

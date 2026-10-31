@@ -87,6 +87,14 @@ and an alignment-document type mention.
 Recorded request sinks do not prove live OS activation, candidate placement or callback timing;
 those, the typing CLI workload, native presentation and the frozen costs still prevent M1 exit.
 
+The [typing/IME probe slice](U26_PROGRESS_2026-11-01_TYPING_IME_PROBE.md) implements the opt-in
+eight-request Unicode selection/composition/commit/cancel cycle with exact committed model,
+mirror and edit-count observations frozen on the corresponding frame. Two injected lifecycle
+cycles and accounting regressions pass; both consumer configurations pass 109, strict lint and
+four existing M4/Metal offscreen oracles pass. Own-base surface delta passes and inherited policy
+still fails. The native CLI itself, live OS and complete text-state/geometry/pixel row remain
+unexecuted; no frozen timing or memory comparison is admitted by this mechanism receipt.
+
 ## M2 - Reusable publication and ordinary rendering (pending)
 
 Units: U27, U28, U18a; U18b completes with M4 before final deletion.

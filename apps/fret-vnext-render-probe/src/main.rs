@@ -11,6 +11,8 @@ mod report;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod resource_retirement_tests;
 #[cfg(not(target_arch = "wasm32"))]
+mod typing;
+#[cfg(not(target_arch = "wasm32"))]
 mod workload;
 
 #[cfg(all(feature = "heap-profile", not(target_arch = "wasm32")))]
@@ -30,6 +32,7 @@ enum Scenario {
     PointerOnly,
     AllDirty,
     ScrollResults,
+    TypingIme,
 }
 
 /// Internal vNext host/GPU evidence; not a public application starter.
@@ -90,6 +93,11 @@ fn main() -> anyhow::Result<()> {
         "frames must be 1..=10000"
     );
     anyhow::ensure!(args.warmup <= 10_000, "warmup must be <=10000");
+    anyhow::ensure!(
+        args.scenario != Scenario::TypingIme
+            || (args.frames.is_multiple_of(8) && args.warmup.is_multiple_of(8)),
+        "typing-ime requires frames and warmup to be multiples of eight"
+    );
     anyhow::ensure!(
         (1..=300).contains(&args.timeout_secs),
         "timeout must be 1..=300 seconds"

@@ -113,6 +113,18 @@ scenario, an OS input-method receipt or a timing baseline. Freeze the resulting 
 complete native workload before comparing costs; retain earlier receipts with their original
 source scope and keep all sampling, memory and deadline requirements unchanged.
 
+The prospective [typing/IME CLI slice](../U26_PROGRESS_2026-11-01_TYPING_IME_PROBE.md) freezes
+eight portable-input requests per bounded text cycle before implementation: input, reverse
+selection, preedit, commit/echo, another preedit, cancellation, ordinary post-cancel input and
+clear. Its version 5 / schema 6 committed-state oracle must capture actual draft, authored
+mirror and edit count at the corresponding redraw and validate that frozen frame at completion.
+Each preedit request also includes ordinary text that active composition must consume without
+committing; this rejects an ignored-preedit substitute while retaining the eight-request cycle.
+It is not an independent marked-range/caret/pixel oracle or a native OS input-method receipt;
+those obligations remain part of the matrix. Warmup/measured counts must be multiples of eight,
+which preserves the original 120/600 minimums. Scenario implementation and injected correctness
+alone do not admit a native run, release timing, memory campaign or the full workload matrix.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

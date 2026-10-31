@@ -9,6 +9,7 @@ cargo run -j 1 -p fret-vnext-render-probe -- --scenario unchanged-present --outp
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario pointer-only --output /tmp/fret-pointer.json
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario all-dirty --output /tmp/fret-all-dirty.json
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario scroll-results --rows 100 --output /tmp/fret-scroll-results.json
+cargo run -j 1 -p fret-vnext-render-probe -- --scenario typing-ime --warmup 8 --frames 8 --output /tmp/fret-typing-ime.json
 cargo run -j 1 -p fret-vnext-render-probe --features heap-profile -- --heap-profile /tmp/fret-heap.json --output /tmp/fret-gpu-profiled.json
 cargo nextest run -j 1 -p fret-vnext-render-probe
 cargo nextest run -j 1 -p fret-vnext-render-probe --features heap-profile
@@ -68,6 +69,30 @@ The other four scenarios retain their content and scripted behavior and continue
 schema 4 / workload 3; the typed branch selects the existing unbounded rows when scrolling is off.
 That branch changes internal authoring coordinates. Earlier non-scroll receipts do not provide
 same-source performance controls for this slice, even though content and scripts are preserved.
+
+`typing-ime` opts into the existing Workbench draft field and mirror, with workload version 5
+and receipt schema 6. After child creation a setup click focuses the field at logical (20,100).
+Each eight-request cycle types `a😀z`, sets a reverse UTF-8 selection and extends its focus with
+Shift+Right, composes `文`, commits `文` with a matching text echo, composes `候`, cancels with
+empty preedit, types `!`, then selects and clears the result. Cycles begin/end empty and accept
+exactly four committed edits. Each preedit request also queues ordinary text `uncommitted`,
+which active composition must consume without changing the draft/mirror or edit count; ignoring
+preedit cannot pass this check. Both `--warmup` and `--frames` must be multiples of eight; the
+ordinary default warmup of two is intentionally rejected for this scenario. The declared
+120/600 campaign sizes remain unchanged and are multiples of eight.
+
+Each typing request records its step and expected committed draft/mirror/edit count. Immediately
+after its delegated redraw, the probe freezes the actual model observation, authored mirror and
+accepted edit count as that single presented frame's `typing_observed`. Matching GPU completion
+validates those exact values; wrong or missing observations fail and later state cannot repair
+the earlier request. These values never feed authoring. Selection, preedit and cancellation are
+checked through later behavior; this does not independently inspect marked ranges, caret or
+pixels, nor prove live OS input-method/candidate behavior. The portable queue is deliberately
+identified as injected input in the receipt. Existing required-hardware pixel tests are separate.
+Snapshot allocation and validation contribute probe overhead, and older receipts are not
+same-source timing controls after this shared reporting change. Other scenarios retain their
+versions and scripted behavior. Neither this scenario nor an injected correctness test admits
+native surface presentation, a frozen release baseline or complete U26 memory/workload gates.
 
 Serial steady requests send real portable `PointerEvent::Wheel` events at logical (20,120)
 through the existing native lifecycle ingress. Alternating delta Y -64/+64 expects offset Y
