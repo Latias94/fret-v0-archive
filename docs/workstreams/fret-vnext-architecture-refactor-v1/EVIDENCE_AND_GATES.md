@@ -1239,3 +1239,12 @@ zero skips; original-listener gallery integration passes seven, including exact 
 identity, independent owner isolation, Promise reuse/restart and all six positions. All-target strict Clippy passes for UI-kit and gallery; formatting and repository
 receipts are retained with that scope. Native/GPU/package and
 complete facade/U26-U29 acceptance remain open.
+
+The [gallery listener-owner slice](U15A_PROGRESS_2026-10-31_GALLERY_LISTENER_OWNERS.md) retargets exactly nine snippets and
+thirteen callback adapter sites. All seven final actual-input tests pass with local/default/
+unrelated toast-owner isolation, exact dismissal/command identity, original Promise ID updates
+and six positions; Sidebar retains selection/open/focus behavior. Original controls and later
+mobile-predicate refinement are distinguished. All 375 policy cases remain, 370 are unchanged
+whole cases, and 945 other corpus files retain their identities. All 403 policy/affected docs/source checks, strict lint and repository gates pass with raw
+scope-specific receipts in the immutable archive; no full facade/native/GPU/
+package or U26-U29 completion is inferred.

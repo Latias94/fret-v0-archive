@@ -303,15 +303,6 @@ fn selected_button_and_sidebar_snippets_prefer_grouped_app_action_listeners() {
         "src/ui/snippets/data_table/default_demo.rs",
         "src/ui/snippets/data_table/rtl_demo.rs",
         "src/ui/snippets/scroll_area/nested_scroll_routing.rs",
-        "src/ui/snippets/sidebar/controlled.rs",
-        "src/ui/snippets/sidebar/mobile.rs",
-        "src/ui/snippets/sidebar/rtl.rs",
-        "src/ui/snippets/sonner/description.rs",
-        "src/ui/snippets/sonner/demo.rs",
-        "src/ui/snippets/sonner/extras.rs",
-        "src/ui/snippets/sonner/position.rs",
-        "src/ui/snippets/sonner/types.rs",
-        "src/ui/snippets/sonner/usage.rs",
     ] {
         assert_selected_snippets_prefer_grouped_app_action_listeners(
             relative_path,
@@ -4725,9 +4716,6 @@ fn sidebar_snippets_prefer_ui_cx_on_the_default_app_surface() {
     assert_curated_default_app_paths(
         &[
             "src/ui/snippets/sidebar/app_sidebar.rs",
-            "src/ui/snippets/sidebar/controlled.rs",
-            "src/ui/snippets/sidebar/mobile.rs",
-            "src/ui/snippets/sidebar/rtl.rs",
             "src/ui/snippets/sidebar/structure.rs",
             "src/ui/snippets/sidebar/usage.rs",
             "src/ui/snippets/sidebar/use_sidebar.rs",
@@ -4992,14 +4980,8 @@ fn icons_page_uses_typed_doc_sections_for_app_facing_snippets() {
 fn sonner_snippets_prefer_ui_cx_on_the_default_app_surface() {
     assert_curated_default_app_paths(
         &[
-            "src/ui/snippets/sonner/description.rs",
-            "src/ui/snippets/sonner/demo.rs",
-            "src/ui/snippets/sonner/extras.rs",
             "src/ui/snippets/sonner/notes.rs",
-            "src/ui/snippets/sonner/position.rs",
             "src/ui/snippets/sonner/setup.rs",
-            "src/ui/snippets/sonner/types.rs",
-            "src/ui/snippets/sonner/usage.rs",
         ],
         &[
             "use fret::{UiChild, AppComponentCx};",
@@ -7320,7 +7302,6 @@ fn remaining_app_facing_tail_snippets_prefer_ui_cx_on_the_default_app_surface() 
         "src/ui/snippets/breadcrumb/responsive.rs",
         "src/ui/snippets/date_picker/dropdowns.rs",
         "src/ui/snippets/form/notes.rs",
-        "src/ui/snippets/sidebar/rtl.rs",
     ] {
         let path = manifest_path(relative_path);
         let source = read_path(&path);
@@ -11508,10 +11489,10 @@ fn selected_sidebar_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
             &[
-                "fn menu_button(cx: &mut AppComponentCx<'_>, selected_model: Model<Arc<str>>, active_value: &Arc<str>, value: &'static str, label: &'static str, icon: &'static str, test_id: Arc<str>,) -> shadcn::SidebarMenuButton",
+                "fn menu_button(cx: &mut ElementContext<'_>, selected_model: Model<Arc<str>>, active_value: &Arc<str>, value: &'static str, label: &'static str, icon: &'static str, test_id: Arc<str>,) -> shadcn::SidebarMenuButton",
             ],
             &[
-                "fn menu_button(cx: &mut AppComponentCx<'_>, selected_model: Model<Arc<str>>, active_value: &Arc<str>, value: &'static str, label: &'static str, icon: &'static str, test_id: Arc<str>,) -> AnyElement",
+                "fn menu_button(cx: &mut ElementContext<'_>, selected_model: Model<Arc<str>>, active_value: &Arc<str>, value: &'static str, label: &'static str, icon: &'static str, test_id: Arc<str>,) -> AnyElement",
             ],
         );
     }
@@ -11519,10 +11500,10 @@ fn selected_sidebar_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/sidebar/rtl.rs",
         &[
-            "fn menu_button(cx: &mut AppComponentCx<'_>, selected_model: Model<Arc<str>>, active_value: &Arc<str>, value: &'static str, label: &'static str, icon: &'static str, test_id: Arc<str>,) -> impl IntoUiElement + use<>",
+            "fn menu_button(cx: &mut ElementContext<'_>, selected_model: Model<Arc<str>>, active_value: &Arc<str>, value: &'static str, label: &'static str, icon: &'static str, test_id: Arc<str>,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn menu_button(cx: &mut AppComponentCx<'_>, selected_model: Model<Arc<str>>, active_value: &Arc<str>, value: &'static str, label: &'static str, icon: &'static str, test_id: Arc<str>,) -> AnyElement",
+            "fn menu_button(cx: &mut ElementContext<'_>, selected_model: Model<Arc<str>>, active_value: &Arc<str>, value: &'static str, label: &'static str, icon: &'static str, test_id: Arc<str>,) -> AnyElement",
         ],
     );
 }

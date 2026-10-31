@@ -2,8 +2,7 @@ pub const SOURCE: &str = include_str!("mobile.rs");
 
 // region: example
 use fret::adaptive::DeviceShellMode;
-use fret::app::AppRenderActionsExt as _;
-use fret::{AppComponentCx, UiChild};
+use fret_ui::ElementContext;
 use fret_ui::element::SemanticsDecoration;
 use fret_ui_kit::IntoUiElement;
 use fret_ui_kit::declarative::text as decl_text;
@@ -20,7 +19,7 @@ fn resolve_selected(
 }
 
 fn menu_button(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     selected_model: Model<Arc<str>>,
     active_value: &Arc<str>,
     value: &'static str,
@@ -38,14 +37,14 @@ fn menu_button(
         .icon(fret_icons::IconId::new_static(icon))
         .active(is_active)
         .collapsed(collapsed)
-        .on_activate(cx.actions().listen(move |host| {
+        .on_activate(Arc::new(move |host, _reason| {
             let _ = host.update_model(&selected_for_activate, |v| *v = value_for_activate.clone());
             host.request_redraw();
         }))
         .test_id(test_id)
 }
 
-pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
+pub fn render(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     let open_mobile = cx.local_model_keyed("open_mobile", || false);
     let selected = cx.local_model_keyed("selected", || Arc::<str>::from("playground"));
 
@@ -69,9 +68,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         shadcn::Button::new("Toggle open_mobile")
                             .variant(shadcn::ButtonVariant::Ghost)
                             .size(shadcn::ButtonSize::Sm)
-                            .on_activate(cx.actions().listen({
+                            .on_activate(Arc::new({
                                 let open_mobile_for_toggle = open_mobile_for_toggle.clone();
-                                move |host| {
+                                move |host, _reason| {
                                     let _ = host.update_model(&open_mobile_for_toggle, |v| *v = !*v);
                                     host.request_redraw();
                                 }

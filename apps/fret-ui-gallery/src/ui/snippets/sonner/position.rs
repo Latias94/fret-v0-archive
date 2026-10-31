@@ -6,8 +6,7 @@ pub const SOURCE: &str = include_str!("position.rs");
 use super::{
     last_action_model, position_model, preview_controls_row, preview_note, preview_stack, request,
 };
-use fret::app::AppRenderActionsExt as _;
-use fret::{AppComponentCx, UiChild};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, SemanticsDecoration};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
@@ -28,7 +27,7 @@ fn toast_position_key(position: shadcn::ToastPosition) -> &'static str {
     }
 }
 
-pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
+pub fn render(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     let sonner = shadcn::Sonner::global(&mut *cx.app);
     let last_action = last_action_model(cx);
     let sonner_position = position_model(cx);
@@ -37,7 +36,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .get_model_copied(&sonner_position, Invalidation::Layout)
         .unwrap_or(shadcn::ToastPosition::TopCenter);
 
-    let action_button = |cx: &mut AppComponentCx<'_>,
+    let action_button = |cx: &mut ElementContext<'_>,
                          label: &'static str,
                          test_id: &'static str,
                          target: shadcn::ToastPosition| {
@@ -47,7 +46,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
         shadcn::Button::new(label)
             .variant(shadcn::ButtonVariant::Outline)
-            .on_activate(cx.actions().listen(move |host| {
+            .on_activate(Arc::new(move |host, _reason| {
                 let _ = host.update_model(&position_model, |v| *v = target);
                 sonner.toast_action(
                     host,

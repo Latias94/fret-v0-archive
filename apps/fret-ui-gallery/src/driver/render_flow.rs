@@ -470,6 +470,8 @@ fn render_root_contents(
 
 #[cfg(test)]
 mod tests {
+    mod sidebar_listener_owner_tests;
+
     use super::*;
     use crate::driver::new_application_with_default_ui_services;
     use fret_runtime::{CommandId, Effect};

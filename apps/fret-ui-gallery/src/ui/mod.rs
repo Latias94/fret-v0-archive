@@ -68,6 +68,9 @@ mod pages;
 mod previews;
 pub(in crate::ui) mod snippets;
 
+#[cfg(test)]
+mod sonner_listener_owner_tests;
+
 pub(crate) use content::content_view;
 pub(crate) use models::UiGalleryModels;
 pub(crate) use nav::{nav_visibility_summary, sidebar_view};

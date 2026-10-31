@@ -1,9 +1,8 @@
 pub const SOURCE: &str = include_str!("controlled.rs");
 
 // region: example
-use fret::app::AppRenderActionsExt as _;
-use fret::{AppComponentCx, UiChild};
 use fret_core::Px;
+use fret_ui::ElementContext;
 use fret_ui::element::SemanticsDecoration;
 use fret_ui_kit::IntoUiElement;
 use fret_ui_kit::declarative::text as decl_text;
@@ -20,7 +19,7 @@ fn resolve_selected(
 }
 
 fn menu_button(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     selected_model: Model<Arc<str>>,
     active_value: &Arc<str>,
     value: &'static str,
@@ -38,14 +37,14 @@ fn menu_button(
         .icon(fret_icons::IconId::new_static(icon))
         .active(is_active)
         .collapsed(collapsed)
-        .on_activate(cx.actions().listen(move |host| {
+        .on_activate(Arc::new(move |host, _reason| {
             let _ = host.update_model(&selected_for_activate, |v| *v = value_for_activate.clone());
             host.request_redraw();
         }))
         .test_id(test_id)
 }
 
-pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
+pub fn render(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     let open = cx.local_model_keyed("open", || true);
     let selected = cx.local_model_keyed("selected", || Arc::<str>::from("design-engineering"));
 
@@ -68,9 +67,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     })
                     .variant(shadcn::ButtonVariant::Outline)
                     .size(shadcn::ButtonSize::Sm)
-                    .on_activate(cx.actions().listen({
+                    .on_activate(Arc::new({
                         let open_for_toggle = open_for_toggle.clone();
-                        move |host| {
+                        move |host, _reason| {
                             let _ = host.update_model(&open_for_toggle, |v| *v = !*v);
                             host.request_redraw();
                         }

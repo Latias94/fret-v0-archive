@@ -4,8 +4,7 @@ pub const SOURCE: &str = include_str!("demo.rs");
 
 // region: example
 use super::{last_action_model, message_request, preview_controls_row, preview_frame};
-use fret::app::AppRenderActionsExt as _;
-use fret::{AppComponentCx, UiChild};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, SemanticsDecoration};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
@@ -15,7 +14,7 @@ fn wrap_controls_row(gap: Space, children: Vec<AnyElement>) -> impl IntoUiElemen
     preview_controls_row(gap, children)
 }
 
-pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
+pub fn render(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     const CMD_TOAST_ACTION: &str = "ui_gallery.toast.action";
 
     let sonner = shadcn::Sonner::global(&mut *cx.app);
@@ -23,7 +22,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let show = shadcn::Button::new("Show Toast")
         .variant(shadcn::ButtonVariant::Outline)
-        .on_activate(cx.actions().listen(move |host| {
+        .on_activate(Arc::new(move |host, _reason| {
             sonner.toast_action(
                 host,
                 message_request(

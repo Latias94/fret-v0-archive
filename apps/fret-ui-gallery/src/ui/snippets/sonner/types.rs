@@ -6,11 +6,9 @@ pub const SOURCE: &str = include_str!("types.rs");
 use super::{
     last_action_model, message_request, preview_controls_row, preview_note, preview_stack, request,
 };
-use fret::app::AppRenderActionsExt as _;
-use fret::{AppComponentCx, UiChild};
-use fret_ui::Invalidation;
 use fret_ui::action::ActionCx;
 use fret_ui::element::{AnyElement, SemanticsDecoration};
+use fret_ui::{ElementContext, Invalidation};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 use std::sync::Arc;
@@ -20,19 +18,19 @@ fn wrap_controls_row(gap: Space, children: Vec<AnyElement>) -> impl IntoUiElemen
 }
 
 fn type_button(
-    cx: &mut AppComponentCx<'_>,
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     test_id: &'static str,
     on_activate: impl for<'a> Fn(&mut ActionCx<'a>) + 'static,
 ) -> AnyElement {
     shadcn::Button::new(label)
         .variant(shadcn::ButtonVariant::Outline)
-        .on_activate(cx.actions().listen(on_activate))
+        .on_activate(Arc::new(move |host, _reason| on_activate(host)))
         .test_id(test_id)
         .into_element(cx)
 }
 
-pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
+pub fn render(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     let sonner = shadcn::Sonner::global(&mut *cx.app);
     let last_action = last_action_model(cx);
     let pending_promise = cx.local_model_keyed("pending_promise", || None::<shadcn::ToastId>);
