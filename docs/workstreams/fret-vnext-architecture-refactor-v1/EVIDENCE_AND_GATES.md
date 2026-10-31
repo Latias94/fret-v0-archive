@@ -128,6 +128,12 @@ passes 19 existing routing/navigation/asset behavior tests. Only direct dependen
 all locked package identities/checksums and the remaining facade feature selection are preserved.
 This is internal-consumer preparation, not a public facade/native/package acceptance gate.
 
+The [private gallery menubar move](U15A_PROGRESS_2026-10-31_PRIVATE_MENUBAR.md) preserves the
+complete implementation and eight existing oracles while removing the old public facade export.
+Facade/gallery libraries pass 229 tests, retaining one 128-second scrolling case and three manual
+skips; the relevant teaching policy, strict lint and repository gates pass. Platform-specific
+mnemonic execution, remaining facade evacuation and public/package acceptance remain open.
+
 ## Current planning checkpoint — 2026-10-29
 
 Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.

@@ -1,4 +1,4 @@
-//! In-window menubar bridge built from runtime menu data and UI-kit primitives.
+//! Gallery-private in-window menubar built from runtime menu data and UI-kit primitives.
 
 use std::sync::Arc;
 
@@ -1942,10 +1942,8 @@ impl Default for MenubarFromRuntimeOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(feature = "shadcn")]
     use fret_core::{Point, Px, Rect, Size};
     use fret_runtime::{Application, CommandId, Effect};
-    #[cfg(feature = "shadcn")]
     use fret_runtime::{Menu, MenuBar, MenuItem};
     use fret_ui::tree::UiTree;
 
@@ -2237,12 +2235,13 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "shadcn")]
     #[test]
     fn escape_unwinds_submenu_then_menu_and_restores_focus() {
-        use crate::shadcn::themes::{ShadcnBaseColor, ShadcnColorScheme, apply_shadcn_new_york};
         use fret_runtime::Effect;
         use fret_ui_kit::OverlayController;
+        use fret_ui_shadcn::facade::themes::{
+            ShadcnBaseColor, ShadcnColorScheme, apply_shadcn_new_york,
+        };
 
         #[derive(Default)]
         struct FakeServices;
@@ -2580,11 +2579,12 @@ mod tests {
         let _ = app.flush_effects();
     }
 
-    #[cfg(feature = "shadcn")]
     #[test]
     fn focus_menu_bar_active_mnemonic_works_when_trigger_child_has_focus() {
-        use crate::shadcn::themes::{ShadcnBaseColor, ShadcnColorScheme, apply_shadcn_new_york};
         use fret_ui_kit::OverlayController;
+        use fret_ui_shadcn::facade::themes::{
+            ShadcnBaseColor, ShadcnColorScheme, apply_shadcn_new_york,
+        };
         use std::cell::{Cell, RefCell};
         use std::rc::Rc;
         use std::sync::Arc;

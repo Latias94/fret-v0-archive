@@ -4,6 +4,7 @@
 mod demo_assets;
 mod driver;
 mod harness;
+mod in_window_menubar;
 mod spec;
 
 mod ui;

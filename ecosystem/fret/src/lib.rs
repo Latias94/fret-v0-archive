@@ -640,7 +640,6 @@ pub mod commands {
     pub use fret_ui::CommandAvailability;
 }
 
-pub mod in_window_menubar;
 mod view;
 
 /// Explicit app-integration contracts for reusable ecosystem bundles.
