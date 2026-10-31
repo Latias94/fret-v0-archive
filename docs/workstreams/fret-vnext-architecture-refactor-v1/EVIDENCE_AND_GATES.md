@@ -68,6 +68,15 @@ bytes from 36,503,878 to 17,175,510. Context residency and startup/all-dirty cos
 the complete tracked peak rises 1,835,872 bytes. Both rejected and intermediate results remain
 separate in the receipt. Complete U27, release-cost and actual-host gates stay open.
 
+The [closed mixed-input slice](U28_PROGRESS_2026-10-31_MIXED_INPUT.md) makes authoritative
+resource-bearing manifests executable via internal compact assembly without a debug scene or
+FlatCompat relabeling. Exact resource availability, SVG result and actual shared-scope checks
+precede encoding; required M4/Metal offscreen pixels and original red/green records cover five
+registered gates. Final renderer unit (267), selected neighbor conformance (21), strict lint and
+source/binary custody pass. Local-mask origin/recorder and legal effect/clip lifetime corrections
+retain their original failures. These are offscreen correctness results; native complete
+directory/surface/present, broader resource/mixed semantics and net frame-cost gates remain open.
+
 ## Current planning checkpoint — 2026-10-29
 
 Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.

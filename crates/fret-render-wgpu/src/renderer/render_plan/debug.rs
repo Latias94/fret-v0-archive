@@ -506,7 +506,18 @@ pub(super) fn validate_plan_scissors(passes: &[RenderPlanPass]) -> Result<(), St
                     ));
                 }
 
-                if let Some(mask) = pass.mask {
+                if let Some(mut mask) = pass.mask {
+                    // MaskRef uses output-viewport coordinates, while this target may be local.
+                    let (Some(x), Some(y)) = (
+                        mask.viewport_rect.x.checked_sub(pass.dst_origin.0),
+                        mask.viewport_rect.y.checked_sub(pass.dst_origin.1),
+                    ) else {
+                        return Err(format!(
+                            "pass[{pass_index}] CompositePremul mask viewport_rect precedes destination origin"
+                        ));
+                    };
+                    mask.viewport_rect.x = x;
+                    mask.viewport_rect.y = y;
                     validate_mask_ref(pass_index, "CompositePremul", pass.dst_size, mask)?;
                 }
             }

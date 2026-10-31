@@ -253,3 +253,6 @@ unsafe impl RenderBackend for WgpuBackend {
         Poll::Ready(Ok(()))
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod mixed_input_tests;

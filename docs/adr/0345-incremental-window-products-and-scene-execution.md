@@ -314,6 +314,18 @@ Flat assembly is a legitimate internal strategy when measured to be cheaper.
 The migration-only `FlatCompat` API/policy must disappear, but renaming it is not success: the final host contract, resource lifetime, mixed-content correctness, and cost gates must pass.
 Likewise, demanding chunk-native GPU residency for every supported effect is not a release gate.
 
+The first authoritative mixed-input route may replay individually closed manifest entries into
+one internal compact scene, retaining directory order, entry origins and resource indices.
+That scene is derived solely from the manifest; an optional diagnostic scene supplies no content
+or execution authority. Ineligibility for cached fragment payloads does not relabel this input
+as `FlatCompat`. Resource availability and structural/finite-data admission precede preparation
+and warm-cache lookup. Validate actual shared target, scissor and mask-exclusion stack domains
+rather than imposing a new global LIFO on independently supported effect and ordinary-clip scopes.
+An unavailable required SVG raster rejects before encoding/returned commands, even though earlier
+preparation may already have occurred. This is not transactional rollback or complete resource
+lifetime/producer synchronization. Retain the admitted resource-free payload route and charge
+full replay, validation, preparation and upload costs; a correctness cutover is not net-cost proof.
+
 ### Preserve visible order, allow proven equivalent batching
 
 ADR 0009 is amended to permit non-adjacent scheduling only inside a region where equivalence is established.

@@ -89,6 +89,12 @@ revocation and active-resize fallback. Final default/diagnostics UI, consumers, 
 local/three-scale confirmation pass. Local allocation volume falls while context residency and
 startup/full-rebuild requests grow; full host costs, complete locality and M2 remain open.
 
+The [closed mixed-input slice](U28_PROGRESS_2026-10-31_MIXED_INPUT.md) now accepts authoritative
+closed resource-bearing manifests into existing compact execution, with five required-hardware
+offscreen gates, full renderer unit/selected conformance/lint and exact custody evidence.
+Native complete-directory publication and surface/present, broader mixed resource/lifetime
+coverage and net cost remain M2 prerequisites.
+
 Exit requires safe physical product reuse, mutation-boundary proof maintenance, complete mixed scene coverage, equivalent batching, and measured costs through the actual host.
 No clean physical-node remount or repeated stable-phase inventory is allowed in the covered local-update workload.
 Compact full-frame assembly/upload remains valid under ADR 0345 and the cost budgets.

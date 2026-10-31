@@ -1,0 +1,679 @@
+{
+  "schema_version": 1,
+  "created_utc": "2026-10-31T04:41:01.475703+00:00",
+  "source_baseline": "93da91a563005e5ba48c57f4e6c61c496b922612",
+  "archive": {
+    "path": "raw-validation.zip",
+    "bytes": 234796,
+    "sha256": "fd7c97ddb3645a21f4b6e78389d28b5cc264a59ec918dad750491227d0d7d679"
+  },
+  "entries": [
+    {
+      "archive_path": "domain-scope-source.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/domain-scope-source.json",
+      "bytes": 1034,
+      "sha256": "98bdd7e7d4a73c55cf009c39d980fa07d3b53d38b7f7fb68ffbf6b681962076f"
+    },
+    {
+      "archive_path": "final-fixed-font-four.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-fixed-font-four.json",
+      "bytes": 674,
+      "sha256": "883e014672d151a26f23a6bc93dd300820d9f0665bd524c77b6bee9f3b97c9fd"
+    },
+    {
+      "archive_path": "final-fixed-font-four.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-fixed-font-four.stderr.raw",
+      "bytes": 7986,
+      "sha256": "18c4c5f8aabc84e5c75968ec85e43ccd81db8d8cf609c5da74a30e405bc0e388"
+    },
+    {
+      "archive_path": "final-fixed-font-four.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-fixed-font-four.stdout.raw",
+      "bytes": 888,
+      "sha256": "ae4c5c33a9a6693a8d0fe4d5030a4ceb4bf3487ae4cecc9a8e421ec4404ffd33"
+    },
+    {
+      "archive_path": "final-prebuilt-binary-metadata.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-prebuilt-binary-metadata.json",
+      "bytes": 571,
+      "sha256": "d28d261ffc85b0785dbc24cf1f3134cade3366ece20f33ea49d385e9b4cb6735"
+    },
+    {
+      "archive_path": "final-prebuilt-binary-metadata.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-prebuilt-binary-metadata.stderr.raw",
+      "bytes": 71,
+      "sha256": "ec6f7975438b93df1dc260337285501deb9da0b5f46b5c63e13f7f605a4ef8bb"
+    },
+    {
+      "archive_path": "final-prebuilt-binary-metadata.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-prebuilt-binary-metadata.stdout.raw",
+      "bytes": 151492,
+      "sha256": "08d9db68f42bfa794f673282e369ff3e060b1df4a595b853918a5b845b6ef0bc"
+    },
+    {
+      "archive_path": "final-renderer-fmt.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-renderer-fmt.json",
+      "bytes": 474,
+      "sha256": "950dfa4755a5a7bbc032e8eefb7e08cf898bda07cdbbff76a3873d80b4342a0f"
+    },
+    {
+      "archive_path": "final-renderer-fmt.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-renderer-fmt.stderr.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "final-renderer-fmt.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-renderer-fmt.stdout.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "final-renderer-full-unit.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-renderer-full-unit.json",
+      "bytes": 598,
+      "sha256": "870c519b0daa72504f294eccc7909509b7c2bc14c4d3f74e865c554bc62867ff"
+    },
+    {
+      "archive_path": "final-renderer-full-unit.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-renderer-full-unit.stderr.raw",
+      "bytes": 37240,
+      "sha256": "d05c878e776375ff99e733cbcc836d28470747813b33172bee0363a01f0d0ba7"
+    },
+    {
+      "archive_path": "final-renderer-full-unit.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-renderer-full-unit.stdout.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "final-source/crates/fret-render-wgpu/src/contract_backend/mixed_input_tests.rs",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-source/crates/fret-render-wgpu/src/contract_backend/mixed_input_tests.rs",
+      "bytes": 37389,
+      "sha256": "6704a2ba56d52183c81cb5a8915bdf33017029e5d38b7949a832521ee15f88bd"
+    },
+    {
+      "archive_path": "final-source/crates/fret-render-wgpu/src/contract_backend.rs",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-source/crates/fret-render-wgpu/src/contract_backend.rs",
+      "bytes": 8779,
+      "sha256": "abf127c5e362a8b28ae8f28abbdb347bd5c898e2e23783493e7035ae344c8fe5"
+    },
+    {
+      "archive_path": "final-source/crates/fret-render-wgpu/src/renderer/render_plan/debug.rs",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-source/crates/fret-render-wgpu/src/renderer/render_plan/debug.rs",
+      "bytes": 33936,
+      "sha256": "3c5de72f1340d7dcc8d26a014960efb18cc2c2ff1227aa249bd80fb38eaef0f3"
+    },
+    {
+      "archive_path": "final-source/crates/fret-render-wgpu/src/renderer/render_plan/tests/debug_validation.rs",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-source/crates/fret-render-wgpu/src/renderer/render_plan/tests/debug_validation.rs",
+      "bytes": 6315,
+      "sha256": "ca0c68e32c77ad6f268b442498bb863a6bfbe63ed442ea532ac76acc241b6971"
+    },
+    {
+      "archive_path": "final-source/crates/fret-render-wgpu/src/renderer/render_scene/execute.rs",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-source/crates/fret-render-wgpu/src/renderer/render_scene/execute.rs",
+      "bytes": 25939,
+      "sha256": "aab6191242d9e2e2e979a69fbb6d1186f7edc1ba50fdfbaf565638521a82670e"
+    },
+    {
+      "archive_path": "final-source/crates/fret-render-wgpu/src/renderer/render_scene/recorders/effects_composite.rs",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-source/crates/fret-render-wgpu/src/renderer/render_scene/recorders/effects_composite.rs",
+      "bytes": 3191,
+      "sha256": "e04b9c53e3308f507e8d689b9408752551f1cd08ba7a71ead6a84f425f5bd1e9"
+    },
+    {
+      "archive_path": "final-source-manifest.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-source-manifest.json",
+      "bytes": 1296,
+      "sha256": "e196642547ed91864542001b87abc78cacef70cd74e9f1959415b28aa0273d6e"
+    },
+    {
+      "archive_path": "final-tracked.patch",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-tracked.patch",
+      "bytes": 20998,
+      "sha256": "b1c27fe881553cca428f169abbec07e7955abbc0d4a731614fcd44de6c59f40e"
+    },
+    {
+      "archive_path": "final-validation-summary.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/final-validation-summary.json",
+      "bytes": 1679,
+      "sha256": "bcb33313ef2c5d04acfe74a779c4a05b801de8f15e0b20045ee694198d7ff64d"
+    },
+    {
+      "archive_path": "fixed-execute.rs",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fixed-execute.rs",
+      "bytes": 24608,
+      "sha256": "158359b7b3235d82227336389bf6a54fd2ad1cee1e9696aaf93ae466dd1b88ce"
+    },
+    {
+      "archive_path": "fixed-hardware-after.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fixed-hardware-after.json",
+      "bytes": 88373,
+      "sha256": "b7c51bd6f62811186bc921782e6da136c11e12fb1829fd5e4931997a2ddaa8b0"
+    },
+    {
+      "archive_path": "fixed-hardware-before.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fixed-hardware-before.json",
+      "bytes": 89520,
+      "sha256": "d51abfe0abd77e1cf4a9d092a6f3d8ff9d9fcb45d8b94d9119369398fac456a9"
+    },
+    {
+      "archive_path": "fixed-hardware-exact-binary-five.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fixed-hardware-exact-binary-five.json",
+      "bytes": 620,
+      "sha256": "abbe4dd776725f7cd925b1854af90194e3990715911d06f252f47e4f60cf87e2"
+    },
+    {
+      "archive_path": "fixed-hardware-exact-binary-five.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fixed-hardware-exact-binary-five.stderr.raw",
+      "bytes": 6610,
+      "sha256": "7e7771647f3dde40bd9a1e337587c7acdd34ffb40dba2d9f2db23d1df459b824"
+    },
+    {
+      "archive_path": "fixed-hardware-exact-binary-five.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fixed-hardware-exact-binary-five.stdout.raw",
+      "bytes": 669,
+      "sha256": "98d69a156639d8cda53f02daf6c31de6045f7ec4042d88d9cec797a4ca8d3506"
+    },
+    {
+      "archive_path": "fixed-local-mask-recording.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fixed-local-mask-recording.json",
+      "bytes": 703,
+      "sha256": "b5d90ad822366a2f77ade52c05e43fb097d68e15bdd4115a35b248993bdcd225"
+    },
+    {
+      "archive_path": "fixed-local-mask-recording.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fixed-local-mask-recording.stderr.raw",
+      "bytes": 10219,
+      "sha256": "52d8322585dc4f5ce52e1ce5f20d035f5eb6054365c0977db0e6b38d6aeefb3d"
+    },
+    {
+      "archive_path": "fixed-local-mask-recording.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fixed-local-mask-recording.stdout.raw",
+      "bytes": 2683,
+      "sha256": "5f793ee164bebed03cb9a2b2e32a58d04e3a9443ba6eedc3d3567f5381178acf"
+    },
+    {
+      "archive_path": "fixed-mixed-and-mask-origin.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fixed-mixed-and-mask-origin.json",
+      "bytes": 707,
+      "sha256": "941b41b1b4f91bfc2e50bb3abbbfb7e2ed15cc347a4f7bd5caf4c4347168c211"
+    },
+    {
+      "archive_path": "fixed-mixed-and-mask-origin.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fixed-mixed-and-mask-origin.stderr.raw",
+      "bytes": 10725,
+      "sha256": "54780ec151eb777915fb7a7db99d8eb04e4da03308556e08813c4196cb480975"
+    },
+    {
+      "archive_path": "fixed-mixed-and-mask-origin.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fixed-mixed-and-mask-origin.stdout.raw",
+      "bytes": 2809,
+      "sha256": "5a0f1b73a2b2c6a4df493fa32d3d76644eb4e161646fe7fd6629c95b60ef6524"
+    },
+    {
+      "archive_path": "fixed-mixed-input-four.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fixed-mixed-input-four.json",
+      "bytes": 676,
+      "sha256": "7f7354b37f70a2b312f76954d2e6cc44e0574340656e727202eee755dec03fac"
+    },
+    {
+      "archive_path": "fixed-mixed-input-four.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fixed-mixed-input-four.stderr.raw",
+      "bytes": 8383,
+      "sha256": "9ca099ebbfa5b7cda5299a9009fe67e4cf73fd14637327dcbb492d5187e5e14c"
+    },
+    {
+      "archive_path": "fixed-mixed-input-four.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fixed-mixed-input-four.stdout.raw",
+      "bytes": 1014,
+      "sha256": "36d9213d61aecfef13819e7ce3ff5c56f38448bc3b18b22b6c8f5ceef6493782"
+    },
+    {
+      "archive_path": "font-policy-failure-disposition.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/font-policy-failure-disposition.json",
+      "bytes": 426,
+      "sha256": "08eb4701fb48d248e154d711694deb1dd5eea958d7699905d1da9ca4996659a5"
+    },
+    {
+      "archive_path": "formatted-source.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/formatted-source.json",
+      "bytes": 680,
+      "sha256": "fdd3ff26abd935274b32781e22122c2c0fd2ff6e856eaf60688cb48d5aa1a399"
+    },
+    {
+      "archive_path": "fret-u28-closed-mixed-input-implementation-20261031.md",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fret-u28-closed-mixed-input-implementation-20261031.md",
+      "bytes": 11699,
+      "sha256": "04bd5b889d595511f74b3a7fe2a8c3180bf40308242b0f0e42285cfc2156cc0f"
+    },
+    {
+      "archive_path": "fret-u28-closed-mixed-input-review-20261031.md",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fret-u28-closed-mixed-input-review-20261031.md",
+      "bytes": 30679,
+      "sha256": "b32b52169e80cfee05973dd6edabb3758df668838d80bdd4c3b1f013071879fa"
+    },
+    {
+      "archive_path": "fret-u28-native-mixed-gap-20261031.md",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/fret-u28-native-mixed-gap-20261031.md",
+      "bytes": 22725,
+      "sha256": "979c583ba462a3c5e5ab8f3930be42d7c72eb673628eefc8c00688267b5f8808"
+    },
+    {
+      "archive_path": "gate-adr.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/gate-adr.json",
+      "bytes": 258,
+      "sha256": "b94c8ebaaf73547716214beb6b23a86ce97fa80c1d097791f29acf20525ffdd3"
+    },
+    {
+      "archive_path": "gate-adr.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/gate-adr.stderr.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "gate-adr.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/gate-adr.stdout.raw",
+      "bytes": 104,
+      "sha256": "e373f283e4e11bc5a82743ce3435a12c49883dc139971f601b2d1ac993d22b78"
+    },
+    {
+      "archive_path": "gate-layering.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/gate-layering.json",
+      "bytes": 250,
+      "sha256": "6c04b869469ee880a485fc0aaf2fc78e661bba46a86a6510c5a4aae2b2b73162"
+    },
+    {
+      "archive_path": "gate-layering.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/gate-layering.stderr.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "gate-layering.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/gate-layering.stdout.raw",
+      "bytes": 72,
+      "sha256": "7b2406fac67e8c91b252d8f7b5e0b7978b2a497f3f65270783d0bb79fdf026f8"
+    },
+    {
+      "archive_path": "gate-skills.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/gate-skills.json",
+      "bytes": 334,
+      "sha256": "f4be15cf13bf919fb5587450d1c2c2582027c960935e615bf87fa6d485781964"
+    },
+    {
+      "archive_path": "gate-skills.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/gate-skills.stderr.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "gate-skills.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/gate-skills.stdout.raw",
+      "bytes": 26,
+      "sha256": "4140635ee7a59c0f1cc60919588b427ec321086777719ba990c9a40535027c09"
+    },
+    {
+      "archive_path": "gate-topology.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/gate-topology.json",
+      "bytes": 256,
+      "sha256": "62473853a7db469175e537c324fb3d3a2f278b382abcbb74a9753376517a5878"
+    },
+    {
+      "archive_path": "gate-topology.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/gate-topology.stderr.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "gate-topology.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/gate-topology.stdout.raw",
+      "bytes": 93,
+      "sha256": "7864fb0e0a353dd75e5f7418e54b4d82ae62c815bad0443f73de53d1db8a689f"
+    },
+    {
+      "archive_path": "gate-workstreams.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/gate-workstreams.json",
+      "bytes": 258,
+      "sha256": "078773315b271029d03571209867577df8f1753cfbcc44839fe9ee917e51bfc7"
+    },
+    {
+      "archive_path": "gate-workstreams.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/gate-workstreams.stderr.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "gate-workstreams.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/gate-workstreams.stdout.raw",
+      "bytes": 37,
+      "sha256": "8a31dc1afe92cb31b98545d81b76a28b031c8a75e7d7435ab87b8ad818bdc006"
+    },
+    {
+      "archive_path": "independent-final-review-with-followup.md",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/independent-final-review-with-followup.md",
+      "bytes": 30965,
+      "sha256": "64412e9f30a095a9ef690fd48a763037a279e9dbe6ca9f57b359cd4f3656928c"
+    },
+    {
+      "archive_path": "initial-mixed-fmt.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/initial-mixed-fmt.json",
+      "bytes": 448,
+      "sha256": "157047eb90fd6c751a1429ca65d1d319df09f89016da43df2d4a63f492643b9a"
+    },
+    {
+      "archive_path": "initial-mixed-fmt.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/initial-mixed-fmt.stderr.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "initial-mixed-fmt.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/initial-mixed-fmt.stdout.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "initial-runtime-result.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/initial-runtime-result.json",
+      "bytes": 340,
+      "sha256": "d73cb6cfebbca9a6e84850bdda5392bb52956f66959553ab16f13efd1b805a1f"
+    },
+    {
+      "archive_path": "lint-test-only-delta.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/lint-test-only-delta.json",
+      "bytes": 441,
+      "sha256": "d850f04c7ae6d31b9da945d9569612c984c866a43f1d8669235096e89ee5ab90"
+    },
+    {
+      "archive_path": "local-target-green-source.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/local-target-green-source.json",
+      "bytes": 1005,
+      "sha256": "03de71765e0eedd066d5c8069f56dc858bc756e8a2cc65cd2e4caffdc89d8247"
+    },
+    {
+      "archive_path": "mask-fixed-source.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/mask-fixed-source.json",
+      "bytes": 843,
+      "sha256": "98b956667c1e6a358dbeff41987ae465ccea0753bd231816303d8ac84d6957c5"
+    },
+    {
+      "archive_path": "mask-origin-fmt.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/mask-origin-fmt.json",
+      "bytes": 445,
+      "sha256": "b25976893bde31fbfc0d1d92d213b5562fc9be343d8bf0129a4597c305ac172c"
+    },
+    {
+      "archive_path": "mask-origin-fmt.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/mask-origin-fmt.stderr.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "mask-origin-fmt.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/mask-origin-fmt.stdout.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "neighbor-pixel-conformance.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/neighbor-pixel-conformance.json",
+      "bytes": 994,
+      "sha256": "4e1256eb6be318129deb5853e0d5fa2f02ac6c8020e3ae216b59523ad54baf20"
+    },
+    {
+      "archive_path": "neighbor-pixel-conformance.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/neighbor-pixel-conformance.stderr.raw",
+      "bytes": 3257,
+      "sha256": "3eb5d81a93db0c9eac49784bf7dca4bbbde001d40d919f432ab296673618b546"
+    },
+    {
+      "archive_path": "neighbor-pixel-conformance.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/neighbor-pixel-conformance.stdout.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "old-mask-origin-validator.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/old-mask-origin-validator.json",
+      "bytes": 634,
+      "sha256": "76034dddc34bce812e5cd617e3f15c337f943e7d948c249d43aebc9a9baabdb1"
+    },
+    {
+      "archive_path": "old-mask-origin-validator.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/old-mask-origin-validator.stderr.raw",
+      "bytes": 1442,
+      "sha256": "e86338979a51972e82baa59e53da6d0d166ac4ae560e4574f45c04468c3a3350"
+    },
+    {
+      "archive_path": "old-mask-origin-validator.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/old-mask-origin-validator.stdout.raw",
+      "bytes": 382,
+      "sha256": "b74aebfe32d2812bd0dc413b0b63d35adc895cc908727468722872e8c8544973"
+    },
+    {
+      "archive_path": "old-production-mixed-positive.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/old-production-mixed-positive.json",
+      "bytes": 679,
+      "sha256": "374fd802a12b859a0374d85d757828e6697f31b70547697a3f6159a4ad98b7a9"
+    },
+    {
+      "archive_path": "old-production-mixed-positive.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/old-production-mixed-positive.stderr.raw",
+      "bytes": 2356,
+      "sha256": "611dcee876d6eb01ce61fa7fe399c8a4158bdf9aa0640b37246fabcab28a5b47"
+    },
+    {
+      "archive_path": "old-production-mixed-positive.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/old-production-mixed-positive.stdout.raw",
+      "bytes": 342,
+      "sha256": "585ff457cec98982afb3fbad67c70b8a6e737e719e872fe860fad7fe8eac6503"
+    },
+    {
+      "archive_path": "old-red-mutation.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/old-red-mutation.json",
+      "bytes": 527,
+      "sha256": "2d15f13816cf47bee490873f61a511917c8f76fdaa5431993d037a7c99bcd95d"
+    },
+    {
+      "archive_path": "overstrict-independent-scopes-red.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/overstrict-independent-scopes-red.json",
+      "bytes": 703,
+      "sha256": "30e4549ac621f39e645e764054a8a52ddcdfe0d3b64eb5dfddf2d0b57856f1cb"
+    },
+    {
+      "archive_path": "overstrict-independent-scopes-red.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/overstrict-independent-scopes-red.stderr.raw",
+      "bytes": 1689,
+      "sha256": "ecec9d5e622dbe2bfa314d223a9aad0a4ba7ac38c3cfa8edbb64e66934fa7735"
+    },
+    {
+      "archive_path": "overstrict-independent-scopes-red.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/overstrict-independent-scopes-red.stdout.raw",
+      "bytes": 380,
+      "sha256": "b1221262c9a6d2b829f6e38463f5aeb6ae9c8ca4f25b29b28a009e788591e4f5"
+    },
+    {
+      "archive_path": "post-lint-mask-regression.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/post-lint-mask-regression.json",
+      "bytes": 613,
+      "sha256": "c72bd07f1a825904254d332f29c05e1019b560952af62ad56b475e51482fb8a0"
+    },
+    {
+      "archive_path": "post-lint-mask-regression.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/post-lint-mask-regression.stderr.raw",
+      "bytes": 598,
+      "sha256": "816ab398fda63f8710d3837e8e09a20f1122083a3ff3e08eb3cccfd7bf119bd0"
+    },
+    {
+      "archive_path": "post-lint-mask-regression.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/post-lint-mask-regression.stdout.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "post-validation-custody.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/post-validation-custody.json",
+      "bytes": 88373,
+      "sha256": "80935640612971f4f0e2ec9b8d81681aa5593e24e4bd6b35175b2b52355cbc20"
+    },
+    {
+      "archive_path": "prepared-source/crates/fret-render-wgpu/src/contract_backend/mixed_input_tests.rs",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/prepared-source/crates/fret-render-wgpu/src/contract_backend/mixed_input_tests.rs",
+      "bytes": 31428,
+      "sha256": "8f99a1ff2ea697234b5cce22cb34b4649b017a4fdb2e3dcb6211af096fe18eff"
+    },
+    {
+      "archive_path": "prepared-source/crates/fret-render-wgpu/src/contract_backend.rs",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/prepared-source/crates/fret-render-wgpu/src/contract_backend.rs",
+      "bytes": 8779,
+      "sha256": "abf127c5e362a8b28ae8f28abbdb347bd5c898e2e23783493e7035ae344c8fe5"
+    },
+    {
+      "archive_path": "prepared-source/crates/fret-render-wgpu/src/renderer/render_scene/execute.rs",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/prepared-source/crates/fret-render-wgpu/src/renderer/render_scene/execute.rs",
+      "bytes": 23932,
+      "sha256": "e27c044cc8a29a167f4981c914e2e4ddff2c32b583368b06cc146fc37c7e6a54"
+    },
+    {
+      "archive_path": "prepared-source.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/prepared-source.json",
+      "bytes": 608,
+      "sha256": "8b0bb551eed6a0614cd383cf07edb7046b0f15d5165f00490bcc443fd9b8ff20"
+    },
+    {
+      "archive_path": "remaining-serial-checks.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/remaining-serial-checks.json",
+      "bytes": 1318,
+      "sha256": "734de2bb0f397c97b8cd3da0b76b444296374f384f567d380cd771a06907bef5"
+    },
+    {
+      "archive_path": "renderer-full-unit-normal-font-policy.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/renderer-full-unit-normal-font-policy.json",
+      "bytes": 610,
+      "sha256": "e17dd734e0ffaff43be51e947b8b44701357705dc497add5886a9da1a7679d83"
+    },
+    {
+      "archive_path": "renderer-full-unit-normal-font-policy.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/renderer-full-unit-normal-font-policy.stderr.raw",
+      "bytes": 37174,
+      "sha256": "3353d5cf5a9247fbefbc1e295c87875615821cd15773f35ccdf217fbdeaded71"
+    },
+    {
+      "archive_path": "renderer-full-unit-normal-font-policy.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/renderer-full-unit-normal-font-policy.stdout.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "renderer-full-unit.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/renderer-full-unit.json",
+      "bytes": 594,
+      "sha256": "78df22592d866ddf52403be5247a9f074bb1d2259cf483314a96fc421f489e5e"
+    },
+    {
+      "archive_path": "renderer-full-unit.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/renderer-full-unit.stderr.raw",
+      "bytes": 52382,
+      "sha256": "3a2331ab6fbebe2d0110fc60fdeb2ac62b091e7dcc01612bfa7bbfc8e067ba39"
+    },
+    {
+      "archive_path": "renderer-full-unit.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/renderer-full-unit.stdout.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "scope-domains-five-green.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/scope-domains-five-green.json",
+      "bytes": 676,
+      "sha256": "2e0f336177ec9a76901bf2e3836fa4393ee4b6b61f071a8411e84a3e7064c13c"
+    },
+    {
+      "archive_path": "scope-domains-five-green.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/scope-domains-five-green.stderr.raw",
+      "bytes": 8682,
+      "sha256": "df11c9865e9f1234d761bab77a10e8c757046c181d444f1298c86c94f0421fd2"
+    },
+    {
+      "archive_path": "scope-domains-five-green.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/scope-domains-five-green.stdout.raw",
+      "bytes": 1124,
+      "sha256": "a12b1f071af0cf3afe33ffd4e31772f644d42f7ab0679650aef6939e52d2ac65"
+    },
+    {
+      "archive_path": "scope-domains-fmt.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/scope-domains-fmt.json",
+      "bytes": 448,
+      "sha256": "d7c5a289a6568f981db26e643c71e739218a5d4ab59e13c14c6d361faba0f1c2"
+    },
+    {
+      "archive_path": "scope-domains-fmt.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/scope-domains-fmt.stderr.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "scope-domains-fmt.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/scope-domains-fmt.stdout.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "serial-results.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/serial-results.json",
+      "bytes": 241,
+      "sha256": "7ba92f429d1693001812de31a879c842489210222c581319fb206ba35de2cf95"
+    },
+    {
+      "archive_path": "strict-renderer-clippy-final.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/strict-renderer-clippy-final.json",
+      "bytes": 561,
+      "sha256": "618a582dd40cad1d330b444bf34951609201e226ede48932f6b5833f09847b40"
+    },
+    {
+      "archive_path": "strict-renderer-clippy-final.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/strict-renderer-clippy-final.stderr.raw",
+      "bytes": 165,
+      "sha256": "294de6a5e59aabd35789d4df20fe9fa97115affbf43742a30303297ca6f15b2f"
+    },
+    {
+      "archive_path": "strict-renderer-clippy-final.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/strict-renderer-clippy-final.stdout.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "strict-renderer-clippy.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/strict-renderer-clippy.json",
+      "bytes": 557,
+      "sha256": "95c2f9a088d195f1fe3375102d811391690f8daa93a284ca88b594676a640d80"
+    },
+    {
+      "archive_path": "strict-renderer-clippy.stderr.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/strict-renderer-clippy.stderr.raw",
+      "bytes": 1761,
+      "sha256": "ff8802fc88017f0a80803ad4485d2c7a13d985d4259820deea04b5ad4f607476"
+    },
+    {
+      "archive_path": "strict-renderer-clippy.stdout.raw",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/strict-renderer-clippy.stdout.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "archive_path": "toolchain-platform.json",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/toolchain-platform.json",
+      "bytes": 749,
+      "sha256": "1db8f8be03a64637a7e60c8d1f9244d7fffa0ab2e90fe9f5dbe90dee4a61ee01"
+    },
+    {
+      "archive_path": "validate.py",
+      "source_path": "/var/folders/tg/q14b6w8d35d06hr_g4n7t8vw0000gp/T/fret-u28-closed-mixed-input-20261031-aqf8exc5/validate.py",
+      "bytes": 1292,
+      "sha256": "159d548c4197a820a781e4fed0e2f92e4b6270e458f80cfee12a0d1f0ceefe88"
+    }
+  ],
+  "verified_against_originals": true
+}

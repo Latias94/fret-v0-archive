@@ -70,6 +70,19 @@ impl Renderer {
             }
         }
 
+        let compact_scene = match source {
+            RenderSceneSource::ChunkManifest { manifest, .. }
+                if !source_selection.chunk_support().is_supported() =>
+            {
+                Some(assemble_closed_manifest(self, manifest))
+            }
+            _ => None,
+        };
+        let encoding_scene = match source {
+            RenderSceneSource::FlatCompat { scene } => Some(scene),
+            RenderSceneSource::ChunkManifest { .. } => compact_scene.as_ref(),
+        };
+
         let path_samples = self.ensure_frame_pipelines_and_path_samples(
             device,
             queue,
@@ -80,8 +93,8 @@ impl Renderer {
             &mut frame_perf,
         );
 
-        let text_frame_resources = match source {
-            RenderSceneSource::FlatCompat { scene } => {
+        let text_frame_resources = match encoding_scene {
+            Some(scene) => {
                 let text_frame_resources = self.prepare_text_for_frame(
                     queue,
                     scene,
@@ -102,16 +115,25 @@ impl Renderer {
                     trace_enabled,
                     &mut frame_perf,
                 );
+                if compact_scene.is_some() {
+                    self.assert_compact_svg_prepared(scene, scale_factor);
+                }
                 text_frame_resources
             }
-            RenderSceneSource::ChunkManifest { .. } => PreparedTextFrameResources {
+            None => PreparedTextFrameResources {
                 scene_resource_fingerprint: 0,
             },
         };
         let scene_chunk_encoding_context =
             self.build_scene_chunk_encoding_context(format, viewport_size, scale_factor);
+        // Compact encoding owns this frame's streams; do not build speculative entry payloads.
+        let payload_manifest = if compact_scene.is_some() {
+            None
+        } else {
+            assembly_manifest
+        };
         self.record_scene_chunk_encoding_key_cache_for_frame(
-            assembly_manifest,
+            payload_manifest,
             scene_chunk_encoding_context,
             scale_factor,
             perf_enabled,
@@ -119,7 +141,7 @@ impl Renderer {
         );
 
         let (key, encoding, cache_hit) = match source {
-            RenderSceneSource::ChunkManifest { manifest, .. } => {
+            RenderSceneSource::ChunkManifest { manifest, .. } if compact_scene.is_none() => {
                 let ChunkLaunchSupport::Supported { stream_class } =
                     source_selection.chunk_support()
                 else {
@@ -152,14 +174,25 @@ impl Renderer {
                     panic!("authoritative resource-free quad scene chunks could not be assembled");
                 }
             }
-            RenderSceneSource::FlatCompat { scene } => {
-                let key = self.build_scene_encoding_cache_key(
-                    format,
-                    viewport_size,
-                    scale_factor,
-                    scene,
-                    text_frame_resources.scene_resource_fingerprint,
-                );
+            _ => {
+                let scene = encoding_scene.expect("complete encoding requires a resolved scene");
+                let key = match source {
+                    RenderSceneSource::FlatCompat { .. } => self.build_scene_encoding_cache_key(
+                        format,
+                        viewport_size,
+                        scale_factor,
+                        scene,
+                        text_frame_resources.scene_resource_fingerprint,
+                    ),
+                    RenderSceneSource::ChunkManifest { manifest, .. } => self
+                        .build_scene_encoding_cache_key_for_scene_chunks(
+                            format,
+                            viewport_size,
+                            scale_factor,
+                            manifest,
+                            text_frame_resources.scene_resource_fingerprint,
+                        ),
+                };
                 let (encoding, cache_hit) = self.acquire_scene_encoding_for_frame(
                     key,
                     frame_index,
@@ -352,6 +385,229 @@ impl Renderer {
             .store_after_frame(key, cache_hit, encoding);
         cmd
     }
+
+    fn assert_compact_svg_prepared(&self, scene: &Scene, scale_factor: f32) {
+        let mut transforms = vec![Transform2D::IDENTITY];
+        for (index, op) in scene.ops().iter().enumerate() {
+            let (rect, svg, fit, kind) = match *op {
+                SceneOp::PushTransform { transform } => {
+                    let current = *transforms.last().expect("validated transform stack");
+                    transforms.push(current * transform);
+                    continue;
+                }
+                SceneOp::PopTransform => {
+                    transforms.pop();
+                    continue;
+                }
+                SceneOp::SvgMaskIcon { rect, svg, fit, .. } => {
+                    (rect, svg, fit, SvgRasterKind::AlphaMask)
+                }
+                SceneOp::SvgImage { rect, svg, fit, .. } => (rect, svg, fit, SvgRasterKind::Rgba),
+                _ => continue,
+            };
+            // Match the existing SVG preparation and draw key, including nested entry transforms.
+            let transform = *transforms.last().expect("validated transform stack");
+            let scale = if let Some((scale, _)) = transform.as_translation_uniform_scale()
+                && scale.is_finite()
+                && scale > 0.0
+            {
+                scale
+            } else {
+                let sx = (transform.a * transform.a + transform.b * transform.b).sqrt();
+                let sy = (transform.c * transform.c + transform.d * transform.d).sqrt();
+                let scale = sx.max(sy);
+                if scale.is_finite() && scale > 0.0 {
+                    scale
+                } else {
+                    1.0
+                }
+            };
+            let key_rect = Rect::new(
+                rect.origin,
+                Size::new(
+                    Px(rect.size.width.0 * scale),
+                    Px(rect.size.height.0 * scale),
+                ),
+            );
+            let key = self.svg_raster_key(svg, key_rect, scale_factor, kind, fit);
+            assert!(
+                self.svg_raster_state
+                    .rasters
+                    .get(&key)
+                    .is_some_and(|raster| {
+                        self.gpu_resources.image_view(raster.image).is_some()
+                    }),
+                "invalid scene chunk manifest: required SVG preparation failed at op {index} ({svg:?})",
+            );
+        }
+    }
+}
+
+fn assemble_closed_manifest(
+    renderer: &Renderer,
+    manifest: &fret_core::SceneChunkManifest,
+) -> Scene {
+    use fret_core::SceneChunkScopeKind;
+
+    // Check every entry before replay: separately open/inherited entries must not cancel out.
+    for entry in manifest.entries() {
+        assert!(
+            entry.chunk().closure().is_scope_closed(),
+            "invalid scene chunk manifest entry {}: {:?}",
+            entry.order_index(),
+            entry.chunk().closure().scope_unsupported_reasons(),
+        );
+        let origin = entry.scene_origin();
+        let bounds = entry.local_bounds();
+        assert!(
+            origin.x.0.is_finite()
+                && origin.y.0.is_finite()
+                && bounds.origin.x.0.is_finite()
+                && bounds.origin.y.0.is_finite()
+                && bounds.size.width.0.is_finite()
+                && bounds.size.height.0.is_finite(),
+            "invalid scene chunk manifest entry {}: non-finite placement",
+            entry.order_index(),
+        );
+        // Check the complete directory on every frame, before preparation or a warm cache lookup.
+        let resources = entry.chunk().closure().resources();
+        for (kind, present) in [
+            (
+                "image",
+                resources
+                    .images()
+                    .iter()
+                    .all(|&id| renderer.gpu_resources.image_view(id).is_some()),
+            ),
+            (
+                "SVG",
+                resources
+                    .svgs()
+                    .iter()
+                    .all(|&id| renderer.svg_registry_state.bytes_arc(id).is_some()),
+            ),
+            (
+                "path",
+                resources
+                    .paths()
+                    .iter()
+                    .all(|&id| renderer.path_state.prepared(id).is_some()),
+            ),
+            // This query only looks up the blob's shape; it does not materialize render glyphs.
+            (
+                "text blob",
+                resources
+                    .text_blobs()
+                    .iter()
+                    .all(|&id| renderer.text_system.caret_stops(id).is_some()),
+            ),
+            (
+                "material",
+                resources
+                    .materials()
+                    .iter()
+                    .all(|&id| renderer.material_effect_state.materials.contains_key(id)),
+            ),
+            (
+                "effect",
+                resources.effects().iter().all(|&id| {
+                    renderer
+                        .material_effect_state
+                        .custom_effects
+                        .contains_key(id)
+                }),
+            ),
+            (
+                "render target",
+                resources
+                    .render_targets()
+                    .iter()
+                    .all(|&id| renderer.gpu_resources.render_target_view(id).is_some()),
+            ),
+        ] {
+            assert!(
+                present,
+                "invalid scene chunk manifest entry {}: missing {kind} resource",
+                entry.order_index(),
+            );
+        }
+    }
+
+    // An empty manifest is a complete clear-only frame. Replay preserves the text-blob index.
+    let mut scene = Scene::default();
+    for entry in manifest.entries() {
+        entry
+            .chunk()
+            .replay_translated_into(&mut scene, entry.scene_origin());
+    }
+    // Closure metadata alone cannot detect mask/effect crossings or non-finite operation data.
+    if let Err(error) = scene.validate() {
+        panic!("invalid scene chunk manifest: {error}");
+    }
+    // Validate only shared stack domains. Ordinary clips may outlive an effect independently;
+    // path clips, content effects and composite groups also own nested draw targets.
+    let mut targets = Vec::new();
+    let mut scissors = Vec::new();
+    let mut mask_scopes = Vec::new();
+    let mut clip_paths = Vec::new();
+    for (index, op) in scene.ops().iter().enumerate() {
+        let valid = match *op {
+            SceneOp::PushEffect { mode, .. } => {
+                let content = mode == fret_core::EffectMode::FilterContent;
+                mask_scopes.push((SceneChunkScopeKind::Effect, content));
+                if content {
+                    targets.push(SceneChunkScopeKind::Effect);
+                }
+                true
+            }
+            SceneOp::PopEffect => match mask_scopes.pop() {
+                Some((SceneChunkScopeKind::Effect, content)) => {
+                    !content || targets.pop() == Some(SceneChunkScopeKind::Effect)
+                }
+                _ => false,
+            },
+            SceneOp::PushCompositeGroup { desc } => {
+                assert!(
+                    desc.opacity.is_finite(),
+                    "invalid scene chunk manifest: non-finite composite opacity at op {index}",
+                );
+                targets.push(SceneChunkScopeKind::Composite);
+                scissors.push(SceneChunkScopeKind::Composite);
+                mask_scopes.push((SceneChunkScopeKind::Composite, true));
+                true
+            }
+            SceneOp::PopCompositeGroup => {
+                targets.pop() == Some(SceneChunkScopeKind::Composite)
+                    && scissors.pop() == Some(SceneChunkScopeKind::Composite)
+                    && mask_scopes.pop() == Some((SceneChunkScopeKind::Composite, true))
+            }
+            SceneOp::PushClipRect { .. } | SceneOp::PushClipRRect { .. } => {
+                scissors.push(SceneChunkScopeKind::Clip);
+                clip_paths.push(false);
+                true
+            }
+            SceneOp::PushClipPath { .. } => {
+                targets.push(SceneChunkScopeKind::Clip);
+                scissors.push(SceneChunkScopeKind::Clip);
+                clip_paths.push(true);
+                true
+            }
+            SceneOp::PopClip => {
+                scissors.pop() == Some(SceneChunkScopeKind::Clip)
+                    && match clip_paths.pop() {
+                        Some(true) => targets.pop() == Some(SceneChunkScopeKind::Clip),
+                        Some(false) => true,
+                        None => false,
+                    }
+            }
+            _ => true,
+        };
+        assert!(
+            valid,
+            "invalid scene chunk manifest: crossed composition scope at op {index}"
+        );
+    }
+    scene
 }
 
 fn render_scene_source_ops_len(source: RenderSceneSourceSelection<'_>) -> usize {
@@ -390,34 +646,35 @@ fn record_render_scene_source_perf(
         return;
     };
 
+    // Payload admission reasons do not turn an authoritative compact frame into FlatCompat.
+    if !matches!(reason, ChunkLaunchUnsupportedReason::NoManifest)
+        && matches!(
+            source_selection.source(),
+            RenderSceneSource::FlatCompat { .. }
+        )
+    {
+        frame_perf.render_scene_source_flat_compat_unsupported_frames = 1;
+    }
+
     match reason {
         ChunkLaunchUnsupportedReason::NoManifest => {}
         ChunkLaunchUnsupportedReason::EmptyManifest => {
-            frame_perf.render_scene_source_flat_compat_unsupported_frames = 1;
             frame_perf.render_scene_source_unsupported_empty_manifest = 1;
         }
         ChunkLaunchUnsupportedReason::MixedStreams => {
-            frame_perf.render_scene_source_flat_compat_unsupported_frames = 1;
             frame_perf.render_scene_source_unsupported_mixed_streams = 1;
         }
-        ChunkLaunchUnsupportedReason::ManifestUnsupported(reason) => {
-            frame_perf.render_scene_source_flat_compat_unsupported_frames = 1;
-            match reason {
-                fret_core::SceneChunkManifestUnsupportedReason::EmptyManifest => {
-                    frame_perf.render_scene_source_unsupported_empty_manifest = 1;
-                }
-                fret_core::SceneChunkManifestUnsupportedReason::EntryScopeUnsupported {
-                    ..
-                } => {
-                    frame_perf.render_scene_source_unsupported_scope = 1;
-                }
-                fret_core::SceneChunkManifestUnsupportedReason::EntrySideTableRequired {
-                    ..
-                } => {
-                    frame_perf.render_scene_source_unsupported_side_tables = 1;
-                }
+        ChunkLaunchUnsupportedReason::ManifestUnsupported(reason) => match reason {
+            fret_core::SceneChunkManifestUnsupportedReason::EmptyManifest => {
+                frame_perf.render_scene_source_unsupported_empty_manifest = 1;
             }
-        }
+            fret_core::SceneChunkManifestUnsupportedReason::EntryScopeUnsupported { .. } => {
+                frame_perf.render_scene_source_unsupported_scope = 1;
+            }
+            fret_core::SceneChunkManifestUnsupportedReason::EntrySideTableRequired { .. } => {
+                frame_perf.render_scene_source_unsupported_side_tables = 1;
+            }
+        },
     }
 }
 

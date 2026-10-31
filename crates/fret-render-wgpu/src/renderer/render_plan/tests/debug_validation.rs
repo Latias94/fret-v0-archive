@@ -105,6 +105,44 @@ fn debug_validate_rejects_mask_viewport_rect_out_of_bounds() {
 }
 
 #[test]
+fn debug_validate_composite_mask_uses_destination_viewport_origin() {
+    let mut pass = CompositePremulPass {
+        src: PlanTarget::Intermediate1,
+        src_origin: (8, 8),
+        src_size: (32, 32),
+        dst: PlanTarget::Intermediate0,
+        dst_origin: (8, 8),
+        dst_size: (32, 32),
+        dst_scissor: Some(AbsoluteScissorRect(ScissorRect {
+            x: 8,
+            y: 8,
+            w: 32,
+            h: 32,
+        })),
+        mask_uniform_index: Some(0),
+        mask: Some(MaskRef {
+            target: PlanTarget::Mask0,
+            size: (32, 32),
+            viewport_rect: ScissorRect {
+                x: 8,
+                y: 8,
+                w: 32,
+                h: 32,
+            },
+        }),
+        blend_mode: fret_core::BlendMode::Over,
+        opacity: 1.0,
+        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+    };
+    assert!(validate_plan_scissors(&[RenderPlanPass::CompositePremul(pass)]).is_ok());
+    for x in [7, 9, u32::MAX] {
+        pass.mask.as_mut().unwrap().viewport_rect.x = x;
+        let error = validate_plan_scissors(&[RenderPlanPass::CompositePremul(pass)]).unwrap_err();
+        assert!(error.contains("mask viewport_rect"), "{error}");
+    }
+}
+
+#[test]
 fn debug_validate_rejects_mask_size_mismatch() {
     let pass = RenderPlanPass::ColorAdjust(ColorAdjustPass {
         src: PlanTarget::Intermediate0,

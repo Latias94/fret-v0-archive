@@ -19,10 +19,8 @@ pub(in super::super) fn record_composite_premul_pass(
             mask.target,
             PlanTarget::Mask0 | PlanTarget::Mask1 | PlanTarget::Mask2
         ));
-        debug_assert_eq!(
-            pass.dst_size, exec.viewport_size,
-            "mask-based composite expects full-size destination"
-        );
+        // The render-space uniform maps absolute quad positions into a local destination;
+        // mask sampling keeps the independent absolute viewport origin.
         let Some(mask_view) = exec.require_mask_view(mask.target, mask.size, "CompositePremul")
         else {
             return;
