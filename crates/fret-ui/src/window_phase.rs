@@ -45,6 +45,10 @@ impl<'a> WindowUiPhase<'a> {
         matches!(self, Self::Published { .. })
     }
 
+    pub(crate) fn has_stable_frame_data(&self) -> bool {
+        matches!(self, Self::Published { frame, .. } if frame.data_proof().is_some())
+    }
+
     fn environment(&self) -> Option<&crate::environment::PublishedEnvironment> {
         match self {
             Self::Published { frame, .. } => Some(

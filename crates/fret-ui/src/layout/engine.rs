@@ -28,6 +28,7 @@ struct NodeContext {
     node: NodeId,
     measured: bool,
     min_content_width_as_max: bool,
+    text_measure_input: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -343,6 +344,7 @@ impl TaffyLayoutEngine {
                 node: NodeId::default(),
                 measured: false,
                 min_content_width_as_max: false,
+                text_measure_input: None,
             },
         ) {
             Ok(id) => id,
@@ -1242,6 +1244,7 @@ impl TaffyLayoutEngine {
                 node,
                 measured: false,
                 min_content_width_as_max: false,
+                text_measure_input: None,
             },
         ) {
             Ok(id) => id,
@@ -1269,6 +1272,7 @@ impl TaffyLayoutEngine {
                 node,
                 measured,
                 min_content_width_as_max: false,
+                text_measure_input: None,
             });
         if ctx.node == node && ctx.measured == measured {
             return;
@@ -1282,6 +1286,7 @@ impl TaffyLayoutEngine {
                 node,
                 measured,
                 min_content_width_as_max: ctx.min_content_width_as_max,
+                text_measure_input: None,
             }),
         ) {
             Self::warn_taffy_error_once("set_node_context", err);
@@ -1303,11 +1308,33 @@ impl TaffyLayoutEngine {
             return;
         }
 
+        if let Some(context) = self.tree.get_node_context_mut(id) {
+            context.text_measure_input = None;
+        }
         self.node_solved_stamp.remove(node);
         self.root_solve_stamp.remove(node);
         self.invalidate_solved_ancestors(node);
         if let Err(err) = self.tree.mark_dirty(id) {
             Self::warn_taffy_error_once("mark_dirty", err);
+        }
+    }
+
+    /// Bind extra text inputs to this Taffy node's cache, independently of `UiTree::measure_in`.
+    /// A missing key retains unconditional revalidation; a changed key invalidates before use.
+    pub(crate) fn set_text_measure_input(&mut self, node: NodeId, input: Option<u64>) {
+        let Some(id) = self.layout_id_for_node(node).map(|id| id.0) else {
+            return;
+        };
+        let Some(context) = self.tree.get_node_context(id) else {
+            return;
+        };
+        let unchanged = input.is_some() && context.text_measure_input == input;
+        if unchanged {
+            return;
+        }
+        self.mark_measured_node_dirty(node);
+        if let Some(context) = self.tree.get_node_context_mut(id) {
+            context.text_measure_input = input;
         }
     }
 
@@ -1323,6 +1350,7 @@ impl TaffyLayoutEngine {
                 node,
                 measured: false,
                 min_content_width_as_max: enabled,
+                text_measure_input: None,
             });
         if ctx.node == node && ctx.min_content_width_as_max == enabled {
             return;
@@ -1336,6 +1364,7 @@ impl TaffyLayoutEngine {
                 node,
                 measured: ctx.measured,
                 min_content_width_as_max: enabled,
+                text_measure_input: ctx.text_measure_input,
             }),
         ) {
             Self::warn_taffy_error_once("set_node_context", err);
@@ -2688,6 +2717,26 @@ mod tests {
 
         let child_style = engine.debug_style_for_node(child).unwrap();
         assert!(!child_style.min_size.width.is_auto());
+    }
+
+    #[test]
+    fn unkeyed_measure_invalidation_revokes_text_input_before_cache_refill() {
+        let node = fresh_node_ids(1)[0];
+        let mut engine = TaffyLayoutEngine::default();
+        engine.begin_frame(FrameId(1));
+        engine.set_measured(node, true);
+        engine.set_text_measure_input(node, Some(1));
+        let id = engine.layout_id_for_node(node).unwrap();
+        let available = LayoutSize::new(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
+        engine.compute_root_with_measure(id, available, 1.0, |_, _| Size::new(Px(40.0), Px(16.0)));
+        assert_eq!(engine.layout_rect(id).size.height, Px(16.0));
+        // A resize path can refill this same cache without ordinary keyed flow construction.
+        engine.mark_measured_node_dirty(node);
+        engine.compute_root_with_measure(id, available, 1.0, |_, _| Size::new(Px(40.0), Px(64.0)));
+        assert_eq!(engine.layout_rect(id).size.height, Px(64.0));
+        engine.set_text_measure_input(node, Some(1));
+        engine.compute_root_with_measure(id, available, 1.0, |_, _| Size::new(Px(40.0), Px(16.0)));
+        assert_eq!(engine.layout_rect(id).size.height, Px(16.0));
     }
 
     #[test]

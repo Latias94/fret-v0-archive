@@ -210,6 +210,19 @@ construction, attribution, lifecycle and recovery obligation remain full. Constr
 actual proof uses and real fallback scans must be charged separately. This does not remove tree,
 element-state or catalog scans, whole target directories, or the remaining U27 cost obligations.
 
+That immutable classification does not validate retained layout measurements. The bounded plain
+`Word` / `Clip` / `Start` Text path without ink padding may retain Taffy measurements only with
+an input fingerprint attached to that exact Taffy node's cache lifetime. The key includes resolved
+text and inherited style, captured environment/font identity, and scale. Changed or missing inputs
+invalidate the actual measured node and its solved ancestors before reuse. Independent UI
+measurement must not overwrite this association. Unkeyed measured-node invalidation revokes
+the association before any refill, and active interactive resize retains unkeyed revalidation
+because its effective wrap-width normalization can differ. Width and known/available constraints remain
+the solver's responsibility; explicit layout invalidation, resize invalidation, paint-height repair,
+unsupported text modes and unproven/legacy frames retain their existing paths. This is a content
+cache key, not geometry or publication authority. Unsignaled renderer metric/font changes have
+no generation query in `TextService` and are not certified by this admission.
+
 Default kernel environment reads must also satisfy these obligations. A process-unique numeric
 legacy observation ID does not establish the referenced provider's owner/generation or preserve
 its invalidation route. If ordinary Theme/font reads make a publication incomplete, migrate that

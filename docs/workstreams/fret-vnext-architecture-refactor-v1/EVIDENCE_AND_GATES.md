@@ -59,6 +59,15 @@ closes all raw profile totals and 21 frame rows: the local allocation delta is o
 while the full-cycle total grows 324 bytes and the snapshot-buffer residual grows 1,344 bytes.
 No timing, whole-product locality, complete memory or U27 acceptance follows from this entry.
 
+The [wrapped-Text cache-input slice](U27_PROGRESS_2026-10-31_WRAPPED_TEXT.md) rejects a real
+16px-versus-64px seal-only scale regression and binds effective inputs to the actual Taffy cache.
+Unkeyed refill revokes its key and active resize retains original revalidation. Final default/
+diagnostics UI (1,753/1,760), facade/heap-probe (144), strict lint, source review and exact-binary
+local/three-scale confirmation pass. Local measurements fall from 16,012 to six and requested
+bytes from 36,503,878 to 17,175,510. Context residency and startup/all-dirty costs increase;
+the complete tracked peak rises 1,835,872 bytes. Both rejected and intermediate results remain
+separate in the receipt. Complete U27, release-cost and actual-host gates stay open.
+
 ## Current planning checkpoint — 2026-10-29
 
 Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.

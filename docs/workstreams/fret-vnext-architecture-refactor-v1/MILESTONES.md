@@ -83,6 +83,12 @@ checks. The later [adjacent text batch](U28_PROGRESS_2026-10-30_TEXT_BATCH.md) s
 ordered-pixel and range/marker proofs for 100 compatible labels. Neither slice establishes
 measured net cost, complete mixed input or full U28 acceptance.
 
+The [wrapped-Text cache-input slice](U27_PROGRESS_2026-10-31_WRAPPED_TEXT.md) preserves the
+rejected seal-only scale result and binds cache inputs to the actual Taffy owner, with unkeyed
+revocation and active-resize fallback. Final default/diagnostics UI, consumers, lint and exact
+local/three-scale confirmation pass. Local allocation volume falls while context residency and
+startup/full-rebuild requests grow; full host costs, complete locality and M2 remain open.
+
 Exit requires safe physical product reuse, mutation-boundary proof maintenance, complete mixed scene coverage, equivalent batching, and measured costs through the actual host.
 No clean physical-node remount or repeated stable-phase inventory is allowed in the covered local-update workload.
 Compact full-frame assembly/upload remains valid under ADR 0345 and the cost budgets.

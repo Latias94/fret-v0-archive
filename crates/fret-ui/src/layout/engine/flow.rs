@@ -968,7 +968,32 @@ fn build_flow_subtree_impl(
             engine.set_children(node, &[]);
             set_measured_and_dirty_if_layout_invalidated(engine, tree, node, measured);
             if measured && wrap != fret_core::TextWrap::None {
-                engine.mark_measured_node_dirty(node);
+                let input = (phase.has_stable_frame_data()
+                    && !tree.interactive_resize_active()
+                    && wrap == fret_core::TextWrap::Word
+                    && props.overflow == fret_core::TextOverflow::Clip
+                    && props.align == fret_core::TextAlign::Start
+                    && props.ink_overflow == crate::element::TextInkOverflow::None)
+                    .then(|| {
+                        let inherited = record
+                            .as_ref()
+                            .and_then(|record| record.inherited_text_style.as_ref());
+                        let style = props.resolved_text_style_with_inherited(
+                            phase.theme(app).snapshot(),
+                            inherited,
+                        );
+                        crate::text_props::text_wrapped_measure_fingerprint_plain(
+                            &props.text,
+                            &style,
+                            props.wrap,
+                            props.overflow,
+                            props.align,
+                            props.ink_overflow,
+                            sf,
+                            phase.text_font_stack_key(app),
+                        )
+                    });
+                engine.set_text_measure_input(node, input);
             }
             engine.set_measure_min_content_width_as_max(node, min_content_width_as_max);
         }
