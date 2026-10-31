@@ -185,7 +185,7 @@ fn shortcuts_use_focus_barrier_key_context_scope_when_input_barrier_is_off() {
     ui.set_layer_blocks_underlay_focus(overlay_layer, true);
 
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
-        window_frame.instances.insert(
+        window_frame.staging_mut().instances.insert(
             base_root,
             crate::declarative::frame::FrameElementRecord {
                 element: crate::elements::GlobalElementId(1),
@@ -199,7 +199,7 @@ fn shortcuts_use_focus_barrier_key_context_scope_when_input_barrier_is_off() {
                 layout_direction: fret_core::LayoutDirection::default(),
             },
         );
-        window_frame.instances.insert(
+        window_frame.staging_mut().instances.insert(
             overlay_root,
             crate::declarative::frame::FrameElementRecord {
                 element: crate::elements::GlobalElementId(2),
@@ -288,7 +288,7 @@ fn shortcut_key_context_stack_uses_child_edges_for_focused_barrier_descendant() 
     ui.set_focus(Some(overlay_leaf));
 
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
-        window_frame.instances.insert(
+        window_frame.staging_mut().instances.insert(
             base_root,
             crate::declarative::frame::FrameElementRecord {
                 element: crate::elements::GlobalElementId(1),
@@ -302,7 +302,7 @@ fn shortcut_key_context_stack_uses_child_edges_for_focused_barrier_descendant() 
                 layout_direction: fret_core::LayoutDirection::default(),
             },
         );
-        window_frame.instances.insert(
+        window_frame.staging_mut().instances.insert(
             overlay_root,
             crate::declarative::frame::FrameElementRecord {
                 element: crate::elements::GlobalElementId(2),
@@ -316,7 +316,7 @@ fn shortcut_key_context_stack_uses_child_edges_for_focused_barrier_descendant() 
                 layout_direction: fret_core::LayoutDirection::default(),
             },
         );
-        window_frame.instances.insert(
+        window_frame.staging_mut().instances.insert(
             overlay_leaf,
             crate::declarative::frame::FrameElementRecord {
                 element: crate::elements::GlobalElementId(3),

@@ -127,7 +127,7 @@ fn observe_virtual_list_prepaint_case(
     }
 
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
-        frame.instances.insert(
+        frame.staging_mut().instances.insert(
             vlist_node,
             crate::declarative::frame::FrameElementRecord {
                 element,

@@ -39,7 +39,7 @@ use crate::authoring::{
 };
 #[cfg(feature = "diagnostics")]
 use crate::declarative::frame::{ElementInstance, layout_style_for_instance};
-use crate::declarative::frame::{ScrollHandleBinding, WindowFrame};
+use crate::declarative::frame::{FrameDataProof, ScrollHandleBinding, WindowFrame};
 use crate::elements::{ElementContext, WindowElementState, global_root};
 use crate::environment::PublishedEnvironment;
 use crate::interaction_snapshot::{
@@ -704,7 +704,7 @@ impl PreparedPreservedWindowUiShell {
                 lowered_elements,
                 overlays,
                 &theme,
-                construction,
+                construction.as_deref_mut(),
             )?
         };
         for (element, seed) in virtual_window_seeds {
@@ -736,6 +736,7 @@ impl PreparedPreservedWindowUiShell {
             complete_interaction_targets,
             overlay_focus_restores,
             scroll_bindings,
+            construction,
         );
         let inventory = if physical.is_some() {
             build
@@ -931,8 +932,38 @@ fn retained_product_inventory(
     overlay_focus_restores: &[OverlayFocusRestore],
     element_state: &WindowElementState,
     scroll_bindings: &[ScrollHandleBinding],
+    visits: Option<&mut WindowUiInventoryVisits>,
+    physical_source: Option<&WindowUiPublication>,
+) -> WindowUiProductInventory {
+    retained_product_inventory_with_frame_proof(
+        publication,
+        window_scope,
+        candidate,
+        placements,
+        placement_authoring_seeds,
+        interaction_targets,
+        overlay_focus_restores,
+        element_state,
+        scroll_bindings,
+        visits,
+        physical_source,
+        None,
+    )
+}
+
+fn retained_product_inventory_with_frame_proof(
+    publication: WindowPublicationId,
+    window_scope: fret_runtime::resource::ScopeId,
+    candidate: &DetachedWindowUiCandidate,
+    placements: &HashMap<crate::GlobalElementId, ViewPlacementBinding>,
+    placement_authoring_seeds: &HashMap<ViewPlacementId, ViewPlacementAuthoringSeed>,
+    interaction_targets: &InteractionTargetCatalog,
+    overlay_focus_restores: &[OverlayFocusRestore],
+    element_state: &WindowElementState,
+    scroll_bindings: &[ScrollHandleBinding],
     mut visits: Option<&mut WindowUiInventoryVisits>,
     physical_source: Option<&WindowUiPublication>,
+    frame_proof: Option<FrameDataProof<'_>>,
 ) -> WindowUiProductInventory {
     let DetachedWindowUiCandidate {
         tree,
@@ -969,26 +1000,37 @@ fn retained_product_inventory(
     {
         return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField);
     }
-    if frame.contains_legacy_model_binding(
-        visits
-            .as_deref_mut()
-            .map(|visits| &mut visits.frame_legacy_binding_records),
-    ) {
-        return WindowUiProductInventory::Incomplete(
-            WindowUiProductInventoryGap::LegacyModelBinding,
-        );
-    }
-    if frame.contains_unattributed_static_pointer(
-        visits
-            .as_deref_mut()
-            .map(|visits| &mut visits.frame_static_pointer_records),
-    ) {
-        return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::StaticPointer);
-    }
-    if !frame
-        .retained_product_is_code_free(visits.map(|visits| &mut visits.frame_code_free_records))
-    {
-        return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::FrameField);
+    if frame_proof.is_some_and(|proof| proof.matches(frame)) {
+        if let Some(visits) = visits.as_deref_mut() {
+            visits.frame_data_proof_uses = visits.frame_data_proof_uses.saturating_add(1);
+        }
+    } else {
+        if let Some(visits) = visits.as_deref_mut() {
+            visits.frame_data_full_audits = visits.frame_data_full_audits.saturating_add(1);
+        }
+        if frame.contains_legacy_model_binding(
+            visits
+                .as_deref_mut()
+                .map(|visits| &mut visits.frame_legacy_binding_records),
+        ) {
+            return WindowUiProductInventory::Incomplete(
+                WindowUiProductInventoryGap::LegacyModelBinding,
+            );
+        }
+        if frame.contains_unattributed_static_pointer(
+            visits
+                .as_deref_mut()
+                .map(|visits| &mut visits.frame_static_pointer_records),
+        ) {
+            return WindowUiProductInventory::Incomplete(
+                WindowUiProductInventoryGap::StaticPointer,
+            );
+        }
+        if !frame
+            .retained_product_is_code_free(visits.map(|visits| &mut visits.frame_code_free_records))
+        {
+            return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::FrameField);
+        }
     }
     if !element_state.retained_product_is_code_free() {
         return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::LegacyTypedState);
@@ -1193,7 +1235,7 @@ impl DetachedWindowUiBuild {
             .as_mut()
             .expect("a detached build retains its candidate before mounting");
         assert!(candidate.frame.environment.is_none());
-        candidate.frame.environment = Some(environment);
+        candidate.frame.staging_mut().environment = Some(environment);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1210,8 +1252,14 @@ impl DetachedWindowUiBuild {
         interaction_targets: InteractionTargetCatalog,
         overlay_focus_restores: Vec<OverlayFocusRestore>,
         scroll_bindings: Vec<ScrollHandleBinding>,
+        construction: Option<&mut WindowUiConstructionWork>,
     ) {
         debug_assert!(self.product.is_none());
+        self.candidate
+            .as_mut()
+            .expect("a mounted Window UI build retains its detached candidate")
+            .frame
+            .seal_for_normal_phases(root, construction);
         self.product = Some(DetachedWindowUiPublication {
             id,
             platform_window,
@@ -2048,7 +2096,7 @@ impl WindowUiPublication {
         app: &Application,
         frame_scope: &mut WindowPublicationFrameScope,
         patch: PreparedPlacementAuthoringPatch<'route, 'draft>,
-        construction: Option<&mut WindowUiConstructionWork>,
+        mut construction: Option<&mut WindowUiConstructionWork>,
     ) -> Result<PreparedCompletePlacementWindowUiBuild<'source, 'route, 'draft>, AuthoringError>
     {
         let complete = patch.into_complete_window_lowering(self.placements.len())?;
@@ -2157,7 +2205,7 @@ impl WindowUiPublication {
                     .collect(),
                 overlays,
                 &theme,
-                construction,
+                construction.as_deref_mut(),
             )?;
         build.finish_product(
             target_publication,
@@ -2171,6 +2219,7 @@ impl WindowUiPublication {
             interaction_targets,
             overlay_focus_restores,
             scroll_bindings,
+            construction,
         );
         if build.product_mut().retained_field_inventory(None) != WindowUiProductInventory::Complete
         {
@@ -2314,6 +2363,21 @@ impl WindowUiPublication {
         &self,
         visits: Option<&mut WindowUiInventoryVisits>,
     ) -> WindowUiProductInventory {
+        self.retained_field_inventory_with_frame_proof(visits, None)
+    }
+
+    fn retained_field_inventory_for_normal_phase(
+        &self,
+        visits: Option<&mut WindowUiInventoryVisits>,
+    ) -> WindowUiProductInventory {
+        self.retained_field_inventory_with_frame_proof(visits, self.candidate.frame.data_proof())
+    }
+
+    fn retained_field_inventory_with_frame_proof(
+        &self,
+        visits: Option<&mut WindowUiInventoryVisits>,
+        frame_proof: Option<FrameDataProof<'_>>,
+    ) -> WindowUiProductInventory {
         let Self {
             id,
             platform_window,
@@ -2333,7 +2397,7 @@ impl WindowUiPublication {
         let _ = (id, platform_window, window_scope, bounds, root);
         let _: &Arc<str> = root_name;
         let _: &WindowUiRetention = retention;
-        retained_product_inventory(
+        retained_product_inventory_with_frame_proof(
             *id,
             *window_scope,
             candidate,
@@ -2345,6 +2409,7 @@ impl WindowUiPublication {
             scroll_bindings,
             visits,
             None,
+            frame_proof,
         )
     }
 
@@ -4857,7 +4922,7 @@ fn mount_detached_window_lowering(
         admitted.insert(node);
         pending.extend(candidate.tree.children_ref(node).iter().copied());
     }
-    candidate.frame.instances.seal_placement_descriptions(&candidate.view_placement_elements, &admitted)
+    candidate.frame.staging_mut().instances.seal_placement_descriptions(&candidate.view_placement_elements, &admitted)
         .map_err(|error| match error {
             crate::declarative::frame::DescriptionSealError::Capacity => AuthoringError::PublicationCapacity,
             crate::declarative::frame::DescriptionSealError::Membership => AuthoringError::InvalidVirtualListSpec {
@@ -4883,7 +4948,7 @@ fn build_detached_window_ui<R>(
         crate::element_key::CanonicalElementKeyIdentity,
     >,
     current_virtual_window_seeds: &HashMap<crate::GlobalElementId, VirtualWindowRenderSeed>,
-    construction: Option<&mut WindowUiConstructionWork>,
+    mut construction: Option<&mut WindowUiConstructionWork>,
 ) -> Result<DetachedWindowUiBuild, AuthoringError>
 where
     R: IntoElement,
@@ -4953,7 +5018,7 @@ where
             .collect(),
         overlays,
         &theme,
-        construction,
+        construction.as_deref_mut(),
     )?;
     build.finish_product(
         publication,
@@ -4967,6 +5032,7 @@ where
         interaction_targets,
         overlay_focus_restores,
         scroll_bindings,
+        construction,
     );
     Ok(build)
 }
@@ -5057,6 +5123,7 @@ where
         interaction_targets,
         overlay_focus_restores,
         scroll_bindings,
+        None,
     );
     Ok((build, root_placement))
 }
@@ -7061,7 +7128,7 @@ fn run_current_product_phase<R>(
             .get_mut(&publication)
             .ok_or(AuthoringError::MissingWindowPublication { publication })?;
         let (inventory, elapsed) = fret_perf::measure(measurements.is_some(), || {
-            product.retained_field_inventory(
+            product.retained_field_inventory_for_normal_phase(
                 measurements
                     .as_deref_mut()
                     .map(|costs| &mut costs.phase_retained_inventory.visits),
@@ -9418,7 +9485,7 @@ mod tests {
                 .candidate
                 .tree
                 .create_element_node(ElementRecord::new(element, KernelElementKind::Spacer));
-            product.candidate.frame.instances.insert(
+            product.candidate.frame.staging_mut().instances.insert(
                 node,
                 crate::declarative::frame::FrameElementRecord {
                     element,
@@ -9441,6 +9508,8 @@ mod tests {
             visits,
             super::WindowUiInventoryVisits {
                 tree_nodes: 3,
+                frame_data_proof_uses: 0,
+                frame_data_full_audits: 1,
                 frame_legacy_binding_records: 3,
                 frame_static_pointer_records: 3,
                 frame_code_free_records: 3,
@@ -9454,6 +9523,7 @@ mod tests {
         *product
             .candidate
             .frame
+            .staging_mut()
             .instances
             .instance_mut(nodes[1])
             .unwrap() = ElementInstance::SvgIcon(crate::element::SvgIconProps::new(
@@ -16213,6 +16283,7 @@ mod tests {
             InteractionTargetCatalog::default(),
             Vec::new(),
             Vec::new(),
+            None,
         );
 
         let placement = app.create_view_placement(&draft, entity.id()).unwrap();

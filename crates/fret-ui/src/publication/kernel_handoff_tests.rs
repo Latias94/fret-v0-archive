@@ -5,6 +5,8 @@ use super::*;
 use crate::declarative::frame::FrameRecordHandle;
 use fret_runtime::resource::ScopeId;
 
+#[path = "physical_geometry_tests.rs"]
+mod physical_geometry_tests;
 #[path = "physical_publication_tests.rs"]
 mod physical_publication_tests;
 
@@ -139,7 +141,10 @@ fn unrelated_shared_text_handle(current: &WindowUiPublication, node: NodeId) -> 
     let mut unrelated = WindowFrame::default();
     let mut admitted = HashSet::new();
     for (other, record) in current.candidate.frame.instances.iter() {
-        unrelated.instances.insert(other, (*record).clone());
+        unrelated
+            .staging_mut()
+            .instances
+            .insert(other, (*record).clone());
         if record.supports_shared_description()
             && current
                 .candidate
@@ -151,6 +156,7 @@ fn unrelated_shared_text_handle(current: &WindowUiPublication, node: NodeId) -> 
         }
     }
     unrelated
+        .staging_mut()
         .instances
         .seal_placement_descriptions(&current.candidate.view_placement_elements, &admitted)
         .unwrap();
@@ -1706,6 +1712,7 @@ fn physical_publication_rejects_foreign_shared_pins_child_allocations_and_occurr
     let expected = product
         .candidate
         .frame
+        .staging_mut()
         .instances
         .insert(clean, foreign)
         .unwrap();
@@ -1717,17 +1724,33 @@ fn physical_publication_rejects_foreign_shared_pins_child_allocations_and_occurr
         !plan.matches(current, product),
         "equal code-free payloads cannot forge the exact Shared block/index"
     );
-    product.candidate.frame.instances.insert(clean, expected);
+    product
+        .candidate
+        .frame
+        .staging_mut()
+        .instances
+        .insert(clean, expected);
     assert!(plan.matches(current, product));
     let root = product.root;
     let children = product.candidate.frame.children.get(root).unwrap();
     let copy: Arc<[NodeId]> = Arc::from(children.to_vec());
-    let expected = product.candidate.frame.children.insert(root, copy).unwrap();
+    let expected = product
+        .candidate
+        .frame
+        .staging_mut()
+        .children
+        .insert(root, copy)
+        .unwrap();
     assert!(
         !plan.matches(current, product),
         "ordered equality cannot replace the prepared source child allocation"
     );
-    product.candidate.frame.children.insert(root, expected);
+    product
+        .candidate
+        .frame
+        .staging_mut()
+        .children
+        .insert(root, expected);
     assert!(plan.matches(current, product));
     let occurrences = std::mem::take(&mut product.candidate.view_placement_elements);
     assert!(

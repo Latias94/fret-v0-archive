@@ -990,7 +990,7 @@ mod tests {
         input.input.caret_blink_timer = Some(blink);
         input.input.selection_autoscroll_timer = Some(autoscroll);
         let mut frame = crate::declarative::frame::WindowFrame::default();
-        frame.environment = Some(
+        frame.staging_mut().environment = Some(
             crate::environment::PublishedEnvironment::capture(
                 &host,
                 host.window_scope_for_platform_window(window).unwrap(),

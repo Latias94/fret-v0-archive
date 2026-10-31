@@ -1,4 +1,6 @@
-use super::{ElementInstance, FrameElementRecord, FrameElementRecordStore, WindowFrame};
+use super::{
+    ElementInstance, FrameElementRecord, FrameElementRecordStore, WindowFrame, WindowFrameData,
+};
 use crate::publication::WindowUiConstructionWork;
 use fret_core::{FrameId, NodeId};
 use slotmap::SecondaryMap;
@@ -131,18 +133,18 @@ impl WindowFrame {
             }
         }
 
-        let mut target = WindowFrame {
+        let mut target = WindowFrame::from_staging(WindowFrameData {
             frame_id,
             revision,
             environment: Some(source_environment.clone()),
             instances: FrameElementRecordStore::default(),
             children: SecondaryMap::new(),
             accessibility_hook_stamps: SecondaryMap::new(),
-        };
-        target.instances.try_reserve_like(&self.instances)?;
-        target.children.try_set_capacity(self.children.capacity())?;
-        target
-            .accessibility_hook_stamps
+        });
+        let data = target.staging_mut();
+        data.instances.try_reserve_like(&self.instances)?;
+        data.children.try_set_capacity(self.children.capacity())?;
+        data.accessibility_hook_stamps
             .try_set_capacity(self.accessibility_hook_stamps.capacity())?;
         for (source_node, _) in self.instances.iter() {
             let (input, input_node) = source_to_dirty
@@ -156,22 +158,22 @@ impl WindowFrame {
             {
                 work.preserved_record_clones = work.preserved_record_clones.saturating_add(1);
             }
-            let replaced = target.instances.insert(source_node, record);
+            let replaced = data.instances.insert(source_node, record);
             if let Some(work) = construction.as_deref_mut() {
                 work.record_frame_record_write(replaced.is_some());
             }
             if let Some(stamp) = input.accessibility_hook_stamps.get(input_node) {
-                target.accessibility_hook_stamps.insert(source_node, *stamp);
+                data.accessibility_hook_stamps.insert(source_node, *stamp);
             }
         }
         for (node, children) in &self.children {
-            target.children.insert(node, Arc::clone(children));
+            data.children.insert(node, Arc::clone(children));
         }
         Ok(Some(target))
     }
 }
 
-fn is_synthetic_window_root(record: &FrameElementRecord) -> bool {
+pub(super) fn is_synthetic_window_root(record: &FrameElementRecord) -> bool {
     let mut expected = crate::element::StackProps::default();
     expected.layout.size.width = crate::element::Length::Fill;
     expected.layout.size.height = crate::element::Length::Fill;
@@ -300,12 +302,12 @@ mod tests {
         let second = source_nodes.insert(());
         let clean = source_nodes.insert(());
         let owned = source_nodes.insert(());
-        let mut source = WindowFrame {
+        let mut source = WindowFrame::from_staging(WindowFrameData {
             frame_id: FrameId(10),
             revision: 20,
             environment: Some(environment.clone()),
-            ..WindowFrame::default()
-        };
+            ..WindowFrameData::default()
+        });
         for (node, data) in [
             (source_root, synthetic_root()),
             (
@@ -333,25 +335,33 @@ mod tests {
                 record(7, ElementInstance::Spacer(SpacerProps::default())),
             ),
         ] {
-            source.instances.insert(node, data);
-            source.children.insert(node, Arc::from([]));
+            source.staging_mut().instances.insert(node, data);
+            source.staging_mut().children.insert(node, Arc::from([]));
             source
+                .staging_mut()
                 .accessibility_hook_stamps
                 .insert(node, AccessibilityHookStamp::default());
         }
         source
+            .staging_mut()
             .children
             .insert(source_root, Arc::from([parent, owned]));
-        source.children.insert(parent, Arc::from([branch, clean]));
-        source.children.insert(branch, Arc::from([first, second]));
-        source.accessibility_hook_stamps.insert(
+        source
+            .staging_mut()
+            .children
+            .insert(parent, Arc::from([branch, clean]));
+        source
+            .staging_mut()
+            .children
+            .insert(branch, Arc::from([first, second]));
+        source.staging_mut().accessibility_hook_stamps.insert(
             source_root,
             AccessibilityHookStamp {
                 increment: true,
                 ..AccessibilityHookStamp::default()
             },
         );
-        source.accessibility_hook_stamps.insert(
+        source.staging_mut().accessibility_hook_stamps.insert(
             clean,
             AccessibilityHookStamp {
                 invoke: true,
@@ -367,12 +377,12 @@ mod tests {
         let dirty_branch = dirty_nodes.insert(());
         let dirty_first = dirty_nodes.insert(());
         let dirty_second = dirty_nodes.insert(());
-        let mut dirty = WindowFrame {
+        let mut dirty = WindowFrame::from_staging(WindowFrameData {
             frame_id: FrameId(11),
             revision: 4,
             environment: Some(environment),
-            ..WindowFrame::default()
-        };
+            ..WindowFrameData::default()
+        });
         for (node, data) in [
             (dirty_root, synthetic_root()),
             (
@@ -388,24 +398,29 @@ mod tests {
                 record(5, ElementInstance::Text(TextProps::new("new second"))),
             ),
         ] {
-            dirty.instances.insert(node, data);
-            dirty.children.insert(node, Arc::from([]));
+            dirty.staging_mut().instances.insert(node, data);
+            dirty.staging_mut().children.insert(node, Arc::from([]));
             dirty
+                .staging_mut()
                 .accessibility_hook_stamps
                 .insert(node, AccessibilityHookStamp::default());
         }
-        dirty.children.insert(dirty_root, Arc::from([dirty_branch]));
         dirty
+            .staging_mut()
+            .children
+            .insert(dirty_root, Arc::from([dirty_branch]));
+        dirty
+            .staging_mut()
             .children
             .insert(dirty_branch, Arc::from([dirty_first, dirty_second]));
-        dirty.accessibility_hook_stamps.insert(
+        dirty.staging_mut().accessibility_hook_stamps.insert(
             dirty_root,
             AccessibilityHookStamp {
                 decrement: true,
                 ..AccessibilityHookStamp::default()
             },
         );
-        dirty.accessibility_hook_stamps.insert(
+        dirty.staging_mut().accessibility_hook_stamps.insert(
             dirty_first,
             AccessibilityHookStamp {
                 set_text_selection: true,
@@ -427,6 +442,7 @@ mod tests {
                 })
                 .collect();
             frame
+                .staging_mut()
                 .instances
                 .seal_placement_descriptions(&membership, &admitted)
                 .unwrap();
@@ -464,7 +480,7 @@ mod tests {
         };
         let mut data = block.records[index].clone();
         change(&mut data);
-        frame.instances.insert(
+        frame.staging_mut().instances.insert(
             node,
             FrameRecordHandle::Shared {
                 block: Arc::new(PlacementDescriptions {
@@ -723,19 +739,20 @@ mod tests {
                 });
             }),
             ("missing source record", |f| {
-                f.source.instances.remove(f.pairs[1].0);
+                f.source.staging_mut().instances.remove(f.pairs[1].0);
             }),
             ("missing dirty record", |f| {
-                f.dirty.instances.remove(f.pairs[1].1);
+                f.dirty.staging_mut().instances.remove(f.pairs[1].1);
             }),
             ("extra unmapped dirty payload", |f| {
                 let node = f.dirty_nodes.insert(());
-                f.dirty.instances.insert(
+                f.dirty.staging_mut().instances.insert(
                     node,
                     record(80, ElementInstance::Text(TextProps::new("extra"))),
                 );
-                f.dirty.children.insert(node, Arc::from([]));
+                f.dirty.staging_mut().children.insert(node, Arc::from([]));
                 f.dirty
+                    .staging_mut()
                     .accessibility_hook_stamps
                     .insert(node, AccessibilityHookStamp::default());
             }),
@@ -751,52 +768,70 @@ mod tests {
     fn rejects_open_reordered_or_multiply_parented_frame_directories() {
         let cases: &[(&str, fn(&mut ProjectionFixture))] = &[
             ("missing explicit source leaf directory", |f| {
-                f.source.children.remove(f.pairs[1].0);
+                f.source.staging_mut().children.remove(f.pairs[1].0);
             }),
             ("missing explicit dirty leaf directory", |f| {
-                f.dirty.children.remove(f.pairs[1].1);
+                f.dirty.staging_mut().children.remove(f.pairs[1].1);
             }),
             ("different child order", |f| {
                 f.dirty
+                    .staging_mut()
                     .children
                     .insert(f.pairs[0].1, Arc::from([f.pairs[2].1, f.pairs[1].1]));
             }),
             ("unmapped source descendant", |f| {
                 f.source
+                    .staging_mut()
                     .children
                     .insert(f.parent, Arc::from([f.pairs[0].0]));
-                f.source.children.insert(
+                f.source.staging_mut().children.insert(
                     f.pairs[0].0,
                     Arc::from([f.pairs[1].0, f.pairs[2].0, f.clean]),
                 );
             }),
             ("multiple scratch subtree roots", |f| {
                 f.dirty
+                    .staging_mut()
                     .children
                     .insert(f.dirty_root, Arc::from([f.pairs[0].1, f.pairs[2].1]));
                 f.dirty
+                    .staging_mut()
                     .children
                     .insert(f.pairs[0].1, Arc::from([f.pairs[1].1]));
             }),
             ("source leaf references a missing record", |f| {
-                f.source.children.insert(f.clean, Arc::from([f.dirty_root]));
+                f.source
+                    .staging_mut()
+                    .children
+                    .insert(f.clean, Arc::from([f.dirty_root]));
             }),
             ("source cycle", |f| {
                 f.source
+                    .staging_mut()
                     .children
                     .insert(f.pairs[1].0, Arc::from([f.source_root]));
             }),
             ("multiple source parents", |f| {
-                f.source.children.insert(f.owned, Arc::from([f.pairs[1].0]));
+                f.source
+                    .staging_mut()
+                    .children
+                    .insert(f.owned, Arc::from([f.pairs[1].0]));
             }),
             ("missing new dirty accessibility stamp", |f| {
-                f.dirty.accessibility_hook_stamps.remove(f.pairs[1].1);
+                f.dirty
+                    .staging_mut()
+                    .accessibility_hook_stamps
+                    .remove(f.pairs[1].1);
             }),
             ("missing clean accessibility stamp", |f| {
-                f.source.accessibility_hook_stamps.remove(f.clean);
+                f.source
+                    .staging_mut()
+                    .accessibility_hook_stamps
+                    .remove(f.clean);
             }),
             ("stamp outside the source record directory", |f| {
                 f.source
+                    .staging_mut()
                     .accessibility_hook_stamps
                     .insert(f.dirty_root, AccessibilityHookStamp::default());
             }),
@@ -815,6 +850,7 @@ mod tests {
                 "different synthetic root identity",
                 |f| {
                     f.dirty
+                        .staging_mut()
                         .instances
                         .insert(f.dirty_root, record(90, synthetic_root().instance));
                 },
@@ -823,7 +859,7 @@ mod tests {
             (
                 "a default Stack is not the synthetic root",
                 |f| {
-                    f.source.instances.insert(
+                    f.source.staging_mut().instances.insert(
                         f.source_root,
                         record(1, ElementInstance::Stack(StackProps::default())),
                     );
@@ -835,7 +871,7 @@ mod tests {
                 |f| {
                     let mut data = synthetic_root();
                     data.key_context = Some(Arc::from("unexpected root context"));
-                    f.source.instances.insert(f.source_root, data);
+                    f.source.staging_mut().instances.insert(f.source_root, data);
                 },
                 false,
             ),
@@ -844,21 +880,21 @@ mod tests {
                 |f| {
                     let mut data = synthetic_root();
                     data.inherited_text_style = Some(fret_core::TextStyleRefinement::default());
-                    f.dirty.instances.insert(f.dirty_root, data);
+                    f.dirty.staging_mut().instances.insert(f.dirty_root, data);
                 },
                 false,
             ),
             (
                 "uncaptured source environment",
                 |f| {
-                    f.source.environment = None;
+                    f.source.staging_mut().environment = None;
                 },
                 false,
             ),
             (
                 "uncaptured scratch environment",
                 |f| {
-                    f.dirty.environment = None;
+                    f.dirty.staging_mut().environment = None;
                 },
                 false,
             ),
@@ -866,7 +902,7 @@ mod tests {
                 "different capture despite equal default values",
                 |f| {
                     let app = Application::new();
-                    f.dirty.environment =
+                    f.dirty.staging_mut().environment =
                         Some(PublishedEnvironment::capture(&app, app.app_scope()).unwrap());
                 },
                 false,
@@ -888,7 +924,7 @@ mod tests {
                         environment.cache_key(),
                         f.source.environment.as_ref().unwrap().cache_key()
                     );
-                    f.dirty.environment = Some(environment);
+                    f.dirty.staging_mut().environment = Some(environment);
                 },
                 false,
             ),
@@ -896,7 +932,7 @@ mod tests {
                 "an owned ancestor breaks the shared path",
                 |f| {
                     let data = f.source.instances.get(f.parent).unwrap().clone();
-                    f.source.instances.insert(f.parent, data);
+                    f.source.staging_mut().instances.insert(f.parent, data);
                 },
                 false,
             ),
@@ -904,28 +940,28 @@ mod tests {
                 "an owned dirty description is outside this slice",
                 |f| {
                     let data = f.dirty.instances.get(f.pairs[1].1).unwrap().clone();
-                    f.dirty.instances.insert(f.pairs[1].1, data);
+                    f.dirty.staging_mut().instances.insert(f.pairs[1].1, data);
                 },
                 false,
             ),
             (
                 "revision exhaustion",
                 |f| {
-                    f.source.revision = u64::MAX;
+                    f.source.staging_mut().revision = u64::MAX;
                 },
                 false,
             ),
             (
                 "target frame is earlier",
                 |f| {
-                    f.source.frame_id = FrameId(12);
+                    f.source.staging_mut().frame_id = FrameId(12);
                 },
                 false,
             ),
             (
                 "another publication in the same Application frame",
                 |f| {
-                    f.source.frame_id = FrameId(11);
+                    f.source.staging_mut().frame_id = FrameId(11);
                 },
                 true,
             ),
@@ -980,7 +1016,7 @@ mod tests {
             panic!("the clean fixture record must be shared");
         };
         let addressed = block.records[index].clone();
-        fixture.source.instances.insert(
+        fixture.source.staging_mut().instances.insert(
             fixture.clean,
             FrameRecordHandle::Shared {
                 block: Arc::new(PlacementDescriptions {

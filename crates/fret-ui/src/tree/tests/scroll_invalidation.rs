@@ -98,7 +98,7 @@ fn event_scroll_handle_invalidation_targets_live_bindings_across_layers_only() {
             (overlay_bound, overlay_element),
             (stale_bound, stale_element),
         ] {
-            window_frame.instances.insert(
+            window_frame.staging_mut().instances.insert(
                 node,
                 crate::declarative::frame::FrameElementRecord {
                     element,
@@ -223,7 +223,7 @@ fn event_scroll_target_invalidation_prefers_live_attached_node_over_stale_same_f
     ui.set_node_element(stale_target, Some(target_element));
     ui.set_node_element(live_target, Some(target_element));
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
-        window_frame.instances.insert(
+        window_frame.staging_mut().instances.insert(
             requester,
             crate::declarative::frame::FrameElementRecord {
                 element: requester_element,
@@ -238,7 +238,7 @@ fn event_scroll_target_invalidation_prefers_live_attached_node_over_stale_same_f
             },
         );
         for node in [stale_target, live_target] {
-            window_frame.instances.insert(
+            window_frame.staging_mut().instances.insert(
                 node,
                 crate::declarative::frame::FrameElementRecord {
                     element: target_element,

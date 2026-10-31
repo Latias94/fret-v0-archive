@@ -48,6 +48,17 @@ fails and then follows the existing one-render detached fallback. Complete inven
 directory writes remain; final measurement and bounded validation receipts are recorded in that
 slice, without admitting U26/U27/U29 or a new cold-author result.
 
+The later [immutable Frame proof slice](U27_PROGRESS_2026-10-31_SEALED_FRAME.md) uses a private owner,
+pre-borrow mutation revocation and exact immutable borrowed proof for the narrow Shared shape.
+Only ordinary phases may replace its three Frame predicates; other product, authority, fallback
+and existing lifecycle obligations remain. Constructor validation and actual phase proof/full-audit
+work have separate counters. The geometry/chrome differential executes both physical and detached
+paths over three successive commits. Default/diagnostics UI, facade/heap-probe, actual-adapter
+resource owners, strict lint and source/format gates pass. The independent 233-check review
+closes all raw profile totals and 21 frame rows: the local allocation delta is only -56 bytes,
+while the full-cycle total grows 324 bytes and the snapshot-buffer residual grows 1,344 bytes.
+No timing, whole-product locality, complete memory or U27 acceptance follows from this entry.
+
 ## Current planning checkpoint — 2026-10-29
 
 Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.

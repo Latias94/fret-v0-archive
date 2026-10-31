@@ -287,6 +287,7 @@ impl PreparedPhysicalPublication {
         let admitted = pairs.iter().map(|&(_, new, _)| new).collect::<HashSet<_>>();
         candidate
             .frame
+            .staging_mut()
             .instances
             .seal_placement_descriptions(&candidate.view_placement_elements, &admitted)
             .map_err(|_| AuthoringError::PublicationCapacity)?;

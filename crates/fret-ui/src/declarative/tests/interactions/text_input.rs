@@ -464,6 +464,7 @@ fn platform_text_input_routes_only_to_the_current_kind_when_local_slots_coexist(
                 .expect("current frame element record")
                 .element;
             *window_frame
+                .staging_mut()
                 .instances
                 .instance_mut(node)
                 .expect("current frame element instance") = instance;

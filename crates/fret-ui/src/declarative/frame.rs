@@ -10,13 +10,15 @@ pub(crate) use frame_element_record_store::{DescriptionSealError, FrameElementRe
 mod fixed_topology_projection;
 mod shared_descriptions;
 pub(crate) use shared_descriptions::FrameRecordHandle;
+mod sealed_owner;
+pub(crate) use sealed_owner::{FrameDataProof, WindowFrame};
 
 #[derive(Default)]
 pub(crate) struct ElementFrame {
     pub(super) windows: HashMap<AppWindowId, WindowFrame>,
 }
 
-pub(crate) struct WindowFrame {
+pub(crate) struct WindowFrameData {
     pub(super) frame_id: FrameId,
     pub(super) revision: u64,
     // Legacy/unmounted frames have no capture; published builders install it before mounting.
@@ -26,7 +28,7 @@ pub(crate) struct WindowFrame {
     pub(crate) accessibility_hook_stamps: SecondaryMap<NodeId, AccessibilityHookStamp>,
 }
 
-impl Default for WindowFrame {
+impl Default for WindowFrameData {
     fn default() -> Self {
         Self {
             frame_id: FrameId(0),
@@ -54,7 +56,9 @@ impl WindowFrame {
             .unwrap_or(u64::MAX),
         }
     }
+}
 
+impl WindowFrameData {
     /// Exhaustive production retained-field audit for the detached frame product.
     ///
     /// Every retained field is named here and nested retained products continue their own
@@ -123,7 +127,9 @@ impl WindowFrame {
         } = self;
         instances
     }
+}
 
+impl WindowFrame {
     pub(crate) fn prepare_detached_virtual_row_subtree(
         &self,
         tree: &crate::tree::PreparedUiSubtreeDetachment,
@@ -178,15 +184,16 @@ impl WindowFrame {
             mut detached,
         } = prepared;
         for node in nodes {
+            let data = self.staging_mut();
             detached.push(DetachedFrameSubtreeNode {
                 original_node: node,
-                record: self
+                record: data
                     .instances
                     .remove(node)
                     .expect("a prepared detached virtual row retains its exact frame record")
                     .into_owned(),
-                children: self.children.remove(node),
-                accessibility_hook_stamp: self.accessibility_hook_stamps.remove(node),
+                children: data.children.remove(node),
+                accessibility_hook_stamp: data.accessibility_hook_stamps.remove(node),
             });
         }
         DetachedFrameSubtree { nodes: detached }
@@ -680,6 +687,35 @@ pub(crate) struct FrameElementRecord {
 }
 
 impl FrameElementRecord {
+    /// The initial stable-classifier slice deliberately does not grow with general sharing.
+    fn supports_stable_frame_data(&self) -> bool {
+        let Self {
+            element,
+            instance,
+            inherited_foreground,
+            inherited_text_style,
+            semantics_decoration,
+            key_context,
+            layout_direction,
+        } = self;
+        let _ = (
+            element,
+            inherited_foreground,
+            inherited_text_style,
+            semantics_decoration,
+            key_context,
+            layout_direction,
+        );
+        match instance {
+            ElementInstance::Container(_)
+            | ElementInstance::Flex(_)
+            | ElementInstance::Stack(_)
+            | ElementInstance::Text(_) => true,
+            ElementInstance::Pressable(props) => props.a11y.active_descendant.is_none(),
+            _ => false,
+        }
+    }
+
     pub(crate) fn supports_shared_description(&self) -> bool {
         match &self.instance {
             // Container/Flex have only layout/chrome data and add no inherited scope or

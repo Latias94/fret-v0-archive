@@ -491,7 +491,7 @@ fn register_scroll_surface(
     };
 
     crate::declarative::frame::with_window_frame_mut(app, window, |window_frame| {
-        window_frame.instances.insert(
+        window_frame.staging_mut().instances.insert(
             node,
             crate::declarative::frame::FrameElementRecord {
                 element,

@@ -63,7 +63,7 @@ fn virtual_list_prepaint_product_follows_production_key_and_node_lifecycle() {
 
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
-        frame.instances.insert(
+        frame.staging_mut().instances.insert(
             list,
             virtual_list_element_record(element, 1000, scroll_handle.clone()),
         );
@@ -109,6 +109,7 @@ fn virtual_list_prepaint_product_follows_production_key_and_node_lifecycle() {
     app.advance_frame();
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
         let instance = frame
+            .staging_mut()
             .instances
             .instance_mut(list)
             .expect("virtual-list record");
@@ -137,7 +138,7 @@ fn virtual_list_prepaint_product_follows_production_key_and_node_lifecycle() {
     }
     app.advance_frame();
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
-        frame.instances.insert(
+        frame.staging_mut().instances.insert(
             list,
             virtual_list_element_record(element, 1000, scroll_handle.clone()),
         );
@@ -150,7 +151,7 @@ fn virtual_list_prepaint_product_follows_production_key_and_node_lifecycle() {
     }
     app.advance_frame();
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
-        frame.instances.remove(list);
+        frame.staging_mut().instances.remove(list);
     });
     ui.prepaint_after_layout(&mut app, PrepaintAfterLayoutInputs::new(&mut services, 2.0));
     assert!(
@@ -160,7 +161,7 @@ fn virtual_list_prepaint_product_follows_production_key_and_node_lifecycle() {
 
     app.advance_frame();
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
-        frame.instances.insert(
+        frame.staging_mut().instances.insert(
             list,
             virtual_list_element_record(element, 1000, scroll_handle),
         );

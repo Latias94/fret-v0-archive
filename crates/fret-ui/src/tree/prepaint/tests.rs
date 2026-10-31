@@ -43,7 +43,7 @@ fn prepaint_updates_virtual_list_window_and_marks_cache_root_dirty_on_escape() {
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
 
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
-        frame.instances.insert(
+        frame.staging_mut().instances.insert(
             vlist_node,
             crate::declarative::frame::FrameElementRecord {
                 element,
@@ -205,7 +205,7 @@ fn prepaint_attributes_window_escape_to_scroll_offset_when_state_offset_was_sync
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
 
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
-        frame.instances.insert(
+        frame.staging_mut().instances.insert(
             vlist_node,
             crate::declarative::frame::FrameElementRecord {
                 element,
@@ -315,7 +315,7 @@ fn prepaint_detects_render_window_insufficient_for_overscan_policy() {
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
 
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
-        frame.instances.insert(
+        frame.staging_mut().instances.insert(
             vlist_node,
             crate::declarative::frame::FrameElementRecord {
                 element,
@@ -448,7 +448,7 @@ fn prepaint_marks_scroll_to_item_window_updates_with_distinct_invalidation_detai
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
 
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
-        frame.instances.insert(
+        frame.staging_mut().instances.insert(
             vlist_node,
             crate::declarative::frame::FrameElementRecord {
                 element,
@@ -577,7 +577,7 @@ fn prepaint_caps_retained_host_prefetch_step_to_bound_attach_detach_delta() {
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
 
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
-        frame.instances.insert(
+        frame.staging_mut().instances.insert(
             vlist_node,
             crate::declarative::frame::FrameElementRecord {
                 element,

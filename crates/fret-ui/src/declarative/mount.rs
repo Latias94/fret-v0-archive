@@ -432,7 +432,7 @@ struct StaleNodeRecord {
 
 fn prepare_window_frame_for_frame(window_frame: &mut WindowFrame, frame_id: FrameId) {
     if window_frame.frame_id != frame_id {
-        window_frame.frame_id = frame_id;
+        window_frame.staging_mut().frame_id = frame_id;
     }
 }
 
@@ -448,6 +448,7 @@ fn sync_window_frame_children(
         return;
     }
     window_frame
+        .staging_mut()
         .children
         .insert(parent, Arc::<[NodeId]>::from(children));
     if let Some(work) = construction {
@@ -683,6 +684,7 @@ where
                 root_stack.layout.size.width = crate::element::Length::Fill;
                 root_stack.layout.size.height = crate::element::Length::Fill;
                 let inserted = window_frame
+                    .staging_mut()
                     .instances
                     .insert(
                         root_node,
@@ -735,7 +737,7 @@ where
                     None,
                 );
                 if inserted {
-                    window_frame.revision = window_frame.revision.saturating_add(1);
+                    window_frame.staging_mut().revision = window_frame.revision.saturating_add(1);
                 }
                 let retained_virtual_lists = window_state.take_retained_virtual_list_reconciles();
                 if !retained_virtual_lists.is_empty() {
@@ -1074,12 +1076,16 @@ where
                     let window_frame = frame.windows.entry(window).or_default();
                     let any_removed = !removed.is_empty();
                     for removed in removed {
-                        window_frame.instances.remove(removed);
-                        window_frame.children.remove(removed);
-                        window_frame.accessibility_hook_stamps.remove(removed);
+                        window_frame.staging_mut().instances.remove(removed);
+                        window_frame.staging_mut().children.remove(removed);
+                        window_frame
+                            .staging_mut()
+                            .accessibility_hook_stamps
+                            .remove(removed);
                     }
                     if any_removed {
-                        window_frame.revision = window_frame.revision.saturating_add(1);
+                        window_frame.staging_mut().revision =
+                            window_frame.revision.saturating_add(1);
                     }
                 });
             }
@@ -1229,6 +1235,7 @@ where
                 let theme = crate::Theme::global(&*_app).snapshot();
 
                 let inserted = window_frame
+                    .staging_mut()
                     .instances
                     .insert(
                         root_node,
@@ -1255,7 +1262,7 @@ where
                     }),
                 );
                 if inserted {
-                    window_frame.revision = window_frame.revision.saturating_add(1);
+                    window_frame.staging_mut().revision = window_frame.revision.saturating_add(1);
                 }
 
                 let mut mounted_children: Vec<NodeId> = Vec::with_capacity(children.len());
@@ -1564,12 +1571,16 @@ where
                     let window_frame = frame.windows.entry(window).or_default();
                     let any_removed = !removed.is_empty();
                     for removed in removed {
-                        window_frame.instances.remove(removed);
-                        window_frame.children.remove(removed);
-                        window_frame.accessibility_hook_stamps.remove(removed);
+                        window_frame.staging_mut().instances.remove(removed);
+                        window_frame.staging_mut().children.remove(removed);
+                        window_frame
+                            .staging_mut()
+                            .accessibility_hook_stamps
+                            .remove(removed);
                     }
                     if any_removed {
-                        window_frame.revision = window_frame.revision.saturating_add(1);
+                        window_frame.staging_mut().revision =
+                            window_frame.revision.saturating_add(1);
                     }
                 });
             }
@@ -1733,7 +1744,7 @@ pub(crate) fn mount_detached_description_root_with_context(
     let mut root_stack = crate::element::StackProps::default();
     root_stack.layout.size.width = crate::element::Length::Fill;
     root_stack.layout.size.height = crate::element::Length::Fill;
-    let replaced = window_frame.instances.insert(
+    let replaced = window_frame.staging_mut().instances.insert(
         root_node,
         FrameElementRecord {
             element: root_id,
@@ -1752,7 +1763,7 @@ pub(crate) fn mount_detached_description_root_with_context(
         replaced.is_none(),
         "a detached root must start from a fresh frame"
     );
-    window_frame.revision = window_frame.revision.saturating_add(1);
+    window_frame.staging_mut().revision = window_frame.revision.saturating_add(1);
     ui.set_node_paint_passthrough(
         root_node,
         Some(crate::tree::NodePaintPassthrough {
@@ -1862,7 +1873,7 @@ pub(crate) fn mount_detached_overlay_root(
         },
     );
 
-    let replaced = window_frame.instances.insert(
+    let replaced = window_frame.staging_mut().instances.insert(
         root_node,
         FrameElementRecord {
             element: root_id,
@@ -1881,7 +1892,7 @@ pub(crate) fn mount_detached_overlay_root(
     if let Some(work) = construction.as_deref_mut() {
         work.record_frame_record_write(replaced.is_some());
     }
-    window_frame.revision = window_frame.revision.saturating_add(1);
+    window_frame.staging_mut().revision = window_frame.revision.saturating_add(1);
     ui.set_node_paint_passthrough(
         root_node,
         Some(crate::tree::NodePaintPassthrough {
@@ -2061,13 +2072,19 @@ fn mount_publication_element(
     }
     let stamp = current_accessibility_hook_stamp(window_state, accessibility_hook_kinds, id);
     // Keep only an Arc pin while recursively mounting new topology; no payload is copied.
-    let replaced = window_frame.instances.insert(node, record.clone());
+    let replaced = window_frame
+        .staging_mut()
+        .instances
+        .insert(node, record.clone());
     assert!(
         replaced.is_none(),
         "shared descriptions mount only into fresh candidate nodes"
     );
-    window_frame.revision = window_frame.revision.saturating_add(1);
-    window_frame.accessibility_hook_stamps.insert(node, stamp);
+    window_frame.staging_mut().revision = window_frame.revision.saturating_add(1);
+    window_frame
+        .staging_mut()
+        .accessibility_hook_stamps
+        .insert(node, stamp);
     if let Some(work) = construction.as_deref_mut() {
         work.record_frame_record_write(false);
     }
@@ -2431,6 +2448,7 @@ fn mount_element_with_descriptions(
         paint_passthrough_for_instance(&instance, inherited_foreground),
     );
     let inserted = window_frame
+        .staging_mut()
         .instances
         .insert(
             node,
@@ -2446,9 +2464,10 @@ fn mount_element_with_descriptions(
         )
         .is_none();
     if inserted {
-        window_frame.revision = window_frame.revision.saturating_add(1);
+        window_frame.staging_mut().revision = window_frame.revision.saturating_add(1);
     }
     window_frame
+        .staging_mut()
         .accessibility_hook_stamps
         .insert(node, accessibility_hook_stamp);
     if let Some(work) = construction.as_deref_mut() {
@@ -3078,10 +3097,12 @@ fn reconcile_retained_virtual_list_hosts(
         });
         ui.set_children_barrier(node, next_children.clone());
         window_frame
+            .staging_mut()
             .children
             .insert(node, Arc::<[NodeId]>::from(next_children));
 
-        if let Some(ElementInstance::VirtualList(props)) = window_frame.instances.instance_mut(node)
+        if let Some(ElementInstance::VirtualList(props)) =
+            window_frame.staging_mut().instances.instance_mut(node)
         {
             props.visible_items = desired_items;
         }
@@ -4212,9 +4233,11 @@ mod tests {
         let child_element = GlobalElementId(80_902);
         let mut window_frame = WindowFrame::default();
         window_frame
+            .staging_mut()
             .instances
             .insert(root, test_element_record(root_element));
         window_frame
+            .staging_mut()
             .instances
             .insert(child, test_element_record(child_element));
 
@@ -4247,7 +4270,10 @@ mod tests {
         live_record.instance = ElementInstance::Scroll(crate::element::ScrollProps::default());
 
         let mut window_frame = WindowFrame::default();
-        window_frame.instances.insert(live_node, live_record);
+        window_frame
+            .staging_mut()
+            .instances
+            .insert(live_node, live_record);
         let members = [
             crate::elements::ResolvedViewCacheMember {
                 element: live_element,
@@ -4291,6 +4317,7 @@ mod tests {
 
         let mut window_frame = WindowFrame::default();
         window_frame
+            .staging_mut()
             .instances
             .insert(host, test_element_record(element));
         ui.test_unindex_node_element_binding(host, element);
@@ -4395,6 +4422,7 @@ mod tests {
 
         let mut window_frame = WindowFrame::default();
         window_frame
+            .staging_mut()
             .children
             .insert(root, Arc::<[NodeId]>::from(vec![ui_child, frame_child]));
 

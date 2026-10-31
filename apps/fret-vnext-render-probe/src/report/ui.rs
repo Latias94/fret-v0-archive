@@ -46,6 +46,8 @@ impl From<WindowUiInventoryCosts> for InventoryWork {
 #[derive(Debug, Serialize)]
 struct InventoryVisits {
     tree_nodes: u64,
+    frame_data_proof_uses: u64,
+    frame_data_full_audits: u64,
     frame_legacy_binding_records: u64,
     frame_static_pointer_records: u64,
     frame_code_free_records: u64,
@@ -55,6 +57,8 @@ impl From<WindowUiInventoryVisits> for InventoryVisits {
     fn from(visits: WindowUiInventoryVisits) -> Self {
         Self {
             tree_nodes: visits.tree_nodes,
+            frame_data_proof_uses: visits.frame_data_proof_uses,
+            frame_data_full_audits: visits.frame_data_full_audits,
             frame_legacy_binding_records: visits.frame_legacy_binding_records,
             frame_static_pointer_records: visits.frame_static_pointer_records,
             frame_code_free_records: visits.frame_code_free_records,
@@ -89,6 +93,12 @@ impl From<WindowUiNodeWork> for NodeWork {
 
 #[derive(Debug, Serialize)]
 struct ConstructionWork {
+    frame_data_seal_attempts: u64,
+    frame_data_seals: u64,
+    frame_data_seal_stable_records: u64,
+    frame_data_seal_legacy_binding_records: u64,
+    frame_data_seal_static_pointer_records: u64,
+    frame_data_seal_code_free_records: u64,
     frame_record_writes: u64,
     frame_record_replacements: u64,
     node_constructions: u64,
@@ -107,6 +117,12 @@ struct ConstructionWork {
 impl From<WindowUiConstructionWork> for ConstructionWork {
     fn from(work: WindowUiConstructionWork) -> Self {
         Self {
+            frame_data_seal_attempts: work.frame_data_seal_attempts,
+            frame_data_seals: work.frame_data_seals,
+            frame_data_seal_stable_records: work.frame_data_seal_stable_records,
+            frame_data_seal_legacy_binding_records: work.frame_data_seal_legacy_binding_records,
+            frame_data_seal_static_pointer_records: work.frame_data_seal_static_pointer_records,
+            frame_data_seal_code_free_records: work.frame_data_seal_code_free_records,
             frame_record_writes: work.frame_record_writes,
             frame_record_replacements: work.frame_record_replacements,
             node_constructions: work.node_constructions,

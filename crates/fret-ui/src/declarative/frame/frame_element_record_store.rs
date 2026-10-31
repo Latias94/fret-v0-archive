@@ -36,6 +36,43 @@ pub(crate) struct FrameElementRecordStore {
 }
 
 impl FrameElementRecordStore {
+    /// Closed admission for a stable Frame classifier, independent of future sharing support.
+    /// Shared tails participate even when no current directory entry addresses them.
+    pub(super) fn supports_stable_frame_data(
+        &self,
+        synthetic_root: NodeId,
+        mut record_visits: Option<&mut u64>,
+    ) -> bool {
+        let mut visited_blocks = HashSet::new();
+        let mut owned_roots = 0_usize;
+        let eligible = self.by_node.iter().all(|(node, handle)| match handle {
+            FrameRecordHandle::Owned(record) => {
+                if let Some(visits) = record_visits.as_deref_mut() {
+                    *visits = visits.saturating_add(1);
+                }
+                owned_roots += 1;
+                node == synthetic_root
+                    && record.supports_stable_frame_data()
+                    && super::fixed_topology_projection::is_synthetic_window_root(record)
+            }
+            FrameRecordHandle::Shared { block, index } => {
+                if node == synthetic_root || *index >= block.records.len() {
+                    return false;
+                }
+                if !visited_blocks.insert(Arc::as_ptr(block)) {
+                    return true;
+                }
+                block.records.iter().all(|record| {
+                    if let Some(visits) = record_visits.as_deref_mut() {
+                        *visits = visits.saturating_add(1);
+                    }
+                    record.supports_stable_frame_data()
+                })
+            }
+        });
+        eligible && owned_roots == 1
+    }
+
     pub(crate) fn try_reserve_like(&mut self, source: &Self) -> Result<(), TryReserveError> {
         self.by_node.try_set_capacity(source.by_node.capacity())?;
         self.by_element.try_reserve(source.by_element.len())

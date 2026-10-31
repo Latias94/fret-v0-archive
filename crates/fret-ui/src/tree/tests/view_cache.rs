@@ -1597,7 +1597,7 @@ fn view_cache_scroll_handle_window_update_marks_cache_root_needs_rerender() {
 
     // Register the element instance + scroll-handle binding used by the invalidation pass.
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
-        window_frame.instances.insert(
+        window_frame.staging_mut().instances.insert(
             vlist_node,
             crate::declarative::frame::FrameElementRecord {
                 element: vlist_element,
@@ -1700,7 +1700,7 @@ fn view_cache_scroll_windowed_paint_marks_cache_root_paint_dirty_without_rerende
     // Register the element instance + scroll-handle binding used by the invalidation pass.
     let scroll_element = crate::GlobalElementId(2);
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
-        window_frame.instances.insert(
+        window_frame.staging_mut().instances.insert(
             scroll_node,
             crate::declarative::frame::FrameElementRecord {
                 element: scroll_element,
@@ -1806,7 +1806,7 @@ fn view_cache_scroll_windowed_paint_revision_only_bump_after_internal_offset_upd
 
     let scroll_element = crate::GlobalElementId(3);
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
-        window_frame.instances.insert(
+        window_frame.staging_mut().instances.insert(
             scroll_node,
             crate::declarative::frame::FrameElementRecord {
                 element: scroll_element,
@@ -1973,7 +1973,7 @@ fn view_cache_virtual_list_revision_only_bump_after_placement_offset_update_mark
     });
 
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
-        window_frame.instances.insert(
+        window_frame.staging_mut().instances.insert(
             vlist_node,
             crate::declarative::frame::FrameElementRecord {
                 element: vlist_element,
@@ -2131,7 +2131,7 @@ fn view_cache_scroll_handle_ignores_detached_same_frame_stale_bindings() {
 
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
         for (node, element) in [(live_scroll, live_element), (stale_scroll, stale_element)] {
-            window_frame.instances.insert(
+            window_frame.staging_mut().instances.insert(
                 node,
                 crate::declarative::frame::FrameElementRecord {
                     element,

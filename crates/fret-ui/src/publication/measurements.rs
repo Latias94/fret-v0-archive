@@ -42,6 +42,10 @@ pub struct WindowUiInventoryCosts {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WindowUiInventoryVisits {
     pub tree_nodes: u64,
+    /// Exact stable Frame proofs actually used after the tree predicate succeeds.
+    pub frame_data_proof_uses: u64,
+    /// Real three-predicate Frame audits reached, including conservative phase fallbacks.
+    pub frame_data_full_audits: u64,
     pub frame_legacy_binding_records: u64,
     pub frame_static_pointer_records: u64,
     pub frame_code_free_records: u64,
@@ -69,6 +73,13 @@ pub struct WindowUiNodeWork {
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WindowUiConstructionWork {
+    /// Constructor validation is separate from post-phase inventory work.
+    pub frame_data_seal_attempts: u64,
+    pub frame_data_seals: u64,
+    pub frame_data_seal_stable_records: u64,
+    pub frame_data_seal_legacy_binding_records: u64,
+    pub frame_data_seal_static_pointer_records: u64,
+    pub frame_data_seal_code_free_records: u64,
     pub node_constructions: u64,
     pub pending_kernel_constructions: u64,
     pub physical_owner_handoffs: u64,

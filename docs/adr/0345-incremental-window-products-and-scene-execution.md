@@ -197,6 +197,19 @@ Use compiler-enforced private construction plus focused runtime tests; do not im
 Full audits remain available in debug/diagnostics and at destructive lifecycle boundaries where the census requires them.
 Extension teardown, Window close, recovery, and any future code patch retain their full proof obligations.
 
+The first maintained proof is limited to immutable Frame data classification. A private Frame
+owner keeps the actual data and owned seal together; every raw mutable borrow revokes the seal
+before exposing fields, including borrows that make no write. Default and raw-data reconstruction
+are unproven. Checked sealing admits captured immutable environment, one exact synthetic Owned
+scaffold and otherwise the currently closed Shared descriptions, auditing all retained block tails
+and the original legacy-binding/static-pointer/code-free predicates. Other Owned and internally
+mutable scroll/virtual shapes continue their original full audit. A temporary exact-owner borrow
+may replace only those three Frame predicates in the separately named ordinary phase path; it is
+not a transferable authority or an entire-product proof. Default inventories and every existing
+construction, attribution, lifecycle and recovery obligation remain full. Constructor validation,
+actual proof uses and real fallback scans must be charged separately. This does not remove tree,
+element-state or catalog scans, whole target directories, or the remaining U27 cost obligations.
+
 Default kernel environment reads must also satisfy these obligations. A process-unique numeric
 legacy observation ID does not establish the referenced provider's owner/generation or preserve
 its invalidation route. If ordinary Theme/font reads make a publication incomplete, migrate that

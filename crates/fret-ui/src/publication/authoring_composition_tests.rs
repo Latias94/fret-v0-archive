@@ -26,6 +26,8 @@ use crate::{
 
 const WINDOW_KEY: ScopeKey = ScopeKey::from_u128(0x8a_c11d_0001);
 
+#[path = "sealed_frame_tests.rs"]
+mod sealed_frame_tests;
 #[path = "shared_description_tests.rs"]
 mod shared_description_tests;
 
@@ -180,7 +182,14 @@ fn default_published_environment_keeps_layout_and_paint_code_free() {
     assert!(costs.node_work.layout_performed > 0);
     assert_eq!(costs.phase_retained_inventory.calls, 1);
     assert_eq!(costs.phase_retained_inventory.incomplete, 0);
-    assert_eq!(costs.phase_retained_inventory.visits, before_visits);
+    assert_eq!(
+        costs.phase_retained_inventory.visits,
+        WindowUiInventoryVisits {
+            tree_nodes: before_visits.tree_nodes,
+            frame_data_proof_uses: 1,
+            ..Default::default()
+        }
+    );
     let product = current_product(&windows, &app, window);
     assert_eq!(
         product

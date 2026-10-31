@@ -1322,18 +1322,24 @@ mod tests {
         app.with_global_mut_untracked(
             crate::declarative::frame::ElementFrame::default,
             |frame, _app| {
-                frame.windows.entry(window).or_default().instances.insert(
-                    node,
-                    crate::declarative::frame::FrameElementRecord {
-                        element,
-                        instance: ElementInstance::Spacer(SpacerProps::default()),
-                        inherited_foreground: None,
-                        inherited_text_style: None,
-                        semantics_decoration: None,
-                        key_context: None,
-                        layout_direction: fret_core::LayoutDirection::default(),
-                    },
-                );
+                frame
+                    .windows
+                    .entry(window)
+                    .or_default()
+                    .staging_mut()
+                    .instances
+                    .insert(
+                        node,
+                        crate::declarative::frame::FrameElementRecord {
+                            element,
+                            instance: ElementInstance::Spacer(SpacerProps::default()),
+                            inherited_foreground: None,
+                            inherited_text_style: None,
+                            semantics_decoration: None,
+                            key_context: None,
+                            layout_direction: fret_core::LayoutDirection::default(),
+                        },
+                    );
             },
         );
 

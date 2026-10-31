@@ -271,7 +271,7 @@ fn action_availability_snapshot_caches_declarative_interest_within_publication()
 
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
         for (node, element) in [(root, root_element), (leaf, leaf_element)] {
-            window_frame.instances.insert(
+            window_frame.staging_mut().instances.insert(
                 node,
                 crate::declarative::frame::FrameElementRecord {
                     element,
@@ -330,7 +330,7 @@ fn action_availability_snapshot_reuses_declarative_interest_across_same_frame_re
 
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
         for (node, element) in [(root, root_element), (leaf, leaf_element)] {
-            window_frame.instances.insert(
+            window_frame.staging_mut().instances.insert(
                 node,
                 crate::declarative::frame::FrameElementRecord {
                     element,
@@ -409,7 +409,7 @@ fn action_availability_snapshot_keeps_interest_cache_for_scroll_hit_test_only_in
 
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
         for (node, element) in [(root, root_element), (leaf, leaf_element)] {
-            window_frame.instances.insert(
+            window_frame.staging_mut().instances.insert(
                 node,
                 crate::declarative::frame::FrameElementRecord {
                     element,
