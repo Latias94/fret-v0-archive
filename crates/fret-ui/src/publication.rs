@@ -923,6 +923,12 @@ impl OverlayFocusRestore {
     }
 }
 
+#[derive(Clone, Copy)]
+enum RetainedInventoryMode {
+    Full,
+    NormalPhase,
+}
+
 fn retained_product_inventory(
     publication: WindowPublicationId,
     window_scope: fret_runtime::resource::ScopeId,
@@ -949,6 +955,7 @@ fn retained_product_inventory(
         visits,
         physical_source,
         None,
+        RetainedInventoryMode::Full,
     )
 }
 
@@ -965,6 +972,7 @@ fn retained_product_inventory_with_frame_proof(
     mut visits: Option<&mut WindowUiInventoryVisits>,
     physical_source: Option<&WindowUiPublication>,
     frame_proof: Option<FrameDataProof<'_>>,
+    mode: RetainedInventoryMode,
 ) -> WindowUiProductInventory {
     let DetachedWindowUiCandidate {
         tree,
@@ -1027,13 +1035,38 @@ fn retained_product_inventory_with_frame_proof(
                 WindowUiProductInventoryGap::StaticPointer,
             );
         }
-        if !frame
-            .retained_product_is_code_free(visits.map(|visits| &mut visits.frame_code_free_records))
-        {
+        if !frame.retained_product_is_code_free(
+            visits
+                .as_deref_mut()
+                .map(|visits| &mut visits.frame_code_free_records),
+        ) {
             return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::FrameField);
         }
     }
-    if !element_state.retained_product_is_code_free() {
+    if let Some(visits) = visits.as_deref_mut() {
+        match mode {
+            RetainedInventoryMode::Full => {
+                visits.element_state_full_calls = visits.element_state_full_calls.saturating_add(1);
+            }
+            RetainedInventoryMode::NormalPhase => {
+                visits.element_state_normal_calls =
+                    visits.element_state_normal_calls.saturating_add(1);
+            }
+        }
+    }
+    let catalog_visits = visits.map(|visits| &mut visits.element_state_catalog_entries);
+    let element_state_is_code_free = match mode {
+        RetainedInventoryMode::Full => match catalog_visits {
+            Some(visits) => {
+                element_state.retained_product_is_code_free_with_catalog_visits(Some(visits))
+            }
+            None => element_state.retained_product_is_code_free(),
+        },
+        RetainedInventoryMode::NormalPhase => {
+            element_state.retained_product_is_code_free_for_normal_phase(catalog_visits)
+        }
+    };
+    if !element_state_is_code_free {
         return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::LegacyTypedState);
     }
     if !placements
@@ -2364,20 +2397,25 @@ impl WindowUiPublication {
         &self,
         visits: Option<&mut WindowUiInventoryVisits>,
     ) -> WindowUiProductInventory {
-        self.retained_field_inventory_with_frame_proof(visits, None)
+        self.retained_field_inventory_with_frame_proof(visits, None, RetainedInventoryMode::Full)
     }
 
     fn retained_field_inventory_for_normal_phase(
         &self,
         visits: Option<&mut WindowUiInventoryVisits>,
     ) -> WindowUiProductInventory {
-        self.retained_field_inventory_with_frame_proof(visits, self.candidate.frame.data_proof())
+        self.retained_field_inventory_with_frame_proof(
+            visits,
+            self.candidate.frame.data_proof(),
+            RetainedInventoryMode::NormalPhase,
+        )
     }
 
     fn retained_field_inventory_with_frame_proof(
         &self,
         visits: Option<&mut WindowUiInventoryVisits>,
         frame_proof: Option<FrameDataProof<'_>>,
+        mode: RetainedInventoryMode,
     ) -> WindowUiProductInventory {
         let Self {
             id,
@@ -2411,6 +2449,7 @@ impl WindowUiPublication {
             visits,
             None,
             frame_proof,
+            mode,
         )
     }
 
@@ -9543,6 +9582,9 @@ mod tests {
                 frame_legacy_binding_records: 3,
                 frame_static_pointer_records: 3,
                 frame_code_free_records: 3,
+                element_state_normal_calls: 0,
+                element_state_full_calls: 1,
+                element_state_catalog_entries: 0,
             }
         );
         assert_eq!(

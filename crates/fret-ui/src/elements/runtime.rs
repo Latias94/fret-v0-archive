@@ -26,6 +26,8 @@ use crate::widget::Invalidation;
 use super::GlobalElementId;
 use super::hash::stable_hash;
 
+#[cfg(test)]
+mod closed_catalog_tests;
 mod kernel_state;
 
 use self::kernel_state::{KernelStateMembership, TwoFrameKernelStateStore};
@@ -39,9 +41,23 @@ pub(crate) enum TimerTarget {
 impl TimerTarget {
     const fn retained_product_is_code_free(&self) -> bool {
         match self {
-            Self::Element(_) | Self::Node(_) => true,
+            Self::Element(element) => {
+                let _: &GlobalElementId = element;
+                true
+            }
+            Self::Node(node) => {
+                let _: &NodeId = node;
+                true
+            }
         }
     }
+}
+
+/// Selects traversal for one audit call; never stores retained-state validity.
+#[derive(Clone, Copy)]
+enum ElementStateCatalogAudit {
+    Full,
+    NormalPhase,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1883,10 +1899,13 @@ pub(crate) struct NodeEntry {
 impl NodeEntry {
     const fn retained_product_is_code_free(&self) -> bool {
         let Self {
-            node: _,
-            last_seen_frame: _,
-            root: _,
+            node,
+            last_seen_frame,
+            root,
         } = self;
+        let _: &NodeId = node;
+        let _: &FrameId = last_seen_frame;
+        let _: &GlobalElementId = root;
         true
     }
 }
@@ -1901,10 +1920,13 @@ pub(crate) struct ElementRootBounds {
 impl ElementRootBounds {
     const fn retained_product_is_code_free(&self) -> bool {
         let Self {
-            root: _,
-            owner: _,
-            bounds: _,
+            root,
+            owner,
+            bounds,
         } = self;
+        let _: &NodeId = root;
+        let _: &NodeId = owner;
+        let _: &Rect = bounds;
         true
     }
 }
@@ -2105,6 +2127,42 @@ impl WindowElementState {
     /// the remaining escape hatch for arbitrary user values, callbacks, vtables, and drop glue;
     /// any entry keeps the enclosing Window product conservatively unattributed.
     pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        self.retained_product_is_code_free_with_catalog_visits(None)
+    }
+
+    /// Full oracle, including all catalog walks, for lifecycle and diagnostic inventories.
+    ///
+    /// The optional accumulator counts each catalog entry immediately before its predicate runs.
+    /// Entries skipped by an earlier failure are not counted. Existing counts are preserved and
+    /// increments saturate; this does not count other state, metadata, or detached-row audits.
+    pub(crate) fn retained_product_is_code_free_with_catalog_visits(
+        &self,
+        catalog_visits: Option<&mut u64>,
+    ) -> bool {
+        self.retained_product_is_code_free_impl(ElementStateCatalogAudit::Full, catalog_visits)
+    }
+
+    /// Ordinary-phase audit admitting only the six closed catalog schemas without entry walks.
+    ///
+    /// Dynamic state and metadata predicates keep their original short-circuit order under the
+    /// current shared owner borrow.
+    /// The catalog accumulator is unchanged because this route examines no catalog entries. This
+    /// is not a full lifecycle inventory, membership proof, or transferable retention authority.
+    pub(crate) fn retained_product_is_code_free_for_normal_phase(
+        &self,
+        catalog_visits: Option<&mut u64>,
+    ) -> bool {
+        self.retained_product_is_code_free_impl(
+            ElementStateCatalogAudit::NormalPhase,
+            catalog_visits,
+        )
+    }
+
+    fn retained_product_is_code_free_impl(
+        &self,
+        catalog_audit: ElementStateCatalogAudit,
+        mut catalog_visits: Option<&mut u64>,
+    ) -> bool {
         let Self {
             rendered_state,
             next_state,
@@ -2195,6 +2253,25 @@ impl WindowElementState {
                 overlay_placement: _,
         } = self;
 
+        // These exact containers have framework-owned storage and closed payload schemas. The
+        // exhaustive, concretely typed TimerTarget, EnvironmentQueryKey, NodeEntry and
+        // ElementRootBounds audits above remain the schema boundary even when no entry is visited.
+        let _: &HashMap<EnvironmentQueryKey, u64> = environment_revisions;
+        let _: &HashSet<EnvironmentQueryKey> = environment_changed_this_frame;
+        let _: &HashMap<TimerToken, TimerTarget> = timer_targets;
+        let _: &HashMap<GlobalElementId, NodeEntry> = nodes;
+        let _: &HashMap<GlobalElementId, ElementRootBounds> = element_root_bounds;
+        // CanonicalElementKeyIdentity and ElementKey have private, owned fields exhaustively
+        // classified in element_key.rs. Representation changes there must reopen this admission;
+        // neither their public fingerprint nor this map establishes exact identity or liveness.
+        let _: &HashMap<GlobalElementId, CanonicalElementKeyIdentity> = canonical_key_identities;
+
+        let mut visit_catalog_entry = || {
+            if let Some(visits) = catalog_visits.as_deref_mut() {
+                *visits = visits.saturating_add(1);
+            }
+        };
+
         rendered_state.is_empty()
             && next_state.is_empty()
             && selectable_text_state.retained_product_is_code_free(
@@ -2223,27 +2300,39 @@ impl WindowElementState {
             && observed_globals_rendered.is_empty()
             && observed_globals_next.is_empty()
             && layout_query_regions.retained_product_is_code_free()
-            && environment_revisions
-                .keys()
-                .all(EnvironmentQueryKey::retained_product_is_code_free)
-            && environment_changed_this_frame
-                .iter()
-                .all(EnvironmentQueryKey::retained_product_is_code_free)
-            && timer_targets
-                .values()
-                .all(TimerTarget::retained_product_is_code_free)
-            && nodes
-                .values()
-                .all(NodeEntry::retained_product_is_code_free)
-            && element_root_bounds
-                .values()
-                .all(ElementRootBounds::retained_product_is_code_free)
+            && match catalog_audit {
+                ElementStateCatalogAudit::Full => {
+                    environment_revisions.keys().all(|key| {
+                        visit_catalog_entry();
+                        key.retained_product_is_code_free()
+                    }) && environment_changed_this_frame.iter().all(|key| {
+                        visit_catalog_entry();
+                        key.retained_product_is_code_free()
+                    }) && timer_targets.values().all(|target| {
+                        visit_catalog_entry();
+                        target.retained_product_is_code_free()
+                    }) && nodes.values().all(|entry| {
+                        visit_catalog_entry();
+                        entry.retained_product_is_code_free()
+                    }) && element_root_bounds.values().all(|bounds| {
+                        visit_catalog_entry();
+                        bounds.retained_product_is_code_free()
+                    })
+                }
+                ElementStateCatalogAudit::NormalPhase => true,
+            }
             && active_text_selection
                 .as_ref()
                 .is_none_or(ActiveTextSelection::retained_product_is_code_free)
-            && canonical_key_identities
-                .values()
-                .all(CanonicalElementKeyIdentity::retained_product_is_code_free)
+            && match catalog_audit {
+                ElementStateCatalogAudit::Full => {
+                    canonical_key_identities.values().all(|identity| {
+                        visit_catalog_entry();
+                        identity.retained_product_is_code_free()
+                    })
+                }
+                ElementStateCatalogAudit::NormalPhase => true,
+            }
     }
 
     pub(crate) fn prepare_detached_for_frame(

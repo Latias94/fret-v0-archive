@@ -158,6 +158,8 @@ fn default_published_environment_keeps_layout_and_paint_code_free() {
     assert!(records > 0);
     assert!(before_visits.tree_nodes > 0);
     assert_eq!(before_visits.frame_code_free_records, records);
+    assert_eq!(before_visits.element_state_full_calls, 1);
+    assert!(before_visits.element_state_catalog_entries > 0);
     let environment = product.candidate.frame.environment.as_ref().unwrap();
     assert_eq!(environment.scope(), window_scope);
     assert!(
@@ -187,6 +189,7 @@ fn default_published_environment_keeps_layout_and_paint_code_free() {
         WindowUiInventoryVisits {
             tree_nodes: before_visits.tree_nodes,
             frame_data_proof_uses: 1,
+            element_state_normal_calls: 1,
             ..Default::default()
         }
     );

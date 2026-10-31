@@ -1,6 +1,8 @@
 use super::*;
 use crate::declarative::frame::ElementInstance;
-use crate::publication::{WindowUiInventoryVisits, WindowUiProductInventoryGap};
+use crate::publication::{
+    RetainedInventoryMode, WindowUiInventoryVisits, WindowUiProductInventoryGap,
+};
 
 #[test]
 fn sealed_frame_normal_inventory_uses_exact_data_while_default_and_wrong_owner_keep_full_audits() {
@@ -26,6 +28,8 @@ fn sealed_frame_normal_inventory_uses_exact_data_while_default_and_wrong_owner_k
     assert_eq!(full.frame_data_proof_uses, 0);
     assert_eq!(full.frame_data_full_audits, 1);
     assert!(full.frame_code_free_records > 0);
+    assert_eq!(full.element_state_full_calls, 1);
+    assert!(full.element_state_catalog_entries > 0);
     let mut fast = WindowUiInventoryVisits::default();
     assert_eq!(
         product.retained_field_inventory_for_normal_phase(Some(&mut fast)),
@@ -36,6 +40,7 @@ fn sealed_frame_normal_inventory_uses_exact_data_while_default_and_wrong_owner_k
         WindowUiInventoryVisits {
             tree_nodes: full.tree_nodes,
             frame_data_proof_uses: 1,
+            element_state_normal_calls: 1,
             ..Default::default()
         }
     );
@@ -61,6 +66,7 @@ fn sealed_frame_normal_inventory_uses_exact_data_while_default_and_wrong_owner_k
         product.retained_field_inventory_with_frame_proof(
             Some(&mut wrong),
             other.candidate.frame.data_proof(),
+            RetainedInventoryMode::Full,
         ),
         WindowUiProductInventory::Complete
     );
@@ -77,7 +83,15 @@ fn sealed_frame_normal_inventory_uses_exact_data_while_default_and_wrong_owner_k
         product.retained_field_inventory_for_normal_phase(Some(&mut revoked)),
         WindowUiProductInventory::Complete
     );
-    assert_eq!(revoked, full);
+    assert_eq!(
+        revoked,
+        WindowUiInventoryVisits {
+            element_state_normal_calls: 1,
+            element_state_full_calls: 0,
+            element_state_catalog_entries: 0,
+            ..full
+        }
+    );
     product
         .candidate
         .frame

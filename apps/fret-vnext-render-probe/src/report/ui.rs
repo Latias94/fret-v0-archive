@@ -72,6 +72,9 @@ struct InventoryVisits {
     frame_legacy_binding_records: u64,
     frame_static_pointer_records: u64,
     frame_code_free_records: u64,
+    element_state_normal_calls: u64,
+    element_state_full_calls: u64,
+    element_state_catalog_entries: u64,
 }
 
 impl From<WindowUiInventoryVisits> for InventoryVisits {
@@ -83,6 +86,9 @@ impl From<WindowUiInventoryVisits> for InventoryVisits {
             frame_legacy_binding_records: visits.frame_legacy_binding_records,
             frame_static_pointer_records: visits.frame_static_pointer_records,
             frame_code_free_records: visits.frame_code_free_records,
+            element_state_normal_calls: visits.element_state_normal_calls,
+            element_state_full_calls: visits.element_state_full_calls,
+            element_state_catalog_entries: visits.element_state_catalog_entries,
         }
     }
 }

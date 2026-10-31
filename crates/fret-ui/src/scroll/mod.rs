@@ -639,6 +639,42 @@ mod tests {
     }
 
     #[test]
+    fn normal_element_catalog_admission_keeps_live_scroll_borrow_failure_in_both_buffers() {
+        let handle = ScrollHandle::default();
+        let mut state = crate::elements::WindowElementState::default();
+        state
+            .prepare_detached_for_frame(FrameId(1))
+            .resume_primary_if_panicked();
+        state.with_scroll_state(crate::elements::GlobalElementId(1), |scroll| {
+            scroll.scroll_handle = handle.clone();
+        });
+        for frame in [1, 2] {
+            state
+                .prepare_detached_for_frame(FrameId(frame))
+                .resume_primary_if_panicked();
+            assert!(state.retained_product_is_code_free());
+            assert!(state.retained_product_is_code_free_for_normal_phase(None));
+            let borrow = handle.state.borrow_mut();
+            let mut normal_visits = 0;
+            let mut full_visits = 0;
+            assert!(
+                !state.retained_product_is_code_free_with_catalog_visits(Some(&mut full_visits))
+            );
+            assert!(
+                !state.retained_product_is_code_free_for_normal_phase(Some(&mut normal_visits))
+            );
+            assert_eq!(
+                (full_visits, normal_visits),
+                (0, 0),
+                "borrow rejection precedes the catalogs"
+            );
+            drop(borrow);
+            assert!(state.retained_product_is_code_free());
+            assert!(state.retained_product_is_code_free_for_normal_phase(None));
+        }
+    }
+
+    #[test]
     fn scroll_handle_revision_bumps_on_user_visible_clamps() {
         let handle = ScrollHandle::default();
         let rev0 = handle.revision();

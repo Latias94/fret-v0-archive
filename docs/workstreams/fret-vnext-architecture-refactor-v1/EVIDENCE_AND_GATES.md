@@ -95,6 +95,15 @@ with independent visible glyph/color and unchanged-frame oracles, 1,144-input cu
 source. Probe default/heap and strict lint pass. Separate devices and texture targets do not
 prove shared-device isolation or OS surface/native presentation acceptance.
 
+The [closed element-state catalog slice](U27_PROGRESS_2026-10-31_ELEMENT_CATALOGS.md) omits only
+six closed-schema catalog walks in ordinary phases, preserving dynamic predicates and all full
+oracles. Default UI/host 1,843, diagnostics UI 1,769, facade/heap probe 144, three required-adapter
+regressions, strict lint and repository gates pass. Exact-binary/1,145-input allocation observations
+retain unchanged local request counts and whole-cycle +504 bytes; independent review accounts for
+every final block, with a qualified scalar-layout reconciliation. This is not a CPU-time gain or
+full U27 acceptance. A slot-only census and a later raw mutable-kernel escape are rejected; the
+separate restricted storage prototype remains isolated, without production query cutover.
+
 ## Current planning checkpoint — 2026-10-29
 
 Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.

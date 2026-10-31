@@ -386,6 +386,27 @@ fn run_workload_cycle(
         // Two dispatch inventories plus the layout and paint inventories.
         assert_eq!(costs.phase_retained_inventory.calls, 4);
         assert_eq!(costs.phase_retained_inventory.incomplete, 0);
+        assert_eq!(
+            costs
+                .phase_retained_inventory
+                .visits
+                .element_state_normal_calls,
+            4
+        );
+        assert_eq!(
+            costs
+                .phase_retained_inventory
+                .visits
+                .element_state_full_calls,
+            0
+        );
+        assert_eq!(
+            costs
+                .phase_retained_inventory
+                .visits
+                .element_state_catalog_entries,
+            0
+        );
         if action == "local-update" {
             assert_eq!(costs.full_rebuild_lower_mount.calls, 0);
             assert_eq!(costs.full_rebuild_runtime_prepare.calls, 0);

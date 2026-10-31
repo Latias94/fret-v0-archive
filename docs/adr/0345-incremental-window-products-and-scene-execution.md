@@ -210,6 +210,18 @@ construction, attribution, lifecycle and recovery obligation remain full. Constr
 actual proof uses and real fallback scans must be charged separately. This does not remove tree,
 element-state or catalog scans, whole target directories, or the remaining U27 cost obligations.
 
+A subsequent ordinary-phase element-state admission may omit only the six closed-data catalog
+walks: environment revision/change keys, timer target IDs, node identity records, element-root
+bounds, and owned canonical key identities. Their concrete schemas contain only owned data and
+runtime-issued/numeric coordinates; this classification is not timer authority, live-node
+membership, key equality or Resource freshness. The owner names every retained field and checks
+the exact container and leaf representations. Changing a leaf representation reopens admission.
+No remembered audit result, mutation epoch or validity boolean is introduced. Every opaque typed
+store, legacy observation map, shared ScrollHandle borrow check and remaining state/cache product
+keeps its live predicate and short-circuit order. Full construction, diagnostic and destructive
+inventories retain the original catalog walks. Ordinary owner calls and actual full-oracle entry
+visits are counted separately; this does not certify the mutable tree or all element state.
+
 That immutable classification does not validate retained layout measurements. The bounded plain
 `Word` / `Clip` / `Start` Text path without ink padding may retain Taffy measurements only with
 an input fingerprint attached to that exact Taffy node's cache lifetime. The key includes resolved

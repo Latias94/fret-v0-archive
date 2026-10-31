@@ -49,6 +49,11 @@ pub struct WindowUiInventoryVisits {
     pub frame_legacy_binding_records: u64,
     pub frame_static_pointer_records: u64,
     pub frame_code_free_records: u64,
+    /// Element-state owner calls, including early dynamic rejection before catalog checks.
+    pub element_state_normal_calls: u64,
+    pub element_state_full_calls: u64,
+    /// Actual entries examined in the six closed-data catalogs by full owner audits.
+    pub element_state_catalog_entries: u64,
 }
 
 /// Actual tree operation invocations, including repeated/probe calls, not unique node counts.
