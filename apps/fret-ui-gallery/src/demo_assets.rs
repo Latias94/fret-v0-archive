@@ -1,4 +1,4 @@
-use fret::assets::{AssetBundleId, AssetLocator, AssetRequest, AssetRevision, StaticAssetEntry};
+use fret_assets::{AssetBundleId, AssetLocator, AssetRequest, AssetRevision, StaticAssetEntry};
 use fret_runtime::Application;
 
 pub(crate) const UI_GALLERY_DEMO_ASSET_BUNDLE_NAME: &str = "ui-gallery-demo-assets";
@@ -174,7 +174,7 @@ fn ui_gallery_demo_bundle_request(key: &'static str) -> AssetRequest {
 }
 
 pub(crate) fn install_gallery_demo_asset_bundle(app: &mut Application) {
-    fret::assets::register_bundle_entries(
+    fret_runtime::register_bundle_asset_entries(
         app,
         ui_gallery_demo_asset_bundle(),
         UI_GALLERY_DEMO_ASSET_ENTRIES,

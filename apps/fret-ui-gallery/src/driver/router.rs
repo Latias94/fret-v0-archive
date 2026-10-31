@@ -1,4 +1,4 @@
-use fret::router::{
+use fret_router::{
     NamespaceInvalidationRule, NavigationAction, RouteChangePolicy, RouteHooks, RouteLocation,
     RouteNode, RoutePrefetchIntent, RouteSearchTable, RouteSearchValidationFailure, RouteTree,
     Router, RouterUpdate, RouterUpdateWithPrefetchIntents, SearchValidationMode,
@@ -16,10 +16,10 @@ const UI_GALLERY_PAGE_CONTENT_NS: &str = "fret.ui_gallery.page_content.v1";
 const UI_GALLERY_NAV_INDEX_NS: &str = "fret.ui_gallery.nav_index.v1";
 
 #[cfg(target_arch = "wasm32")]
-pub(super) type UiGalleryHistory = fret::router::WebHistoryAdapter;
+pub(super) type UiGalleryHistory = fret_router::WebHistoryAdapter;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) type UiGalleryHistory = fret::router::MemoryHistory;
+pub(super) type UiGalleryHistory = fret_router::MemoryHistory;
 
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub(super) enum UiGalleryRouteId {

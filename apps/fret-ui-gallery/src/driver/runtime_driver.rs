@@ -1,6 +1,6 @@
 // Included from `apps/fret-ui-gallery/src/driver.rs` to keep the module entrypoint small.
 
-use fret::router::{NavigationAction, Router};
+use fret_router::{NavigationAction, Router};
 use fret_app::{
     LayeredConfigPaths, MenuBarIntegrationModeV1, SettingsFileV1, load_layered_settings,
 };
@@ -107,8 +107,8 @@ fn ui_gallery_expected_bundled_family_names() -> Vec<&'static str> {
 
 fn ensure_ui_gallery_bundle_asset_entries_registered(
     app: &mut Application,
-    bundle: fret::assets::AssetBundleId,
-    entries: impl IntoIterator<Item = fret::assets::StaticAssetEntry>,
+    bundle: fret_assets::AssetBundleId,
+    entries: impl IntoIterator<Item = fret_assets::StaticAssetEntry>,
 ) -> bool {
     app.with_global_mut(
         UiGalleryBundledFontAssetsRegistered::default,
@@ -261,7 +261,7 @@ fn publish_ui_gallery_font_catalog_from_renderer(
 
 pub(crate) fn ui_gallery_default_profile_font_requests(
     app: &mut Application,
-) -> Vec<fret::assets::AssetRequest> {
+) -> Vec<fret_assets::AssetRequest> {
     let _ = ensure_ui_gallery_default_bundled_font_assets_registered(app);
     ui_gallery_expected_bundled_faces()
         .into_iter()
@@ -2731,7 +2731,7 @@ mod tests {
         assert!(
             matches!(
                 batch.requests[0].locator,
-                fret::assets::AssetLocator::Memory(_)
+                fret_assets::AssetLocator::Memory(_)
             ),
             "expected local imports to stay on the memory asset lane"
         );

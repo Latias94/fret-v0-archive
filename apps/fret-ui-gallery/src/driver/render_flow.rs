@@ -798,7 +798,7 @@ mod tests {
             &mut state,
             window,
             Arc::<str>::from(page),
-            fret::router::NavigationAction::Replace,
+            fret_router::NavigationAction::Replace,
         );
 
         let services = FakeServices;

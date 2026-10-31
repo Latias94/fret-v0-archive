@@ -7,8 +7,8 @@ impl UiGalleryDriver {
         window: AppWindowId,
         action_label: &str,
         update: Result<
-            fret::router::RouterUpdateWithPrefetchIntents<UiGalleryRouteId>,
-            fret::router::RouteSearchValidationFailure,
+            fret_router::RouterUpdateWithPrefetchIntents<UiGalleryRouteId>,
+            fret_router::RouteSearchValidationFailure,
         >,
     ) {
         let next_page = page_from_gallery_location(&state.page_router.state().location)

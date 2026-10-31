@@ -123,6 +123,11 @@ close/final exit. Earlier compiler/test failures and intermediate debugger obser
 separate. Full native final-exit/execution-port/deadline/supervisor composition, the public
 Spec/native route, real OS display, U24a and U29 remain open.
 
+The [gallery direct-owner import slice](U15A_PROGRESS_2026-10-31_GALLERY_OWNER_IMPORTS.md)
+passes 19 existing routing/navigation/asset behavior tests. Only direct dependency edges change;
+all locked package identities/checksums and the remaining facade feature selection are preserved.
+This is internal-consumer preparation, not a public facade/native/package acceptance gate.
+
 ## Current planning checkpoint — 2026-10-29
 
 Source baseline: `38fe6397f542007dced10b84077baed46f4dc6c1`.

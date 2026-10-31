@@ -41,10 +41,12 @@ webview-wry = ["gallery-dev", "fret-launch/webview-wry", "fret-ui-ai/webview"]
 [dependencies]
 anyhow.workspace = true
 fret-app = { path = "../../crates/fret-app" }
+fret-assets = { path = "../../crates/fret-assets" }
 fret-core = { path = "../../crates/fret-core" }
 fret-fonts = { path = "../../crates/fret-fonts" }
 fret-fonts-emoji = { path = "../../crates/fret-fonts-emoji", optional = true }
 fret-runtime = { path = "../../crates/fret-runtime" }
+fret-router = { path = "../../ecosystem/fret-router", features = ["query-integration", "web-history"] }
 fret-launch = { path = "../../crates/fret-launch", features = ["diag-screenshots"] }
 fret-ui = { path = "../../crates/fret-ui", features = ["diagnostics"] }
 fret-render = { package = "fret-render-wgpu", path = "../../crates/fret-render-wgpu" }
