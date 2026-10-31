@@ -8,6 +8,7 @@ cargo run -j 1 -p fret-vnext-render-probe -- --diagnostics --output /tmp/fret-gp
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario unchanged-present --output /tmp/fret-unchanged.json
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario pointer-only --output /tmp/fret-pointer.json
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario all-dirty --output /tmp/fret-all-dirty.json
+cargo run -j 1 -p fret-vnext-render-probe -- --scenario scroll-results --rows 100 --output /tmp/fret-scroll-results.json
 cargo run -j 1 -p fret-vnext-render-probe --features heap-profile -- --heap-profile /tmp/fret-heap.json --output /tmp/fret-gpu-profiled.json
 cargo nextest run -j 1 -p fret-vnext-render-probe
 cargo nextest run -j 1 -p fret-vnext-render-probe --features heap-profile
@@ -42,15 +43,83 @@ without a state mutation; `pointer-only` queues a fixed movement over the static
 retains startup, child creation, resize and close. These two additional scenarios verify no child
 revision changes; injected-lifecycle tests also preserve root/child authoring counts.
 
-Workload version 2 adds `all-dirty`: after setup, each click of the top control changes the root
+The existing four scenarios use workload version 3 and receipt schema 4. Version 3 submits the
+complete UI-owned Window chunk manifest rather than the earlier flat-scene compatibility input.
+`all-dirty`, introduced in workload version 2, retains its existing behavior: after setup, each click of the top control changes the root
 scene revision and the child panel's scene revision through their real Entity update contexts.
 Every row's label and text paint, the root/child labels and the root background change, while the
 keyed topology and row count stay fixed. The child's independent local edit count stays zero.
 Receipts include each request's `all_dirty` revision, the corresponding frame's `scene_revision`
 and the total `scene_updates`. This is a whole-scene source mutation workload; it does not assert
 that clipped content is drawn, that every layout node runs, or that a compact reference is proven.
-Version 2 changes the shared text/paint content, so earlier receipts without `workload_version`
-are integration history and cannot be compared as the same content baseline.
+Version 2 changed the shared text/paint content, and version 3 changed frame input. Earlier
+receipts are immutable integration history; compare only matching workload versions, content,
+input and observation modes.
+
+`scroll-results` is an explicit opt-in with workload version 4 and receipt schema 5. It retains
+one Window and the same setup/local panel, resize and acknowledged-close journey. Only this
+scenario requires `--rows >= 32`; all rows remain physically mounted. The existing keyed 22px rows
+are children of a neutral vertical Scroll with test ID `probe.results-scroll`, a nonshrinking 440px
+viewport and explicit clipping, below the 80px setup/panel region. Layout computes the real
+viewport/content extents; a nonpositive viewport or maximum Y offset below 64px fails the workload.
+One external `ScrollHandle` binds exactly one viewport, with clones used only for observation.
+This slice does not prove publication-owned interaction-snapshot restoration or virtualization.
+The other four scenarios retain their content and scripted behavior and continue to emit
+schema 4 / workload 3; the typed branch selects the existing unbounded rows when scrolling is off.
+That branch changes internal authoring coordinates. Earlier non-scroll receipts do not provide
+same-source performance controls for this slice, even though content and scripts are preserved.
+
+Serial steady requests send real portable `PointerEvent::Wheel` events at logical (20,120)
+through the existing native lifecycle ingress. Alternating delta Y -64/+64 expects offset Y
+64/0, continuing the same sequence across warmup and measurement. The script never sets offsets
+or manufactures extents. Each request records `before` offset/revision/viewport/content/max offset,
+a full `expected` snapshot (including unchanged extents) and `delta_y` in `inputs[].trigger`. Its presented frame
+records `scroll_observed` with the same scalar fields, alongside `input_id`, `frame_id`, metrics,
+present return and GPU completion observations. The `scroll_results` receipt object describes
+this scenario's ownership and oracle.
+
+The scalar snapshot is taken immediately after the delegated redraw returns, next to the existing
+authoring observations, before polling GPU callbacks. It is attached only to the frame produced
+by that redraw. Multiple frames from one redraw fail rather than assigning the final mutable
+state to an earlier frame. A matching GPU callback validates that frame's frozen offset, exactly
+one revision increment and unchanged measured extents. A wrong or missing observation fails and
+remains attached to its original frame; a later correct redraw cannot repair it or acquire its
+input latency. Physical GPU completion remains accounted even on semantic failure; the unfinished
+input is finalized as dropped or timed out. Integration success still requires every admitted
+request, the real resize and exactly one acknowledged surface release.
+
+The injected correctness test reuses the current publication/frame-driver/close/final-exit cycle:
+setup, wheel down, real local-panel click while scrolled, wheel up, then existing remaining actions.
+It checks measured extents, offset/revision changes and panel continuity, and exports authoring
+counts as observations without imposing a zero-authoring gate. The current fixed physical-owner
+handoff excludes bound Scroll owners; a local panel edit keeps selective View authoring but
+reconstructs physical nodes. Its costs remain observations, not an accepted locality budget.
+The original non-scroll fixture retains its exact physical-reuse assertions. The ignored required-hardware
+pixel test reuses `OffscreenBackend`, its complete manifest path, real font services, validation
+scope, queue completion and readback. On its existing 320x240 target it uses a 112px viewport;
+fixed chrome/panel and outside-viewport bands stay identical, a row-interior sample changes from
+row zero's color to row three's color after 64px, and scrolling back restores every initial pixel.
+An interior crop containing actual glyph ink must also match the initial pixels translated by
+64px and differ from the unshifted ink mask. The backend traverses all manifest chunks so the
+independently owned panel participates in the complete Window chunk. All three fixtures require
+exactly one chunk per frame, including after panel creation; Entity ownership is separate from
+the renderer chunk boundary.
+
+Parent validation commands (not evidence that these checks have run):
+
+```text
+CARGO_BUILD_JOBS=1 cargo nextest run -j 1 -p fret-vnext-render-probe --locked --offline -E 'test(scroll_results) | test(scroll_request) | test(later_correct_scroll_redraw)'
+FRET_TEXT_SYSTEM_FONTS=0 FRET_TEXT_RELEASED_BLOB_CACHE_ENTRIES=0 CARGO_BUILD_JOBS=1 cargo nextest run -j 1 -p fret-vnext-render-probe --locked --offline -E 'test(native_manifest_scroll_results_wheel_clips_and_restores_real_offscreen_pixels)' --run-ignored ignored-only --no-capture
+```
+
+Required hardware adapter failure is a failure, with no early-return pass. Injected tests cannot
+prove shaped GPU pixels; offscreen GPU completion/readback cannot prove an OS surface or native
+presentation acknowledgement. A locked console supplies no OS-surface PASS. The default 2 warmup
+and 8 measured requests are smoke sizes. No performance verdict, complete measurement-counter
+coverage or U26/U29 closure follows from this addition. A frozen comparison still requires at
+least five alternating baseline/candidate pairs, at least 120 rendered warmup and 600 measured
+frames per steady scenario, the same scroll content/input/oracle on both sides, matching run
+tuples and all applicable gates. Existing non-scroll receipts are not the new scenario's baseline.
 
 The default visible Window needs a working native display/compositor. `--hidden` is an explicit
 experiment: Metal can reject drawable acquisition for an occluded Window, and the current host
@@ -115,8 +184,8 @@ tests pass observation disabled and never access an inactive Profiler. These val
 injected backend and harness. They do not establish per-owner allocation, a per-edit peak, actual
 GPU behavior or release timing, and do not satisfy the complete U26 memory gate.
 
-Receipt schema 3 retains `ui_work` and `renderer_work` and adds explicit frame `phase`, `role`, and
-`input_id`. Phase distinguishes startup/setup/warmup/measured/resize/close; role distinguishes the
+Receipt schema 4 retains `ui_work`, `renderer_work`, explicit frame `phase`, `role`, and
+`input_id`, and complete chunk-manifest observations. Phase distinguishes startup/setup/warmup/measured/resize/close; role distinguishes the
 first startup frame, a requested frame, and an extra redraw. The `inputs` ledger records every
 admitted request, its phase/trigger/local revision, monotonic admission offset, matching frame ID,
 and outcome. Request IDs include unchanged-present and resize requests, not only pointer inputs.
@@ -127,7 +196,7 @@ dropped; reaching the overall probe deadline finalizes them as timed out. Neithe
 The serial script does not coalesce inputs. Global, warmup and measured counts retain their admitted
 denominators and completed observations over the declared 8,333 microsecond deadline. The comparison
 uses integer microseconds; polling and host scheduling remain included. Counts and serialization
-are computed after measurement, except the final close check. Prior schema 2 receipts are immutable.
+are computed after measurement, except the final close check. Prior receipts, including schemas 2 and 3, remain immutable.
 
 UI observations live outside
 retained Window products and do not enable pointer-bearing tree debug telemetry. `publication` is

@@ -29,6 +29,7 @@ enum Scenario {
     UnchangedPresent,
     PointerOnly,
     AllDirty,
+    ScrollResults,
 }
 
 /// Internal vNext host/GPU evidence; not a public application starter.
@@ -80,6 +81,10 @@ fn main() -> anyhow::Result<()> {
     #[cfg(not(target_arch = "wasm32"))]
     font_environment::validate_request(args.bundled_fonts, args.diagnostics)?;
     anyhow::ensure!((1..=10_000).contains(&args.rows), "rows must be 1..=10000");
+    anyhow::ensure!(
+        args.scenario != Scenario::ScrollResults || args.rows >= 32,
+        "scroll-results requires at least 32 physically mounted rows"
+    );
     anyhow::ensure!(
         (1..=10_000).contains(&args.frames),
         "frames must be 1..=10000"

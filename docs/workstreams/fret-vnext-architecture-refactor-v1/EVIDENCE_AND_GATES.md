@@ -2,7 +2,7 @@
 
 Status: Active evidence
 
-Last updated: 2026-10-31
+Last updated: 2026-11-01
 
 The [third S2 source-author attempt](evidence/u26-source-author-s2-2026-10-30-attempt3/README.md)
 passed an independent public TestApp replay of non-zero surviving state and Dialog behavior, but
@@ -214,6 +214,25 @@ The [version 2 all-dirty workload](U26_PROGRESS_2026-10-30_ALL_DIRTY.md) adds re
 updates and painted-background assertions with fixed keyed topology. Its one actual Metal attempt
 failed before the first presentation. The workload version prevents historical versionless GPU
 receipts from being treated as the same-content baseline.
+The [connected scroll-results slice](U26_PROGRESS_2026-11-01_SCROLL_RESULTS.md) adds schema 5 /
+workload 4 only for this opt-in scenario. Default/heap suites each pass 19 tests; the actual
+required M4/Metal trio passes with glyph translation, clipping, round trip and the original
+two-Window/cardinality oracles. Frozen request/frame association has source and ledger proof;
+new native-surface receipts remain unexecuted. Bound-Scroll physical reconstruction remains
+observed, without a locality budget or performance verdict. All original integration failures,
+source reviews and exact final hardware/source custody are in its linked archive.
+
+```text
+CARGO_BUILD_JOBS=1 cargo +1.92 nextest run -p fret-vnext-render-probe --locked --offline --all-targets --test-threads=2
+CARGO_BUILD_JOBS=1 cargo +1.92 nextest run -p fret-vnext-render-probe --features heap-profile --locked --offline --all-targets --test-threads=2
+FRET_TEXT_SYSTEM_FONTS=0 FRET_TEXT_RELEASED_BLOB_CACHE_ENTRIES=0 CARGO_BUILD_JOBS=1 cargo +1.92 nextest run -p fret-vnext-render-probe --locked --offline --run-ignored ignored-only -E 'test(native_manifest_)' --no-fail-fast --no-capture
+```
+
+The explicit hardware selection requires an actual adapter; ordinary runs leaving these cases
+ignored provide no GPU evidence. Offscreen completion/readback is separate from OS surface
+presentation and the five-pair release campaign. Historical non-scroll receipts are not a
+same-source performance control for the new typed composition branch.
+
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four

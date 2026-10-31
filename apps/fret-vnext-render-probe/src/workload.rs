@@ -3,9 +3,10 @@ use std::rc::Rc;
 
 use fret_core::{Color, Px};
 use fret_runtime::Entity;
-use fret_ui::element::{FlexItemStyle, LayoutStyle, Length, SizeStyle};
-use fret_ui::{ActivateOutcome, IntoElement, ParentElement, View, ViewCx};
-use fret_ui_primitives::{column, container, pressable, row, text};
+use fret_ui::authoring::EitherElement;
+use fret_ui::element::{FlexItemStyle, LayoutStyle, Length, Overflow, ScrollAxis, SizeStyle};
+use fret_ui::{ActivateOutcome, IntoElement, ParentElement, ScrollHandle, View, ViewCx};
+use fret_ui_primitives::{column, container, pressable, row, scroll, text};
 
 pub(crate) fn fixed_height(height: f32) -> LayoutStyle {
     LayoutStyle {
@@ -39,6 +40,9 @@ pub(crate) struct LocalPanel {
 
 #[derive(Default)]
 pub(crate) struct WorkloadSignals {
+    // Exactly one viewport binds this handle; other clones only observe scalar state.
+    pub results_scroll: Option<ScrollHandle>,
+    pub results_viewport_height: f32,
     pub panel_created: Cell<bool>,
     pub local_updates: Rc<Cell<u64>>,
     pub root_renders: Cell<u64>,
@@ -149,6 +153,20 @@ impl View for Workbench {
                     ),
             )
         }));
+        let rows = if let Some(handle) = &self.signals.results_scroll {
+            EitherElement::left(
+                scroll(ScrollAxis::Y)
+                    .layout(LayoutStyle {
+                        overflow: Overflow::Clip,
+                        ..fixed_height(self.signals.results_viewport_height)
+                    })
+                    .handle(handle.clone())
+                    .test_id("probe.results-scroll")
+                    .child(rows),
+            )
+        } else {
+            EitherElement::right(rows)
+        };
         container()
             .fill()
             .background(surface_color(self.scene_revision))

@@ -38,7 +38,7 @@ use winit::window::{WindowAttributes, WindowId};
 use crate::backend::{ObservedBackend, ObservedBootstrap};
 use crate::report::{
     GpuCompletion, HeapDelta, HeapSnapshot, INPUT_DEADLINE_US, InputKind, ProbeState,
-    RedrawHeapSample, SamplePhase, micros,
+    RedrawHeapSample, SamplePhase, ScrollSnapshot, micros,
 };
 use crate::workload::{Workbench, WorkloadSignals};
 use crate::{Args, Scenario};
@@ -250,6 +250,60 @@ where
             Scenario::UnchangedPresent => {
                 self.request_input(phase, InputKind::PresentationRequest, None, [])
             }
+            Scenario::ScrollResults => {
+                let handle = self
+                    .signals
+                    .results_scroll
+                    .as_ref()
+                    .context("scroll-results has no viewport handle")?;
+                let before = ScrollSnapshot::capture(handle);
+                ensure!(
+                    before.is_scrollable(),
+                    "scroll-results layout is not scrollable: {before:?}"
+                );
+                let before_y = if sequence.is_multiple_of(2) {
+                    64.0
+                } else {
+                    0.0
+                };
+                ensure!(
+                    (before.offset.0).abs() <= 0.01 && (before.offset.1 - before_y).abs() <= 0.01,
+                    "scroll request {sequence} has unexpected prior offset: {before:?}"
+                );
+                let delta_y = if sequence.is_multiple_of(2) {
+                    64.0
+                } else {
+                    -64.0
+                };
+                let expected_offset = (
+                    0.0,
+                    (before.offset.1 - delta_y).clamp(0.0, before.max_offset.1),
+                );
+                let expected_revision = before
+                    .revision
+                    .checked_add(1)
+                    .context("scroll handle revision exhausted")?;
+                self.request_input(
+                    phase,
+                    InputKind::ScrollResults {
+                        before,
+                        expected: ScrollSnapshot {
+                            offset: expected_offset,
+                            revision: expected_revision,
+                            ..before
+                        },
+                        delta_y,
+                    },
+                    None,
+                    [PointerEvent::Wheel {
+                        pointer_id: PointerId(1),
+                        position: Point::new(Px(20.0), Px(120.0)),
+                        delta: Point::new(Px(0.0), Px(delta_y)),
+                        modifiers: Default::default(),
+                        pointer_type: PointerType::Mouse,
+                    }],
+                )
+            }
             Scenario::PointerOnly => self.request_input(
                 phase,
                 InputKind::PointerMotion,
@@ -443,6 +497,19 @@ where
         });
         self.owner.window_event(event_loop, window, event);
         if let Some((started, before, roots_before, locals_before, heap_before)) = observation {
+            // Capture once, immediately after this delegated redraw, before polling callbacks.
+            let scroll_observed = self
+                .signals
+                .results_scroll
+                .as_ref()
+                .map(ScrollSnapshot::capture);
+            let after = self.state.borrow().frames.len();
+            let unambiguous_scroll = after == before + 1;
+            if scroll_observed.is_some() && after > before + 1 {
+                self.state.borrow_mut().failure.get_or_insert_with(|| {
+                    "one redraw produced multiple frames; scroll observation cannot identify each frame".to_string()
+                });
+            }
             let elapsed = micros(started.elapsed());
             let heap_after = heap_snapshot(self.heap_profile_active);
             let timings = self.owner.application().last_frame_timings();
@@ -452,6 +519,9 @@ where
                 frame.root_views_authored = self.signals.root_renders.get() - roots_before;
                 frame.local_views_authored = self.signals.local_renders.get() - locals_before;
                 frame.scene_revision = self.signals.scene_updates.get();
+                if unambiguous_scroll {
+                    frame.scroll_observed = scroll_observed;
+                }
                 frame.native_phases_us = timings.map(Into::into);
                 frame.ui_work = ui_costs
                     .filter(|costs| costs.frame_sequence == frame.frame_id)
@@ -539,7 +609,16 @@ pub(crate) fn run(args: Args) -> Result<()> {
         .map(|path| dhat::Profiler::builder().file_name(path).build());
     let heap_before_runtime = heap_snapshot(heap_profile_active);
     let state = Rc::new(RefCell::new(ProbeState::default()));
-    let signals = Rc::new(WorkloadSignals::default());
+    let signals = Rc::new(WorkloadSignals {
+        results_scroll: (args.scenario == Scenario::ScrollResults)
+            .then(fret_ui::ScrollHandle::default),
+        results_viewport_height: if args.scenario == Scenario::ScrollResults {
+            440.0
+        } else {
+            0.0
+        },
+        ..Default::default()
+    });
     let (sender, receiver) = mpsc::channel();
     let application = AppWindowId::from(KeyData::from_ffi(0x26_0001));
     let event_result = (|| -> Result<_> {
@@ -705,9 +784,9 @@ pub(crate) fn run(args: Args) -> Result<()> {
     } else {
         "heap profiling was active; timing observations include profiler overhead"
     };
-    let receipt = json!({
-        "schema_version": 4, "kind": "vnext-real-gpu-probe", "success": success,
-        "workload_version": 3,
+    let mut receipt = json!({
+        "schema_version": if args.scenario == Scenario::ScrollResults { 5 } else { 4 }, "kind": "vnext-real-gpu-probe", "success": success,
+        "workload_version": if args.scenario == Scenario::ScrollResults { 4 } else { 3 },
         "frame_input": "complete UI-owned Window manifest; assembly is separate from paint and included in native render-phase CPU time",
         "scope": "U26 integration receipt; not a frozen baseline or U29 performance verdict",
         "adapter": state.adapter, "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
@@ -755,6 +834,17 @@ pub(crate) fn run(args: Args) -> Result<()> {
         "event_loop_error": event_result.err().map(|error| format!("{error:#}")),
         "frames": state.frames,
     });
+    if args.scenario == Scenario::ScrollResults {
+        receipt["scroll_results"] = json!({
+            "viewport_height_logical_px": 440,
+            "minimum_mounted_rows": 32,
+            "wheel_step_logical_px": 64,
+            "ownership": "one external ScrollHandle bound to one neutral viewport; observation clones only",
+            "sampling_boundary": "scalar snapshot immediately after delegated RedrawRequested returns; only its single presented frame receives the snapshot",
+            "oracle": "request before/expected offset, revision and computed extents; validate frozen observed state against the exact presented frame at matching GPU completion",
+            "performance_verdict": "not evaluated; authoring, work and latency counters are observations",
+        });
+    }
     let mut stdout = std::io::stdout().lock();
     let destination: &mut dyn Write = if let Some(output) = &mut output {
         output

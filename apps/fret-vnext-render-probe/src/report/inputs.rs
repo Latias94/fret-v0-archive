@@ -3,7 +3,7 @@ use std::time::Instant;
 use anyhow::{Result, ensure};
 use serde::Serialize;
 
-use super::micros;
+use super::{ScrollSnapshot, micros};
 
 pub(crate) const INPUT_DEADLINE_US: u64 = 8_333;
 
@@ -37,6 +37,11 @@ pub(crate) enum InputKind {
     PointerMotion,
     AllDirty {
         revision: u64,
+    },
+    ScrollResults {
+        before: ScrollSnapshot,
+        expected: ScrollSnapshot,
+        delta_y: f32,
     },
     Resize {
         metrics_before: u64,
@@ -168,6 +173,60 @@ impl InputLedger {
         if self.pending == Some(index) {
             self.pending = None;
         }
+        Ok(())
+    }
+
+    pub fn validate_scroll(
+        &self,
+        id: u64,
+        frame_id: u64,
+        observed: Option<ScrollSnapshot>,
+    ) -> Result<()> {
+        let input = self
+            .records
+            .get(usize::try_from(id)?.wrapping_sub(1))
+            .ok_or_else(|| anyhow::anyhow!("unknown input id {id}"))?;
+        let InputKind::ScrollResults {
+            before,
+            expected,
+            delta_y,
+        } = input.trigger
+        else {
+            return Ok(());
+        };
+        ensure!(
+            matches!(input.outcome, InputOutcome::AwaitingCompletion { frame_id: expected } if expected == frame_id),
+            "scroll input {id} observation does not match its presented frame {frame_id}"
+        );
+        let observed = observed.ok_or_else(|| {
+            anyhow::anyhow!(
+                "scroll input {id} frame {frame_id} has no synchronous redraw observation"
+            )
+        })?;
+        let near =
+            |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() <= 0.01 && (a.1 - b.1).abs() <= 0.01;
+        ensure!(
+            before.is_scrollable()
+                && observed.is_scrollable()
+                && delta_y.abs() == 64.0
+                && near(
+                    expected.offset,
+                    (
+                        before.offset.0,
+                        (before.offset.1 - delta_y).clamp(0.0, before.max_offset.1)
+                    )
+                )
+                && before.revision.checked_add(1) == Some(expected.revision)
+                && near(expected.viewport_size, before.viewport_size)
+                && near(expected.content_size, before.content_size)
+                && near(expected.max_offset, before.max_offset)
+                && observed.revision == expected.revision
+                && near(observed.offset, expected.offset)
+                && near(observed.viewport_size, expected.viewport_size)
+                && near(observed.content_size, expected.content_size)
+                && near(observed.max_offset, expected.max_offset),
+            "scroll input {id} frame {frame_id} semantic mismatch: before={before:?}, expected={expected:?}, observed={observed:?}"
+        );
         Ok(())
     }
 

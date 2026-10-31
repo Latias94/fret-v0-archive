@@ -116,6 +116,46 @@ impl From<NativeFrameTimings> for PhaseTimings {
     }
 }
 
+/// Scalar state captured at the synchronous redraw boundary, never in a GPU callback.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub(crate) struct ScrollSnapshot {
+    pub offset: (f32, f32),
+    pub revision: u64,
+    pub viewport_size: (f32, f32),
+    pub content_size: (f32, f32),
+    pub max_offset: (f32, f32),
+}
+
+impl ScrollSnapshot {
+    pub fn capture(handle: &fret_ui::ScrollHandle) -> Self {
+        let offset = handle.offset();
+        let viewport = handle.viewport_size();
+        let content = handle.content_size();
+        let max = handle.max_offset();
+        Self {
+            offset: (offset.x.0, offset.y.0),
+            revision: handle.revision(),
+            viewport_size: (viewport.width.0, viewport.height.0),
+            content_size: (content.width.0, content.height.0),
+            max_offset: (max.x.0, max.y.0),
+        }
+    }
+
+    pub fn is_scrollable(self) -> bool {
+        [
+            self.offset,
+            self.viewport_size,
+            self.content_size,
+            self.max_offset,
+        ]
+        .iter()
+        .all(|&(x, y)| x.is_finite() && y.is_finite())
+            && self.viewport_size.0 > 0.0
+            && self.viewport_size.1 > 0.0
+            && self.max_offset.1 >= 64.0
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub(crate) struct FrameSample {
     pub frame_id: u64,
@@ -131,6 +171,8 @@ pub(crate) struct FrameSample {
     pub root_views_authored: u64,
     pub local_views_authored: u64,
     pub scene_revision: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scroll_observed: Option<ScrollSnapshot>,
     pub gpu_completion_observed_us: Option<u64>,
     pub input_to_present_return_us: Option<u64>,
     pub input_to_gpu_completion_observed_us: Option<u64>,
@@ -169,6 +211,7 @@ impl FrameSample {
             root_views_authored: 0,
             local_views_authored: 0,
             scene_revision: 0,
+            scroll_observed: None,
             gpu_completion_observed_us: None,
             input_to_present_return_us: None,
             input_to_gpu_completion_observed_us: None,
@@ -251,14 +294,23 @@ impl ProbeState {
         frame.input_to_gpu_completion_observed_us = frame
             .input_started
             .map(|start| micros(completion.observed_at.duration_since(start)));
+        // Physical completion is accounted even when the semantic oracle rejects this frame.
+        self.pending_completions -= 1;
         if let Some(id) = frame.input_id {
+            if let Err(error) =
+                self.inputs
+                    .validate_scroll(id, frame.frame_id, frame.scroll_observed)
+            {
+                self.failure
+                    .get_or_insert_with(|| format!("scroll frame validation failed: {error:#}"));
+                return Err(error);
+            }
             self.inputs.completed(
                 id,
                 frame.frame_id,
                 frame.input_to_gpu_completion_observed_us,
             )?;
         }
-        self.pending_completions -= 1;
         Ok(())
     }
 
@@ -296,6 +348,155 @@ mod tests {
             frame_id,
             observed_after_us: 7,
             observed_at: Instant::now(),
+        }
+    }
+
+    fn scroll_before() -> ScrollSnapshot {
+        ScrollSnapshot {
+            offset: (0.0, 0.0),
+            revision: 7,
+            viewport_size: (960.0, 440.0),
+            content_size: (960.0, 704.0),
+            max_offset: (0.0, 264.0),
+        }
+    }
+
+    #[test]
+    fn scroll_request_completes_only_its_presented_frame_with_frozen_semantics() {
+        let mut state = ProbeState::default();
+        let before = scroll_before();
+        let id = state
+            .inputs
+            .begin(
+                SamplePhase::Measured,
+                InputKind::ScrollResults {
+                    before,
+                    expected: ScrollSnapshot {
+                        offset: (0.0, 64.0),
+                        revision: 8,
+                        ..before
+                    },
+                    delta_y: -64.0,
+                },
+                None,
+                Instant::now(),
+            )
+            .unwrap();
+        let mut frame = FrameSample::new(11, SurfaceMetrics::initial(960, 640), 0, None);
+        state.stamp_frame(&mut frame);
+        frame.input_to_present_return_us = Some(3);
+        frame.scroll_observed = Some(ScrollSnapshot {
+            offset: (0.0, 64.0),
+            revision: 8,
+            ..before
+        });
+        state.record_presented(frame);
+        assert!(!state.inputs.is_complete(id));
+        assert!(
+            state
+                .inputs
+                .validate_scroll(id, 12, state.frames[0].scroll_observed)
+                .is_err()
+        );
+        assert!(state.accept_completion(completion(12)).is_err());
+        assert!(!state.inputs.is_complete(id));
+        state.accept_completion(completion(11)).unwrap();
+        assert!(state.inputs.is_complete(id));
+        assert!(state.all_frames_complete());
+        assert!(
+            state.frames[0]
+                .input_to_gpu_completion_observed_us
+                .is_some()
+        );
+        assert!(state.frames[0].gpu_completion_observed_us.is_some());
+        let exported = serde_json::to_value(&state.frames[0]).unwrap();
+        assert_eq!(exported["input_id"], id);
+        assert_eq!(exported["scroll_observed"]["offset"][1], 64.0);
+        let inputs = serde_json::to_value(&state.inputs.records).unwrap();
+        assert_eq!(inputs[0]["trigger"]["before"]["revision"], 7);
+        assert_eq!(inputs[0]["trigger"]["expected"]["revision"], 8);
+        assert_eq!(inputs[0]["outcome"]["frame_id"], 11);
+    }
+
+    #[test]
+    fn later_correct_scroll_redraw_cannot_repair_an_older_wrong_or_missing_snapshot() {
+        let before = scroll_before();
+        let correct = ScrollSnapshot {
+            offset: (0.0, 64.0),
+            revision: 8,
+            ..before
+        };
+        for wrong in [
+            None,
+            Some(before),
+            Some(ScrollSnapshot {
+                revision: 7,
+                ..correct
+            }),
+            Some(ScrollSnapshot {
+                viewport_size: (960.0, 430.0),
+                ..correct
+            }),
+            Some(ScrollSnapshot {
+                content_size: (960.0, 705.0),
+                ..correct
+            }),
+            Some(ScrollSnapshot {
+                max_offset: (0.0, 265.0),
+                ..correct
+            }),
+            Some(ScrollSnapshot {
+                offset: (0.0, f32::NAN),
+                ..correct
+            }),
+        ] {
+            let mut state = ProbeState {
+                phase: SamplePhase::Measured,
+                ..Default::default()
+            };
+            let id = state
+                .inputs
+                .begin(
+                    SamplePhase::Measured,
+                    InputKind::ScrollResults {
+                        before,
+                        expected: ScrollSnapshot {
+                            offset: (0.0, 64.0),
+                            revision: 8,
+                            ..before
+                        },
+                        delta_y: -64.0,
+                    },
+                    None,
+                    Instant::now(),
+                )
+                .unwrap();
+            let mut first = FrameSample::new(1, SurfaceMetrics::initial(960, 640), 0, None);
+            state.stamp_frame(&mut first);
+            first.input_to_present_return_us = Some(3);
+            first.scroll_observed = wrong;
+            state.record_presented(first);
+            let mut later = FrameSample::new(2, SurfaceMetrics::initial(960, 640), 0, None);
+            state.stamp_frame(&mut later);
+            later.scroll_observed = Some(correct);
+            state.record_presented(later);
+            assert!(state.frames[1].input_id.is_none());
+            assert!(state.frames[1].input_started.is_none());
+            state.accept_completion(completion(2)).unwrap();
+            assert!(state.accept_completion(completion(1)).is_err());
+            assert!(state.failure.is_some());
+            assert!(!state.inputs.is_complete(id));
+            assert!(
+                state.all_frames_complete(),
+                "physical GPU completion remains accounted"
+            );
+            assert!(state.accept_completion(completion(1)).is_err());
+            state.inputs.finalize_unfinished(false);
+            let counts = state.inputs.counts(Some(SamplePhase::Measured));
+            assert_eq!(
+                (counts.admitted, counts.completed, counts.dropped),
+                (1, 0, 1)
+            );
         }
     }
 

@@ -39,6 +39,7 @@ struct PixelFrame {
     coordinates: SurfaceCoordinates,
     metrics: SurfaceMetrics,
     rgba: Vec<u8>,
+    chunk_count: usize,
     text_ops: usize,
     text_blob_ids: HashSet<TextBlobId>,
 }
@@ -86,6 +87,7 @@ struct PreparedOffscreenFrame {
     validation: wgpu::ErrorScopeGuard,
     coordinates: SurfaceCoordinates,
     metrics: SurfaceMetrics,
+    chunk_count: usize,
     text_ops: usize,
     text_blob_ids: HashSet<TextBlobId>,
 }
@@ -167,17 +169,23 @@ unsafe impl RenderBackend for OffscreenBackend {
             panic!("authored native frames must reach the GPU through their UI-owned manifest");
         };
         assert!(debug_scene.is_none());
-        assert_eq!(manifest.len(), 1);
-        let chunk = manifest.entries()[0].chunk();
-        assert!(chunk.closure().scope_unsupported_reasons().is_empty());
-        let ids: HashSet<_> = chunk.text_blob_ids().iter().copied().collect();
+        assert!(!manifest.entries().is_empty());
+        // The complete Window manifest includes independently authored Entity children.
+        let mut ids = HashSet::new();
+        let mut text_ops = 0;
+        for entry in manifest.entries() {
+            let chunk = entry.chunk();
+            assert!(chunk.closure().scope_unsupported_reasons().is_empty());
+            let count = chunk
+                .ops()
+                .iter()
+                .filter(|op| matches!(op, SceneOp::Text { .. }))
+                .count();
+            assert_eq!(count, chunk.text_blob_ids().len());
+            text_ops += count;
+            ids.extend(chunk.text_blob_ids().iter().copied());
+        }
         assert!(!ids.is_empty());
-        let text_ops = chunk
-            .ops()
-            .iter()
-            .filter(|op| matches!(op, SceneOp::Text { .. }))
-            .count();
-        assert_eq!(text_ops, chunk.text_blob_ids().len());
         let live_text_blobs = self
             .inner
             .renderer()
@@ -238,6 +246,7 @@ unsafe impl RenderBackend for OffscreenBackend {
             validation,
             coordinates: frame.coordinates(),
             metrics: frame.metrics(),
+            chunk_count: manifest.entries().len(),
             text_ops,
             text_blob_ids: ids,
         })
@@ -308,6 +317,7 @@ unsafe impl RenderBackend for OffscreenBackend {
             coordinates: prepared.coordinates,
             metrics: prepared.metrics,
             rgba,
+            chunk_count: prepared.chunk_count,
             text_ops: prepared.text_ops,
             text_blob_ids: prepared.text_blob_ids,
         });
@@ -440,6 +450,7 @@ fn pixel(frame: &PixelFrame, x: u32, y: u32) -> [u8; 4] {
 
 fn assert_pixels(observed: &Observations, open: bool, base: [u8; 4], child: [u8; 4]) {
     let frame = observed.frames.last().expect("GPU pixels");
+    assert_eq!(frame.chunk_count, 1, "the original fixture owns one chunk");
     let channel = |color: [u8; 4]| color.map(|value| if value == 255 { 188 } else { 0 });
     for (x, y, expected) in [(300, 200, base), (240, 60, child)] {
         let mut expected = if open { channel(expected) } else { expected };
@@ -867,5 +878,260 @@ fn run_native_manifest_two_windows(shared_device: bool) {
     };
     println!(
         "authored native manifests: two logical Windows with {devices}, real text/chrome/overlay pixels, 1x->2x metrics, close isolation, GPU queue completion/readback and zero renderer blobs before release; offscreen targets only, no OS surface/native presentation, shared atlas, in-flight retirement, recovery or full-memory proof (present waits for completion)"
+    );
+}
+
+#[test]
+#[ignore = "manual required-adapter scroll-results pixels; offscreen GPU, no OS surface"]
+fn native_manifest_scroll_results_wheel_clips_and_restores_real_offscreen_pixels() {
+    use crate::workload::{Workbench, WorkloadSignals};
+    use fret_ui::ScrollHandle;
+
+    assert_eq!(std::env::var("FRET_TEXT_SYSTEM_FONTS").as_deref(), Ok("0"));
+    assert_eq!(
+        std::env::var("FRET_TEXT_RELEASED_BLOB_CACHE_ENTRIES").as_deref(),
+        Ok("0")
+    );
+    let observed = Rc::new(RefCell::new(Observations::default()));
+    let handle = ScrollHandle::default();
+    let signals = Rc::new(WorkloadSignals {
+        results_scroll: Some(handle.clone()),
+        // The existing target is 320x240: controls occupy 80px, viewport ends at 192px.
+        results_viewport_height: 112.0,
+        ..Default::default()
+    });
+    let id = AppWindowId::from(KeyData::from_ffi((1 << 32) | 26));
+    let mut inner = WgpuBackend::from_context(required_hardware_context());
+    crate::font_environment::configure(inner.renderer_mut()).expect("fixed bundled fonts");
+    inner.renderer_mut().set_perf_enabled(true);
+    let mut port = NativeLifecyclePort::new();
+    port.register_opaque(
+        id,
+        OpaqueTarget(Rc::clone(&observed)),
+        SurfaceMetrics::initial(SIZE.0, SIZE.1),
+        OffscreenBackend {
+            inner,
+            observed: Rc::clone(&observed),
+            _renderer_drop_observation: RendererDropObservation(Rc::clone(&observed)),
+        },
+    )
+    .unwrap_or_else(|_| panic!("register scroll offscreen target"));
+    port.bind_registered_target(id)
+        .unwrap_or_else(|_| panic!("bind scroll offscreen target"));
+    let mut lifecycle = ApplicationLifecycleBootstrap::new(port)
+        .attach_ui()
+        .unwrap_or_else(|_| panic!("attach scroll UI"));
+    let opened = lifecycle.open_initial_window_batch(
+        vec![LifecycleInitialWindowRequest::new(
+            LifecycleWindowRequest::new(
+                id,
+                ScopeKey::from_u128(0x26_5c01),
+                "scroll offscreen",
+                None,
+            ),
+            Workbench {
+                rows: 32,
+                signals: Rc::clone(&signals),
+                panel: None,
+                scene_revision: 0,
+            },
+        )],
+        |cx| {
+            let window = cx.window(0).expect("staged scroll Window");
+            let root = cx.take_root(0).expect("staged Workbench");
+            let members = vec![InitialWindowUiBatchMember::new(
+                window.platform_window(),
+                Rect::new(Point::default(), Size::new(Px(320.0), Px(240.0))),
+                "scroll-offscreen",
+                root,
+            )];
+            let (port, authorization) = cx.take_port_and_ui_authorization().unwrap();
+            port.ui_mut()
+                .publish_initial_window_batch(authorization, members)
+                .into_lifecycle_outcome(|_| LifecyclePortError::new(0x26_5c01))
+        },
+    );
+    let window = match opened {
+        LifecycleInitialWindowBatchOpenOutcome::Committed { windows } => {
+            assert_eq!(windows.len(), 1);
+            windows[0]
+        }
+        _ => panic!("scroll Workbench must commit"),
+    };
+    let mut frames = NativeLifecycleFrameDriver::default();
+    frames
+        .drive_window(&mut lifecycle, window)
+        .expect("initial scroll pixels");
+    let position = Point::new(Px(20.0), Px(20.0));
+    for event in [
+        PointerEvent::Down {
+            pointer_id: PointerId(1),
+            position,
+            button: MouseButton::Left,
+            modifiers: Default::default(),
+            click_count: 1,
+            pointer_type: PointerType::Mouse,
+        },
+        PointerEvent::Up {
+            pointer_id: PointerId(1),
+            position,
+            button: MouseButton::Left,
+            modifiers: Default::default(),
+            is_click: true,
+            click_count: 1,
+            pointer_type: PointerType::Mouse,
+        },
+    ] {
+        frames.enqueue_window_event(window, Event::Pointer(event));
+    }
+    frames
+        .drive_window(&mut lifecycle, window)
+        .expect("create real local panel");
+    assert!(signals.panel_created.get());
+    let initial = crate::report::ScrollSnapshot::capture(&handle);
+    assert!(
+        initial.is_scrollable(),
+        "real computed extents: {initial:?}"
+    );
+    assert_eq!(initial.offset, (0.0, 0.0));
+    assert!((initial.viewport_size.1 - 112.0).abs() <= 0.01);
+    assert!((initial.content_size.1 - 704.0).abs() <= 0.01);
+    let assert_color = |frame: &PixelFrame, x, y, expected: [u8; 4]| {
+        // Match the documented linear 8-bit intermediate before the final sRGB blit.
+        // See fret-render-wgpu/tests/output_srgb_transfer_conformance.rs.
+        let linear = Color::from_srgb_hex_rgb(u32::from_be_bytes([
+            0,
+            expected[0],
+            expected[1],
+            expected[2],
+        ]));
+        let quantized = Color {
+            r: (linear.r * 255.0).round() / 255.0,
+            g: (linear.g * 255.0).round() / 255.0,
+            b: (linear.b * 255.0).round() / 255.0,
+            a: 1.0,
+        };
+        let [_, r, g, b] = quantized.to_srgb_hex_rgb().to_be_bytes();
+        let expected = [r, g, b, expected[3]];
+        let actual = pixel(frame, x, y);
+        assert!(
+            actual
+                .iter()
+                .zip(expected)
+                .all(|(&a, b)| a.abs_diff(b) <= 1),
+            "scroll sample ({x},{y}): {actual:?}, expected {expected:?}"
+        );
+    };
+    {
+        let o = observed.borrow();
+        let first = &o.frames[1];
+        assert_eq!(o.frames[0].chunk_count, 1, "initial Workbench chunk");
+        assert_eq!(
+            first.chunk_count, 1,
+            "the complete Window chunk includes the independent panel"
+        );
+        // x=280 is beyond the label ink; y=96 is inside row zero, away from boundaries.
+        assert_color(first, 280, 96, [0x22, 0x29, 0x36, 255]);
+        for (x, y) in [(280, 30), (280, 76), (280, 200), (280, 220)] {
+            assert_color(first, x, y, [0x17, 0x1b, 0x24, 255]);
+        }
+        assert!(
+            (2..240).any(|x| (82..98).any(|y| {
+                let p = pixel(first, x, y);
+                p[1] > 100 && p[1] > p[0]
+            })),
+            "nonempty shaped row text must reach real pixels"
+        );
+    }
+    for (delta_y, expected_y) in [(-64.0, 64.0), (64.0, 0.0)] {
+        let before = crate::report::ScrollSnapshot::capture(&handle);
+        frames.enqueue_window_event(
+            window,
+            Event::Pointer(PointerEvent::Wheel {
+                pointer_id: PointerId(1),
+                position: Point::new(Px(20.0), Px(120.0)),
+                delta: Point::new(Px(0.0), Px(delta_y)),
+                modifiers: Default::default(),
+                pointer_type: PointerType::Mouse,
+            }),
+        );
+        let frame = frames
+            .drive_window(&mut lifecycle, window)
+            .expect("wheel GPU frame");
+        let current = crate::report::ScrollSnapshot::capture(&handle);
+        assert!(frame.report().input_progress());
+        assert!(frame.report().render_progress() && frame.report().present_progress());
+        assert_eq!(frames.pending_input_count(window), 0);
+        assert_eq!(current.revision, before.revision + 1);
+        assert!((current.offset.1 - expected_y).abs() <= 0.01);
+        assert_eq!(current.viewport_size, initial.viewport_size);
+        assert_eq!(current.content_size, initial.content_size);
+        assert_eq!(signals.local_updates.get(), 0);
+        assert_eq!(signals.scene_updates.get(), 0);
+        let o = observed.borrow();
+        let first = &o.frames[1];
+        let current = o.frames.last().unwrap();
+        assert_eq!(current.coordinates, first.coordinates);
+        assert_eq!(current.metrics, first.metrics);
+        assert_eq!(current.chunk_count, 1);
+        assert!(current.text_ops > 0 && !current.text_blob_ids.is_empty());
+        for (x, y) in [(280, 30), (280, 76), (280, 200), (280, 220)] {
+            assert_eq!(
+                pixel(current, x, y),
+                pixel(first, x, y),
+                "fixed chrome and clipping"
+            );
+        }
+        // Entire chrome and below-viewport bands must stay fixed, including their text.
+        let stride = SIZE.0 as usize * 4;
+        assert_eq!(&current.rgba[..80 * stride], &first.rgba[..80 * stride]);
+        assert_eq!(&current.rgba[192 * stride..], &first.rgba[192 * stride..]);
+        if expected_y > 0.0 {
+            // 16px within the viewport + 64px offset lands in row three (odd).
+            assert_color(current, 280, 96, [0x29, 0x31, 0x40, 255]);
+            assert_ne!(pixel(current, 280, 96), pixel(first, 280, 96));
+            // This interior overlap maps initial y=148..188 to scrolled y=84..124.
+            // Compare real glyph pixels at the exact integer translation, including AA.
+            let is_ink = |p: [u8; 4]| p[1] > 100 && p[1] > p[0];
+            let mut reference_ink = 0;
+            let mut moved_ink = 0;
+            for y in 84..124 {
+                for x in 2..240 {
+                    let reference = pixel(first, x, y + 64);
+                    let actual = pixel(current, x, y);
+                    assert_eq!(actual, reference, "64px row translation at ({x},{y})");
+                    reference_ink += usize::from(is_ink(reference));
+                    moved_ink += usize::from(is_ink(reference) != is_ink(pixel(first, x, y)));
+                }
+            }
+            assert!(
+                reference_ink > 0,
+                "the translated crop must contain real glyph ink"
+            );
+            assert!(moved_ink > 0, "the crop must reject unshifted glyphs");
+        } else {
+            assert_eq!(
+                current.rgba, first.rgba,
+                "scrolling back restores every initial pixel"
+            );
+        }
+    }
+    assert!(matches!(
+        lifecycle.close_window(window),
+        LifecycleWindowCloseOutcome::Closed { .. }
+    ));
+    assert!(!lifecycle.recovery_requested());
+    let mut exit = lifecycle.begin_final_exit();
+    assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+    let o = observed.borrow();
+    assert_eq!(o.frames.len(), 4);
+    assert_eq!(o.render_calls, 4);
+    assert_eq!(o.release_started, 1);
+    assert_eq!(o.release_acknowledged, 1);
+    assert_eq!(o.targets_dropped, 1);
+    assert_eq!(o.renderers_dropped, 1);
+    assert_eq!(o.text_blobs_live_at_release, Some(0));
+    println!(
+        "scroll-results: authored Workbench, real wheel, bounded clipping, fixed chrome, row pixels and exact scroll-back; hardware GPU completion/readback only, no OS surface or performance verdict"
     );
 }

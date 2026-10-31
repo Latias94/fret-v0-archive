@@ -207,6 +207,7 @@ fn run_workload_cycle(
         observe_heap,
         local_profile_path,
         true,
+        false,
     )
 }
 
@@ -215,16 +216,22 @@ fn run_workload_cycle_with_owner_measurements(
     observe_heap: bool,
     local_profile_path: Option<&Path>,
     owner_measurements_enabled: bool,
+    scroll_results: bool,
 ) -> CycleEvidence {
     assert!(
         local_profile_path.is_none() || (cfg!(feature = "heap-profile") && !observe_heap),
         "local profiling requires heap-profile and must not overlap full-cycle heap observation"
     );
-    let signals = Rc::new(WorkloadSignals::default());
+    let signals = Rc::new(WorkloadSignals {
+        results_scroll: scroll_results.then(ScrollHandle::default),
+        results_viewport_height: if scroll_results { 440.0 } else { 0.0 },
+        ..Default::default()
+    });
+    let height = if scroll_results { 640 } else { 480 };
     let platform_window = AppWindowId::default();
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
-        Size::new(Px(640.0), Px(480.0)),
+        Size::new(Px(640.0), Px(height as f32)),
     );
     let mut port = NativeLifecyclePort::new();
     let backend = HeadlessBackend::default();
@@ -232,7 +239,7 @@ fn run_workload_cycle_with_owner_measurements(
     port.register_opaque(
         platform_window,
         (),
-        SurfaceMetrics::initial(640, 480),
+        SurfaceMetrics::initial(640, height),
         backend,
     )
     .expect("register the headless native target");
@@ -442,38 +449,44 @@ fn run_workload_cycle_with_owner_measurements(
                 assert_eq!(costs.full_rebuild_runtime_prepare.calls, 0);
                 assert_eq!(costs.full_rebuild_retirement.calls, 0);
                 assert_eq!(costs.full_rebuild_frame_elements, 0);
-                // Mount only LocalPanel's pressable/text and a synthetic Window root.
-                // The existing physical owner is installed with two dirty kernel replacements.
-                assert_eq!(costs.construction.node_constructions, 3);
-                assert_eq!(costs.construction.pending_kernel_constructions, 0);
-                assert_eq!(costs.construction.physical_owner_handoffs, 1);
-                assert_eq!(
-                    costs.construction.physical_reused_nodes,
-                    costs.mounted_frame_elements
-                );
-                assert_eq!(costs.construction.physical_dirty_kernel_replacements, 2);
-                // Every non-synthetic description is shared; only the owned Window root is cloned.
-                assert_eq!(costs.construction.preserved_record_clones, 1);
-                assert_eq!(costs.construction.shell_probe_kind_clones, 0);
-                assert_eq!(costs.construction.shell_lower_kind_clones, 0);
-                let committed = costs
-                    .storage
-                    .current_at_commit
-                    .expect("the local update must observe its accepted publication");
-                assert_eq!(
-                    committed.frame.records.shared_records,
-                    costs.mounted_frame_elements - 1,
-                    "only the synthetic Window root remains an owned description",
-                );
-                assert_eq!(
-                    committed.frame.records.retained_records, costs.mounted_frame_elements,
-                    "this unchanged shape retains no unindexed block payloads",
-                );
-                assert_eq!(
-                    costs.construction.frame_record_writes,
-                    // Dirty scratch records (D + 1) plus the complete N-entry frame directory.
-                    costs.mounted_frame_elements + costs.construction.node_constructions
-                );
+                if scroll_results {
+                    // Bound Scroll owners are excluded from the fixed physical handoff.
+                    // Keep reconstruction costs in the exported observations, without a budget.
+                    assert_eq!(costs.construction.physical_owner_handoffs, 0);
+                } else {
+                    // Mount only LocalPanel's pressable/text and a synthetic Window root.
+                    // The existing physical owner is installed with two dirty kernel replacements.
+                    assert_eq!(costs.construction.node_constructions, 3);
+                    assert_eq!(costs.construction.pending_kernel_constructions, 0);
+                    assert_eq!(costs.construction.physical_owner_handoffs, 1);
+                    assert_eq!(
+                        costs.construction.physical_reused_nodes,
+                        costs.mounted_frame_elements
+                    );
+                    assert_eq!(costs.construction.physical_dirty_kernel_replacements, 2);
+                    // Every non-synthetic description is shared; only the owned Window root is cloned.
+                    assert_eq!(costs.construction.preserved_record_clones, 1);
+                    assert_eq!(costs.construction.shell_probe_kind_clones, 0);
+                    assert_eq!(costs.construction.shell_lower_kind_clones, 0);
+                    let committed = costs
+                        .storage
+                        .current_at_commit
+                        .expect("the local update must observe its accepted publication");
+                    assert_eq!(
+                        committed.frame.records.shared_records,
+                        costs.mounted_frame_elements - 1,
+                        "only the synthetic Window root remains an owned description",
+                    );
+                    assert_eq!(
+                        committed.frame.records.retained_records, costs.mounted_frame_elements,
+                        "this unchanged shape retains no unindexed block payloads",
+                    );
+                    assert_eq!(
+                        costs.construction.frame_record_writes,
+                        // Dirty scratch records (D + 1) plus the complete N-entry frame directory.
+                        costs.mounted_frame_elements + costs.construction.node_constructions
+                    );
+                }
             }
             if expected_scene > 0 {
                 assert!(costs.construction.frame_record_writes > 0);
@@ -514,6 +527,20 @@ fn run_workload_cycle_with_owner_measurements(
                 "{action} must change every painted background"
             );
         }
+        if let Some(handle) = &signals.results_scroll {
+            let current = crate::report::ScrollSnapshot::capture(handle);
+            assert!(
+                current.is_scrollable(),
+                "layout must compute real scroll extents: {current:?}"
+            );
+            assert!((current.viewport_size.1 - 440.0).abs() <= 0.01);
+            assert!((current.content_size.1 - requested_rows as f32 * 22.0).abs() <= 0.01);
+            let expected_y = if action == "local-update" { 64.0 } else { 0.0 };
+            assert!(
+                (current.offset.1 - expected_y).abs() <= 0.01,
+                "a real panel edit must preserve the scroll offset"
+            );
+        }
         evidence.frames.push(FrameEvidence {
             action,
             drive_elapsed,
@@ -524,6 +551,62 @@ fn run_workload_cycle_with_owner_measurements(
             local_views_authored: signals.local_renders.get() - authored_before.1,
             heap_frame,
         });
+        if let Some(handle) = &signals.results_scroll
+            && matches!(action, "create-panel" | "local-update")
+        {
+            let before = crate::report::ScrollSnapshot::capture(handle);
+            let revisions = (signals.local_updates.get(), signals.scene_updates.get());
+            let authored_before = (signals.root_renders.get(), signals.local_renders.get());
+            let (delta_y, expected_y) = if action == "create-panel" {
+                (-64.0, 64.0)
+            } else {
+                (64.0, 0.0)
+            };
+            let started = std::time::Instant::now();
+            frames.enqueue_window_event(
+                window,
+                Event::Pointer(PointerEvent::Wheel {
+                    pointer_id: PointerId(1),
+                    position: Point::new(Px(20.0), Px(120.0)),
+                    delta: Point::new(Px(0.0), Px(delta_y)),
+                    modifiers: Default::default(),
+                    pointer_type: PointerType::Mouse,
+                }),
+            );
+            let frame = frames
+                .drive_window(&mut lifecycle, window)
+                .expect("real wheel frame");
+            let drive_elapsed = started.elapsed();
+            let observed = crate::report::ScrollSnapshot::capture(handle);
+            assert!(frame.report().input_progress());
+            assert!(frame.report().render_progress() && frame.report().present_progress());
+            assert_eq!(frames.pending_input_count(window), 0);
+            assert_eq!(observed.revision, before.revision + 1);
+            assert!((observed.offset.0).abs() <= 0.01);
+            assert!((observed.offset.1 - expected_y).abs() <= 0.01);
+            assert_eq!(observed.viewport_size, before.viewport_size);
+            assert_eq!(observed.content_size, before.content_size);
+            assert_eq!(observed.max_offset, before.max_offset);
+            assert_eq!(
+                (signals.local_updates.get(), signals.scene_updates.get()),
+                revisions
+            );
+            // Observe authoring deltas without assuming a zero-authoring performance gate.
+            evidence.frames.push(FrameEvidence {
+                action: if delta_y < 0.0 {
+                    "scroll-down"
+                } else {
+                    "scroll-up"
+                },
+                drive_elapsed,
+                costs: frames.last_ui_frame_costs(),
+                root_renders: signals.root_renders.get(),
+                local_renders: signals.local_renders.get(),
+                root_views_authored: signals.root_renders.get() - authored_before.0,
+                local_views_authored: signals.local_renders.get() - authored_before.1,
+                heap_frame: None,
+            });
+        }
     }
 
     let authored_before = (signals.root_renders.get(), signals.local_renders.get());
@@ -617,10 +700,36 @@ fn local_panel_click_republishes_after_layout_and_paint_with_keyed_sibling() {
 
 #[test]
 fn local_panel_cycle_keeps_behavior_when_owner_measurements_are_disabled() {
-    let cycle = run_workload_cycle_with_owner_measurements(3, false, None, false);
+    let cycle = run_workload_cycle_with_owner_measurements(3, false, None, false, false);
     assert_eq!(cycle.frames.len(), 7);
     assert!(cycle.frames.iter().all(|frame| frame.costs.is_none()));
     assert!(cycle.closed && cycle.final_exited);
+}
+
+#[test]
+fn scroll_results_wheels_preserve_the_independently_editable_panel() {
+    let cycle = run_workload_cycle_with_owner_measurements(32, false, None, true, true);
+    assert!(cycle.closed && cycle.final_exited);
+    assert_eq!(cycle.frames.len(), 9);
+    let actions: Vec<_> = cycle.frames.iter().map(|frame| frame.action).collect();
+    assert_eq!(
+        &actions[1..6],
+        &[
+            "create-panel",
+            "scroll-down",
+            "local-update",
+            "scroll-up",
+            "all-dirty"
+        ]
+    );
+    println!(
+        "{}",
+        serde_json::json!({
+            "evidence": "injected scroll-results correctness and authoring observations",
+            "actual_gpu": false, "workload_version": 4, "performance_verdict": false,
+            "cycle": cycle.export(),
+        })
+    );
 }
 
 #[cfg(not(feature = "heap-profile"))]
@@ -649,6 +758,7 @@ fn u27_injected_backend_unprofiled_total_cycle_evidence() {
         false,
         None,
         owner_measurements_enabled,
+        false,
     );
     assert!(warmup.closed && warmup.final_exited);
     drop(warmup);
@@ -658,6 +768,7 @@ fn u27_injected_backend_unprofiled_total_cycle_evidence() {
         false,
         None,
         owner_measurements_enabled,
+        false,
     );
     let elapsed = started.elapsed();
     assert!(cycle.closed && cycle.final_exited);

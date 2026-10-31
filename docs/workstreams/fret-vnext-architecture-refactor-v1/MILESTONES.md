@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-10-31
+Last updated: 2026-11-01
 
 The plan owns execution order; these milestones record evidence scope and remaining work.
 Historical completion does not imply the October incremental-performance target is implemented.
@@ -47,6 +47,14 @@ red-green and the current facade pass; a new independent S2 source trial remains
 The [fixed-font probe mode](U26_PROGRESS_2026-10-30_FIXED_FONTS.md) now bounds explicit bundled
 sources and passes actual-adapter content and missing-glyph checks. Native frame export is not
 verified while the console is locked; this is one tuple-preparation step, not M1 exit.
+
+The [connected scroll-results workload](U26_PROGRESS_2026-11-01_SCROLL_RESULTS.md) now executes
+real wheel-driven dense rows and panel-edit continuity through the existing lifecycle. Default/
+heap probe tests and three required M4/Metal offscreen cases pass, including actual translated
+glyphs, clipping, exact scroll-back and preserved two-Window oracles. Frame association has source
+and synthetic-ledger proof; an OS-surface receipt remains unexecuted. The bound Scroll excludes
+current fixed physical handoff and the local edit constructs 137 nodes at 32 rows. Neither this
+correctness slice nor selective View authoring closes M1's actual-host/cost or M2's locality gate.
 
 ## M2 - Reusable publication and ordinary rendering (pending)
 
