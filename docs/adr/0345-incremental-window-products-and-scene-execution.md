@@ -222,6 +222,12 @@ keeps its live predicate and short-circuit order. Full construction, diagnostic 
 inventories retain the original catalog walks. Ordinary owner calls and actual full-oracle entry
 visits are counted separately; this does not certify the mutable tree or all element state.
 
+The later [NodeStore cost experiment](../workstreams/fret-vnext-architecture-refactor-v1/U27_PROGRESS_2026-10-31_NODE_STORE_EXPERIMENT.md)
+does not adopt its maintained mutable-node summary. Eliminating reached node visits in an
+instrumented query is insufficient when mutation, retirement, storage and full-cycle costs do
+not show stable net benefit. Production retains the current node storage and full node oracles;
+this bounded prototype disposition neither relaxes U27's target nor closes U29.
+
 That immutable classification does not validate retained layout measurements. The bounded plain
 `Word` / `Clip` / `Start` Text path without ink padding may retain Taffy measurements only with
 an input fingerprint attached to that exact Taffy node's cache lifetime. The key includes resolved

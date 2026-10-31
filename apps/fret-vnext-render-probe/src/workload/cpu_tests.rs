@@ -122,7 +122,8 @@ struct FrameHeapEvidence {
 
 struct FrameEvidence {
     action: &'static str,
-    costs: WindowUiFrameCosts,
+    drive_elapsed: std::time::Duration,
+    costs: Option<WindowUiFrameCosts>,
     root_renders: u64,
     local_renders: u64,
     root_views_authored: u64,
@@ -132,6 +133,7 @@ struct FrameEvidence {
 
 struct CycleEvidence {
     requested_rows: usize,
+    owner_measurements_enabled: bool,
     frames: Vec<FrameEvidence>,
     closed: bool,
     final_exited: bool,
@@ -147,18 +149,20 @@ impl CycleEvidence {
             .map(|frame| {
                 serde_json::json!({
                     "action": frame.action,
+                    "drive_elapsed_ns": frame.drive_elapsed.as_nanos(),
                     "requested_rows": self.requested_rows,
                     "root_renders": frame.root_renders,
                     "local_renders": frame.local_renders,
                     "root_views_authored": frame.root_views_authored,
                     "local_views_authored": frame.local_views_authored,
-                    "ui_work": UiWork::from(frame.costs),
+                    "ui_work": frame.costs.map(UiWork::from),
                     "heap_frame": frame.heap_frame,
                 })
             })
             .collect();
         serde_json::json!({
             "requested_rows": self.requested_rows,
+            "owner_measurements_enabled": self.owner_measurements_enabled,
             "startup_publication_costs": null,
             "frames": frames,
             "closed": self.closed,
@@ -197,6 +201,20 @@ fn run_workload_cycle(
     requested_rows: usize,
     observe_heap: bool,
     local_profile_path: Option<&Path>,
+) -> CycleEvidence {
+    run_workload_cycle_with_owner_measurements(
+        requested_rows,
+        observe_heap,
+        local_profile_path,
+        true,
+    )
+}
+
+fn run_workload_cycle_with_owner_measurements(
+    requested_rows: usize,
+    observe_heap: bool,
+    local_profile_path: Option<&Path>,
+    owner_measurements_enabled: bool,
 ) -> CycleEvidence {
     assert!(
         local_profile_path.is_none() || (cfg!(feature = "heap-profile") && !observe_heap),
@@ -277,28 +295,33 @@ fn run_workload_cycle(
 
     let mut evidence = CycleEvidence {
         requested_rows,
+        owner_measurements_enabled,
         frames: Vec::with_capacity(7),
         closed: false,
         final_exited: false,
         heap: None,
     };
     let mut frames = NativeLifecycleFrameDriver::default();
-    frames.set_frame_timings_enabled(true);
+    frames.set_frame_timings_enabled(owner_measurements_enabled);
     let heap_before = heap_snapshot(observe_heap);
+    let drive_started = std::time::Instant::now();
     let initial = frames
         .drive_window(&mut lifecycle, window)
         .expect("initial Workbench must layout and paint before the setup click");
+    let drive_elapsed = drive_started.elapsed();
     let heap_frame = frame_heap_evidence(heap_before, heap_snapshot(observe_heap));
     assert!(initial.report().render_progress());
     assert!(initial.report().present_progress());
-    let costs = frames
-        .last_ui_frame_costs()
-        .expect("startup frame costs are read after layout and paint");
-    assert_eq!(costs.frame_sequence, initial.frame_sequence());
-    assert_eq!(costs.layout.calls, 1);
-    assert_eq!(costs.paint.calls, 1);
+    let costs = frames.last_ui_frame_costs();
+    assert_eq!(costs.is_some(), owner_measurements_enabled);
+    if let Some(costs) = costs {
+        assert_eq!(costs.frame_sequence, initial.frame_sequence());
+        assert_eq!(costs.layout.calls, 1);
+        assert_eq!(costs.paint.calls, 1);
+    }
     evidence.frames.push(FrameEvidence {
         action: "startup",
+        drive_elapsed,
         costs,
         root_renders: signals.root_renders.get(),
         local_renders: signals.local_renders.get(),
@@ -328,6 +351,7 @@ fn run_workload_cycle(
         #[cfg(not(feature = "heap-profile"))]
         let observe_frame_heap = observe_heap;
         let heap_before = heap_snapshot(observe_frame_heap);
+        let drive_started = std::time::Instant::now();
         for event in [
             PointerEvent::Down {
                 pointer_id: PointerId(1),
@@ -353,6 +377,7 @@ fn run_workload_cycle(
         let frame = frames
             .drive_window(&mut lifecycle, window)
             .unwrap_or_else(|error| panic!("{action} must publish, layout and paint: {error:?}"));
+        let drive_elapsed = drive_started.elapsed();
         let heap_after = heap_snapshot(observe_frame_heap);
         // Stop before assertions, evidence storage, subsequent actions or lifecycle cleanup.
         #[cfg(feature = "heap-profile")]
@@ -377,82 +402,86 @@ fn run_workload_cycle(
                 );
                 ui.frame_measurements(platform_window, sequence)
             })
-            .expect("the admitted Window remains current")
-            .expect("measured operations retain their exact frame sample");
-        assert_eq!(costs.dispatch.calls, 2);
-        assert_eq!(costs.publication.calls, 1);
-        assert_eq!(costs.layout.calls, 1);
-        assert_eq!(costs.paint.calls, 1);
-        // Two dispatch inventories plus the layout and paint inventories.
-        assert_eq!(costs.phase_retained_inventory.calls, 4);
-        assert_eq!(costs.phase_retained_inventory.incomplete, 0);
-        assert_eq!(
-            costs
-                .phase_retained_inventory
-                .visits
-                .element_state_normal_calls,
-            4
-        );
-        assert_eq!(
-            costs
-                .phase_retained_inventory
-                .visits
-                .element_state_full_calls,
-            0
-        );
-        assert_eq!(
-            costs
-                .phase_retained_inventory
-                .visits
-                .element_state_catalog_entries,
-            0
-        );
+            .expect("the admitted Window remains current");
+        assert_eq!(costs.is_some(), owner_measurements_enabled);
         if action == "local-update" {
-            assert_eq!(costs.full_rebuild_lower_mount.calls, 0);
-            assert_eq!(costs.full_rebuild_runtime_prepare.calls, 0);
-            assert_eq!(costs.full_rebuild_retirement.calls, 0);
-            assert_eq!(costs.full_rebuild_frame_elements, 0);
             assert_eq!(signals.root_renders.get(), authored_before.0);
             assert_eq!(signals.local_renders.get(), authored_before.1 + 1);
-            // Mount only LocalPanel's pressable/text and a synthetic Window root.
-            // The existing physical owner is installed with two dirty kernel replacements.
-            assert_eq!(costs.construction.node_constructions, 3);
-            assert_eq!(costs.construction.pending_kernel_constructions, 0);
-            assert_eq!(costs.construction.physical_owner_handoffs, 1);
-            assert_eq!(
-                costs.construction.physical_reused_nodes,
-                costs.mounted_frame_elements
-            );
-            assert_eq!(costs.construction.physical_dirty_kernel_replacements, 2);
-            // Every non-synthetic description is shared; only the owned Window root is cloned.
-            assert_eq!(costs.construction.preserved_record_clones, 1);
-            assert_eq!(costs.construction.shell_probe_kind_clones, 0);
-            assert_eq!(costs.construction.shell_lower_kind_clones, 0);
-            let committed = costs
-                .storage
-                .current_at_commit
-                .expect("the local update must observe its accepted publication");
-            assert_eq!(
-                committed.frame.records.shared_records,
-                costs.mounted_frame_elements - 1,
-                "only the synthetic Window root remains an owned description",
-            );
-            assert_eq!(
-                committed.frame.records.retained_records, costs.mounted_frame_elements,
-                "this unchanged shape retains no unindexed block payloads",
-            );
-            assert_eq!(
-                costs.construction.frame_record_writes,
-                // Dirty scratch records (D + 1) plus the complete N-entry frame directory.
-                costs.mounted_frame_elements + costs.construction.node_constructions
-            );
         }
-        if expected_scene > 0 {
-            assert!(costs.construction.frame_record_writes > 0);
+        if let Some(costs) = costs {
+            assert_eq!(costs.dispatch.calls, 2);
+            assert_eq!(costs.publication.calls, 1);
+            assert_eq!(costs.layout.calls, 1);
+            assert_eq!(costs.paint.calls, 1);
+            // Two dispatch inventories plus the layout and paint inventories.
+            assert_eq!(costs.phase_retained_inventory.calls, 4);
+            assert_eq!(costs.phase_retained_inventory.incomplete, 0);
             assert_eq!(
-                costs.construction.physical_owner_handoffs, 0,
-                "{action} must not hand off a physical owner"
+                costs
+                    .phase_retained_inventory
+                    .visits
+                    .element_state_normal_calls,
+                4
             );
+            assert_eq!(
+                costs
+                    .phase_retained_inventory
+                    .visits
+                    .element_state_full_calls,
+                0
+            );
+            assert_eq!(
+                costs
+                    .phase_retained_inventory
+                    .visits
+                    .element_state_catalog_entries,
+                0
+            );
+            if action == "local-update" {
+                assert_eq!(costs.full_rebuild_lower_mount.calls, 0);
+                assert_eq!(costs.full_rebuild_runtime_prepare.calls, 0);
+                assert_eq!(costs.full_rebuild_retirement.calls, 0);
+                assert_eq!(costs.full_rebuild_frame_elements, 0);
+                // Mount only LocalPanel's pressable/text and a synthetic Window root.
+                // The existing physical owner is installed with two dirty kernel replacements.
+                assert_eq!(costs.construction.node_constructions, 3);
+                assert_eq!(costs.construction.pending_kernel_constructions, 0);
+                assert_eq!(costs.construction.physical_owner_handoffs, 1);
+                assert_eq!(
+                    costs.construction.physical_reused_nodes,
+                    costs.mounted_frame_elements
+                );
+                assert_eq!(costs.construction.physical_dirty_kernel_replacements, 2);
+                // Every non-synthetic description is shared; only the owned Window root is cloned.
+                assert_eq!(costs.construction.preserved_record_clones, 1);
+                assert_eq!(costs.construction.shell_probe_kind_clones, 0);
+                assert_eq!(costs.construction.shell_lower_kind_clones, 0);
+                let committed = costs
+                    .storage
+                    .current_at_commit
+                    .expect("the local update must observe its accepted publication");
+                assert_eq!(
+                    committed.frame.records.shared_records,
+                    costs.mounted_frame_elements - 1,
+                    "only the synthetic Window root remains an owned description",
+                );
+                assert_eq!(
+                    committed.frame.records.retained_records, costs.mounted_frame_elements,
+                    "this unchanged shape retains no unindexed block payloads",
+                );
+                assert_eq!(
+                    costs.construction.frame_record_writes,
+                    // Dirty scratch records (D + 1) plus the complete N-entry frame directory.
+                    costs.mounted_frame_elements + costs.construction.node_constructions
+                );
+            }
+            if expected_scene > 0 {
+                assert!(costs.construction.frame_record_writes > 0);
+                assert_eq!(
+                    costs.construction.physical_owner_handoffs, 0,
+                    "{action} must not hand off a physical owner"
+                );
+            }
         }
         assert!(
             signals.panel_created.get(),
@@ -487,6 +516,7 @@ fn run_workload_cycle(
         }
         evidence.frames.push(FrameEvidence {
             action,
+            drive_elapsed,
             costs,
             root_renders: signals.root_renders.get(),
             local_renders: signals.local_renders.get(),
@@ -499,6 +529,7 @@ fn run_workload_cycle(
     let authored_before = (signals.root_renders.get(), signals.local_renders.get());
     for pointer in [false, true] {
         let heap_before = heap_snapshot(observe_heap);
+        let drive_started = std::time::Instant::now();
         if pointer {
             frames.enqueue_window_event(
                 window,
@@ -514,6 +545,7 @@ fn run_workload_cycle(
         let frame = frames
             .drive_window(&mut lifecycle, window)
             .expect("unchanged and pointer-only frames must present");
+        let drive_elapsed = drive_started.elapsed();
         let heap_frame = frame_heap_evidence(heap_before, heap_snapshot(observe_heap));
         assert!(frame.report().render_progress());
         assert!(frame.report().present_progress());
@@ -526,16 +558,18 @@ fn run_workload_cycle(
             (signals.root_renders.get(), signals.local_renders.get()),
             authored_before
         );
-        let costs = frames
-            .last_ui_frame_costs()
-            .expect("unchanged and pointer frame costs are read after paint");
-        assert_eq!(costs.frame_sequence, frame.frame_sequence());
-        assert_eq!(costs.dispatch.calls, u64::from(pointer));
-        assert_eq!(costs.publication.calls, 0);
-        assert_eq!(costs.layout.calls, 1);
-        assert_eq!(costs.paint.calls, 1);
+        let costs = frames.last_ui_frame_costs();
+        assert_eq!(costs.is_some(), owner_measurements_enabled);
+        if let Some(costs) = costs {
+            assert_eq!(costs.frame_sequence, frame.frame_sequence());
+            assert_eq!(costs.dispatch.calls, u64::from(pointer));
+            assert_eq!(costs.publication.calls, 0);
+            assert_eq!(costs.layout.calls, 1);
+            assert_eq!(costs.paint.calls, 1);
+        }
         evidence.frames.push(FrameEvidence {
             action: if pointer { "pointer-only" } else { "unchanged" },
+            drive_elapsed,
             costs,
             root_renders: signals.root_renders.get(),
             local_renders: signals.local_renders.get(),
@@ -579,6 +613,73 @@ fn run_workload_cycle(
 #[test]
 fn local_panel_click_republishes_after_layout_and_paint_with_keyed_sibling() {
     let _ = run_workload_cycle(3, false, None);
+}
+
+#[test]
+fn local_panel_cycle_keeps_behavior_when_owner_measurements_are_disabled() {
+    let cycle = run_workload_cycle_with_owner_measurements(3, false, None, false);
+    assert_eq!(cycle.frames.len(), 7);
+    assert!(cycle.frames.iter().all(|frame| frame.costs.is_none()));
+    assert!(cycle.closed && cycle.final_exited);
+}
+
+#[cfg(not(feature = "heap-profile"))]
+#[test]
+#[ignore = "manual unprofiled U27 prototype total-cycle observation; not a U26 release gate"]
+fn u27_injected_backend_unprofiled_total_cycle_evidence() {
+    let requested_rows = match std::env::var("FRET_U27_COST_ROWS") {
+        Ok(rows) => rows
+            .parse::<usize>()
+            .expect("FRET_U27_COST_ROWS must be an integer in 1..=10000"),
+        Err(std::env::VarError::NotPresent) => 1_000,
+        Err(error) => panic!("FRET_U27_COST_ROWS must be valid Unicode: {error}"),
+    };
+    assert!((1..=10_000).contains(&requested_rows));
+    let owner_measurements_enabled = match std::env::var("FRET_U27_OWNER_MEASUREMENTS") {
+        Ok(value) if value == "0" => false,
+        Ok(value) if value == "1" => true,
+        Err(std::env::VarError::NotPresent) => true,
+        _ => panic!("FRET_U27_OWNER_MEASUREMENTS must be 0 or 1"),
+    };
+
+    // Keep the existing assertions and full close/final-exit sequence in both runs. The first
+    // cycle warms process caches; its exclusion from the one measured sample is explicit.
+    let warmup = run_workload_cycle_with_owner_measurements(
+        requested_rows,
+        false,
+        None,
+        owner_measurements_enabled,
+    );
+    assert!(warmup.closed && warmup.final_exited);
+    drop(warmup);
+    let started = std::time::Instant::now();
+    let cycle = run_workload_cycle_with_owner_measurements(
+        requested_rows,
+        false,
+        None,
+        owner_measurements_enabled,
+    );
+    let elapsed = started.elapsed();
+    assert!(cycle.closed && cycle.final_exited);
+    println!(
+        "{}",
+        serde_json::json!({
+            "evidence": "U27 unprofiled injected-backend prototype total-cycle cost",
+            "actual_gpu": false,
+            "timing_baseline": false,
+            "u26_gate_closed": false,
+            "u27_gate_closed": false,
+            "workload_version": 3,
+            "warmup_cycles": 1,
+            "measured_cycles": 1,
+            "owner_measurements_enabled": owner_measurements_enabled,
+            "cycle_elapsed_ns": elapsed.as_nanos(),
+            "cycle_scope": "construction and initial publication, all seven driven actions, assertions and injected-backend observations, Window close, final exit, and cycle-local handle destruction; retained scalar evidence remains alive; JSON/stdout excluded",
+            "frame_scope": "before event enqueue (startup: before drive) through successful native drive_window return; includes mutation, ordinary inventory, publication, retirement, layout, paint, full manifest assembly and injected render/present/completion/safe-point handling; excludes later assertions and evidence storage",
+            "limitations": "one process cache-warm sample; owner timing and work counters follow the explicit flag; injected-backend background capture and semantic/harness assertions remain enabled; no physical input, GPU, copy/live-set, percentile or actual-host release claim; compare only matched sources, workload, lockfile, toolchain, profile and environment",
+            "cycle": cycle.export(),
+        })
+    );
 }
 
 #[cfg(feature = "heap-profile")]
@@ -630,6 +731,9 @@ fn u27_injected_backend_warmed_local_update_heap_profile() {
         .heap_frame
         .as_ref()
         .expect("local-update snapshots must be captured while its profiler is active");
+    let costs = local
+        .costs
+        .expect("the allocation workload retains its enabled owner measurements");
 
     // The reused cycle also checks later actions, close and final exit, outside this profile.
     let evidence = serde_json::json!({
@@ -653,12 +757,12 @@ fn u27_injected_backend_warmed_local_update_heap_profile() {
         "lifecycle_scope": "subsequent actions, Window close and explicit final exit run after the profiler stops; their existing assertions and outcomes are separate correctness evidence, not profiled cleanup/live-set evidence",
         "target_frame": {
             "action": local.action,
-            "actual_mounted_records": local.costs.mounted_frame_elements,
+            "actual_mounted_records": costs.mounted_frame_elements,
             "root_renders": local.root_renders,
             "local_renders": local.local_renders,
             "root_views_authored": local.root_views_authored,
             "local_views_authored": local.local_views_authored,
-            "ui_work": UiWork::from(local.costs),
+            "ui_work": UiWork::from(costs),
             "heap_frame": heap_frame,
         },
         "closed_after_profile": cycle.closed,

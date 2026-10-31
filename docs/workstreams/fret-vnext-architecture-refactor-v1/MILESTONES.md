@@ -125,8 +125,11 @@ oracles. Default UI/host 1,843, diagnostics UI 1,769, facade/heap probe 144, thr
 regressions, strict lint and repository gates pass. Exact-binary/1,145-input allocation observations
 retain unchanged local request counts and whole-cycle +504 bytes; independent review accounts for
 every final block, with a qualified scalar-layout reconciliation. This is not a CPU-time gain or
-full U27 acceptance. A slot-only census and a later raw mutable-kernel escape are rejected; the
-separate restricted storage prototype remains isolated, without production query cutover.
+full U27 acceptance. A slot-only census and a later raw mutable-kernel escape are rejected.
+The subsequent [NodeStore total-cost experiment](U27_PROGRESS_2026-10-31_NODE_STORE_EXPERIMENT.md)
+does not adopt the isolated summary: three uncensored 30-execution campaigns include a release
+control without UI owner samples, retain every slow pair and do not show stable sparse-edit/
+total-cycle improvement across scales. Production storage/full inventories stay unchanged.
 
 Exit requires safe physical product reuse, mutation-boundary proof maintenance, complete mixed scene coverage, equivalent batching, and measured costs through the actual host.
 No clean physical-node remount or repeated stable-phase inventory is allowed in the covered local-update workload.
