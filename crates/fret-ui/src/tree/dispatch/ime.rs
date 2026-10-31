@@ -1,8 +1,13 @@
 use super::*;
 
 impl UiTree {
-    pub(crate) const fn ime_preedit_active(&self) -> bool {
-        self.ime_composing
+    pub(crate) fn ime_preedit_active(&self) -> bool {
+        self.focus
+            .and_then(|node| self.controlled_text_state(node))
+            .map_or(
+                self.ime_composing,
+                crate::text_input::ControlledTextInput::composing,
+            )
     }
 
     pub(super) fn update_ime_composing_for_event(

@@ -316,6 +316,13 @@ defined selection policy. A different value during active composition requires t
 commit/cancel outcome and a fresh preparation; it cannot silently discard preedit. Removing or
 changing the focused receiving target also requires a complete compatible focus/IME disposition.
 
+The initial receiver uses fresh, unfocused kernel ownership for a different idle value only when
+the source has no pending timer/clipboard work or selection drag: its selection collapses at the
+new value's end and no composition is inherited. Otherwise preparation refuses before the head
+swap until an explicit host commit/cancel/cancellation disposition is implemented. Structural
+Idle/Active capture reads the actual focused controlled kernel, including composition entered by
+platform replace/mark, rather than treating a stale tree activity cache as the editor's state.
+
 The private prepared plan covers changed edited controls as well as preserved shared siblings.
 It stages candidate data and handler advertisements without mutating source editor/resource
 custody. Before consumption it revalidates exact source state and uniqueness. After the single

@@ -41,8 +41,452 @@ fn rect_intersection(a: Rect, b: Rect) -> Option<Rect> {
     ))
 }
 
+struct TextInputGeometry {
+    show_placeholder: bool,
+    inner_height: Px,
+    text_height: Px,
+    vertical_offset: Px,
+    baseline: Px,
+    text_clip_bounds: Rect,
+    visual: fret_runtime::WindowTextInputVisualSnapshot,
+}
+
+fn ime_anchor_rect(caret: Rect, scale_factor: f32) -> Rect {
+    let hairline = Px((1.0 / scale_factor.max(1.0)).max(1.0 / 8.0));
+    let w = Px(hairline.0.max(1.0 / 8.0));
+    let h = hairline;
+    let y_bottom = caret.origin.y.0 + caret.size.height.0;
+    let y = Px((y_bottom - h.0).max(caret.origin.y.0));
+    Rect::new(Point::new(caret.origin.x, y), Size::new(w, h))
+}
+
 impl TextInput {
-    pub(super) fn layout_with_fixed_height(&mut self, cx: &mut LayoutCx<'_>, height: Px) -> Size {
+    /// Refresh CPU text and platform geometry after either layout method on a final pass.
+    ///
+    /// `cx.bounds` must be the target layout bounds, and `visual_rect_aabb` must map those
+    /// layout coordinates through the current render transforms (identity when untransformed).
+    /// The layout methods have already synchronized theme/style and clamped the selection.
+    /// No scene, GPU paint, caret-blink timer, or model edit is required here.
+    pub(super) fn prepare_layout_text_geometry(
+        &mut self,
+        cx: &mut LayoutCx<'_>,
+        visual_rect_aabb: impl Fn(Rect) -> Rect,
+    ) {
+        if cx.pass_kind != crate::layout_pass::LayoutPassKind::Final {
+            return;
+        }
+        self.last_bounds = cx.bounds;
+        let font_stack_key = cx.text_font_stack_key();
+        self.sync_prepared_font_stack(cx.services, font_stack_key);
+        self.prepare_text_blobs(cx.services, cx.scale_factor);
+        let focused = cx.focus == Some(cx.node);
+        let settings = cx
+            .app
+            .global::<fret_runtime::TextInteractionSettings>()
+            .copied()
+            .unwrap_or_default();
+        let geometry =
+            self.prepare_text_geometry(cx.services, cx.bounds, cx.scale_factor, focused, settings);
+        self.record_visual_geometry(&geometry, &visual_rect_aabb);
+        if focused && let Some(window) = cx.window {
+            let ime_rect =
+                visual_rect_aabb(self.prepared_ime_anchor(cx.services, cx.bounds, cx.scale_factor));
+            if self.last_sent_cursor != Some(ime_rect) {
+                self.last_sent_cursor = Some(ime_rect);
+                cx.app.push_effect(Effect::ImeSetCursorArea {
+                    window,
+                    rect: ime_rect,
+                });
+            }
+        }
+    }
+
+    fn sync_prepared_font_stack(
+        &mut self,
+        services: &mut dyn fret_core::UiServices,
+        font_stack_key: u64,
+    ) {
+        self.flush_pending_releases(services);
+
+        if self.last_font_stack_key != Some(font_stack_key) {
+            self.queue_release_all_text_blobs();
+            self.flush_pending_releases(services);
+            self.last_font_stack_key = Some(font_stack_key);
+        }
+    }
+
+    fn prepare_text_blobs(&mut self, services: &mut dyn fret_core::UiServices, scale_factor: f32) {
+        let constraints = TextConstraints {
+            max_width: None,
+            wrap: TextWrap::None,
+            overflow: TextOverflow::Clip,
+            align: fret_core::TextAlign::Start,
+            scale_factor,
+        };
+
+        let scale_bits = scale_factor.to_bits();
+        if self.prepared_scale_factor_bits != Some(scale_bits) {
+            self.queue_release_all_text_blobs();
+            self.flush_pending_releases(services);
+            self.prepared_scale_factor_bits = Some(scale_bits);
+        }
+
+        if self.text_blob.is_none() {
+            let paint_text = if self.obscure_text_enabled_for_paint() {
+                self.ensure_obscure_cache();
+                self.obscure_text_cache.masked.as_str()
+            } else {
+                self.editing.text.as_str()
+            };
+            let (blob, metrics) = services
+                .text()
+                .prepare_str(paint_text, &self.style, constraints);
+            self.text_blob = Some(blob);
+            self.text_metrics = Some(metrics);
+            services.caret_stops(blob, &mut self.caret_stops);
+            self.remap_caret_stops_from_paint_to_base();
+        }
+
+        let show_placeholder = self.editing.preedit.is_empty()
+            && self.editing.text.is_empty()
+            && self.placeholder.as_ref().is_some_and(|s| !s.is_empty());
+        if show_placeholder && self.placeholder_blob.is_none() {
+            let Some(placeholder) = self.placeholder.as_deref() else {
+                debug_assert!(false, "placeholder checked above");
+                return;
+            };
+            let (blob, metrics) =
+                services
+                    .text()
+                    .prepare_str(placeholder, &self.style, constraints);
+            self.placeholder_blob = Some(blob);
+            self.placeholder_metrics = Some(metrics);
+        }
+
+        if self.editing.preedit.is_empty() {
+            if self.prefix_blob.is_some()
+                || self.suffix_blob.is_some()
+                || self.preedit_blob.is_some()
+            {
+                self.queue_release_all_text_blobs();
+                // The call above also clears `text_blob`, so re-prepare it.
+                self.flush_pending_releases(services);
+                let paint_text = if self.obscure_text_enabled_for_paint() {
+                    self.ensure_obscure_cache();
+                    self.obscure_text_cache.masked.as_str()
+                } else {
+                    self.editing.text.as_str()
+                };
+                let (blob, metrics) =
+                    services
+                        .text()
+                        .prepare_str(paint_text, &self.style, constraints);
+                self.text_blob = Some(blob);
+                self.text_metrics = Some(metrics);
+                services.caret_stops(blob, &mut self.caret_stops);
+                self.remap_caret_stops_from_paint_to_base();
+            }
+        } else if self.prefix_blob.is_none()
+            || self.suffix_blob.is_none()
+            || self.preedit_blob.is_none()
+        {
+            // Preedit mode: render prefix/preedit/suffix as separate runs.
+            self.queue_release_all_text_blobs();
+            self.flush_pending_releases(services);
+
+            let caret_paint = self.base_to_paint_index(self.editing.caret);
+            let (blob, metrics) = {
+                let paint_text = if self.obscure_text_enabled_for_paint() {
+                    self.ensure_obscure_cache();
+                    self.obscure_text_cache.masked.as_str()
+                } else {
+                    self.editing.text.as_str()
+                };
+                services
+                    .text()
+                    .prepare_str(paint_text, &self.style, constraints)
+            };
+            self.text_blob = Some(blob);
+            self.text_metrics = Some(metrics);
+            services.caret_stops(blob, &mut self.caret_stops);
+
+            let (prefix_blob, prefix_metrics, suffix_blob, suffix_metrics) = {
+                let paint_text = if self.obscure_text_enabled_for_paint() {
+                    self.ensure_obscure_cache();
+                    self.obscure_text_cache.masked.as_str()
+                } else {
+                    self.editing.text.as_str()
+                };
+                let (prefix_blob, prefix_metrics) = services.text().prepare_str(
+                    &paint_text[..caret_paint],
+                    &self.style,
+                    constraints,
+                );
+                let (suffix_blob, suffix_metrics) = services.text().prepare_str(
+                    &paint_text[caret_paint..],
+                    &self.style,
+                    constraints,
+                );
+                (prefix_blob, prefix_metrics, suffix_blob, suffix_metrics)
+            };
+            self.remap_caret_stops_from_paint_to_base();
+            let (pre_blob, pre_metrics) = services.text().prepare_str(
+                self.editing.preedit.as_str(),
+                &self.style,
+                constraints,
+            );
+
+            self.prefix_blob = Some(prefix_blob);
+            self.prefix_metrics = Some(prefix_metrics);
+            self.suffix_blob = Some(suffix_blob);
+            self.suffix_metrics = Some(suffix_metrics);
+            self.preedit_blob = Some(pre_blob);
+            self.preedit_metrics = Some(pre_metrics);
+        }
+    }
+
+    fn prepare_text_geometry(
+        &mut self,
+        services: &mut dyn fret_core::UiServices,
+        bounds: Rect,
+        scale_factor: f32,
+        focused: bool,
+        settings: fret_runtime::TextInteractionSettings,
+    ) -> TextInputGeometry {
+        let constraints = TextConstraints {
+            max_width: None,
+            wrap: TextWrap::None,
+            overflow: TextOverflow::Clip,
+            align: fret_core::TextAlign::Start,
+            scale_factor,
+        };
+        let show_placeholder = self.editing.preedit.is_empty()
+            && self.editing.text.is_empty()
+            && self.placeholder.as_ref().is_some_and(|s| !s.is_empty());
+        let padding_left = self.chrome_style.padding.left;
+        let padding_right = self.chrome_style.padding.right;
+        let padding_top = self.chrome_style.padding.top;
+        let padding_bottom = self.chrome_style.padding.bottom;
+        let inner_width = Px((bounds.size.width.0 - padding_left.0 - padding_right.0).max(0.0));
+        let (placement_blob, placement_metrics) = if show_placeholder {
+            (self.placeholder_blob, self.placeholder_metrics)
+        } else {
+            (self.text_blob, self.text_metrics)
+        };
+        let mut placement_metrics = placement_metrics.unwrap_or_else(|| self.approx_text_metrics());
+        if placement_metrics.size.height.0 <= 0.01 {
+            placement_metrics = self.approx_text_metrics();
+        }
+        let text_height = placement_metrics.size.height;
+        let inner_height = Px((bounds.size.height.0 - padding_top.0 - padding_bottom.0)
+            .max(0.0)
+            .max(text_height.0));
+
+        let (vertical_offset, baseline) = if let Some(blob) = placement_blob {
+            crate::text::coords::compute_text_vertical_offset_and_baseline(
+                services.text(),
+                blob,
+                inner_height,
+                placement_metrics,
+                self.style.vertical_placement,
+            )
+        } else {
+            (
+                crate::text::coords::compute_text_vertical_offset(inner_height, text_height),
+                placement_metrics.baseline,
+            )
+        };
+
+        let text_end_x = if show_placeholder {
+            placement_metrics.size.width
+        } else {
+            self.text_blob
+                .map(|blob| {
+                    services.caret_x(blob, self.base_to_paint_index(self.editing.text.len()))
+                })
+                .unwrap_or(Px(0.0))
+        };
+        let preedit_w = if self.is_ime_composing() && !self.editing.preedit.is_empty() {
+            services
+                .text()
+                .measure_str(self.editing.preedit.as_str(), &self.style, constraints)
+                .size
+                .width
+        } else {
+            Px(0.0)
+        };
+        let content_w = text_end_x + preedit_w;
+        let max_offset = Px((content_w.0 - inner_width.0).max(0.0));
+
+        if inner_width.0 <= 0.0 {
+            self.offset_x = Px(0.0);
+        } else if focused {
+            let margin = (settings.horizontal_autoscroll_margin_px as f32)
+                .max(0.0)
+                .min(inner_width.0 * 0.45);
+            let caret_x = self
+                .text_blob
+                .map(|blob| services.caret_x(blob, self.base_to_paint_index(self.editing.caret)))
+                .unwrap_or(Px(0.0));
+            let caret_x = if self.is_ime_composing() && !self.editing.preedit.is_empty() {
+                let cursor_end = crate::text_edit::ime::preedit_cursor_end(
+                    &self.editing.preedit,
+                    self.editing.preedit_cursor,
+                );
+                let pre_w = services
+                    .text()
+                    .measure_str(
+                        &self.editing.preedit[..cursor_end],
+                        &self.style,
+                        constraints,
+                    )
+                    .size
+                    .width;
+                caret_x + pre_w
+            } else {
+                caret_x
+            };
+
+            let mut desired = self.offset_x;
+            let visible_x = Px(caret_x.0 - self.offset_x.0);
+            if visible_x.0 < margin {
+                desired = Px(caret_x.0 - margin);
+            } else if visible_x.0 > inner_width.0 - margin {
+                desired = Px(caret_x.0 - (inner_width.0 - margin));
+            }
+            self.offset_x = Px(desired.0.clamp(0.0, max_offset.0));
+        } else {
+            self.offset_x = Px(self.offset_x.0.clamp(0.0, max_offset.0));
+        }
+
+        let text_viewport_bounds = Rect::new(
+            Point::new(
+                bounds.origin.x + padding_left,
+                bounds.origin.y + padding_top,
+            ),
+            Size::new(inner_width, inner_height),
+        );
+        let text_clip_bounds = rect_intersection(text_viewport_bounds, bounds)
+            .unwrap_or_else(|| Rect::new(text_viewport_bounds.origin, Size::new(Px(0.0), Px(0.0))));
+        let unclipped_text_bounds = Rect::new(
+            Point::new(
+                bounds.origin.x + padding_left - self.offset_x,
+                bounds.origin.y + padding_top + vertical_offset,
+            ),
+            Size::new(Px(content_w.0.max(0.0)), text_height.max(Px(0.0))),
+        );
+        let visible_text_bounds = rect_intersection(unclipped_text_bounds, text_clip_bounds);
+        let visual = fret_runtime::WindowTextInputVisualSnapshot {
+            viewport_bounds: text_viewport_bounds,
+            clip_bounds: text_clip_bounds,
+            unclipped_text_bounds,
+            visible_text_bounds,
+            content_width_px: content_w.0.max(0.0),
+            viewport_width_px: inner_width.0.max(0.0),
+            offset_x_px: self.offset_x.0,
+            max_offset_x_px: max_offset.0,
+        };
+        TextInputGeometry {
+            show_placeholder,
+            inner_height,
+            text_height,
+            vertical_offset,
+            baseline,
+            text_clip_bounds,
+            visual,
+        }
+    }
+
+    fn record_visual_geometry(
+        &mut self,
+        geometry: &TextInputGeometry,
+        visual_rect_aabb: impl Fn(Rect) -> Rect,
+    ) {
+        let visual = geometry.visual;
+        self.last_visual_snapshot = Some(fret_runtime::WindowTextInputVisualSnapshot {
+            viewport_bounds: visual_rect_aabb(visual.viewport_bounds),
+            clip_bounds: visual_rect_aabb(visual.clip_bounds),
+            unclipped_text_bounds: visual_rect_aabb(visual.unclipped_text_bounds),
+            visible_text_bounds: visual.visible_text_bounds.map(visual_rect_aabb),
+            ..visual
+        });
+    }
+
+    fn prepared_ime_anchor(
+        &mut self,
+        services: &mut dyn fret_core::UiServices,
+        bounds: Rect,
+        scale_factor: f32,
+    ) -> Rect {
+        let padding = self.chrome_style.padding;
+        let mut caret_x = self
+            .text_blob
+            .map(|blob| services.caret_x(blob, self.base_to_paint_index(self.editing.caret)))
+            .unwrap_or(Px(0.0));
+        if self.is_ime_composing() && !self.editing.preedit.is_empty() {
+            let cursor = self.preedit_cursor_end();
+            let constraints = TextConstraints {
+                max_width: Some(bounds.size.width),
+                wrap: TextWrap::None,
+                overflow: TextOverflow::Clip,
+                align: fret_core::TextAlign::Start,
+                scale_factor,
+            };
+            caret_x = caret_x
+                + services
+                    .text()
+                    .measure_str(&self.editing.preedit[..cursor], &self.style, constraints)
+                    .size
+                    .width;
+        }
+        let mut metrics = self
+            .text_metrics
+            .unwrap_or_else(|| self.approx_text_metrics());
+        if metrics.size.height.0 <= 0.01 {
+            metrics = self.approx_text_metrics();
+        }
+        let inner_height = Px((bounds.size.height.0 - padding.top.0 - padding.bottom.0)
+            .max(0.0)
+            .max(metrics.size.height.0));
+        let (vertical_offset, baseline) = if let Some(blob) = self.text_blob {
+            crate::text::coords::compute_text_vertical_offset_and_baseline(
+                services.text(),
+                blob,
+                inner_height,
+                metrics,
+                self.style.vertical_placement,
+            )
+        } else {
+            (
+                crate::text::coords::compute_text_vertical_offset(
+                    inner_height,
+                    metrics.size.height,
+                ),
+                metrics.baseline,
+            )
+        };
+        let (caret_top, caret_height) = if let Some(blob) = self.text_blob {
+            crate::text::coords::compute_first_line_box_top_and_height(
+                services.text(),
+                blob,
+                baseline,
+                metrics.size.height.max(Px(16.0)),
+            )
+        } else {
+            (Px(0.0), metrics.size.height.max(Px(16.0)))
+        };
+        let hairline = Px((1.0 / scale_factor.max(1.0)).max(1.0 / 8.0));
+        let caret = Rect::new(
+            Point::new(
+                bounds.origin.x + padding.left + caret_x - self.offset_x,
+                bounds.origin.y + padding.top + vertical_offset + caret_top,
+            ),
+            Size::new(Px(hairline.0.max(1.0)), caret_height),
+        );
+        ime_anchor_rect(caret, scale_factor)
+    }
+
+    fn sync_layout_style(&mut self, cx: &mut LayoutCx<'_>) {
         self.last_bounds = cx.bounds;
 
         let _ = cx.text_font_stack_key();
@@ -53,7 +497,10 @@ impl TextInput {
         let theme = cx.theme().snapshot();
         self.sync_chrome_from_theme(theme.clone());
         self.sync_text_style_from_theme(theme);
+    }
 
+    pub(super) fn layout_with_fixed_height(&mut self, cx: &mut LayoutCx<'_>, height: Px) -> Size {
+        self.sync_layout_style(cx);
         Size::new(cx.available.width, Px(height.0.max(0.0)))
     }
 }
@@ -1347,11 +1794,10 @@ impl TextInput {
                 {
                     return;
                 }
-                self.editing
-                    .ime_deduper
-                    .record_text_input(tick, text.as_str());
-
                 if !self.is_ime_composing() {
+                    self.editing
+                        .ime_deduper
+                        .record_text_input(tick, text.as_str());
                     self.reset_caret_blink(cx);
                     let Some(insert) = self.non_empty_filtered_insert_text(text.as_str()) else {
                         return;
@@ -1762,16 +2208,7 @@ impl TextInput {
     }
 
     pub(crate) fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
-        self.last_bounds = cx.bounds;
-
-        let _ = cx.text_font_stack_key();
-
-        self.edit_state()
-            .clamp_caret_and_anchor_to_grapheme_boundary();
-
-        let theme = cx.theme().snapshot();
-        self.sync_chrome_from_theme(theme.clone());
-        self.sync_text_style_from_theme(theme.clone());
+        self.sync_layout_style(cx);
 
         let base_constraints = TextConstraints {
             max_width: Some(cx.available.width),
@@ -1810,14 +2247,8 @@ impl TextInput {
     }
 
     pub(crate) fn paint(&mut self, cx: &mut PaintCx<'_>) {
-        self.flush_pending_releases(cx.services);
-
         let font_stack_key = cx.text_font_stack_key();
-        if self.last_font_stack_key != Some(font_stack_key) {
-            self.queue_release_all_text_blobs();
-            self.flush_pending_releases(cx.services);
-            self.last_font_stack_key = Some(font_stack_key);
-        }
+        self.sync_prepared_font_stack(cx.services, font_stack_key);
 
         let Some(window) = cx.window else {
             return;
@@ -1873,134 +2304,7 @@ impl TextInput {
             self.chrome_style.border_color
         };
 
-        let constraints = TextConstraints {
-            max_width: None,
-            wrap: TextWrap::None,
-            overflow: TextOverflow::Clip,
-            align: fret_core::TextAlign::Start,
-            scale_factor: cx.scale_factor,
-        };
-
-        let scale_bits = cx.scale_factor.to_bits();
-        if self.prepared_scale_factor_bits != Some(scale_bits) {
-            self.queue_release_all_text_blobs();
-            self.flush_pending_releases(cx.services);
-            self.prepared_scale_factor_bits = Some(scale_bits);
-        }
-
-        if self.text_blob.is_none() {
-            let paint_text = if self.obscure_text_enabled_for_paint() {
-                self.ensure_obscure_cache();
-                self.obscure_text_cache.masked.as_str()
-            } else {
-                self.editing.text.as_str()
-            };
-            let (blob, metrics) =
-                cx.services
-                    .text()
-                    .prepare_str(paint_text, &self.style, constraints);
-            self.text_blob = Some(blob);
-            self.text_metrics = Some(metrics);
-            cx.services.caret_stops(blob, &mut self.caret_stops);
-            self.remap_caret_stops_from_paint_to_base();
-        }
-
-        let show_placeholder = self.editing.preedit.is_empty()
-            && self.editing.text.is_empty()
-            && self.placeholder.as_ref().is_some_and(|s| !s.is_empty());
-        if show_placeholder && self.placeholder_blob.is_none() {
-            let Some(placeholder) = self.placeholder.as_deref() else {
-                debug_assert!(false, "placeholder checked above");
-                return;
-            };
-            let (blob, metrics) =
-                cx.services
-                    .text()
-                    .prepare_str(placeholder, &self.style, constraints);
-            self.placeholder_blob = Some(blob);
-            self.placeholder_metrics = Some(metrics);
-        }
-
-        if self.editing.preedit.is_empty() {
-            if self.prefix_blob.is_some()
-                || self.suffix_blob.is_some()
-                || self.preedit_blob.is_some()
-            {
-                self.queue_release_all_text_blobs();
-                // The call above also clears `text_blob`, so re-prepare it.
-                self.flush_pending_releases(cx.services);
-                let paint_text = if self.obscure_text_enabled_for_paint() {
-                    self.ensure_obscure_cache();
-                    self.obscure_text_cache.masked.as_str()
-                } else {
-                    self.editing.text.as_str()
-                };
-                let (blob, metrics) =
-                    cx.services
-                        .text()
-                        .prepare_str(paint_text, &self.style, constraints);
-                self.text_blob = Some(blob);
-                self.text_metrics = Some(metrics);
-                cx.services.caret_stops(blob, &mut self.caret_stops);
-                self.remap_caret_stops_from_paint_to_base();
-            }
-        } else if self.prefix_blob.is_none()
-            || self.suffix_blob.is_none()
-            || self.preedit_blob.is_none()
-        {
-            // Preedit mode: render prefix/preedit/suffix as separate runs.
-            self.queue_release_all_text_blobs();
-            self.flush_pending_releases(cx.services);
-
-            let caret_paint = self.base_to_paint_index(self.editing.caret);
-            let (blob, metrics) = {
-                let paint_text = if self.obscure_text_enabled_for_paint() {
-                    self.ensure_obscure_cache();
-                    self.obscure_text_cache.masked.as_str()
-                } else {
-                    self.editing.text.as_str()
-                };
-                cx.services
-                    .text()
-                    .prepare_str(paint_text, &self.style, constraints)
-            };
-            self.text_blob = Some(blob);
-            self.text_metrics = Some(metrics);
-            cx.services.caret_stops(blob, &mut self.caret_stops);
-
-            let (prefix_blob, prefix_metrics, suffix_blob, suffix_metrics) = {
-                let paint_text = if self.obscure_text_enabled_for_paint() {
-                    self.ensure_obscure_cache();
-                    self.obscure_text_cache.masked.as_str()
-                } else {
-                    self.editing.text.as_str()
-                };
-                let (prefix_blob, prefix_metrics) = cx.services.text().prepare_str(
-                    &paint_text[..caret_paint],
-                    &self.style,
-                    constraints,
-                );
-                let (suffix_blob, suffix_metrics) = cx.services.text().prepare_str(
-                    &paint_text[caret_paint..],
-                    &self.style,
-                    constraints,
-                );
-                (prefix_blob, prefix_metrics, suffix_blob, suffix_metrics)
-            };
-            self.remap_caret_stops_from_paint_to_base();
-            let (pre_blob, pre_metrics) = cx.services.text().prepare_str(
-                self.editing.preedit.as_str(),
-                &self.style,
-                constraints,
-            );
-
-            self.prefix_blob = Some(prefix_blob);
-            self.prefix_metrics = Some(prefix_metrics);
-            self.suffix_blob = Some(suffix_blob);
-            self.suffix_metrics = Some(suffix_metrics);
-            self.preedit_blob = Some(pre_blob);
-            self.preedit_metrics = Some(pre_metrics);
-        }
+        self.prepare_text_blobs(cx.services, cx.scale_factor);
 
         cx.scene.push(SceneOp::Quad {
             order: DrawOrder(0),
@@ -2018,158 +2322,25 @@ impl TextInput {
             crate::paint::paint_focus_ring(cx.scene, DrawOrder(1), cx.bounds, ring);
         }
 
+        let settings = cx
+            .app
+            .global::<fret_runtime::TextInteractionSettings>()
+            .copied()
+            .unwrap_or_default();
+        let geometry =
+            self.prepare_text_geometry(cx.services, cx.bounds, cx.scale_factor, focused, settings);
+        self.record_visual_geometry(&geometry, |rect| cx.visual_rect_aabb(rect));
+        let TextInputGeometry {
+            show_placeholder,
+            inner_height,
+            text_height,
+            vertical_offset,
+            baseline,
+            text_clip_bounds,
+            ..
+        } = geometry;
         let padding_left = self.chrome_style.padding.left;
-        let padding_right = self.chrome_style.padding.right;
         let padding_top = self.chrome_style.padding.top;
-        let padding_bottom = self.chrome_style.padding.bottom;
-        let inner_width = Px((cx.bounds.size.width.0 - padding_left.0 - padding_right.0).max(0.0));
-        let (placement_blob, placement_metrics) = if show_placeholder {
-            (self.placeholder_blob, self.placeholder_metrics)
-        } else {
-            (self.text_blob, self.text_metrics)
-        };
-        let mut placement_metrics = placement_metrics.unwrap_or_else(|| self.approx_text_metrics());
-        if placement_metrics.size.height.0 <= 0.01 {
-            placement_metrics = self.approx_text_metrics();
-        }
-        let text_height = placement_metrics.size.height;
-        let inner_height = Px((cx.bounds.size.height.0 - padding_top.0 - padding_bottom.0)
-            .max(0.0)
-            .max(text_height.0));
-
-        let (vertical_offset, baseline) = if let Some(blob) = placement_blob {
-            crate::text::coords::compute_text_vertical_offset_and_baseline(
-                cx.services.text(),
-                blob,
-                inner_height,
-                placement_metrics,
-                self.style.vertical_placement,
-            )
-        } else {
-            (
-                crate::text::coords::compute_text_vertical_offset(inner_height, text_height),
-                placement_metrics.baseline,
-            )
-        };
-
-        let text_end_x = if show_placeholder {
-            placement_metrics.size.width
-        } else {
-            self.text_blob
-                .map(|blob| {
-                    cx.services
-                        .caret_x(blob, self.base_to_paint_index(self.editing.text.len()))
-                })
-                .unwrap_or(Px(0.0))
-        };
-        let preedit_w = if self.is_ime_composing() && !self.editing.preedit.is_empty() {
-            cx.services
-                .text()
-                .measure_str(self.editing.preedit.as_str(), &self.style, constraints)
-                .size
-                .width
-        } else {
-            Px(0.0)
-        };
-        let content_w = text_end_x + preedit_w;
-        let max_offset = Px((content_w.0 - inner_width.0).max(0.0));
-
-        if inner_width.0 <= 0.0 {
-            self.offset_x = Px(0.0);
-        } else if focused {
-            let settings = cx
-                .app
-                .global::<fret_runtime::TextInteractionSettings>()
-                .copied()
-                .unwrap_or_default();
-            let margin = (settings.horizontal_autoscroll_margin_px as f32)
-                .max(0.0)
-                .min(inner_width.0 * 0.45);
-            let caret_x = self
-                .text_blob
-                .map(|blob| {
-                    cx.services
-                        .caret_x(blob, self.base_to_paint_index(self.editing.caret))
-                })
-                .unwrap_or(Px(0.0));
-            let caret_x = if self.is_ime_composing() && !self.editing.preedit.is_empty() {
-                let cursor_end = crate::text_edit::ime::preedit_cursor_end(
-                    &self.editing.preedit,
-                    self.editing.preedit_cursor,
-                );
-                let pre_w = cx
-                    .services
-                    .text()
-                    .measure_str(
-                        &self.editing.preedit[..cursor_end],
-                        &self.style,
-                        constraints,
-                    )
-                    .size
-                    .width;
-                caret_x + pre_w
-            } else {
-                caret_x
-            };
-
-            let text_end_x = self
-                .text_blob
-                .map(|blob| {
-                    cx.services
-                        .caret_x(blob, self.base_to_paint_index(self.editing.text.len()))
-                })
-                .unwrap_or(Px(0.0));
-            let preedit_w = if self.is_ime_composing() && !self.editing.preedit.is_empty() {
-                cx.services
-                    .text()
-                    .measure_str(self.editing.preedit.as_str(), &self.style, constraints)
-                    .size
-                    .width
-            } else {
-                Px(0.0)
-            };
-            let content_w = text_end_x + preedit_w;
-            let max_offset = Px((content_w.0 - inner_width.0).max(0.0));
-
-            let mut desired = self.offset_x;
-            let visible_x = Px(caret_x.0 - self.offset_x.0);
-            if visible_x.0 < margin {
-                desired = Px(caret_x.0 - margin);
-            } else if visible_x.0 > inner_width.0 - margin {
-                desired = Px(caret_x.0 - (inner_width.0 - margin));
-            }
-            self.offset_x = Px(desired.0.clamp(0.0, max_offset.0));
-        } else {
-            self.offset_x = Px(self.offset_x.0.clamp(0.0, max_offset.0));
-        }
-
-        let text_viewport_bounds = Rect::new(
-            Point::new(
-                cx.bounds.origin.x + padding_left,
-                cx.bounds.origin.y + padding_top,
-            ),
-            Size::new(inner_width, inner_height),
-        );
-        let text_clip_bounds = rect_intersection(text_viewport_bounds, cx.bounds)
-            .unwrap_or_else(|| Rect::new(text_viewport_bounds.origin, Size::new(Px(0.0), Px(0.0))));
-        let unclipped_text_bounds = Rect::new(
-            Point::new(
-                cx.bounds.origin.x + padding_left - self.offset_x,
-                cx.bounds.origin.y + padding_top + vertical_offset,
-            ),
-            Size::new(Px(content_w.0.max(0.0)), text_height.max(Px(0.0))),
-        );
-        let visible_text_bounds = rect_intersection(unclipped_text_bounds, text_clip_bounds);
-        self.last_visual_snapshot = Some(fret_runtime::WindowTextInputVisualSnapshot {
-            viewport_bounds: cx.visual_rect_aabb(text_viewport_bounds),
-            clip_bounds: cx.visual_rect_aabb(text_clip_bounds),
-            unclipped_text_bounds: cx.visual_rect_aabb(unclipped_text_bounds),
-            visible_text_bounds: visible_text_bounds.map(|bounds| cx.visual_rect_aabb(bounds)),
-            content_width_px: content_w.0.max(0.0),
-            viewport_width_px: inner_width.0.max(0.0),
-            offset_x_px: self.offset_x.0,
-            max_offset_x_px: max_offset.0,
-        });
 
         cx.scene.push(SceneOp::PushClipRect {
             rect: text_clip_bounds,
@@ -2390,14 +2561,7 @@ impl TextInput {
         // Many platform IME implementations anchor candidate UI at the *origin* of this rect. We
         // prefer anchoring to the caret *bottom* so candidate windows appear below the insertion
         // point instead of at the top-left of the caret box.
-        let ime_anchor_layout = {
-            let hairline = Px((1.0 / cx.scale_factor.max(1.0)).max(1.0 / 8.0));
-            let w = Px(hairline.0.max(1.0 / 8.0));
-            let h = hairline;
-            let y_bottom = caret.origin.y.0 + caret.size.height.0;
-            let y = Px((y_bottom - h.0).max(caret.origin.y.0));
-            Rect::new(fret_core::Point::new(caret.origin.x, y), Size::new(w, h))
-        };
+        let ime_anchor_layout = ime_anchor_rect(caret, cx.scale_factor);
         let ime_rect = cx.visual_rect_aabb(ime_anchor_layout);
 
         if self.last_sent_cursor != Some(ime_rect) {
@@ -2453,7 +2617,7 @@ impl TextInput {
         });
     }
 
-    fn reset_caret_blink(&mut self, cx: &mut EventCx<'_>) {
+    pub(super) fn reset_caret_blink(&mut self, cx: &mut EventCx<'_>) {
         self.caret_blink_visible = true;
         let Some(window) = cx.window else {
             return;

@@ -253,6 +253,7 @@ struct KernelLocalState {
     // only when its corresponding retained control is used; presence still rejects code-free
     // retention, and resource cleanup remains owned by the enclosing kernel.
     text_input: Option<Box<BoundTextInput>>,
+    controlled_text: Option<Box<crate::text_input::ControlledTextInput>>,
     text_area: Option<Box<crate::text_area::BoundTextArea>>,
     resizable_panel_group: Option<Box<crate::resizable_panel_group::BoundResizablePanelGroup>>,
 }
@@ -261,29 +262,43 @@ impl KernelLocalState {
     fn is_empty_for_shared_description_kernel_transfer(&self) -> bool {
         let Self {
             text_input,
+            controlled_text,
             text_area,
             resizable_panel_group,
         } = self;
-        text_input.is_none() && text_area.is_none() && resizable_panel_group.is_none()
+        text_input.is_none()
+            && text_area.is_none()
+            && resizable_panel_group.is_none()
+            && controlled_text.is_none()
     }
 
     fn is_empty_for_virtual_row_custody(&self) -> bool {
         let Self {
             text_input,
+            controlled_text,
             text_area,
             resizable_panel_group,
         } = self;
-        text_input.is_none() && text_area.is_none() && resizable_panel_group.is_none()
+        text_input.is_none()
+            && text_area.is_none()
+            && resizable_panel_group.is_none()
+            && controlled_text.is_none()
     }
 
     fn retained_product_is_code_free(&self) -> bool {
         let Self {
             text_input,
+            controlled_text,
             text_area,
             resizable_panel_group,
         } = self;
 
-        text_input.is_none() && text_area.is_none() && resizable_panel_group.is_none()
+        text_input.is_none()
+            && text_area.is_none()
+            && resizable_panel_group.is_none()
+            && controlled_text
+                .as_ref()
+                .is_none_or(|input| input.retained_product_is_code_free())
     }
 }
 
@@ -450,6 +465,51 @@ impl ScrollChildTransform {
 }
 
 impl ElementKernelState {
+    pub(crate) fn controlled_text_state(&self) -> Option<&crate::text_input::ControlledTextInput> {
+        self.local.controlled_text.as_deref()
+    }
+    pub(crate) fn take_controlled_text(
+        &mut self,
+    ) -> Option<Box<crate::text_input::ControlledTextInput>> {
+        self.local.controlled_text.take()
+    }
+    pub(crate) fn install_controlled_text(
+        &mut self,
+        input: Box<crate::text_input::ControlledTextInput>,
+    ) {
+        self.local.controlled_text = Some(input);
+    }
+    pub(crate) fn stage_controlled_text(&mut self) -> bool {
+        if self.record.kind() != KernelElementKind::TextInput {
+            return false;
+        }
+        self.local
+            .controlled_text
+            .get_or_insert_with(|| Box::new(crate::text_input::ControlledTextInput::staged(None)));
+        true
+    }
+
+    pub(crate) fn continue_controlled_text(
+        &mut self,
+        props: crate::element::TextInputProps,
+        binding: Option<crate::authoring::UiHandlerBinding>,
+        releases: Vec<fret_core::TextBlobId>,
+    ) -> Result<(), ()> {
+        let input = self.local.controlled_text.as_mut().ok_or(())?;
+        input.continue_with(props, binding, releases);
+        Ok(())
+    }
+
+    pub(crate) fn prepare_controlled_text_geometry(
+        &mut self,
+        cx: &mut crate::widget::LayoutCx<'_>,
+        visual_rect_aabb: impl Fn(fret_core::Rect) -> fret_core::Rect,
+    ) {
+        if let Some(input) = self.local.controlled_text.as_mut() {
+            input.prepare_geometry(cx, visual_rect_aabb);
+        }
+    }
+
     pub(crate) fn is_cold_shared_description_kernel(&self) -> bool {
         self.can_transfer_shared_description_kernel()
             && self.products.is_resource_free_for_virtual_row_custody()
@@ -580,6 +640,37 @@ impl ElementKernelState {
         _input_ctx: &fret_runtime::InputContext,
     ) -> Option<fret_core::CursorIcon> {
         None
+    }
+
+    pub(crate) fn bind_text_edit_handler(
+        &mut self,
+        binding: crate::authoring::UiHandlerBinding,
+    ) -> bool {
+        if self.record.kind() != KernelElementKind::TextInput {
+            return false;
+        }
+        self.local
+            .controlled_text
+            .get_or_insert_with(|| {
+                Box::new(crate::text_input::ControlledTextInput::staged(Some(
+                    binding,
+                )))
+            })
+            .set_handler(binding);
+        true
+    }
+
+    fn controlled_text(
+        &mut self,
+        props: &crate::element::TextInputProps,
+    ) -> &mut crate::text_input::ControlledTextInput {
+        let input = self.local.controlled_text.get_or_insert_with(|| {
+            Box::new(crate::text_input::ControlledTextInput::new(
+                props.controlled_value().expect("controlled props").clone(),
+            ))
+        });
+        input.configure(props);
+        input
     }
 
     fn text_input_for_model(
@@ -1174,6 +1265,9 @@ impl ElementKernelState {
         self.products.svg_cache.key = None;
         self.products.canvas_cache.cleanup_resources(services);
         if let Some(input) = self.local.text_input.as_mut() {
+            input.cleanup_resources(services);
+        }
+        if let Some(input) = self.local.controlled_text.as_mut() {
             input.cleanup_resources(services);
         }
         if let Some(area) = self.local.text_area.as_mut() {

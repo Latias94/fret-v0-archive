@@ -27,13 +27,15 @@ pub mod testing;
 
 /// Focused composition helpers for vNext declarative authoring.
 pub mod authoring {
+    pub use fret_ui::authoring::TextEdit;
     pub use fret_ui::{
         ActionFailure, ActivateOutcome, AuthoringError, EitherElement, ElementKey, Fragment,
         ParentElement,
     };
     pub use fret_ui_primitives::{
         AspectRatio, Container, Dialog, DialogDismissReason, Flex, Grid, Pressable, Scroll, Text,
-        VisuallyHidden, column, container, dialog, grid, pressable, row, scroll, text,
+        TextInput, VisuallyHidden, column, container, dialog, grid, pressable, row, scroll, text,
+        text_input,
     };
 }
 

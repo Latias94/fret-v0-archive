@@ -257,9 +257,17 @@ UI 1,773 PASS (one manual case unexecuted per full suite), minimal facade/heap p
 (eight manual cases unexecuted), strict all-target lint in all three modes and repository gates
 PASS. Exact sources, original failures and build-tuple limits are in the linked receipt.
 
-The typed controlled receiver and complete ordinary editor/route continuation still require
-implementation and connected input/GPU/native proof. Private Clone and contract review alone
-provide none of those behavior outcomes.
+The later [typed receiver and ordinary editor-custody slice](U26_PROGRESS_2026-11-01_CONTROLLED_TEXT_RECEIVER.md)
+passes 75 focused owner/ingress/proposal/legacy gates, a real native-lifecycle CPU text journey and
+a required M4/Metal literal-glyph/active-preedit/independent-publication/retirement oracle. Both
+original GPU failures and their exact viewport/selection-oracle corrections remain preserved.
+Complete default/diagnostics UI passes 1,805/1,814 tests, both default and heap-profile consumer
+configurations pass 106, and strict all-target lint passes. The legacy-surface gate is FAIL:
+14 categories already grow at the prior HEAD against the workstream baseline, and this slice
+adds two `UiTree` type uses plus two test-only global configuration calls in two of those
+categories. No scanner or rule is relaxed. Private Clone and contract review alone do not
+supply the executed outcomes. Portable input/offscreen GPU does not establish native OS
+text-client/IME, OS-surface presentation or the frozen release/memory campaign.
 
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.

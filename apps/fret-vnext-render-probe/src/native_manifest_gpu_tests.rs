@@ -934,6 +934,7 @@ fn native_manifest_scroll_results_wheel_clips_and_restores_real_offscreen_pixels
                 signals: Rc::clone(&signals),
                 panel: None,
                 scene_revision: 0,
+                draft: String::new(),
             },
         )],
         |cx| {
@@ -1133,5 +1134,390 @@ fn native_manifest_scroll_results_wheel_clips_and_restores_real_offscreen_pixels
     assert_eq!(o.text_blobs_live_at_release, Some(0));
     println!(
         "scroll-results: authored Workbench, real wheel, bounded clipping, fixed chrome, row pixels and exact scroll-back; hardware GPU completion/readback only, no OS surface or performance verdict"
+    );
+}
+
+#[test]
+#[ignore = "manual required-hardware connected text glyph pixels; offscreen GPU, no OS surface"]
+fn native_manifest_connected_text_mirror_and_independent_preedit_submit_real_offscreen_pixels() {
+    // Keep all literal bands away from the viewport edge, with the same tuple in both Windows.
+    const SIZE: (u32, u32) = (320, 280);
+    use fret_core::ImeEvent;
+    use fret_runtime::lifecycle::{
+        ApplicationLifecycle, LifecycleExtensionOperationOutcome, LifecycleWindowId,
+    };
+
+    use crate::workload::{Workbench, WorkloadSignals, connected_panel_publication, fixed_height};
+
+    // The literal oracle has no connection to Workbench signals or its edit listener. Its three
+    // fixed-height rows use the mirror's typography, ink, background, width and integer origin.
+    struct MirrorOracle;
+
+    impl View for MirrorOracle {
+        fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            fret_ui_primitives::container()
+                .fill()
+                .background(Color::from_srgb_hex_rgb(0x171b24))
+                .child(
+                    fret_ui_primitives::column().fill().children((
+                        fret_ui_primitives::container().layout(fixed_height(120.0)),
+                        fret_ui_primitives::text("MMMM")
+                            .layout(fixed_height(40.0))
+                            .color(Color::from_srgb_hex_rgb(0x3dbb99)),
+                        fret_ui_primitives::text("WWWW")
+                            .layout(fixed_height(40.0))
+                            .color(Color::from_srgb_hex_rgb(0x3dbb99)),
+                        fret_ui_primitives::text("WMW")
+                            .layout(fixed_height(40.0))
+                            .color(Color::from_srgb_hex_rgb(0x3dbb99)),
+                    )),
+                )
+        }
+    }
+
+    fn open<V: View>(
+        lifecycle: &mut ApplicationLifecycle<NativeLifecyclePort<OffscreenBackend>>,
+        id: AppWindowId,
+        scope: u128,
+        root: V,
+    ) -> LifecycleWindowId {
+        let opened = lifecycle.open_initial_window_batch(
+            vec![LifecycleInitialWindowRequest::new(
+                LifecycleWindowRequest::new(
+                    id,
+                    ScopeKey::from_u128(scope),
+                    "connected text offscreen",
+                    None,
+                ),
+                root,
+            )],
+            |cx| {
+                let window = cx.window(0).expect("staged connected text Window");
+                let root = cx.take_root(0).expect("staged connected text root");
+                let members = vec![InitialWindowUiBatchMember::new(
+                    window.platform_window(),
+                    Rect::new(
+                        Point::default(),
+                        Size::new(Px(SIZE.0 as f32), Px(SIZE.1 as f32)),
+                    ),
+                    "connected-text-offscreen",
+                    root,
+                )];
+                let (port, authorization) = cx.take_port_and_ui_authorization().unwrap();
+                port.ui_mut()
+                    .publish_initial_window_batch(authorization, members)
+                    .into_lifecycle_outcome(|_| LifecyclePortError::new(0x267e_0020))
+            },
+        );
+        match opened {
+            LifecycleInitialWindowBatchOpenOutcome::Committed { windows } => {
+                assert_eq!(windows.len(), 1);
+                windows[0]
+            }
+            _ => panic!("the connected text root must commit"),
+        }
+    }
+
+    assert_eq!(std::env::var("FRET_TEXT_SYSTEM_FONTS").as_deref(), Ok("0"));
+    assert_eq!(
+        std::env::var("FRET_TEXT_RELEASED_BLOB_CACHE_ENTRIES").as_deref(),
+        Ok("0")
+    );
+    let observations: [_; 2] =
+        std::array::from_fn(|_| Rc::new(RefCell::new(Observations::default())));
+    let ids = [27u64, 28].map(|raw| AppWindowId::from(KeyData::from_ffi((1 << 32) | raw)));
+    let first = required_hardware_context();
+    let second = WgpuContext {
+        instance: first.instance.clone(),
+        adapter: first.adapter.clone(),
+        device: first.device.clone(),
+        queue: first.queue.clone(),
+        init_diagnostics: first.init_diagnostics.clone(),
+    };
+    let mut port = NativeLifecyclePort::new();
+    for ((id, observed), context) in ids.into_iter().zip(&observations).zip([first, second]) {
+        let mut inner = WgpuBackend::from_context(context);
+        crate::font_environment::configure(inner.renderer_mut()).expect("fixed bundled fonts");
+        inner.renderer_mut().set_perf_enabled(true);
+        port.register_opaque(
+            id,
+            OpaqueTarget(Rc::clone(observed)),
+            SurfaceMetrics::initial(SIZE.0, SIZE.1),
+            OffscreenBackend {
+                inner,
+                observed: Rc::clone(observed),
+                _renderer_drop_observation: RendererDropObservation(Rc::clone(observed)),
+            },
+        )
+        .unwrap_or_else(|_| panic!("register connected text offscreen target"));
+        port.bind_registered_target(id)
+            .unwrap_or_else(|_| panic!("bind connected text offscreen target"));
+    }
+    let mut lifecycle = ApplicationLifecycleBootstrap::new(port)
+        .attach_ui()
+        .unwrap_or_else(|_| panic!("attach connected text UI"));
+    let signals = Rc::new(WorkloadSignals {
+        connected_text: true,
+        ..Default::default()
+    });
+    let window = open(
+        &mut lifecycle,
+        ids[0],
+        0x26_7e17_0020,
+        Workbench {
+            rows: 3,
+            signals: Rc::clone(&signals),
+            panel: None,
+            scene_revision: 0,
+            draft: String::new(),
+        },
+    );
+    let oracle_window = open(&mut lifecycle, ids[1], 0x26_7e17_0021, MirrorOracle);
+    let mut frames = NativeLifecycleFrameDriver::default();
+    for window in [window, oracle_window] {
+        let frame = frames
+            .drive_window(&mut lifecycle, window)
+            .expect("initial connected text GPU submission and readback");
+        assert!(frame.report().render_progress() && frame.report().present_progress());
+    }
+    let band = |frame: &PixelFrame, y: usize| {
+        assert_eq!(frame.metrics.physical_size(), SIZE);
+        assert_eq!(frame.metrics.scale_factor(), 1.0);
+        let stride = SIZE.0 as usize * 4;
+        frame.rgba[y * stride..(y + 40) * stride].to_vec()
+    };
+    {
+        let o = observations[1].borrow();
+        let oracle = &o.frames[0];
+        let m = band(oracle, 120);
+        let w = band(oracle, 160);
+        let is_ink = |p: &[u8]| p[1] > 100 && p[1] > p[0];
+        assert!(m.chunks_exact(4).any(is_ink), "M must have real glyph ink");
+        assert!(w.chunks_exact(4).any(is_ink), "W must have real glyph ink");
+        assert!(
+            m.chunks_exact(4)
+                .zip(w.chunks_exact(4))
+                .any(|(m, w)| is_ink(m) != is_ink(w)),
+            "the string oracle must distinguish M and W glyph footprints"
+        );
+    }
+    let assert_mirror = |expected_row: usize| {
+        let actual = observations[0].borrow();
+        let oracle = observations[1].borrow();
+        let actual = band(actual.frames.last().unwrap(), 120);
+        let expected = band(&oracle.frames[0], 120 + expected_row * 40);
+        let different = actual
+            .chunks_exact(4)
+            .zip(expected.chunks_exact(4))
+            .enumerate()
+            .filter_map(|(i, (a, b))| {
+                (a != b).then_some((i % SIZE.0 as usize, i / SIZE.0 as usize))
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            different.is_empty(),
+            "every mirror pixel must match literal row {expected_row}; mismatches={} first={:?} last={:?}",
+            different.len(),
+            different.first(),
+            different.last()
+        );
+    };
+    let mut drive =
+        |lifecycle: &mut ApplicationLifecycle<NativeLifecyclePort<OffscreenBackend>>,
+         events: Vec<Event>,
+         publish: bool| {
+            let input = !events.is_empty();
+            for event in events {
+                frames.enqueue_window_event(window, event);
+            }
+            let frame = frames
+                .drive_window(lifecycle, window)
+                .expect("connected text GPU submission, completion and readback");
+            assert_eq!(frame.report().input_progress(), input);
+            assert_eq!(frame.report().publication_progress(), publish);
+            assert!(frame.report().render_progress() && frame.report().present_progress());
+            assert_eq!(frames.pending_input_count(window), 0);
+            assert!(!lifecycle.recovery_requested());
+        };
+    let click = |y| {
+        let position = Point::new(Px(20.0), Px(y));
+        vec![
+            Event::Pointer(PointerEvent::Down {
+                pointer_id: PointerId(1),
+                position,
+                button: MouseButton::Left,
+                modifiers: Default::default(),
+                click_count: 1,
+                pointer_type: PointerType::Mouse,
+            }),
+            Event::Pointer(PointerEvent::Up {
+                pointer_id: PointerId(1),
+                position,
+                button: MouseButton::Left,
+                modifiers: Default::default(),
+                is_click: true,
+                click_count: 1,
+                pointer_type: PointerType::Mouse,
+            }),
+        ]
+    };
+    drive(&mut lifecycle, click(20.0), true);
+    assert!(signals.panel_created.get());
+    drive(&mut lifecycle, click(100.0), false);
+    drive(&mut lifecycle, vec![Event::TextInput("MMMM".into())], true);
+    assert_eq!(signals.draft_observed.borrow().as_str(), "MMMM");
+    assert_eq!(signals.text_edits.get(), 1);
+    assert_mirror(0);
+    drive(
+        &mut lifecycle,
+        vec![
+            Event::SetTextSelection {
+                anchor: 4,
+                focus: 0,
+            },
+            Event::TextInput("WWWW".into()),
+        ],
+        true,
+    );
+    assert_eq!(signals.draft_observed.borrow().as_str(), "WWWW");
+    assert_eq!(signals.text_edits.get(), 2);
+    assert_mirror(1);
+    drive(
+        &mut lifecycle,
+        vec![Event::SetTextSelection {
+            anchor: 3,
+            focus: 1,
+        }],
+        false,
+    );
+    let selected_pixels = band(observations[0].borrow().frames.last().unwrap(), 80);
+    drive(
+        &mut lifecycle,
+        vec![Event::Ime(ImeEvent::Preedit {
+            text: "M".into(),
+            cursor: Some((0, 1)),
+        })],
+        false,
+    );
+    assert_mirror(1);
+    assert_eq!(signals.text_edits.get(), 2);
+    let (preedit_pixels, panel_pixels) = {
+        let o = observations[0].borrow();
+        let current = o.frames.last().unwrap();
+        let preedit = band(current, 80);
+        let purple_ink = |pixel: &[u8]| {
+            pixel[2] > 120
+                && pixel[2] > pixel[0].saturating_add(4)
+                && pixel[0] > pixel[1].saturating_add(4)
+        };
+        assert!(
+            !selected_pixels.chunks_exact(4).any(purple_ink),
+            "selection, base text and caret cannot satisfy the preedit ink oracle"
+        );
+        let ink_rows = preedit
+            .chunks_exact(SIZE.0 as usize * 4)
+            .filter(|row| row.chunks_exact(4).any(purple_ink))
+            .count();
+        assert!(
+            ink_rows >= 6,
+            "preedit needs glyph ink across multiple rows, excluding the underline: {ink_rows}"
+        );
+        assert_ne!(preedit, selected_pixels, "preedit must reach field pixels");
+        (preedit, band(current, 40))
+    };
+    let authored = (signals.root_renders.get(), signals.local_renders.get());
+    assert!(matches!(
+        lifecycle.install_extension(connected_panel_publication()),
+        LifecycleExtensionOperationOutcome::Committed { .. }
+    ));
+    drive(&mut lifecycle, Vec::new(), true);
+    assert_eq!(signals.root_renders.get(), authored.0);
+    assert_eq!(signals.local_renders.get(), authored.1 + 1);
+    assert_eq!(signals.independent_panel_revision.get(), 1);
+    assert_eq!(signals.local_updates.get(), 0);
+    assert_eq!(signals.scene_updates.get(), 0);
+    assert_mirror(1);
+    assert_ne!(
+        band(observations[0].borrow().frames.last().unwrap(), 40),
+        panel_pixels,
+        "the independent Resource publication must visibly update LocalPanel"
+    );
+    assert_eq!(
+        band(observations[0].borrow().frames.last().unwrap(), 80),
+        preedit_pixels,
+        "an independent LocalPanel publication preserves every active-preedit field pixel"
+    );
+    drive(
+        &mut lifecycle,
+        vec![Event::TextInput("must stay uncommitted".into())],
+        false,
+    );
+    assert_eq!(signals.text_edits.get(), 2);
+    assert_eq!(signals.draft_observed.borrow().as_str(), "WWWW");
+    assert_eq!(
+        band(observations[0].borrow().frames.last().unwrap(), 80),
+        preedit_pixels,
+        "composition remains active and consumes ordinary input without changing pixels"
+    );
+    drive(
+        &mut lifecycle,
+        vec![
+            Event::Ime(ImeEvent::Commit("M".into())),
+            Event::TextInput("M".into()),
+        ],
+        true,
+    );
+    assert_eq!(signals.text_edits.get(), 3);
+    assert_eq!(signals.draft_observed.borrow().as_str(), "WMW");
+    assert_eq!(signals.mirror_observed.borrow().as_str(), "WMW");
+    assert_mirror(2);
+    assert_unchanged_second_window(&observations[1].borrow(), 1);
+    assert!(matches!(
+        lifecycle.close_window(window),
+        LifecycleWindowCloseOutcome::Closed { .. }
+    ));
+    // The literal oracle remains independently usable after the consumer renderer retires.
+    frames
+        .drive_window(&mut lifecycle, oracle_window)
+        .expect("oracle readback after connected Workbench close");
+    assert_unchanged_second_window(&observations[1].borrow(), 2);
+    assert!(matches!(
+        lifecycle.close_window(oracle_window),
+        LifecycleWindowCloseOutcome::Closed { .. }
+    ));
+    assert!(!lifecycle.recovery_requested());
+    assert!(
+        ids.into_iter()
+            .all(|id| lifecycle.window_for_platform(id).is_none())
+    );
+    let mut exit = lifecycle.begin_final_exit();
+    let mut exited = false;
+    for _ in 0..32 {
+        match exit.poll() {
+            LifecycleFinalExitOutcome::Pending { .. } => {}
+            LifecycleFinalExitOutcome::Exited => {
+                exited = true;
+                break;
+            }
+            _ => panic!("connected text final exit must finish without retention"),
+        }
+    }
+    assert!(exited);
+    for (observed, expected_frames) in observations.iter().zip([10, 2]) {
+        let o = observed.borrow();
+        assert_eq!(o.frames.len(), expected_frames);
+        assert_eq!(o.render_calls, expected_frames);
+        assert!(o.frames.iter().all(|frame| {
+            frame.coordinates == o.frames[0].coordinates && frame.metrics == o.frames[0].metrics
+        }));
+        assert_eq!(o.release_started, 1);
+        assert_eq!(o.release_acknowledged, 1);
+        assert_eq!(o.targets_dropped, 1);
+        assert_eq!(o.renderers_dropped, 1);
+        assert_eq!(o.text_blobs_live_at_release, Some(0));
+        assert_eq!(o.live_text_blobs, 0);
+    }
+    println!(
+        "connected text: actual Workbench edits and M/W/WMW literal glyph oracle, independent LocalPanel publication preserving active preedit, deduplicated commit, hardware GPU submission/completion/readback and close retirement; offscreen only, no native OS text-client or IME integration, virtualization or performance verdict"
     );
 }

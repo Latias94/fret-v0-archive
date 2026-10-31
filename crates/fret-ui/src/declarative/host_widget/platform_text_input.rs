@@ -13,6 +13,9 @@ use fret_runtime::ModelId;
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone)]
 pub(crate) enum PlatformTextInputFrame {
+    Controlled {
+        props: crate::element::TextInputProps,
+    },
     Input {
         model: ModelId,
         text_change_invalidation: Invalidation,
@@ -32,7 +35,7 @@ impl PlatformTextInputFrame {
             Self::Input { model, .. } | Self::Area { model } => {
                 app.models().revision_by_id(*model).is_some()
             }
-            Self::Region { .. } => true,
+            Self::Region { .. } | Self::Controlled { .. } => true,
         }
     }
 
@@ -42,19 +45,25 @@ impl PlatformTextInputFrame {
                 text_change_invalidation,
                 ..
             } => *text_change_invalidation,
-            Self::Area { .. } | Self::Region { .. } => Invalidation::Layout,
+            Self::Area { .. } | Self::Region { .. } | Self::Controlled { .. } => {
+                Invalidation::Layout
+            }
         }
     }
 }
 
 enum PlatformTextInputLocal<'a> {
     TextInput(&'a BoundTextInput),
+    Controlled(&'a crate::text_input::TextInput),
     TextArea(&'a crate::text_area::BoundTextArea),
 }
 
 impl PlatformTextInputLocal<'_> {
     fn snapshot(self) -> Option<fret_runtime::WindowTextInputSnapshot> {
         match self {
+            Self::Controlled(input) => {
+                crate::text_input::TextInput::platform_text_input_snapshot(input)
+            }
             Self::TextInput(input) => BoundTextInput::platform_text_input_snapshot(input),
             Self::TextArea(area) => {
                 crate::text_area::BoundTextArea::platform_text_input_snapshot(area)
@@ -64,6 +73,9 @@ impl PlatformTextInputLocal<'_> {
 
     fn selected_range_utf16(self) -> Option<fret_runtime::Utf16Range> {
         match self {
+            Self::Controlled(input) => {
+                crate::text_input::TextInput::platform_text_input_selected_range_utf16(input)
+            }
             Self::TextInput(input) => {
                 BoundTextInput::platform_text_input_selected_range_utf16(input)
             }
@@ -75,6 +87,9 @@ impl PlatformTextInputLocal<'_> {
 
     fn marked_range_utf16(self) -> Option<fret_runtime::Utf16Range> {
         match self {
+            Self::Controlled(input) => {
+                crate::text_input::TextInput::platform_text_input_marked_range_utf16(input)
+            }
             Self::TextInput(input) => BoundTextInput::platform_text_input_marked_range_utf16(input),
             Self::TextArea(area) => {
                 crate::text_area::BoundTextArea::platform_text_input_marked_range_utf16(area)
@@ -84,6 +99,9 @@ impl PlatformTextInputLocal<'_> {
 
     fn text_for_range_utf16(self, range: fret_runtime::Utf16Range) -> Option<String> {
         match self {
+            Self::Controlled(input) => {
+                crate::text_input::TextInput::platform_text_input_text_for_range_utf16(input, range)
+            }
             Self::TextInput(input) => {
                 BoundTextInput::platform_text_input_text_for_range_utf16(input, range)
             }
@@ -98,6 +116,7 @@ impl PlatformTextInputLocal<'_> {
 
 enum PlatformTextInputLocalMut<'a> {
     TextInput(&'a mut BoundTextInput),
+    Controlled(&'a mut crate::text_input::ControlledTextInput),
     TextArea(&'a mut crate::text_area::BoundTextArea),
 }
 
@@ -108,6 +127,13 @@ impl PlatformTextInputLocalMut<'_> {
         range: fret_runtime::Utf16Range,
     ) -> Option<Rect> {
         match self {
+            Self::Controlled(input) => {
+                crate::text_input::TextInput::platform_text_input_bounds_for_range_utf16(
+                    input.input_mut(),
+                    cx,
+                    range,
+                )
+            }
             Self::TextInput(input) => {
                 BoundTextInput::platform_text_input_bounds_for_range_utf16(input, cx, range)
             }
@@ -125,6 +151,13 @@ impl PlatformTextInputLocalMut<'_> {
         point: Point,
     ) -> Option<u32> {
         match self {
+            Self::Controlled(input) => {
+                crate::text_input::TextInput::platform_text_input_character_index_for_point_utf16(
+                    input.input_mut(),
+                    cx,
+                    point,
+                )
+            }
             Self::TextInput(input) => {
                 BoundTextInput::platform_text_input_character_index_for_point_utf16(
                     input, cx, point,
@@ -145,6 +178,7 @@ impl PlatformTextInputLocalMut<'_> {
         text: &str,
     ) -> bool {
         match self {
+            Self::Controlled(input) => input.platform_replace(cx, range, text),
             Self::TextInput(input) => {
                 BoundTextInput::platform_text_input_replace_text_in_range_utf16(
                     input, cx, range, text,
@@ -167,6 +201,7 @@ impl PlatformTextInputLocalMut<'_> {
         selected: Option<fret_runtime::Utf16Range>,
     ) -> bool {
         match self {
+            Self::Controlled(input) => input.platform_mark(cx, range, text, marked, selected),
             Self::TextInput(input) => {
                 BoundTextInput::platform_text_input_replace_and_mark_text_in_range_utf16(
                     input, cx, range, text, marked, selected,
@@ -196,6 +231,10 @@ impl ElementKernelState {
         };
 
         match frame {
+            PlatformTextInputFrame::Controlled { props } => {
+                self.controlled_text(&props);
+                true
+            }
             PlatformTextInputFrame::Input { model, .. } => self
                 .text_input_for_model(cx.app, cx.window, model)
                 .sync_platform_text_input_binding(cx),
@@ -251,10 +290,19 @@ impl ElementKernelState {
                 node,
                 KernelElementKind::TextInput,
                 |instance| match instance {
-                    ElementInstance::TextInput(props) => Some(PlatformTextInputFrame::Input {
-                        model: props.model_id(),
-                        text_change_invalidation: super::text_input_text_change_invalidation(props),
-                    }),
+                    ElementInstance::TextInput(props) => {
+                        Some(if props.controlled_value().is_some() {
+                            PlatformTextInputFrame::Controlled {
+                                props: props.clone(),
+                            }
+                        } else {
+                            PlatformTextInputFrame::Input {
+                                model: props.model_id().expect("legacy text input"),
+                                text_change_invalidation:
+                                    super::text_input_text_change_invalidation(props),
+                            }
+                        })
+                    }
                     _ => None,
                 },
             ),
@@ -302,7 +350,13 @@ impl ElementKernelState {
                 .local
                 .text_input
                 .as_deref()
-                .map(PlatformTextInputLocal::TextInput),
+                .map(PlatformTextInputLocal::TextInput)
+                .or_else(|| {
+                    self.local
+                        .controlled_text
+                        .as_ref()
+                        .map(|input| PlatformTextInputLocal::Controlled(input.input()))
+                }),
             Some(KernelPlatformTextInputRoute::Area) => self
                 .local
                 .text_area
@@ -318,7 +372,13 @@ impl ElementKernelState {
                 .local
                 .text_input
                 .as_deref_mut()
-                .map(PlatformTextInputLocalMut::TextInput),
+                .map(PlatformTextInputLocalMut::TextInput)
+                .or_else(|| {
+                    self.local
+                        .controlled_text
+                        .as_mut()
+                        .map(|input| PlatformTextInputLocalMut::Controlled(input))
+                }),
             Some(KernelPlatformTextInputRoute::Area) => self
                 .local
                 .text_area

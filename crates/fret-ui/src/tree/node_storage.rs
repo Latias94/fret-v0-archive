@@ -351,6 +351,74 @@ impl ElementKernelStorage {
 }
 
 impl NodeKernel {
+    pub(super) fn continue_controlled_text(
+        &mut self,
+        props: crate::element::TextInputProps,
+        binding: Option<crate::authoring::UiHandlerBinding>,
+        releases: Vec<fret_core::TextBlobId>,
+    ) -> Result<(), ()> {
+        if let Self::Element(ElementKernelStorage::Installed(kernel)) = self {
+            kernel.continue_controlled_text(props, binding, releases)
+        } else {
+            Err(())
+        }
+    }
+    pub(super) fn prepare_controlled_text_geometry(
+        &mut self,
+        cx: &mut crate::widget::LayoutCx<'_>,
+        visual_rect_aabb: impl Fn(fret_core::Rect) -> fret_core::Rect,
+    ) {
+        if let Self::Element(ElementKernelStorage::Installed(kernel)) = self {
+            kernel.prepare_controlled_text_geometry(cx, visual_rect_aabb);
+        }
+    }
+    pub(super) fn stage_controlled_text(&mut self) -> bool {
+        match self {
+            Self::Element(ElementKernelStorage::Installed(kernel)) => {
+                kernel.stage_controlled_text()
+            }
+            _ => false,
+        }
+    }
+    pub(super) fn controlled_text_state(&self) -> Option<&crate::text_input::ControlledTextInput> {
+        match self {
+            Self::Element(ElementKernelStorage::Installed(kernel)) => {
+                kernel.controlled_text_state()
+            }
+            _ => None,
+        }
+    }
+    pub(super) fn take_controlled_text(
+        &mut self,
+    ) -> Option<Box<crate::text_input::ControlledTextInput>> {
+        match self {
+            Self::Element(ElementKernelStorage::Installed(kernel)) => kernel.take_controlled_text(),
+            _ => None,
+        }
+    }
+    pub(super) fn install_controlled_text(
+        &mut self,
+        input: Box<crate::text_input::ControlledTextInput>,
+    ) -> Result<(), Box<crate::text_input::ControlledTextInput>> {
+        match self {
+            Self::Element(ElementKernelStorage::Installed(kernel)) => {
+                kernel.install_controlled_text(input);
+                Ok(())
+            }
+            _ => Err(input),
+        }
+    }
+    pub(super) fn bind_text_edit_handler(
+        &mut self,
+        binding: crate::authoring::UiHandlerBinding,
+    ) -> bool {
+        match self {
+            Self::Element(element) => element.installed_mut().bind_text_edit_handler(binding),
+            #[cfg(test)]
+            Self::TestBehavior(_) => false,
+        }
+    }
+
     pub(super) fn retained_product_is_code_free(&self) -> bool {
         match self {
             Self::Element(element) => element.retained_product_is_code_free(),

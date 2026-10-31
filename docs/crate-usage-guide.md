@@ -23,6 +23,14 @@ There is intentionally no copyable dependency snippet while the facade and hosts
 U22 must introduce the native and web onboarding paths together with compile-checked external
 fixtures.
 
+The current controlled single-line field uses `fret::authoring::text_input(value)` with an enclosing
+View's `on_edit` listener. `TextEdit` supplies previous committed bytes and the proposed String;
+the View checks and accepts that value. `fret-ui-primitives` owns neutral composition, while the
+advanced `fret-ui::authoring` constructor accepts controlled `TextInputProps` only. Legacy Model
+props do not enter this receiving path. Portable input and required-hardware offscreen validation
+are recorded in the [receiver receipt](workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_CONTROLLED_TEXT_RECEIVER.md);
+native OS text-client/IME, complete facade/onboarding and release-cost acceptance remain separate.
+
 ## Stable Vocabulary
 
 Ordinary authoring is limited to:

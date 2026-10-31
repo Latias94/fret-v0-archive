@@ -3635,7 +3635,7 @@ fn declarative_instance_change_mask(
             }
         }
         (ElementInstance::TextInput(a), ElementInstance::TextInput(b)) => {
-            if a.model_id() != b.model_id() {
+            if !a.same_value_source(b) {
                 paint_changed = true;
                 if matches!(
                     super::text_input_props_text_change_invalidation(b),

@@ -186,6 +186,13 @@ impl UiTree {
                 fret_runtime::PlatformTextInputQueryResult::Text(text)
             }
             fret_runtime::PlatformTextInputQuery::BoundsForRange { range } => {
+                let controlled_transform = matches!(
+                    &route,
+                    FocusedPlatformTextInput::Frame(
+                        crate::declarative::PlatformTextInputFrame::Controlled { .. }
+                    )
+                )
+                .then(|| self.controlled_text_visual_transform(focus));
                 let out = self.with_node_kernel_mut(focus, |w, _tree| {
                     let mut cx = PlatformTextInputCx {
                         app,
@@ -198,9 +205,24 @@ impl UiTree {
                     };
                     w.platform_text_input_bounds_for_range_utf16(&mut cx, *range)
                 });
-                fret_runtime::PlatformTextInputQueryResult::Bounds(out)
+                fret_runtime::PlatformTextInputQueryResult::Bounds(out.map(|rect| {
+                    controlled_transform.map_or(rect, |transform| {
+                        super::util::rect_aabb_transformed(rect, transform)
+                    })
+                }))
             }
             fret_runtime::PlatformTextInputQuery::CharacterIndexForPoint { point } => {
+                let point = if matches!(
+                    &route,
+                    FocusedPlatformTextInput::Frame(
+                        crate::declarative::PlatformTextInputFrame::Controlled { .. }
+                    )
+                ) {
+                    self.map_window_point_to_node_layout_space(focus, *point)
+                        .unwrap_or(*point)
+                } else {
+                    *point
+                };
                 let out = self.with_node_kernel_mut(focus, |w, _tree| {
                     let mut cx = PlatformTextInputCx {
                         app,
@@ -211,7 +233,7 @@ impl UiTree {
                         bounds,
                         scale_factor,
                     };
-                    w.platform_text_input_character_index_for_point_utf16(&mut cx, *point)
+                    w.platform_text_input_character_index_for_point_utf16(&mut cx, point)
                 });
                 fret_runtime::PlatformTextInputQueryResult::Index(out)
             }
@@ -301,6 +323,9 @@ impl UiTree {
             };
             w.platform_text_input_replace_text_in_range_utf16(&mut cx, range, text)
         });
+        if let Some(input) = self.controlled_text_state(focus) {
+            self.ime_composing = input.composing();
+        }
         if changed {
             self.invalidate(focus, text_input_invalidation);
             self.request_redraw_coalesced(app);
@@ -400,6 +425,9 @@ impl UiTree {
                 &mut cx, range, text, marked, selected,
             )
         });
+        if let Some(input) = self.controlled_text_state(focus) {
+            self.ime_composing = input.composing();
+        }
         if changed {
             self.invalidate(focus, text_input_invalidation);
             self.request_redraw_coalesced(app);

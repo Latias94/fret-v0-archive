@@ -2121,6 +2121,25 @@ impl LayoutQueryRegionStore {
 }
 
 impl WindowElementState {
+    pub(crate) fn controlled_text_timer_target(&self, token: TimerToken) -> Option<TimerTarget> {
+        self.timer_targets.get(&token).copied()
+    }
+
+    pub(crate) fn reserve_controlled_text_timers(&mut self, count: usize) -> Result<(), ()> {
+        self.timer_targets.try_reserve(count).map_err(|_| ())
+    }
+
+    /// Called only after the complete text custody batch has been validated.
+    pub(crate) fn move_controlled_text_timer(
+        &mut self,
+        target: &mut Self,
+        token: TimerToken,
+        destination: TimerTarget,
+    ) {
+        self.timer_targets.remove(&token);
+        target.timer_targets.insert(token, destination);
+    }
+
     /// Whether this retained state contains only sealed framework/kernel values.
     ///
     /// The concrete stores in this type are code-free by construction. The two legacy maps are

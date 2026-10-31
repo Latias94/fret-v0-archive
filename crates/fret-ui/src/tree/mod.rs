@@ -26,6 +26,8 @@ use std::sync::{Mutex, OnceLock};
 
 mod bounds_tree;
 mod commands;
+mod controlled_text;
+pub(crate) use controlled_text::PreparedControlledTextTopology;
 mod debug;
 mod detached;
 pub(crate) use detached::{
@@ -541,6 +543,7 @@ pub struct UiTree {
     element_node_index: ElementNodeIndex,
     activation_handlers: HashMap<GlobalElementId, crate::authoring::UiHandlerBinding>,
     overlay_dismiss_handlers: HashMap<GlobalElementId, crate::authoring::UiHandlerBinding>,
+    text_edit_handlers: HashMap<GlobalElementId, crate::authoring::UiHandlerBinding>,
     live_topology: LiveTopologyIndex,
     layers: SlotMap<UiLayerId, UiLayer>,
     layer_order: Vec<UiLayerId>,
@@ -733,6 +736,7 @@ impl UiTree {
             element_node_index,
             activation_handlers,
             overlay_dismiss_handlers,
+            text_edit_handlers,
             live_topology,
             layers,
             layer_order: _,
@@ -891,6 +895,9 @@ impl UiTree {
                 .values()
                 .all(crate::authoring::UiHandlerBinding::retained_product_is_code_free)
             && overlay_dismiss_handlers
+                .values()
+                .all(crate::authoring::UiHandlerBinding::retained_product_is_code_free)
+            && text_edit_handlers
                 .values()
                 .all(crate::authoring::UiHandlerBinding::retained_product_is_code_free)
             && live_topology.retained_product_is_code_free()

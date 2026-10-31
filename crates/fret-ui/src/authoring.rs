@@ -33,20 +33,28 @@ mod handler;
 #[doc(hidden)]
 pub mod overlay;
 mod pressable;
+mod text_input;
 
 pub use crate::element_key::{ElementKey, IntoElementKey};
 pub use activation::{ActionFailure, ActivateOutcome};
 pub(crate) use handler::{
     ACTIVATE_HANDLER_KIND, OVERLAY_DISMISS_HANDLER_KIND, StatelessActionInvocation,
-    UiHandlerAdvertisement, UiHandlerBinding, UiHandlerKind,
+    TEXT_EDIT_HANDLER_KIND, UiHandlerAdvertisement, UiHandlerBinding, UiHandlerKind,
 };
-pub use handler::{Listener, OverlayDismissReason};
+pub use handler::{Listener, OverlayDismissReason, TextEdit};
 pub use pressable::{Pressable, pressable};
+pub use text_input::{TextInput, text_input};
 
 /// Failure while building or resolving one detached Window UI publication.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum AuthoringError {
+    #[error("ordinary text input {element:?} requires a controlled value source")]
+    TextInputRequiresControlledSource { element: GlobalElementId },
+    #[error("controlled text custody cannot continue safely in Window {window:?}")]
+    ControlledTextContinuationRejected { window: AppWindowId },
+    #[error("writable controlled text input {element:?} requires one View edit listener")]
+    MissingTextEditHandler { element: GlobalElementId },
     #[error(transparent)]
     WindowPublication(#[from] WindowPublicationError),
     #[error(transparent)]
@@ -1137,6 +1145,16 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
 
     pub fn element(&mut self, kind: ElementKind, children: Vec<AnyElement>) -> AnyElement {
         let id = self.current_id();
+        if let ElementKind::TextInput(props) = &kind
+            && props.controlled_value().is_some()
+            && !props.read_only
+            && !self
+                .build
+                .handler_keys
+                .contains(&(id, UiHandlerKind::TextEdit))
+        {
+            self.fail(AuthoringError::MissingTextEditHandler { element: id });
+        }
         self.elements.new_any_element(id, kind, children)
     }
 
@@ -1153,7 +1171,7 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
         listener: Listener<crate::action::ActivateReason, Result<ActivateOutcome, ActionFailure>>,
     ) -> bool {
         self.bind_listener(listener, UiHandlerKind::Activate, |listener| {
-            listener.bind_activate()
+            Ok(listener.bind_activate())
         })
     }
 
@@ -1162,8 +1180,15 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
         listener: Listener<OverlayDismissReason, Result<ActivateOutcome, ActionFailure>>,
     ) -> bool {
         self.bind_listener(listener, UiHandlerKind::OverlayDismiss, |listener| {
-            listener.bind_overlay_dismiss()
+            Ok(listener.bind_overlay_dismiss())
         })
+    }
+
+    pub(crate) fn bind_text_edit_listener(
+        &mut self,
+        listener: Listener<TextEdit, Result<(), ActionFailure>>,
+    ) -> bool {
+        self.bind_listener(listener, UiHandlerKind::TextEdit, Listener::bind_text_edit)
     }
 
     pub(crate) fn reserve_overlay(&mut self, overlay: WindowOverlayLowering) -> usize {
@@ -1176,7 +1201,7 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
         &mut self,
         listener: Listener<P, R>,
         kind: UiHandlerKind,
-        bind: impl FnOnce(Listener<P, R>) -> PendingWindowHandler,
+        bind: impl FnOnce(Listener<P, R>) -> Result<PendingWindowHandler, AuthoringError>,
     ) -> bool {
         if let Some(listener_attempt) = listener.attempt_id() {
             let Some(attempt) = self
@@ -1204,7 +1229,13 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
             return false;
         }
         let site = listener.site_id();
-        let pending = bind(listener);
+        let pending = match bind(listener) {
+            Ok(pending) => pending,
+            Err(error) => {
+                self.build.fail(error);
+                return false;
+            }
+        };
         self.build.pending_handlers.push(pending);
         self.build
             .handler_advertisements

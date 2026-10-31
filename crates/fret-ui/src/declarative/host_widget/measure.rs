@@ -1503,8 +1503,10 @@ impl ElementKernelState {
         props: &crate::element::TextInputProps,
     ) -> Size {
         let text_change_invalidation = super::text_input_text_change_invalidation(props);
-        if text_change_invalidation == Invalidation::Layout {
-            cx.observe_model_id(props.model_id(), Invalidation::Layout);
+        if text_change_invalidation == Invalidation::Layout
+            && let Some(model) = props.model_id()
+        {
+            cx.observe_model_id(model, Invalidation::Layout);
         }
 
         let avail = available_px_or_zero(cx.constraints);
@@ -1533,14 +1535,18 @@ impl ElementKernelState {
             align: fret_core::TextAlign::Start,
             scale_factor: cx.scale_factor,
         };
-        let text = (text_change_invalidation == Invalidation::Layout).then(|| {
-            cx.app
-                .models()
-                .try_get_cloned_by_id::<String>(props.model_id())
-                .ok()
-                .flatten()
-                .unwrap_or_default()
-        });
+        let text = if let Some(value) = props.controlled_value() {
+            Some(value.to_string())
+        } else {
+            (text_change_invalidation == Invalidation::Layout).then(|| {
+                cx.app
+                    .models()
+                    .try_get_cloned_by_id::<String>(props.model_id().expect("legacy text input"))
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default()
+            })
+        };
         let measure_text = text
             .as_deref()
             .filter(|text| !text.is_empty())

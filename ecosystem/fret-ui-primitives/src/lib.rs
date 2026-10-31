@@ -12,6 +12,7 @@ mod node;
 mod pressable;
 mod scroll;
 mod text;
+mod text_input;
 mod visually_hidden;
 
 pub use aspect_ratio::AspectRatio;
@@ -22,4 +23,5 @@ pub use grid::{Grid, grid};
 pub use pressable::{Pressable, pressable};
 pub use scroll::{Scroll, scroll};
 pub use text::{Text, text};
+pub use text_input::{TextInput, text_input};
 pub use visually_hidden::VisuallyHidden;

@@ -95,6 +95,15 @@ zero frames and admits zero scripted inputs. Bootstrap font configuration, exact
 identity and normal failure exit are retained; successful native completion/presentation and
 resolved first-frame fonts remain unverified. This failed integration is not a cost sample.
 
+The later [controlled-text receiver slice](../U26_PROGRESS_2026-11-01_CONTROLLED_TEXT_RECEIVER.md)
+adds an opt-in View-owned field/mirror with portable input and actual M4/Metal offscreen oracles.
+It does not add a CLI text scenario or a native OS text-client receipt. Its common kernel slot
+raises the observed 64-bit inline size from 992 to 1,000 bytes even when the field is absent;
+text proposal staging, topology proofs, geometry and retirement also remain total-cost work.
+Earlier non-text receipts are therefore not a same-source cost control for this implementation.
+A text campaign still needs a prospectively frozen scenario/input/frame tuple. No sampling,
+budget or admission rule changes, and no release/memory campaign passes through this slice.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

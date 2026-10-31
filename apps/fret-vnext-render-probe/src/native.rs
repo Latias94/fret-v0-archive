@@ -633,6 +633,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
             signals: Rc::clone(&signals),
             panel: None,
             scene_revision: 0,
+            draft: String::new(),
         };
         let initial = NativeLifecycleInitialWindow::new(
             application,

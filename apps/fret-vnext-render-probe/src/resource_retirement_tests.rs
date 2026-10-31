@@ -382,6 +382,7 @@ mod native_lifecycle_resources {
                     signals: Rc::clone(&signals),
                     panel: None,
                     scene_revision: 0,
+                    draft: String::new(),
                 },
             )],
             |cx| {

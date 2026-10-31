@@ -1463,8 +1463,28 @@ impl ElementKernelState {
                     cx.overflow_ctx,
                 )
             }
+            ElementInstance::TextInput(props) if props.controlled_value().is_some() => {
+                let input = self.controlled_text(props);
+                let desired = if let Some(height) =
+                    super::measure::fixed_text_input_height_px(props.layout.size.height)
+                {
+                    input.layout_with_fixed_height(cx, height)
+                } else {
+                    input.layout(cx)
+                };
+                clamp_to_constraints_with_overflow_context(
+                    desired,
+                    props.layout,
+                    cx.available,
+                    cx.overflow_ctx,
+                )
+            }
             ElementInstance::TextInput(props) => {
-                let input = self.text_input_for_model(cx.app, cx.window, props.model_id());
+                let input = self.text_input_for_model(
+                    cx.app,
+                    cx.window,
+                    props.model_id().expect("legacy text input"),
+                );
                 let text_change_invalidation = super::text_input_text_change_invalidation(props);
                 input.set_read_only(props.read_only);
                 input.set_chrome_style(props.chrome.clone());

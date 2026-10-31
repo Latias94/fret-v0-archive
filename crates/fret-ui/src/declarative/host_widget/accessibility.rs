@@ -67,7 +67,9 @@ impl ElementKernelState {
             .accessibility_hook_stamp_for_node(cx.app, cx.window, cx.node);
         match instance {
             AccessibilityInstanceDescriptor::TextInput => {
-                if let Some(input) = self.local.text_input.as_ref() {
+                if let Some(input) = self.local.controlled_text.as_ref() {
+                    capabilities = input.accessibility_action_capabilities(cx);
+                } else if let Some(input) = self.local.text_input.as_ref() {
                     capabilities = input.accessibility_action_capabilities(cx);
                 }
             }
@@ -116,7 +118,9 @@ impl ElementKernelState {
         &self,
         action: &SemanticsAction,
     ) -> Result<(), SemanticsActionRejectReason> {
-        if let Some(input) = self.local.text_input.as_ref() {
+        if let Some(input) = self.local.controlled_text.as_ref() {
+            input.validate_accessibility_action(action)?;
+        } else if let Some(input) = self.local.text_input.as_ref() {
             input.validate_accessibility_action(action)?;
         }
         if let Some(area) = self.local.text_area.as_ref() {
@@ -189,7 +193,9 @@ impl ElementKernelState {
         let instance = &record.instance;
         match (instance, action) {
             (ElementInstance::TextInput(_), _) => {
-                if let Some(input) = self.local.text_input.as_mut() {
+                if let Some(input) = self.local.controlled_text.as_mut() {
+                    input.accessibility_action(cx, action);
+                } else if let Some(input) = self.local.text_input.as_mut() {
                     input.accessibility_action(cx, action);
                 }
             }

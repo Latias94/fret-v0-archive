@@ -7,7 +7,15 @@ pub(super) fn handle_text_input(
     props: crate::element::TextInputProps,
     event: &Event,
 ) {
-    let input = this.text_input_for_model(cx.app, cx.window, props.model_id());
+    if props.controlled_value().is_some() {
+        this.controlled_text(&props).event(cx, event);
+        return;
+    }
+    let input = this.text_input_for_model(
+        cx.app,
+        cx.window,
+        props.model_id().expect("legacy text input"),
+    );
     let text_change_invalidation = super::super::text_input_text_change_invalidation(&props);
     input.set_enabled(props.enabled);
     input.set_focusable(props.focusable);

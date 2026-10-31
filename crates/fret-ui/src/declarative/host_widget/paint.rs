@@ -1685,8 +1685,15 @@ impl ElementKernelState {
                     }
                 }
             }
+            ElementInstance::TextInput(props) if props.controlled_value().is_some() => {
+                self.controlled_text(props).paint(cx);
+            }
             ElementInstance::TextInput(props) => {
-                let input = self.text_input_for_model(cx.app, cx.window, props.model_id());
+                let input = self.text_input_for_model(
+                    cx.app,
+                    cx.window,
+                    props.model_id().expect("legacy text input"),
+                );
                 let text_change_invalidation = super::text_input_text_change_invalidation(props);
                 input.set_read_only(props.read_only);
                 input.set_focus_ring_always_paint(props.focus_ring_always_paint);

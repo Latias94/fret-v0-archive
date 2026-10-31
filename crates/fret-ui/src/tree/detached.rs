@@ -115,6 +115,7 @@ impl UiTree {
         if !kernel.can_transfer_virtual_row_custody()
             || node.element != Some(record.element())
             || self.activation_handlers.contains_key(&record.element())
+            || self.text_edit_handlers.contains_key(&record.element())
             || self
                 .overlay_dismiss_handlers
                 .contains_key(&record.element())

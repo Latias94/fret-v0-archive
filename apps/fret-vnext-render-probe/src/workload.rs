@@ -1,12 +1,46 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use fret_core::{Color, Px};
 use fret_runtime::Entity;
-use fret_ui::authoring::EitherElement;
+use fret_runtime::extension::ExtensionId;
+use fret_runtime::resource::{Resource, ResourceId, ResourceScopes};
+use fret_ui::authoring::{EitherElement, TextEdit};
 use fret_ui::element::{FlexItemStyle, LayoutStyle, Length, Overflow, ScrollAxis, SizeStyle};
 use fret_ui::{ActivateOutcome, IntoElement, ParentElement, ScrollHandle, View, ViewCx};
-use fret_ui_primitives::{column, container, pressable, row, scroll, text};
+use fret_ui_primitives::{column, container, pressable, row, scroll, text, text_input};
+
+const CONNECTED_PANEL_EXTENSION: ExtensionId = ExtensionId::from_u128(0x26_7e17_0001);
+const CONNECTED_PANEL_REVISION: Resource<u64> = Resource::transient(
+    ResourceId::from_u128(0x26_7e17_0002),
+    "probe.connected-panel-revision",
+    ResourceScopes::APP,
+)
+.provided_by_extension(CONNECTED_PANEL_EXTENSION);
+
+#[cfg(test)]
+pub(crate) fn connected_panel_publication() -> fret_runtime::extension::Extension {
+    use fret_runtime::extension::{Extension, ExtensionVersion, LocalContributionKey};
+
+    // Installing this previously absent Resource invalidates only the observing LocalPanel.
+    // No departing Extension generation or pointer focus transfer participates in this update.
+    let mut builder = Extension::builder(
+        CONNECTED_PANEL_EXTENSION,
+        "connected-panel-publication",
+        ExtensionVersion::new(1, 0, 0),
+    )
+    .expect("valid connected panel Extension");
+    builder
+        .provide_app_resource(
+            LocalContributionKey::from_u128(0x26_7e17_0003),
+            CONNECTED_PANEL_REVISION,
+            1,
+        )
+        .expect("provide the independent panel revision");
+    builder
+        .finish()
+        .expect("complete connected panel Extension")
+}
 
 pub(crate) fn fixed_height(height: f32) -> LayoutStyle {
     LayoutStyle {
@@ -28,6 +62,7 @@ pub(crate) struct Workbench {
     pub signals: Rc<WorkloadSignals>,
     pub panel: Option<Entity<LocalPanel>>,
     pub scene_revision: u64,
+    pub draft: String,
 }
 
 pub(crate) struct LocalPanel {
@@ -36,10 +71,18 @@ pub(crate) struct LocalPanel {
     renders: Rc<Cell<u64>>,
     scene_revision: u64,
     scene_observed: Rc<Cell<u64>>,
+    connected_text: bool,
+    independent_observed: Rc<Cell<u64>>,
 }
 
 #[derive(Default)]
 pub(crate) struct WorkloadSignals {
+    pub connected_text: bool,
+    pub text_edits: Cell<u64>,
+    // Observations never feed values back into authoring; Workbench::draft is authoritative.
+    pub draft_observed: RefCell<String>,
+    pub mirror_observed: RefCell<String>,
+    pub independent_panel_revision: Rc<Cell<u64>>,
     // Exactly one viewport binds this handle; other clones only observe scalar state.
     pub results_scroll: Option<ScrollHandle>,
     pub results_viewport_height: f32,
@@ -68,9 +111,16 @@ fn accent_color(revision: u64) -> Color {
 
 impl View for LocalPanel {
     fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        let independent_revision = if self.connected_text {
+            cx.read_optional_resource(CONNECTED_PANEL_REVISION, |revision| *revision)?
+                .unwrap_or(0)
+        } else {
+            0
+        };
         self.renders.set(self.renders.get() + 1);
         self.scene_observed.set(self.scene_revision);
-        pressable()
+        self.independent_observed.set(independent_revision);
+        let panel = pressable()
             .layout(fixed_height(40.0))
             .test_id("probe.local-update")
             .on_activate(cx.listener(|view, _, _cx| {
@@ -81,10 +131,12 @@ impl View for LocalPanel {
             .child(
                 text(format!(
                     "Local panel revision {} / scene {}",
-                    self.updates, self.scene_revision
+                    self.updates + independent_revision,
+                    self.scene_revision
                 ))
                 .color(accent_color(self.scene_revision)),
-            )
+            );
+        Ok::<_, fret_ui::AuthoringError>(panel)
     }
 }
 
@@ -115,6 +167,8 @@ impl View for Workbench {
                         renders: Rc::clone(&view.signals.local_renders),
                         scene_revision: view.scene_revision,
                         scene_observed: Rc::clone(&view.signals.scene_updates),
+                        connected_text: view.signals.connected_text,
+                        independent_observed: Rc::clone(&view.signals.independent_panel_revision),
                     };
                     view.panel = Some(cx.try_new_entity(panel).map_err(|failure| {
                         fret_ui::ActionFailure::from_entity_error(failure.into_parts().0)
@@ -167,6 +221,36 @@ impl View for Workbench {
         } else {
             EitherElement::right(rows)
         };
+        let connected =
+            self.signals.connected_text.then(|| {
+                self.signals.draft_observed.replace(self.draft.clone());
+                self.signals.mirror_observed.replace(self.draft.clone());
+                container()
+                .layout(fixed_height(80.0))
+                .test_id("probe.connected-text")
+                .child(column().children((
+                    text_input(self.draft.clone())
+                        .layout(fixed_height(40.0))
+                        .test_id("probe.draft")
+                        .label("Workbench draft")
+                        .on_edit(cx.listener(|view, edit: TextEdit, _| {
+                            if edit.previous.as_ref() != view.draft.as_str() {
+                                return Err(fret_ui::ActionFailure::new(
+                                    "probe.draft-stale",
+                                    "The committed Workbench draft changed before this edit",
+                                ));
+                            }
+                            view.draft = edit.value;
+                            view.signals.draft_observed.replace(view.draft.clone());
+                            view.signals.text_edits.set(view.signals.text_edits.get() + 1);
+                            Ok(())
+                        })),
+                    text(self.draft.clone())
+                        .layout(fixed_height(40.0))
+                        .color(accent_color(self.scene_revision))
+                        .test_id("probe.draft-mirror"),
+                )))
+            });
         container()
             .fill()
             .background(surface_color(self.scene_revision))
@@ -175,6 +259,7 @@ impl View for Workbench {
                     .fill()
                     .child(setup)
                     .optional_child(self.panel.clone())
+                    .optional_child(connected)
                     .child(rows),
             )
     }

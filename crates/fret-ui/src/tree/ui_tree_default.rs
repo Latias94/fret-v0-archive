@@ -7,6 +7,7 @@ impl Default for UiTree {
             element_node_index: ElementNodeIndex::default(),
             activation_handlers: HashMap::new(),
             overlay_dismiss_handlers: HashMap::new(),
+            text_edit_handlers: HashMap::new(),
             live_topology: LiveTopologyIndex::default(),
             layers: SlotMap::with_key(),
             layer_order: Vec::new(),

@@ -115,7 +115,7 @@ impl UiTree {
                     notify_requested_location,
                     stop_propagation,
                 ) = self.with_node_kernel_mut(node_id, |widget, tree| {
-                    let activation_handler = tree.activation_handler_for_node(node_id);
+                    let activation_handler = tree.event_handler_for_node(node_id);
                     let (children, bounds) = tree
                         .nodes
                         .get(node_id)
@@ -348,7 +348,7 @@ impl UiTree {
                 notify_requested_location,
                 stop_propagation,
             ) = self.with_node_kernel_mut(node_id, |widget, tree| {
-                let activation_handler = tree.activation_handler_for_node(node_id);
+                let activation_handler = tree.event_handler_for_node(node_id);
                 let (children, bounds) = tree
                     .nodes
                     .get(node_id)
@@ -648,7 +648,7 @@ impl UiTree {
                 notify_requested_location,
                 stop_propagation,
             ) = self.with_node_kernel_mut(node_id, |widget, tree| {
-                let activation_handler = tree.activation_handler_for_node(node_id);
+                let activation_handler = tree.event_handler_for_node(node_id);
                 let (children, bounds) = tree
                     .nodes
                     .get(node_id)

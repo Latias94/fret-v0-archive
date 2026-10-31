@@ -60,7 +60,14 @@ The [controlled-text state foundation](U26_PROGRESS_2026-11-01_CONTROLLED_TEXT_S
 private proposal data from the existing single-line editor's resource custody. Reviewed ADRs
 define exact typed acceptance and ordinary same-epoch active-preedit continuation rather than
 an idle-only substitute. Those receiving/continuation mechanisms, the connected Workbench and
-native text-client journey remain unimplemented; this foundation does not close M1.
+native text-client journey are separate obligations; this foundation does not close M1.
+The later [controlled receiver/continuation slice](U26_PROGRESS_2026-11-01_CONTROLLED_TEXT_RECEIVER.md)
+passes focused full/partial/abort/timer/fault and real ingress gates, then connected CPU and
+required M4/Metal literal-glyph/active-preedit/independent-publication/close oracles. Complete
+default/diagnostics UI passes 1,805/1,814 tests, both consumer configurations pass 106 and strict
+lint passes. The legacy-surface count gate still fails, including two current-slice categories;
+there is no complete repository-policy acceptance. These portable/offscreen checks do not prove
+native OS text-client/IME, OS presentation or a frozen cost baseline.
 
 ## M2 - Reusable publication and ordinary rendering (pending)
 

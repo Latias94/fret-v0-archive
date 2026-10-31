@@ -9,6 +9,35 @@ use fret_runtime::Application;
 use fret_runtime::{CommandId, Effect, PlatformCapabilities, TextInteractionSettings};
 use std::sync::Arc;
 
+#[test]
+fn ignored_text_input_during_preedit_does_not_deduplicate_the_actual_legacy_commit() {
+    let mut app = Application::new();
+    app.set_tick_id(fret_runtime::TickId(10));
+    let mut services = FakeTextService::default();
+    let mut prevented = fret_runtime::DefaultActionSet::default();
+    let mut input = TextInput::new();
+    let mut cx = event_cx(
+        &mut app,
+        &mut services,
+        fret_core::NodeId::default(),
+        AppWindowId::default(),
+        Rect::new(Point::default(), Size::new(Px(200.0), Px(40.0))),
+        &mut prevented,
+    );
+    input.event(
+        &mut cx,
+        &Event::Ime(ImeEvent::Preedit {
+            text: "你".into(),
+            cursor: Some((0, 3)),
+        }),
+    );
+    input.event(&mut cx, &Event::TextInput("你".into()));
+    assert!(input.text().is_empty());
+    input.event(&mut cx, &Event::Ime(ImeEvent::Commit("你".into())));
+    assert_eq!(input.text(), "你");
+    assert!(!input.is_ime_composing());
+}
+
 #[derive(Debug, Clone, Copy)]
 struct RenderTransformWrapper {
     transform: fret_core::Transform2D,

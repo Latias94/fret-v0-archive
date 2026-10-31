@@ -432,7 +432,8 @@ impl ElementInstance {
     const fn contains_legacy_model_binding(&self) -> bool {
         match self {
             Self::Anchored(props) => props.layout_out.is_some(),
-            Self::TextInput(_) | Self::TextArea(_) | Self::ResizablePanelGroup(_) => true,
+            Self::TextInput(props) => props.model_id().is_some(),
+            Self::TextArea(_) | Self::ResizablePanelGroup(_) => true,
             Self::Container(_)
             | Self::Semantics(_)
             | Self::SemanticFlex(_)

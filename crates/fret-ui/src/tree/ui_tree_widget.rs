@@ -8,6 +8,7 @@ impl UiTree {
         (
             Vec<(GlobalElementId, crate::authoring::UiHandlerBinding)>,
             Vec<(GlobalElementId, crate::authoring::UiHandlerBinding)>,
+            Vec<(GlobalElementId, crate::authoring::UiHandlerBinding)>,
         ),
         crate::authoring::AuthoringError,
     > {
@@ -30,7 +31,18 @@ impl UiTree {
         overlay_dismiss.extend(self.overlay_dismiss_handlers.iter().filter_map(
             |(&element, &binding)| (!excluded.contains(&element)).then_some((element, binding)),
         ));
-        Ok((activation, overlay_dismiss))
+        let mut text_edit = Vec::new();
+        text_edit
+            .try_reserve_exact(self.text_edit_handlers.len())
+            .map_err(|_| crate::authoring::AuthoringError::PublicationCapacity)?;
+        text_edit.extend(
+            self.text_edit_handlers
+                .iter()
+                .filter_map(|(&element, &binding)| {
+                    (!excluded.contains(&element)).then_some((element, binding))
+                }),
+        );
+        Ok((activation, overlay_dismiss, text_edit))
     }
 
     pub(crate) fn install_rebound_handler_bindings(
@@ -38,6 +50,7 @@ impl UiTree {
         publication: fret_runtime::window_publication::WindowPublicationId,
         activation: Vec<(GlobalElementId, crate::authoring::UiHandlerBinding)>,
         overlay_dismiss: Vec<(GlobalElementId, crate::authoring::UiHandlerBinding)>,
+        text_edit: Vec<(GlobalElementId, crate::authoring::UiHandlerBinding)>,
         replacements: &[fret_runtime::window_publication::WindowHandlerBindingReplacement],
     ) -> Result<(), crate::authoring::AuthoringError> {
         use crate::authoring::AuthoringError;
@@ -60,6 +73,9 @@ impl UiTree {
             .map_err(|_| AuthoringError::PublicationCapacity)?;
         self.overlay_dismiss_handlers
             .try_reserve(overlay_dismiss.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        self.text_edit_handlers
+            .try_reserve(text_edit.len())
             .map_err(|_| AuthoringError::PublicationCapacity)?;
 
         for (element, mut binding) in activation {
@@ -86,6 +102,18 @@ impl UiTree {
                 return Err(AuthoringError::HandlerBindingMismatch);
             }
         }
+        for (element, mut binding) in text_edit {
+            let previous = binding.runtime_binding();
+            let Some(replacement) = replacements_by_previous.remove(&previous) else {
+                return Err(AuthoringError::HandlerBindingMismatch);
+            };
+            if binding.target() != element
+                || !binding.rebind_runtime(replacement)
+                || !self.bind_text_edit_handler(element, binding)
+            {
+                return Err(AuthoringError::HandlerBindingMismatch);
+            }
+        }
         if !replacements_by_previous.is_empty() {
             return Err(AuthoringError::HandlerBindingMismatch);
         }
@@ -98,8 +126,8 @@ impl UiTree {
         bindings: &[fret_runtime::window_publication::PreparedWindowHandlerBinding],
     ) -> Result<(), crate::authoring::AuthoringError> {
         use crate::authoring::{
-            ACTIVATE_HANDLER_KIND, AuthoringError, OVERLAY_DISMISS_HANDLER_KIND, UiHandlerBinding,
-            UiHandlerKind,
+            ACTIVATE_HANDLER_KIND, AuthoringError, OVERLAY_DISMISS_HANDLER_KIND,
+            TEXT_EDIT_HANDLER_KIND, UiHandlerBinding, UiHandlerKind,
         };
 
         if advertisements.len() != bindings.len() {
@@ -108,6 +136,9 @@ impl UiTree {
         self.try_reserve_activation_handlers(advertisements.len())
             .map_err(|_| AuthoringError::PublicationCapacity)?;
         self.overlay_dismiss_handlers
+            .try_reserve(advertisements.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        self.text_edit_handlers
             .try_reserve(advertisements.len())
             .map_err(|_| AuthoringError::PublicationCapacity)?;
         let mut bindings_by_site = HashMap::with_capacity(bindings.len());
@@ -126,6 +157,7 @@ impl UiTree {
             let expected_kind = match advertisement.kind {
                 UiHandlerKind::Activate => ACTIVATE_HANDLER_KIND,
                 UiHandlerKind::OverlayDismiss => OVERLAY_DISMISS_HANDLER_KIND,
+                UiHandlerKind::TextEdit => TEXT_EDIT_HANDLER_KIND,
             };
             if prepared.binding().kind() != expected_kind {
                 return Err(AuthoringError::HandlerBindingMismatch);
@@ -139,6 +171,10 @@ impl UiTree {
                     advertisement.element,
                     UiHandlerBinding::from_prepared(prepared, advertisement.element),
                 ),
+                UiHandlerKind::TextEdit => self.bind_text_edit_handler(
+                    advertisement.element,
+                    UiHandlerBinding::from_prepared(prepared, advertisement.element),
+                ),
             };
             if !bound {
                 return Err(AuthoringError::HandlerBindingMismatch);
@@ -148,6 +184,32 @@ impl UiTree {
             return Err(AuthoringError::HandlerBindingMismatch);
         }
         Ok(())
+    }
+
+    pub(crate) fn bind_text_edit_handler(
+        &mut self,
+        element: GlobalElementId,
+        binding: crate::authoring::UiHandlerBinding,
+    ) -> bool {
+        let Some(node) = self.resolve_live_attached_node_for_element_seeded(element, None) else {
+            return false;
+        };
+        if self.node_element_record(node).map(|record| record.kind())
+            != Some(crate::declarative::KernelElementKind::TextInput)
+        {
+            return false;
+        }
+        let Some(kernel) = self
+            .nodes
+            .get_mut(node)
+            .and_then(|node| node.kernel.as_mut())
+        else {
+            return false;
+        };
+        if !kernel.bind_text_edit_handler(binding) {
+            return false;
+        }
+        self.text_edit_handlers.insert(element, binding).is_none()
     }
 
     pub(crate) fn try_reserve_activation_handlers(
@@ -177,11 +239,19 @@ impl UiTree {
         &self,
         node: NodeId,
     ) -> Option<crate::authoring::UiHandlerBinding> {
-        if self.activation_handlers.is_empty() {
-            return None;
-        }
         let element = self.node_element(node)?;
         self.activation_handlers.get(&element).copied()
+    }
+
+    pub(crate) fn event_handler_for_node(
+        &self,
+        node: NodeId,
+    ) -> Option<crate::authoring::UiHandlerBinding> {
+        let element = self.node_element(node)?;
+        self.activation_handlers
+            .get(&element)
+            .or_else(|| self.text_edit_handlers.get(&element))
+            .copied()
     }
 
     pub(crate) fn bind_overlay_dismiss_handler(

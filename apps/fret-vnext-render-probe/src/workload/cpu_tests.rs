@@ -262,6 +262,7 @@ fn run_workload_cycle_with_owner_measurements(
                 signals: Rc::clone(&signals),
                 panel: None,
                 scene_revision: 0,
+                draft: String::new(),
             },
         )],
         |cx| {
@@ -730,6 +731,214 @@ fn scroll_results_wheels_preserve_the_independently_editable_panel() {
             "cycle": cycle.export(),
         })
     );
+}
+
+#[test]
+fn connected_text_native_lifecycle_preserves_reverse_selection_and_active_preedit() {
+    use fret_core::{ImeEvent, KeyCode, Modifiers};
+    use fret_runtime::lifecycle::{ApplicationLifecycle, LifecycleExtensionOperationOutcome};
+
+    assert!(!WorkloadSignals::default().connected_text);
+    let signals = Rc::new(WorkloadSignals {
+        connected_text: true,
+        ..Default::default()
+    });
+    let platform_window = AppWindowId::default();
+    let bounds = Rect::new(Point::default(), Size::new(Px(640.0), Px(480.0)));
+    let mut port = NativeLifecyclePort::new();
+    port.register_opaque(
+        platform_window,
+        (),
+        SurfaceMetrics::initial(640, 480),
+        HeadlessBackend::default(),
+    )
+    .expect("register the connected Workbench target");
+    port.bind_registered_target(platform_window)
+        .expect("bind the connected Workbench renderer");
+    let mut lifecycle = ApplicationLifecycleBootstrap::new(port)
+        .attach_ui()
+        .unwrap_or_else(|_| panic!("attach the connected Workbench UI"));
+    let opened = lifecycle.open_initial_window_batch(
+        vec![LifecycleInitialWindowRequest::new(
+            LifecycleWindowRequest::new(
+                platform_window,
+                ScopeKey::from_u128(0x26_7e17_0010),
+                "connected Workbench CPU regression",
+                None,
+            ),
+            Workbench {
+                rows: 3,
+                signals: Rc::clone(&signals),
+                panel: None,
+                scene_revision: 0,
+                draft: String::new(),
+            },
+        )],
+        |cx| {
+            let window = cx.window(0).expect("staged connected Window");
+            let root = cx.take_root(0).expect("staged connected Workbench");
+            let members = vec![InitialWindowUiBatchMember::new(
+                window.platform_window(),
+                bounds,
+                "connected-workbench-cpu",
+                root,
+            )];
+            let (port, authorization) = cx.take_port_and_ui_authorization().unwrap();
+            port.ui_mut()
+                .publish_initial_window_batch(authorization, members)
+                .into_lifecycle_outcome(|_| LifecyclePortError::new(0x267e_0010))
+        },
+    );
+    let window = match opened {
+        LifecycleInitialWindowBatchOpenOutcome::Committed { windows } => {
+            assert_eq!(windows.len(), 1);
+            windows[0]
+        }
+        _ => panic!("the connected Workbench must commit"),
+    };
+    let mut frames = NativeLifecycleFrameDriver::default();
+    let startup = frames
+        .drive_window(&mut lifecycle, window)
+        .expect("layout and paint the actual Workbench before input");
+    assert!(startup.report().render_progress() && startup.report().present_progress());
+    let mut drive = |lifecycle: &mut ApplicationLifecycle<NativeLifecyclePort<HeadlessBackend>>,
+                     events: Vec<Event>,
+                     publish: bool| {
+        let input = !events.is_empty();
+        for event in events {
+            frames.enqueue_window_event(window, event);
+        }
+        let frame = frames
+            .drive_window(lifecycle, window)
+            .expect("complete the connected native lifecycle frame");
+        assert_eq!(frame.report().input_progress(), input);
+        assert_eq!(frame.report().publication_progress(), publish);
+        assert!(frame.report().render_progress() && frame.report().present_progress());
+        assert_eq!(frames.pending_input_count(window), 0);
+        assert!(!lifecycle.recovery_requested());
+    };
+    let click = |y| {
+        let position = Point::new(Px(20.0), Px(y));
+        vec![
+            Event::Pointer(PointerEvent::Down {
+                pointer_id: PointerId(1),
+                position,
+                button: MouseButton::Left,
+                modifiers: Default::default(),
+                click_count: 1,
+                pointer_type: PointerType::Mouse,
+            }),
+            Event::Pointer(PointerEvent::Up {
+                pointer_id: PointerId(1),
+                position,
+                button: MouseButton::Left,
+                modifiers: Default::default(),
+                is_click: true,
+                click_count: 1,
+                pointer_type: PointerType::Mouse,
+            }),
+        ]
+    };
+    drive(&mut lifecycle, click(20.0), true);
+    assert!(signals.panel_created.get());
+    // Setup and LocalPanel occupy 80px; the bounded field occupies the next 40px.
+    drive(&mut lifecycle, click(100.0), false);
+    drive(
+        &mut lifecycle,
+        vec![
+            Event::TextInput("a".into()),
+            Event::TextInput("😀z".into()),
+            Event::SetTextSelection {
+                anchor: 6,
+                focus: 1,
+            },
+        ],
+        true,
+    );
+    assert_eq!(signals.text_edits.get(), 2, "both edits precede their echo");
+    assert_eq!(signals.draft_observed.borrow().as_str(), "a😀z");
+    assert_eq!(signals.mirror_observed.borrow().as_str(), "a😀z");
+    // The preceding publication must preserve direction, not just the sorted range.
+    // Shift+Right moves focus from byte 1 to byte 5, leaving only z selected.
+    drive(
+        &mut lifecycle,
+        vec![Event::KeyDown {
+            key: KeyCode::ArrowRight,
+            modifiers: Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            repeat: false,
+        }],
+        false,
+    );
+    drive(
+        &mut lifecycle,
+        vec![Event::Ime(ImeEvent::Preedit {
+            text: "文".into(),
+            cursor: Some((0, 3)),
+        })],
+        false,
+    );
+    assert_eq!(
+        signals.text_edits.get(),
+        2,
+        "preedit is not a committed edit"
+    );
+    let authored = (signals.root_renders.get(), signals.local_renders.get());
+    assert!(matches!(
+        lifecycle.install_extension(connected_panel_publication()),
+        LifecycleExtensionOperationOutcome::Committed { .. }
+    ));
+    // This public lifecycle operation supplies a previously absent scalar Resource. Only
+    // LocalPanel observes it; no raw Entity mutation, focus-changing click, or UI bridge runs.
+    drive(&mut lifecycle, Vec::new(), true);
+    assert_eq!(signals.root_renders.get(), authored.0);
+    assert_eq!(signals.local_renders.get(), authored.1 + 1);
+    assert_eq!(signals.independent_panel_revision.get(), 1);
+    assert_eq!(signals.local_updates.get(), 0);
+    assert_eq!(signals.scene_updates.get(), 0);
+    assert_eq!(signals.mirror_observed.borrow().as_str(), "a😀z");
+    drive(
+        &mut lifecycle,
+        vec![Event::TextInput("must stay uncommitted".into())],
+        false,
+    );
+    assert_eq!(signals.text_edits.get(), 2);
+    assert_eq!(signals.draft_observed.borrow().as_str(), "a😀z");
+    // Ignoring ordinary input after the independent publication proves composition is still
+    // active. Commit must then replace the directed selection and deduplicate its text echo.
+    drive(
+        &mut lifecycle,
+        vec![
+            Event::Ime(ImeEvent::Commit("文".into())),
+            Event::TextInput("文".into()),
+        ],
+        true,
+    );
+    assert_eq!(signals.text_edits.get(), 3);
+    assert_eq!(signals.draft_observed.borrow().as_str(), "a😀文");
+    assert_eq!(signals.mirror_observed.borrow().as_str(), "a😀文");
+    assert_eq!(signals.independent_panel_revision.get(), 1);
+    assert!(matches!(
+        lifecycle.close_window(window),
+        LifecycleWindowCloseOutcome::Closed { .. }
+    ));
+    assert!(!lifecycle.recovery_requested());
+    assert!(lifecycle.window_for_platform(platform_window).is_none());
+    let mut exit = lifecycle.begin_final_exit();
+    let mut exited = false;
+    for _ in 0..32 {
+        match exit.poll() {
+            LifecycleFinalExitOutcome::Pending { .. } => {}
+            LifecycleFinalExitOutcome::Exited => {
+                exited = true;
+                break;
+            }
+            _ => panic!("connected Workbench final exit must finish without retention"),
+        }
+    }
+    assert!(exited, "connected Workbench final exit must settle");
 }
 
 #[cfg(not(feature = "heap-profile"))]

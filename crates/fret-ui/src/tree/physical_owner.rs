@@ -166,6 +166,7 @@ impl UiTree {
             || !self.fixed_physical_target_metadata_is_fresh()
             || !self.activation_handlers.is_empty()
             || !self.overlay_dismiss_handlers.is_empty()
+            || !self.text_edit_handlers.is_empty()
         {
             return Err(AuthoringError::HandlerBindingMismatch);
         }

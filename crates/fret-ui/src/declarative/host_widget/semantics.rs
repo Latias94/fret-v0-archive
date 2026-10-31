@@ -226,8 +226,52 @@ impl ElementKernelState {
             ElementInstance::SemanticFlex(props) => {
                 cx.set_role(props.role);
             }
+            ElementInstance::TextInput(props) if props.controlled_value().is_some() => {
+                let input = self.controlled_text(props);
+                if let Some(label) = props.a11y_label.as_ref() {
+                    cx.set_label(label.as_ref().to_string());
+                }
+                if let Some(state_description) = props.a11y_state_description.as_ref() {
+                    cx.set_state_description(Some(state_description.as_ref().to_string()));
+                }
+                if let Some(test_id) = props.test_id.as_ref() {
+                    cx.set_test_id(test_id.as_ref().to_string());
+                }
+                if let Some(element) = props.labelled_by_element
+                    && let Some(node) = cx.resolve_declarative_element(element)
+                {
+                    cx.push_labelled_by(node);
+                }
+                if let Some(element) = props.described_by_element
+                    && let Some(node) = cx.resolve_declarative_element(element)
+                {
+                    cx.push_described_by(node);
+                }
+                if let Some(expanded) = props.expanded {
+                    cx.set_expanded(expanded);
+                }
+                if let Some(element) = props.active_descendant_element
+                    && let Some(node) = cx.resolve_declarative_element(element)
+                {
+                    cx.set_active_descendant(Some(node));
+                } else {
+                    cx.set_active_descendant(props.active_descendant);
+                }
+                if let Some(element) = props.controls_element
+                    && let Some(node) = cx.resolve_declarative_element(element)
+                {
+                    cx.push_controlled(node);
+                }
+                cx.set_required(props.a11y_required);
+                cx.set_invalid(props.a11y_invalid);
+                input.semantics(cx);
+            }
             ElementInstance::TextInput(props) => {
-                let input = self.text_input_for_model(cx.app, cx.window, props.model_id());
+                let input = self.text_input_for_model(
+                    cx.app,
+                    cx.window,
+                    props.model_id().expect("legacy text input"),
+                );
                 input.set_enabled(props.enabled);
                 input.set_focusable(props.focusable);
                 input.set_read_only(props.read_only);

@@ -50,6 +50,7 @@ use crate::virtual_list::{
     DetachedVirtualRow, VirtualRowMembership, VirtualWindowProduct, VirtualWindowRenderSeed,
 };
 use crate::{UiTree, View};
+use text_continuation::PreparedControlledTextContinuation;
 
 fn validate_window_environment(
     app: &Application,
@@ -94,7 +95,10 @@ mod environment_tests;
 mod epoch_participant;
 mod kernel_handoff;
 mod physical_reuse;
+mod text_continuation;
 use physical_reuse::PreparedPhysicalPublication;
+#[cfg(test)]
+mod controlled_text_tests;
 mod measurements;
 #[cfg(test)]
 mod storage_safety_tests;
@@ -110,6 +114,7 @@ pub use measurements::{
 /// One complete detached Window UI product addressed by the runtime publication head.
 struct WindowUiPublication {
     id: WindowPublicationId,
+    code_epoch: fret_runtime::code_epoch::CodeEpoch,
     platform_window: AppWindowId,
     window_scope: fret_runtime::resource::ScopeId,
     bounds: Rect,
@@ -142,6 +147,7 @@ impl PlacementAuthoringSnapshotSeal {
 
 struct DetachedWindowUiPublication {
     id: WindowPublicationId,
+    code_epoch: fret_runtime::code_epoch::CodeEpoch,
     platform_window: AppWindowId,
     window_scope: fret_runtime::resource::ScopeId,
     bounds: Rect,
@@ -323,6 +329,7 @@ struct PreparedPreservedWindowUiShell {
     virtual_list_states: HashMap<crate::GlobalElementId, crate::virtual_list::VirtualListState>,
     activation_handlers: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
     overlay_dismiss_handlers: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
+    text_edit_handlers: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
 }
 
 // Keeping the large sealed record inline lets the surrounding child vectors reserve all temporary
@@ -352,6 +359,7 @@ struct PreparedPartialPlacementWindowUiBuild<'route, 'draft> {
     source_route_ids: Vec<ViewPlacementId>,
     activation_handlers: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
     overlay_dismiss_handlers: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
+    text_edit_handlers: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
     root_route: &'route mut CountedViewPlacementAuthoringRoute,
     kernel_sources: Vec<SharedKernelSource>,
     physical: Option<PreparedPhysicalPublication>,
@@ -372,6 +380,7 @@ struct PreparedPartialPlacementWindowUiParts<'route> {
     source_route_ids: Vec<ViewPlacementId>,
     activation_handlers: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
     overlay_dismiss_handlers: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
+    text_edit_handlers: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
     root_route: &'route mut CountedViewPlacementAuthoringRoute,
     kernel_sources: Vec<SharedKernelSource>,
     physical: Option<PreparedPhysicalPublication>,
@@ -393,6 +402,7 @@ impl<'route> PreparedPartialPlacementWindowUiBuild<'route, '_> {
             source_route_ids: self.source_route_ids,
             activation_handlers: self.activation_handlers,
             overlay_dismiss_handlers: self.overlay_dismiss_handlers,
+            text_edit_handlers: self.text_edit_handlers,
             root_route: self.root_route,
             kernel_sources: self.kernel_sources,
             physical: self.physical,
@@ -458,6 +468,7 @@ impl PreparedPreservedWindowUiShell {
             virtual_list_states,
             activation_handlers,
             overlay_dismiss_handlers,
+            text_edit_handlers,
         } = self;
         let PartialWindowPlacementLowering {
             root_route,
@@ -727,6 +738,7 @@ impl PreparedPreservedWindowUiShell {
         }
         build.finish_product(
             target_publication,
+            app.code_epoch(),
             platform_window,
             window_scope,
             bounds,
@@ -774,6 +786,7 @@ impl PreparedPreservedWindowUiShell {
             source_route_ids,
             activation_handlers,
             overlay_dismiss_handlers,
+            text_edit_handlers,
             root_route,
             kernel_sources,
             physical,
@@ -981,6 +994,7 @@ fn retained_product_inventory_with_frame_proof(
         view_placement_elements,
         physical_pending,
         physical_geometry_pending: _,
+        controlled_text_layout_pending: _,
     } = candidate;
     if *physical_pending {
         let Some(source) = physical_source else {
@@ -1106,6 +1120,7 @@ impl DetachedWindowUiPublication {
     ) -> WindowUiProductInventory {
         let Self {
             id,
+            code_epoch,
             platform_window,
             window_scope,
             bounds,
@@ -1119,7 +1134,7 @@ impl DetachedWindowUiPublication {
             element_state,
             scroll_bindings,
         } = self;
-        let _ = (id, platform_window, window_scope, bounds, root);
+        let _ = (id, code_epoch, platform_window, window_scope, bounds, root);
         let _: &Arc<str> = root_name;
         retained_product_inventory(
             *id,
@@ -1139,6 +1154,7 @@ impl DetachedWindowUiPublication {
     fn with_retention(self, retention: WindowUiRetention) -> WindowUiPublication {
         let Self {
             id,
+            code_epoch,
             platform_window,
             window_scope,
             bounds,
@@ -1154,6 +1170,7 @@ impl DetachedWindowUiPublication {
         } = self;
         WindowUiPublication {
             id,
+            code_epoch,
             platform_window,
             window_scope,
             bounds,
@@ -1276,6 +1293,7 @@ impl DetachedWindowUiBuild {
     fn finish_product(
         &mut self,
         id: WindowPublicationId,
+        code_epoch: fret_runtime::code_epoch::CodeEpoch,
         platform_window: AppWindowId,
         window_scope: fret_runtime::resource::ScopeId,
         bounds: Rect,
@@ -1296,6 +1314,7 @@ impl DetachedWindowUiBuild {
             .seal_for_normal_phases(root, construction);
         self.product = Some(DetachedWindowUiPublication {
             id,
+            code_epoch,
             platform_window,
             window_scope,
             bounds,
@@ -1380,6 +1399,7 @@ impl DetachedWindowUiBuild {
                     view_placement_elements,
                     physical_pending: _,
                     physical_geometry_pending: _,
+                    controlled_text_layout_pending: _,
                 } = candidate;
                 drop_ui_publication_field(tree, &mut panicked);
                 drop_ui_publication_field(virtual_windows, &mut panicked);
@@ -1518,6 +1538,7 @@ struct DetachedWindowUiCandidate {
     view_placement_elements: ViewPlacementElementIndex,
     physical_pending: bool,
     physical_geometry_pending: bool,
+    controlled_text_layout_pending: Option<f32>,
 }
 
 #[derive(Default)]
@@ -1600,6 +1621,7 @@ impl PreparedVirtualRowHandoff {
             view_placement_elements: _,
             physical_pending: _,
             physical_geometry_pending: _,
+            controlled_text_layout_pending: _,
         } = &retired.candidate;
         let DetachedWindowUiCandidate {
             tree: replacement_tree,
@@ -1608,6 +1630,7 @@ impl PreparedVirtualRowHandoff {
             view_placement_elements: _,
             physical_pending: _,
             physical_geometry_pending: _,
+            controlled_text_layout_pending: _,
         } = &mut replacement.candidate;
         let mut elements = Vec::new();
         elements
@@ -1756,6 +1779,7 @@ impl PreparedVirtualRowHandoff {
             view_placement_elements: _,
             physical_pending: _,
             physical_geometry_pending: _,
+            controlled_text_layout_pending: _,
         } = &mut retired.candidate;
         let DetachedWindowUiCandidate {
             tree: replacement_tree,
@@ -1764,6 +1788,7 @@ impl PreparedVirtualRowHandoff {
             view_placement_elements: _,
             physical_pending: _,
             physical_geometry_pending: _,
+            controlled_text_layout_pending: _,
         } = &mut replacement.candidate;
         for prepared in self.lists {
             let retired_window = retired_windows
@@ -1995,7 +2020,7 @@ impl WindowUiPublication {
                 preserved_key_identities.insert(element, identity.clone());
             }
         }
-        let (activation_handlers, overlay_dismiss_handlers) = self
+        let (activation_handlers, overlay_dismiss_handlers, text_edit_handlers) = self
             .candidate
             .tree
             .capture_handler_bindings_excluding_elements(&source_elements)?;
@@ -2115,6 +2140,7 @@ impl WindowUiPublication {
             virtual_list_states,
             activation_handlers,
             overlay_dismiss_handlers,
+            text_edit_handlers,
         }))
     }
 
@@ -2243,6 +2269,7 @@ impl WindowUiPublication {
             )?;
         build.finish_product(
             target_publication,
+            app.code_epoch(),
             self.platform_window,
             window_scope,
             bounds,
@@ -2419,6 +2446,7 @@ impl WindowUiPublication {
     ) -> WindowUiProductInventory {
         let Self {
             id,
+            code_epoch,
             platform_window,
             window_scope,
             bounds,
@@ -2433,7 +2461,7 @@ impl WindowUiPublication {
             scroll_bindings,
             retention,
         } = self;
-        let _ = (id, platform_window, window_scope, bounds, root);
+        let _ = (id, code_epoch, platform_window, window_scope, bounds, root);
         let _: &Arc<str> = root_name;
         let _: &WindowUiRetention = retention;
         retained_product_inventory_with_frame_proof(
@@ -2456,6 +2484,7 @@ impl WindowUiPublication {
     fn into_detached_with_retention(self) -> (DetachedWindowUiPublication, WindowUiRetention) {
         let Self {
             id,
+            code_epoch,
             platform_window,
             window_scope,
             bounds,
@@ -2473,6 +2502,7 @@ impl WindowUiPublication {
         (
             DetachedWindowUiPublication {
                 id,
+                code_epoch,
                 platform_window,
                 window_scope,
                 bounds,
@@ -5064,6 +5094,7 @@ where
     )?;
     build.finish_product(
         publication,
+        app.code_epoch(),
         window,
         window_scope,
         bounds,
@@ -5155,6 +5186,7 @@ where
     )?;
     build.finish_product(
         publication,
+        app.code_epoch(),
         window,
         window_scope,
         bounds,
@@ -5581,6 +5613,7 @@ impl LifecycleWindowUiStore {
                 .map(|sample| &mut sample.costs),
             |tree, app, phase| {
                 tree.layout_all_in_phase(app, services, phase, bounds, scale_factor);
+                tree.prepare_controlled_text_geometry_in_phase(app, services, phase, scale_factor);
             },
         )?;
         if laid_out.is_some()
@@ -5604,6 +5637,18 @@ impl LifecycleWindowUiStore {
         scale_factor: f32,
     ) -> Result<fret_core::SceneChunkManifest, AuthoringError> {
         let mut scene = fret_core::Scene::default();
+        prepare_controlled_text_layout(
+            &mut self.publications,
+            app,
+            authority,
+            window,
+            services,
+            Some(scale_factor),
+            self.frame_measurements
+                .as_mut()
+                .filter(|sample| sample.window == window)
+                .map(|sample| &mut sample.costs),
+        )?;
         with_current_product_phase(
             &mut self.publications,
             app,
@@ -5660,6 +5705,18 @@ impl LifecycleWindowUiStore {
         services: &mut dyn UiServices,
         event: &Event,
     ) -> Result<(), AuthoringError> {
+        prepare_controlled_text_layout(
+            &mut self.publications,
+            app,
+            authority,
+            window,
+            services,
+            None,
+            self.frame_measurements
+                .as_mut()
+                .filter(|sample| sample.window == window)
+                .map(|sample| &mut sample.costs),
+        )?;
         with_current_product_phase(
             &mut self.publications,
             app,
@@ -7025,6 +7082,44 @@ fn published_test_ids(product: &WindowUiPublication) -> Vec<Arc<str>> {
     test_ids
 }
 
+#[allow(clippy::too_many_arguments)]
+fn prepare_controlled_text_layout(
+    publications: &mut HashMap<WindowPublicationId, WindowUiPublication>,
+    app: &mut Application,
+    authority: &WindowUiAuthority,
+    window: AppWindowId,
+    services: &mut dyn UiServices,
+    scale_factor: Option<f32>,
+    measurements: Option<&mut WindowUiFrameCosts>,
+) -> Result<(), AuthoringError> {
+    let scope = app.window_scope_for_platform_window(window)?;
+    let Some(head) = app.window_publication_head(scope)? else {
+        return Ok(());
+    };
+    let product = publications
+        .get(&head)
+        .ok_or(AuthoringError::MissingWindowPublication { publication: head })?;
+    let Some(pending_scale) = product.candidate.controlled_text_layout_pending else {
+        return Ok(());
+    };
+    let bounds = product.bounds;
+    with_current_product_phase_environment(
+        publications,
+        app,
+        authority,
+        window,
+        UiWindowExecutionPhase::Layout,
+        true,
+        measurements,
+        |tree, app, phase| {
+            let scale = scale_factor.unwrap_or(pending_scale);
+            tree.layout_all_in_phase(app, services, phase, bounds, scale);
+            tree.prepare_controlled_text_geometry_in_phase(app, services, phase, scale);
+        },
+    )?;
+    Ok(())
+}
+
 fn with_current_product_phase<R>(
     publications: &mut HashMap<WindowPublicationId, WindowUiPublication>,
     app: &mut Application,
@@ -7121,6 +7216,8 @@ fn run_current_product_phase<R>(
         .ok_or(AuthoringError::MissingWindowPublication { publication })?
         .candidate;
     if candidate.physical_pending
+        || (candidate.controlled_text_layout_pending.is_some()
+            && execution_phase != UiWindowExecutionPhase::Layout)
         || (candidate.physical_geometry_pending
             && execution_phase != UiWindowExecutionPhase::Layout)
     {
@@ -7165,6 +7262,7 @@ fn run_current_product_phase<R>(
             view_placement_elements,
             physical_pending: _,
             physical_geometry_pending,
+            controlled_text_layout_pending,
         } = candidate;
         debug_assert_eq!(*id, publication);
         debug_assert_eq!(*product_window_scope, window_scope);
@@ -7191,6 +7289,7 @@ fn run_current_product_phase<R>(
             first_fault.commit_captured_primary();
         } else if execution_phase == UiWindowExecutionPhase::Layout && dispatch_error.is_none() {
             *physical_geometry_pending = false;
+            *controlled_text_layout_pending = None;
         }
         (result, dispatch_error, first_fault)
     };
@@ -7335,6 +7434,11 @@ fn publish_complete_placement_patch_into(
         .try_reserve_exact(1)
         .map_err(|_| AuthoringError::PublicationCapacity)?;
 
+    let text_authority = PreparedControlledTextContinuation::authenticate(
+        app,
+        source_transfer.source(),
+        build.product_mut(),
+    )?;
     let (attempts, pending_handlers, pending_subscriptions, handler_advertisements) =
         build.take_runtime_parts();
     let cleanup_guard = build.take_cleanup_guard();
@@ -7378,6 +7482,11 @@ fn publish_complete_placement_patch_into(
         patch.apply();
     }
     let virtual_row_handoff = PreparedVirtualRowHandoff::prepare(
+        source_transfer.source(),
+        prepared.build_mut().product_mut(),
+    )?;
+    let text_continuation = PreparedControlledTextContinuation::prepare(
+        text_authority,
         source_transfer.source(),
         prepared.build_mut().product_mut(),
     )?;
@@ -7531,7 +7640,22 @@ fn publish_complete_placement_patch_into(
             let replacement = publications
                 .get_mut(&target_publication)
                 .expect("the committed head retains its exact UI sibling product");
-            virtual_row_handoff.apply(&mut retired_product, replacement);
+            let installed = catch_unwind(AssertUnwindSafe(|| {
+                text_continuation.apply(&mut retired_product, replacement)?;
+                virtual_row_handoff.apply(&mut retired_product, replacement);
+                Ok::<_, ()>(())
+            }));
+            if !matches!(installed, Ok(Ok(()))) {
+                runtime.fail_missing_external_ui_retirement();
+                std::mem::forget(retired_product);
+                if let Err(payload) = installed {
+                    crate::elements::drop_panic_payload_isolated(payload);
+                }
+                return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
+                    publication: target_publication,
+                    retired: retired_id,
+                });
+            }
             let retired_reporter = take_initial_window_ui_reporter(recovery_reporters, retired_id);
             let Some(retired_reporter) = retired_reporter else {
                 runtime.fail_missing_external_ui_retirement();
@@ -7613,6 +7737,7 @@ fn publish_partial_placement_patch_into(
         source_route_ids,
         activation_handlers,
         overlay_dismiss_handlers,
+        text_edit_handlers,
         root_route,
         kernel_sources,
         mut physical,
@@ -7696,6 +7821,11 @@ fn publish_partial_placement_patch_into(
         .try_reserve_exact(1)
         .map_err(|_| AuthoringError::PublicationCapacity)?;
 
+    let text_authority = PreparedControlledTextContinuation::authenticate(
+        app,
+        source_transfer.source(),
+        build.product_mut(),
+    )?;
     let (attempts, pending_handlers, pending_subscriptions, handler_advertisements) =
         build.take_runtime_parts();
     let cleanup_guard = build.take_cleanup_guard();
@@ -7722,6 +7852,7 @@ fn publish_partial_placement_patch_into(
             runtime.handler_bindings(),
             activation_handlers,
             overlay_dismiss_handlers,
+            text_edit_handlers,
             runtime.handler_binding_replacements(),
         )?;
         (None, None)
@@ -7741,6 +7872,7 @@ fn publish_partial_placement_patch_into(
                     target_publication,
                     activation_handlers,
                     overlay_dismiss_handlers,
+                    text_edit_handlers,
                     runtime.handler_binding_replacements(),
                 )?;
         }
@@ -7767,6 +7899,15 @@ fn publish_partial_placement_patch_into(
         )?;
 
         (Some(virtual_row_handoff), Some(kernel_handoff))
+    };
+    let text_continuation = if physical.is_none() {
+        PreparedControlledTextContinuation::prepare(
+            text_authority,
+            source_transfer.source(),
+            prepared.build_mut().product_mut(),
+        )?
+    } else {
+        PreparedControlledTextContinuation::default()
     };
     let mut attribution = prepared
         .split_mut()
@@ -7986,9 +8127,11 @@ fn publish_partial_placement_patch_into(
                 }))
             } else {
                 catch_unwind(AssertUnwindSafe(|| {
+                    text_continuation.validate(&retired_product, replacement)?;
                     kernel_handoff
                         .expect("the detached branch prepared kernel custody")
                         .apply(&mut retired_product, replacement)?;
+                    text_continuation.apply(&mut retired_product, replacement)?;
                     virtual_row_handoff
                         .expect("the detached branch prepared row custody")
                         .apply(&mut retired_product, replacement);
@@ -8186,6 +8329,17 @@ where
                 .try_reserve_exact(1)
                 .map_err(|_| AuthoringError::PublicationCapacity)?;
         }
+        let text_authority = current_publication
+            .map(|current| {
+                let source =
+                    publications
+                        .get(&current)
+                        .ok_or(AuthoringError::MissingWindowPublication {
+                            publication: current,
+                        })?;
+                PreparedControlledTextContinuation::authenticate(app, source, build.product_mut())
+            })
+            .transpose()?;
         let (attempts, pending_handlers, pending_subscriptions, handler_advertisements) =
             build.take_runtime_parts();
         let cleanup_guard = build.take_cleanup_guard();
@@ -8239,6 +8393,18 @@ where
                 prepared.build_mut().product_mut(),
             )?,
             None => PreparedVirtualRowHandoff::default(),
+        };
+        let text_continuation = match current_publication {
+            Some(current) => PreparedControlledTextContinuation::prepare(
+                text_authority.expect("a current source authenticated the text transaction"),
+                publications
+                    .get(&current)
+                    .ok_or(AuthoringError::MissingWindowPublication {
+                        publication: current,
+                    })?,
+                prepared.build_mut().product_mut(),
+            )?,
+            None => PreparedControlledTextContinuation::default(),
         };
         let mut attribution = prepared
             .split_mut()
@@ -8331,7 +8497,22 @@ where
                 let replacement = publications
                     .get_mut(&publication)
                     .expect("the committed head retains its exact UI sibling product");
-                virtual_row_handoff.apply(&mut retired, replacement);
+                let installed = catch_unwind(AssertUnwindSafe(|| {
+                    text_continuation.apply(&mut retired, replacement)?;
+                    virtual_row_handoff.apply(&mut retired, replacement);
+                    Ok::<_, ()>(())
+                }));
+                if !matches!(installed, Ok(Ok(()))) {
+                    runtime.fail_missing_external_ui_retirement();
+                    std::mem::forget(retired);
+                    if let Err(payload) = installed {
+                        crate::elements::drop_panic_payload_isolated(payload);
+                    }
+                    return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
+                        publication,
+                        retired: retired_id,
+                    });
+                }
                 let retired_reporter = recovery_reporters
                     .as_deref_mut()
                     .and_then(|reporters| take_initial_window_ui_reporter(reporters, retired_id));
@@ -8483,6 +8664,7 @@ impl WindowUiRuntime {
             None,
             |tree, app, phase| {
                 tree.layout_all_in_phase(app, services, phase, bounds, scale_factor);
+                tree.prepare_controlled_text_geometry_in_phase(app, services, phase, scale_factor);
             },
         )?;
         if laid_out.is_some()
@@ -8508,6 +8690,15 @@ impl WindowUiRuntime {
             .authority
             .as_ref()
             .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        prepare_controlled_text_layout(
+            &mut self.publications,
+            app,
+            authority,
+            window,
+            services,
+            Some(scale_factor),
+            None,
+        )?;
         with_current_product_phase(
             &mut self.publications,
             app,
@@ -8535,6 +8726,15 @@ impl WindowUiRuntime {
             .authority
             .as_ref()
             .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        prepare_controlled_text_layout(
+            &mut self.publications,
+            app,
+            authority,
+            window,
+            services,
+            None,
+            None,
+        )?;
         with_current_product_phase(
             &mut self.publications,
             app,
@@ -8563,6 +8763,15 @@ impl WindowUiRuntime {
             .authority
             .as_ref()
             .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        prepare_controlled_text_layout(
+            &mut self.publications,
+            app,
+            authority,
+            window,
+            services,
+            Some(scale_factor),
+            None,
+        )?;
         with_current_product_phase(
             &mut self.publications,
             app,
@@ -8591,6 +8800,15 @@ impl WindowUiRuntime {
             .authority
             .as_ref()
             .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        prepare_controlled_text_layout(
+            &mut self.publications,
+            app,
+            authority,
+            window,
+            services,
+            Some(scale_factor),
+            None,
+        )?;
         with_current_product_phase(
             &mut self.publications,
             app,
@@ -8629,6 +8847,15 @@ impl WindowUiRuntime {
             .authority
             .as_ref()
             .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        prepare_controlled_text_layout(
+            &mut self.publications,
+            app,
+            authority,
+            window,
+            services,
+            Some(scale_factor),
+            None,
+        )?;
         with_current_product_phase(
             &mut self.publications,
             app,
@@ -9317,6 +9544,7 @@ fn destroy_ui_publication_with_reporter(
 fn destroy_detached_ui_publication(publication: DetachedWindowUiPublication) -> bool {
     let DetachedWindowUiPublication {
         id: _,
+        code_epoch: _,
         platform_window: _,
         window_scope: _,
         bounds: _,
@@ -9337,6 +9565,7 @@ fn destroy_detached_ui_publication(publication: DetachedWindowUiPublication) -> 
         view_placement_elements,
         physical_pending: _,
         physical_geometry_pending: _,
+        controlled_text_layout_pending: _,
     } = candidate;
     let mut panicked = false;
     drop_ui_publication_field(tree, &mut panicked);
@@ -9496,6 +9725,7 @@ mod tests {
         drop(authority);
         DetachedWindowUiPublication {
             id,
+            code_epoch: app.code_epoch(),
             platform_window: AppWindowId::default(),
             window_scope,
             bounds: Rect::default(),
@@ -9507,6 +9737,7 @@ mod tests {
                 view_placement_elements: Default::default(),
                 physical_pending: false,
                 physical_geometry_pending: false,
+                controlled_text_layout_pending: None,
             },
             root: NodeId::default(),
             placements: HashMap::new(),
@@ -16347,6 +16578,7 @@ mod tests {
         );
         build.finish_product(
             publication,
+            app.code_epoch(),
             AppWindowId::default(),
             window,
             Rect::default(),
@@ -16725,6 +16957,7 @@ mod tests {
         }
         let product = WindowUiPublication {
             id: publication,
+            code_epoch: app.code_epoch(),
             platform_window: AppWindowId::default(),
             window_scope,
             bounds: Rect::default(),

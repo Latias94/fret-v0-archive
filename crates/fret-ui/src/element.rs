@@ -2219,12 +2219,18 @@ fn is_scientific_input_char(c: char) -> bool {
     is_decimal_input_char(c) || matches!(c, 'e' | 'E')
 }
 
+#[derive(Clone, PartialEq, Eq)]
+enum TextInputSource {
+    LegacyModel(ModelId),
+    Controlled(std::sync::Arc<str>),
+}
+
 #[derive(Clone)]
 pub struct TextInputProps {
     pub layout: LayoutStyle,
     pub enabled: bool,
     pub focusable: bool,
-    model: ModelId,
+    source: TextInputSource,
     pub a11y_label: Option<std::sync::Arc<str>>,
     pub a11y_state_description: Option<std::sync::Arc<str>>,
     pub a11y_role: Option<SemanticsRole>,
@@ -2285,11 +2291,20 @@ impl TextInputProps {
 
     /// Creates a non-owning text-input binding from a stable model identity.
     pub fn from_model_id(model: ModelId) -> Self {
+        Self::from_source(TextInputSource::LegacyModel(model))
+    }
+
+    /// Create a controlled value whose committed edits are acknowledged by a View listener.
+    pub fn controlled(value: impl Into<std::sync::Arc<str>>) -> Self {
+        Self::from_source(TextInputSource::Controlled(value.into()))
+    }
+
+    fn from_source(source: TextInputSource) -> Self {
         Self {
             layout: LayoutStyle::default(),
             enabled: true,
             focusable: true,
-            model,
+            source,
             a11y_label: None,
             a11y_state_description: None,
             a11y_role: None,
@@ -2314,8 +2329,22 @@ impl TextInputProps {
         }
     }
 
-    pub(crate) fn model_id(&self) -> ModelId {
-        self.model
+    pub(crate) const fn model_id(&self) -> Option<ModelId> {
+        match &self.source {
+            TextInputSource::LegacyModel(model) => Some(*model),
+            TextInputSource::Controlled(_) => None,
+        }
+    }
+
+    pub(crate) fn controlled_value(&self) -> Option<&std::sync::Arc<str>> {
+        match &self.source {
+            TextInputSource::Controlled(value) => Some(value),
+            TextInputSource::LegacyModel(_) => None,
+        }
+    }
+
+    pub(crate) fn same_value_source(&self, other: &Self) -> bool {
+        self.source == other.source
     }
 }
 
@@ -3924,7 +3953,7 @@ impl_retained_product_field_audit!(TextInputProps {
     layout,
     enabled,
     focusable,
-    model,
+    source,
     a11y_label,
     a11y_state_description,
     a11y_role,
@@ -3946,7 +3975,10 @@ impl_retained_product_field_audit!(TextInputProps {
     text_style,
     submit_command,
     cancel_command,
-} => false);
+} => |value| {
+    matches!(&value.source, TextInputSource::Controlled(_))
+        && value.layout.retained_product_is_code_free()
+});
 
 impl_retained_product_field_audit!(TextAreaProps {
     layout,

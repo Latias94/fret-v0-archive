@@ -17,6 +17,8 @@ pub(crate) const ACTIVATE_HANDLER_KIND: WindowHandlerKindId =
     WindowHandlerKindId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0001);
 pub(crate) const OVERLAY_DISMISS_HANDLER_KIND: WindowHandlerKindId =
     WindowHandlerKindId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0002);
+pub(crate) const TEXT_EDIT_HANDLER_KIND: WindowHandlerKindId =
+    WindowHandlerKindId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0003);
 const ACTIVATE_HANDLER_PROTOCOL: HandlerProtocolId =
     HandlerProtocolId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0004);
 const STATELESS_ACTIVATE_HANDLER_PROTOCOL: HandlerProtocolId =
@@ -25,6 +27,18 @@ const OVERLAY_DISMISS_HANDLER_PROTOCOL: HandlerProtocolId =
     HandlerProtocolId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0006);
 const STATELESS_OVERLAY_DISMISS_HANDLER_PROTOCOL: HandlerProtocolId =
     HandlerProtocolId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0007);
+const TEXT_EDIT_HANDLER_PROTOCOL: HandlerProtocolId =
+    HandlerProtocolId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_0008);
+
+/// One exact committed-value proposal from a controlled single-line editor.
+///
+/// Compare `previous` when coordinating an external replacement and accept `value` without
+/// normalization. Preedit and selection remain kernel state and never appear in this payload.
+#[derive(Debug)]
+pub struct TextEdit {
+    pub previous: std::sync::Arc<str>,
+    pub value: String,
+}
 
 /// Why one publication-owned overlay requested dismissal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,10 +148,24 @@ impl Listener<OverlayDismissReason, Result<ActivateOutcome, ActionFailure>> {
     }
 }
 
+impl Listener<TextEdit, Result<(), ActionFailure>> {
+    pub(crate) fn bind_text_edit(self) -> Result<PendingWindowHandler, AuthoringError> {
+        match self.membership {
+            ListenerMembership::Entity(pending) => Ok(pending.bind(
+                TEXT_EDIT_HANDLER_KIND,
+                HandlerCategory::Event,
+                TEXT_EDIT_HANDLER_PROTOCOL,
+            )),
+            ListenerMembership::WindowRoot(_) => Err(AuthoringError::ListenerOutsideView),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum UiHandlerKind {
     Activate,
     OverlayDismiss,
+    TextEdit,
 }
 
 const fn window_handler_binding_retained_product_is_code_free(
@@ -292,6 +320,54 @@ fn drain_prepared_action_requests(
 }
 
 impl UiHandlerBinding {
+    pub(crate) fn invoke_text_edit_in_phase(
+        self,
+        app: &mut Application,
+        phase: crate::window_phase::WindowUiPhase<'_>,
+        window: AppWindowId,
+        target: GlobalElementId,
+        edit: TextEdit,
+    ) -> Result<(), AuthoringError> {
+        let mut admission = self.validate_invocation_admission(
+            app,
+            &phase,
+            window,
+            target,
+            TEXT_EDIT_HANDLER_KIND,
+        )?;
+        let invocation: Result<Result<(), ActionFailure>, WindowPublicationError> =
+            match self.invocation {
+                PreparedWindowHandlerInvocation::Entity => app
+                    .invoke_window_typed_handler_with_admission(
+                        self.runtime,
+                        TEXT_EDIT_HANDLER_KIND,
+                        &mut admission,
+                        edit,
+                    ),
+                PreparedWindowHandlerInvocation::WindowRoot => {
+                    return Err(AuthoringError::ListenerOutsideView);
+                }
+            };
+        if let Some(failure) = admission.runtime_failure() {
+            return Err(runtime_failure_error(
+                failure,
+                window,
+                admission.publication_id(),
+                target,
+            ));
+        }
+        let response = invocation?;
+        let admitted = self.validate_invocation_admission(
+            app,
+            &phase,
+            window,
+            target,
+            TEXT_EDIT_HANDLER_KIND,
+        )?;
+        response
+            .map_err(|failure| action_failed(window, admitted.publication_id(), target, failure))
+    }
+
     pub(crate) const fn retained_product_is_code_free(&self) -> bool {
         let Self {
             runtime,

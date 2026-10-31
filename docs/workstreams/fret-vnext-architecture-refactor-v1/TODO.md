@@ -33,11 +33,17 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   A later [bounded native surface attempt](evidence/u26-native-scroll-surface-attempt-2026-11-01/README.md)
   creates one Metal surface but fails first drawable acquisition: zero frames and zero admitted
   inputs, with normal exit and unchanged scoped source/binary. Native presentation remains open.
-- [ ] U26: connect controlled text/IME to Entity/View and the real Workbench. The
+- [x] U26: implement controlled text receiving and ordinary editor custody in Entity/View and the real Workbench. The
   [private editing-state foundation](U26_PROGRESS_2026-11-01_CONTROLLED_TEXT_STATE.md) separates
-  proposal data from resource custody and freezes reviewed receiver/ordinary-continuation
-  contracts. Typed receiving, exact active-preedit kernel/route transfer, connected input/pixels
-  and native platform acceptance remain required; Model/Region callbacks are not a replacement.
+  proposal data from resource custody and freezes the receiver/ordinary-continuation contracts.
+  The [receiver and ordinary-custody slice](U26_PROGRESS_2026-11-01_CONTROLLED_TEXT_RECEIVER.md)
+  passes focused owner/ingress, connected Workbench CPU/M4-Metal glyph gates, complete default/
+  diagnostics UI (1,805/1,814), both consumer configurations (106 each) and strict lint. The
+  legacy-surface count gate still fails in two categories against this slice's base; no complete
+  repository-policy, cost or U26 acceptance is claimed.
+- [ ] U26: connect native keyboard/focus/IME ingress and current-frame activation/caret feedback,
+  then prove real OS text-client/IME and presentation. The concrete native translator still
+  handles only metrics; portable injection and offscreen pixels do not supply these outcomes.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics. [Owner costs](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) cover inclusive UI phases, full-root subsets, actual frame records, and named renderer upload streams; complete visit/byte/live-set coverage remains open.
   [Borrowed tree-operation counters](U26_PROGRESS_2026-10-29_NODE_WORK.md) add actual layout/measure/prepaint/paint calls; this still does not count every inventory field or byte.
   [Short-circuit inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) cover four named predicate scans; earlier/nested fields and directory work remain outside those counts.

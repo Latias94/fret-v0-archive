@@ -358,10 +358,12 @@ impl PreparedPhysicalPublication {
         bindings: &[fret_runtime::window_publication::PreparedWindowHandlerBinding],
         activation: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
         overlay: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
+        text_edit: Vec<(crate::GlobalElementId, crate::authoring::UiHandlerBinding)>,
         replacements: &[fret_runtime::window_publication::WindowHandlerBindingReplacement],
     ) -> Result<(), AuthoringError> {
         use crate::authoring::{ACTIVATE_HANDLER_KIND, UiHandlerBinding, UiHandlerKind};
         if !overlay.is_empty()
+            || !text_edit.is_empty()
             || advertisements.len() != bindings.len()
             || !self.matches(source, target)
             || !snapshot.source_coordinate_matches(self.window, self.scope, self.source)
