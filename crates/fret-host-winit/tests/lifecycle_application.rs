@@ -3,6 +3,9 @@ mod support;
 #[path = "lifecycle_application/native_text.rs"]
 mod native_text;
 
+#[path = "lifecycle_application/ime_feedback.rs"]
+mod ime_feedback;
+
 use std::cell::Cell;
 use std::future::{Future, Ready, ready};
 use std::pin::Pin;
@@ -112,6 +115,7 @@ struct ObservedBootstrap {
 }
 
 struct ObservedSignals {
+    render_mode: Rc<Cell<FrameMode>>,
     render_calls: Rc<Cell<usize>>,
     present_calls: Rc<Cell<usize>>,
     metrics_calls: Rc<Cell<usize>>,
@@ -124,6 +128,7 @@ impl ObservedBootstrap {
     }
 
     fn with_backend(backend: MockBackend) -> (Self, ObservedSignals) {
+        let render_mode = Rc::clone(&backend.render_mode);
         let render_calls = Rc::clone(&backend.render_calls);
         let present_calls = Rc::clone(&backend.present_calls);
         let metrics_calls = Rc::clone(&backend.metrics_calls);
@@ -133,6 +138,7 @@ impl ObservedBootstrap {
                 backend: Some(backend),
             },
             ObservedSignals {
+                render_mode,
                 render_calls,
                 present_calls,
                 metrics_calls,

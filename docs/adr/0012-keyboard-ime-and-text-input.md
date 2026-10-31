@@ -170,6 +170,39 @@ Emitter responsibility (P0):
 - Text-editing widgets must **not** emit `ImeAllow` every frame; they only emit `ImeSetCursorArea`
   when the caret rect changes.
 
+### 3.1) Native lifecycle feedback ownership
+
+The native lifecycle paint result carries code-free text feedback alongside its authoritative
+scene directory. Capture uses the current UI phase's focused text snapshot, exact retained
+element/kind and lowering provenance; it carries no committed/preedit text or callable value.
+An opaque focus equality value includes Window scope and code epoch. Stable lowering provenance
+may preserve equality across ordinary publication; a target without that provenance is local to
+its publication and must not claim continuation from a matching test ID.
+
+Feedback remains with the exact render/present ticket. Only successful presentation makes it
+available for native consumption. The native target, renderer binding, publication and metrics
+must still match; retiring/rebinding/closed/recovery-fenced Windows cannot enable IME. Queued
+unprocessed input waits for another frame instead of reusing earlier feedback. Lack of a new
+frame is distinct from an explicitly painted non-text focus.
+
+The Window owner consumes feedback after releasing Application/target borrows. It combines the
+exact Open native generation with actual OS Window focus, then uses the pinned winit
+`request_ime_update` API. This first connection advertises only cursor-area capability and
+passes logical coordinates once through winit's conversion. It does not advertise surrounding
+text or hint/purpose support or attach an OS range-query/replacement client.
+
+Only successful requests commit native deduplication state. A changed caret or metrics revision
+updates the existing session; changing the UI text target disables the previous session before
+enabling the next. Same-target ordinary publication does not reset active composition. Blur,
+close, shutdown and recovery fencing disable any applied session once. A renderer-only rebind
+of the same logical Window preserves its applied session and suspends new requests until
+acknowledgement and fresh successful presentation; acknowledgement alone supplies no geometry.
+This follows ADR 0338's distinction between renderer binding and logical Window lifetime.
+A request failure remains observable and is
+not automatically a Runtime ownership fault. An Update returning NotEnabled forgets the known
+missing session so a later frame may retry Enable. These request/owner tests do not establish
+actual input-method candidate placement or OS callback timing.
+
 ### 4) Preedit is rendered inline (OS candidate window is not enough)
 
 For editor UX parity with VSCode/Zed:

@@ -82,7 +82,7 @@ impl UiTree {
         }
     }
 
-    pub(in crate::tree) fn focused_platform_text_input_snapshot_in_phase(
+    pub(crate) fn focused_platform_text_input_snapshot_in_phase(
         &self,
         app: &mut fret_runtime::Application,
         phase: &crate::window_phase::WindowUiPhase<'_>,

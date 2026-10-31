@@ -8938,6 +8938,26 @@ impl<P: ApplicationLifecycleFramePort> ApplicationLifecycle<P> {
                 .then_some(window.id)
         })
     }
+
+    /// Observe the exact current publication only while ordinary Window work is admissible.
+    /// This is read-only data for a host feedback fence, not publication or dispatch authority.
+    #[doc(hidden)]
+    pub fn current_window_publication(&self, id: LifecycleWindowId) -> Option<WindowPublicationId> {
+        let app = self
+            .app
+            .as_ref()
+            .expect("an active lifecycle retains its Application");
+        if !app.user_dispatch_open()
+            || self.extension_operation.is_some()
+            || self.window_for_platform(id.platform_window()) != Some(id)
+        {
+            return None;
+        }
+        match self.windows.get(&id.platform_window())?.publication {
+            LifecycleWindowPublication::Known(publication) => Some(publication),
+            _ => None,
+        }
+    }
 }
 
 impl<P: ApplicationLifecyclePort> ApplicationRecovery<P> {

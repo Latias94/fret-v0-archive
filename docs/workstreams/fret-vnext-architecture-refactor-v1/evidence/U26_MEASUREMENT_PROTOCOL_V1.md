@@ -104,6 +104,15 @@ Earlier non-text receipts are therefore not a same-source cost control for this 
 A text campaign still needs a prospectively frozen scenario/input/frame tuple. No sampling,
 budget or admission rule changes, and no release/memory campaign passes through this slice.
 
+The later [native input-turn](../U26_PROGRESS_2026-11-01_NATIVE_TEXT_INGRESS.md) and
+[present-bound IME-feedback](../U26_PROGRESS_2026-11-01_NATIVE_IME_FEEDBACK.md) mechanisms change
+the native host tuple again. Input-clock/queue continuation, current-paint focus/caret capture,
+provenance comparison, feedback cloning and presentation/target storage are total frame work,
+including when no new authoring occurs. The feedback owner checks are not a native typing CLI
+scenario, an OS input-method receipt or a timing baseline. Freeze the resulting source and its
+complete native workload before comparing costs; retain earlier receipts with their original
+source scope and keep all sampling, memory and deadline requirements unchanged.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

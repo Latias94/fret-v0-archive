@@ -34,6 +34,7 @@ use crate::lifecycle_port::{
     NativeLifecyclePort, NativePendingTargetCleanup, NativePendingTargetRelease,
     NativePortRegistrationError, PORT_TARGET_RELEASE_PENDING,
 };
+use crate::native_ime::{NativeImeState, NativeImeTarget};
 use crate::native_text_input::NativeTextInputState;
 use crate::render_driver::{NativeRenderBootstrapFailure, NativeRenderBootstrapStartFailure};
 use crate::window_install::{
@@ -88,6 +89,7 @@ where
     window: Option<LifecycleWindowId>,
     accepted: bool,
     text_input: NativeTextInputState,
+    ime: NativeImeState<fret_ui::publication::WindowTextInputFocus>,
     rebind: Option<PendingNativeRebind>,
     close_requested: bool,
     close_started: bool,
@@ -364,6 +366,7 @@ where
                     window: None,
                     accepted: false,
                     text_input: NativeTextInputState::default(),
+                    ime: NativeImeState::default(),
                     rebind: None,
                     close_requested: false,
                     close_started: false,
@@ -508,6 +511,18 @@ where
 
     pub fn recovery_requested(&self) -> bool {
         self.lifecycle.recovery_requested()
+    }
+
+    /// Observe the latest actual native IME request failure without granting Window authority.
+    #[doc(hidden)]
+    pub fn last_ime_request_error(
+        &self,
+        binding: NativeWindowBinding,
+    ) -> Option<winit::window::ImeRequestError> {
+        self.members
+            .get(self.member_index(binding)?)?
+            .ime
+            .last_request_error()
     }
 
     fn member_index(&self, binding: NativeWindowBinding) -> Option<usize> {
@@ -1402,6 +1417,66 @@ where
             }
             Err(_) => NativeEventLoopDirective::EXIT,
         }
+    }
+
+    fn sync_window_ime(
+        &mut self,
+        binding: NativeWindowBinding,
+        native_focused: bool,
+        send: &mut dyn FnMut(
+            winit::window::ImeRequest,
+        ) -> Result<(), winit::window::ImeRequestError>,
+    ) -> NativeEventLoopDirective {
+        let Some(index) = self.member_index(binding) else {
+            return NativeEventLoopDirective::WAIT;
+        };
+        let member = &self.members[index];
+        if !native_focused
+            || self.stopping
+            || self.recovery_requested()
+            || !member.accepted
+            || member.close_requested
+        {
+            let _ = self.members[index].ime.sync(None, send);
+            return NativeEventLoopDirective::WAIT;
+        }
+        if member.rebind.is_some() {
+            // Renderer binding loss preserves the same logical Window's applied session.
+            // Acknowledgement and fresh presentation must precede any new geometry request.
+            return NativeEventLoopDirective::WAIT;
+        }
+        let Some(window) = member.window else {
+            return NativeEventLoopDirective::WAIT;
+        };
+        if self.frame_driver.pending_input_count(window) != 0 {
+            return NativeEventLoopDirective::WAIT;
+        }
+        let Some(publication) = self.lifecycle.current_window_publication(window) else {
+            let _ = self.members[index].ime.sync(None, send);
+            return NativeEventLoopDirective::WAIT;
+        };
+        let feedback = self.lifecycle.with_window_target(window, |_, target| {
+            let feedback = target.text_input_feedback()?;
+            (feedback.window == window && feedback.input.publication_id() == publication)
+                .then(|| (feedback.input.clone(), feedback.metrics.revision()))
+        });
+        let Ok(Some((feedback, metrics_revision))) = feedback else {
+            // No matching presented frame yet. Keep an existing same-target session while the
+            // next frame prepares geometry; never apply stale or test-id-derived coordinates.
+            return NativeEventLoopDirective::WAIT;
+        };
+        let desired = feedback
+            .focus()
+            .zip(feedback.cursor_area())
+            .map(|(focus, cursor_area)| NativeImeTarget {
+                focus,
+                cursor_area,
+                metrics_revision,
+            });
+        // The target/Application borrow above ended before any native call can reenter winit.
+        // A platform request error is observable but does not imply runtime ownership failure.
+        let _ = self.members[index].ime.sync(desired, send);
+        NativeEventLoopDirective::WAIT
     }
 
     fn begin_window_close(&mut self, binding: NativeWindowBinding) -> NativeWindowCloseOutcome {

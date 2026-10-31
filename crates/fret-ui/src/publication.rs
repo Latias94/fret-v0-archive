@@ -96,7 +96,9 @@ mod epoch_participant;
 mod kernel_handoff;
 mod physical_reuse;
 mod text_continuation;
+mod text_feedback;
 use physical_reuse::PreparedPhysicalPublication;
+pub use text_feedback::{WindowTextInputFeedback, WindowTextInputFocus, WindowUiPaintOutput};
 #[cfg(test)]
 mod controlled_text_tests;
 mod measurements;
@@ -5635,7 +5637,7 @@ impl LifecycleWindowUiStore {
         services: &mut dyn UiServices,
         bounds: Rect,
         scale_factor: f32,
-    ) -> Result<fret_core::SceneChunkManifest, AuthoringError> {
+    ) -> Result<WindowUiPaintOutput, AuthoringError> {
         let mut scene = fret_core::Scene::default();
         prepare_controlled_text_layout(
             &mut self.publications,
@@ -5649,7 +5651,7 @@ impl LifecycleWindowUiStore {
                 .filter(|sample| sample.window == window)
                 .map(|sample| &mut sample.costs),
         )?;
-        with_current_product_phase(
+        let text_input = with_current_product_phase(
             &mut self.publications,
             app,
             authority,
@@ -5661,14 +5663,16 @@ impl LifecycleWindowUiStore {
                 .map(|sample| &mut sample.costs),
             |tree, app, phase| {
                 tree.paint_all_in_phase(app, services, phase, bounds, &mut scene, scale_factor);
+                text_feedback::PaintedTextInput::capture(tree, app, phase)
             },
-        )?;
+        )?
+        .flatten();
         let mut costs = self
             .frame_measurements
             .as_mut()
             .filter(|sample| sample.window == window)
             .map(|sample| &mut sample.costs.scene_assembly);
-        let manifest =
+        let output =
             measurements::measure_result(costs.as_mut().map(|costs| &mut costs.operation), || {
                 let mut manifest = fret_core::SceneChunkManifest::default();
                 manifest.push(fret_core::SceneChunkManifestEntry::new(
@@ -5676,9 +5680,17 @@ impl LifecycleWindowUiStore {
                     bounds,
                     fret_core::Point::default(),
                 ));
-                Ok::<_, AuthoringError>(manifest)
+                let feedback = text_feedback::finish_capture(
+                    &self.publications,
+                    app,
+                    authority,
+                    window,
+                    text_input,
+                )?;
+                Ok::<_, AuthoringError>(WindowUiPaintOutput::new(manifest, feedback))
             })?;
         if let Some(costs) = costs {
+            let manifest = output.manifest();
             costs.entries = costs.entries.saturating_add(manifest.len() as u64);
             for entry in manifest.entries() {
                 let chunk = entry.chunk();
@@ -5692,7 +5704,7 @@ impl LifecycleWindowUiStore {
                 );
             }
         }
-        Ok(manifest)
+        Ok(output)
     }
 
     /// Dispatch one event only through the current lifecycle-owned Window publication.

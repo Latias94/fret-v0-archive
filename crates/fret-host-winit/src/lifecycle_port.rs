@@ -56,6 +56,14 @@ pub struct NativeWindowPresentation {
     window: LifecycleWindowId,
     publication: WindowPublicationId,
     ticket: PresentationTicket,
+    text_input: Option<fret_ui::publication::WindowTextInputFeedback>,
+}
+
+pub(crate) struct PresentedTextInputFeedback {
+    pub(crate) window: LifecycleWindowId,
+    pub(crate) coordinates: fret_render::SurfaceCoordinates,
+    pub(crate) metrics: SurfaceMetrics,
+    pub(crate) input: fret_ui::publication::WindowTextInputFeedback,
 }
 
 impl std::fmt::Debug for NativeWindowPresentation {
@@ -115,6 +123,7 @@ pub struct NativeWindowTarget<B: RenderBackend> {
     clock: SurfaceClockTick,
     unpublished_release_attempted: bool,
     unpublished_release_failed: bool,
+    text_input_feedback: Option<PresentedTextInputFeedback>,
 }
 
 impl<B: RenderBackend> std::fmt::Debug for NativeWindowTarget<B> {
@@ -138,6 +147,7 @@ impl<B: RenderBackend> NativeWindowTarget<B> {
             clock: SurfaceClockTick::new(0),
             unpublished_release_attempted: false,
             unpublished_release_failed: false,
+            text_input_feedback: None,
         }
     }
 
@@ -171,6 +181,14 @@ impl<B: RenderBackend> NativeWindowTarget<B> {
         &mut self.render
     }
 
+    pub(crate) fn text_input_feedback(&self) -> Option<&PresentedTextInputFeedback> {
+        self.text_input_feedback.as_ref().filter(|feedback| {
+            self.retirement.is_none()
+                && self.render.coordinates().ok() == Some(feedback.coordinates)
+                && self.render.metrics() == feedback.metrics
+        })
+    }
+
     fn advance_clock(&mut self) {
         self.clock = SurfaceClockTick::new(self.clock.get().saturating_add(1));
     }
@@ -192,6 +210,7 @@ impl<B: RenderBackend> NativeWindowTarget<B> {
         if self.retirement.is_some() {
             return Err(());
         }
+        self.text_input_feedback = None;
         let render_recovery_required = match self.render.begin_release(
             SurfaceReleaseDisposition::CloseTarget,
             deadline,
@@ -790,6 +809,7 @@ impl<B: RenderBackend> ApplicationLifecycleInputPort for NativeLifecyclePort<B> 
         if target.platform_window != window.platform_window() || target.retirement.is_some() {
             return Err(LifecyclePortError::new(PORT_BAD_RETIREMENT));
         }
+        target.text_input_feedback = None;
         fret_runtime::apply_window_metrics_event(app, window.platform_window(), event);
         let services = target.render.services().ui();
         self.ui
@@ -813,6 +833,7 @@ impl<B: RenderBackend> ApplicationLifecycleFramePort for NativeLifecyclePort<B> 
         if target.platform_window != window.platform_window() || target.retirement.is_some() {
             return Err(LifecyclePortError::new(PORT_BAD_RETIREMENT));
         }
+        target.text_input_feedback = None;
         let LifecycleWindowPublication::Known(publication) = publication else {
             return Err(LifecyclePortError::new(PORT_UI_PUBLICATION));
         };
@@ -856,7 +877,7 @@ impl<B: RenderBackend> ApplicationLifecycleFramePort for NativeLifecyclePort<B> 
         let _paint_activity = app
             .begin_recovery_activity(RecoveryActivityKind::Paint)
             .map_err(|_| LifecyclePortError::new(PORT_UI_PAINT))?;
-        let manifest = self
+        let painted = self
             .ui
             .paint_window(
                 app,
@@ -867,6 +888,7 @@ impl<B: RenderBackend> ApplicationLifecycleFramePort for NativeLifecyclePort<B> 
                 scale_factor,
             )
             .map_err(|_| LifecyclePortError::new(PORT_UI_PAINT))?;
+        let (manifest, text_input) = painted.into_parts();
         if app.window_publication_head(window.scope()) != Ok(Some(publication)) {
             return Err(LifecyclePortError::new(PORT_UI_PUBLICATION));
         }
@@ -900,6 +922,7 @@ impl<B: RenderBackend> ApplicationLifecycleFramePort for NativeLifecyclePort<B> 
             window,
             publication,
             ticket,
+            text_input,
         })
     }
 
@@ -933,6 +956,18 @@ impl<B: RenderBackend> ApplicationLifecycleFramePort for NativeLifecyclePort<B> 
             std::mem::forget(error);
             return Err(LifecyclePortError::new(PORT_PRESENT_FRAME));
         }
+        target.text_input_feedback =
+            presentation
+                .text_input
+                .map(|input| PresentedTextInputFeedback {
+                    window,
+                    coordinates: target
+                        .render
+                        .coordinates()
+                        .expect("a presented native target is bound"),
+                    metrics: target.render.metrics(),
+                    input,
+                });
         Ok(())
     }
 

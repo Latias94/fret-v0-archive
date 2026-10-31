@@ -52,8 +52,8 @@ pub(super) fn assert_same_plan_close_poll_failure(
             1.0,
         )
         .unwrap();
-    assert_eq!(manifest.len(), 1);
-    let text_blob_ids = manifest.entries()[0].chunk().text_blob_ids();
+    assert_eq!(manifest.manifest().len(), 1);
+    let text_blob_ids = manifest.manifest().entries()[0].chunk().text_blob_ids();
     assert_eq!(text_blob_ids.len(), 1, "InitialBatchView emits one Text");
     // Select the actual installed Text's primary blob, not a random live-set entry. The
     // synthetic root has no resources, so this is the first release during whole-tree disposal.

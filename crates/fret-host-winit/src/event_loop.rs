@@ -14,7 +14,7 @@ use winit::dpi::PhysicalSize;
 use winit::error::RequestError;
 use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
-use winit::window::{Window, WindowAttributes, WindowId};
+use winit::window::{ImeRequest, ImeRequestError, Window, WindowAttributes, WindowId};
 
 use crate::window_install::{
     NativeOpaqueWindowTargetLease, NativeWindowInstallIdentity, NativeWindowInstalled,
@@ -419,6 +419,17 @@ pub trait NativeEventLoopApplication {
     /// Drive the complete Input → Runtime → Publication → Render → Present → Completion → Safe
     /// Point frame sequence. This is called only for `WindowEvent::RedrawRequested`.
     fn drive_window_frame(&mut self, binding: NativeWindowBinding) -> NativeEventLoopDirective;
+
+    /// Apply current presented text feedback after releasing lifecycle Application borrows.
+    /// The concrete owner supplies the exact retained Window's thread-bound request sink.
+    fn sync_window_ime(
+        &mut self,
+        _binding: NativeWindowBinding,
+        _native_focused: bool,
+        _send: &mut dyn FnMut(ImeRequest) -> Result<(), ImeRequestError>,
+    ) -> NativeEventLoopDirective {
+        NativeEventLoopDirective::WAIT
+    }
 
     fn begin_window_close(&mut self, binding: NativeWindowBinding) -> NativeWindowCloseOutcome;
 
@@ -1251,7 +1262,17 @@ impl<A: NativeEventLoopApplication> NativeEventLoopOwner<A> {
         &mut self,
         transition: NativeEventLoopTransition,
     ) -> NativeEventLoopDirective {
+        let mut directive = transition.directive();
         if let Some(binding) = transition.binding() {
+            if let Some(window) = self.windows.get(&binding.native()) {
+                let native_focused = self.core.state(binding) == Some(NativeWindowEventState::Open)
+                    && window.has_focus();
+                directive = directive.merge(self.core.application_mut().sync_window_ime(
+                    binding,
+                    native_focused,
+                    &mut |request| window.request_ime_update(request),
+                ));
+            }
             if transition.requests_redraw()
                 && let Some(window) = self.windows.get(&binding.native())
             {
@@ -1261,7 +1282,7 @@ impl<A: NativeEventLoopApplication> NativeEventLoopOwner<A> {
                 self.windows.remove(&binding.native());
             }
         }
-        transition.directive()
+        directive
     }
 
     fn poll_host(&mut self, event_loop: &dyn ActiveEventLoop) {

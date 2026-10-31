@@ -77,6 +77,16 @@ consumers pass 106, and strict lint plus four M4/Metal regressions pass. Initial
 values are injected in the core tests; native IME feedback and real OS callback/presentation
 remain open. This mechanism slice does not close M1 or admit a new cost comparison.
 
+The later [present-bound feedback slice](U26_PROGRESS_2026-11-01_NATIVE_IME_FEEDBACK.md) connects
+code-free current-paint focus/caret metadata through exact successful presentation to the retained
+Window's cursor-area request sink. Same-Window renderer rebind preserves an applied session while
+waiting for fresh presentation. Complete revised native host passes 145 tests; consumers pass
+106; strict lint, format and four M4/Metal offscreen cases pass. Unchanged UI/Runtime inputs retain
+their full-suite evidence. Its own-base legacy delta fails for one added internal UiTree type use
+and an alignment-document type mention.
+Recorded request sinks do not prove live OS activation, candidate placement or callback timing;
+those, the typing CLI workload, native presentation and the frozen costs still prevent M1 exit.
+
 ## M2 - Reusable publication and ordinary rendering (pending)
 
 Units: U27, U28, U18a; U18b completes with M4 before final deletion.

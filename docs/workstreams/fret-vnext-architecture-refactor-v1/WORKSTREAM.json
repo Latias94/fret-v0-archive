@@ -134,6 +134,8 @@
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_CONTROLLED_TEXT_STATE.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_CONTROLLED_TEXT_RECEIVER.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_NATIVE_TEXT_INGRESS.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_NATIVE_IME_FEEDBACK.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-native-ime-feedback-2026-11-01/README.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-controlled-text-state-2026-11-01/README.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-scroll-results-2026-11-01/README.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-native-scroll-surface-attempt-2026-11-01/README.md",

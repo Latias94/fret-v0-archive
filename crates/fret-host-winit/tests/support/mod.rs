@@ -34,7 +34,7 @@ pub struct MockBackend {
     pub bind_mode: BindMode,
     pub rebind_mode: Rc<Cell<Option<BindMode>>>,
     pub metrics_mode: FrameMode,
-    pub render_mode: FrameMode,
+    pub render_mode: Rc<Cell<FrameMode>>,
     pub present_mode: FrameMode,
     pub create_surface_calls: Rc<Cell<usize>>,
     pub render_calls: Rc<Cell<usize>>,
@@ -60,7 +60,7 @@ impl MockBackend {
             bind_mode: BindMode::Accept,
             rebind_mode: Rc::new(Cell::new(None)),
             metrics_mode: FrameMode::Accept,
-            render_mode: FrameMode::Accept,
+            render_mode: Rc::new(Cell::new(FrameMode::Accept)),
             present_mode: FrameMode::Accept,
             create_surface_calls: Rc::new(Cell::new(0)),
             render_calls: Rc::new(Cell::new(0)),
@@ -82,8 +82,8 @@ impl MockBackend {
         self
     }
 
-    pub fn with_render_mode(mut self, render_mode: FrameMode) -> Self {
-        self.render_mode = render_mode;
+    pub fn with_render_mode(self, render_mode: FrameMode) -> Self {
+        self.render_mode.set(render_mode);
         self
     }
 
@@ -166,7 +166,7 @@ unsafe impl RenderBackend for MockBackend {
             );
             self.chunk_manifests.borrow_mut().push(manifest.clone());
         }
-        match self.render_mode {
+        match self.render_mode.get() {
             FrameMode::Accept => Ok(frame.frame_id()),
             FrameMode::Reject => Err("mock render rejected"),
             FrameMode::RebindRequired => Err("mock render needs rebind"),

@@ -13,6 +13,7 @@ mod lifecycle_application;
 mod lifecycle_frame;
 mod lifecycle_initial_window;
 pub mod lifecycle_port;
+mod native_ime;
 mod native_text_input;
 pub mod recovery;
 pub mod render_driver;

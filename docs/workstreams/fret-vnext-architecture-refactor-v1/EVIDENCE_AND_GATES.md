@@ -279,6 +279,18 @@ focus: native enable/caret feedback, real OS callbacks/candidate behavior and pr
 unexecuted. Its own-base legacy delta passes; the workstream baseline still fails in the same
 14 preexisting categories, without a waiver or complete repository-policy acceptance.
 
+The later [present-bound IME-feedback slice](U26_PROGRESS_2026-11-01_NATIVE_IME_FEEDBACK.md)
+captures current paint's opaque text focus/caret, retains it with the exact present ticket and
+uses only successful matching presentation in the real Window request adapter. An active
+same-Window renderer-rebind regression genuinely records an unwanted Disable before the narrow
+WAIT correction. Final host22 passes 145 tests, consumers23 pass 106, strict24/format25 and all
+four required M4/Metal hardware26 cases pass. Default UI/Runtime07 (1,805/1,095) and diagnostics
+UI08 (1,814) remain exact-source evidence. Its own-base surface delta is FAIL for one internal
+UiTree type use and an alignment-document type mention; the inherited workstream gate remains
+FAIL. The request/core tests inject focus,
+native event values and a renderer, while hardware checks use offscreen targets. Neither proves
+live OS callback/candidate behavior, native surface presentation, complete costs or U26 closure.
+
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four
