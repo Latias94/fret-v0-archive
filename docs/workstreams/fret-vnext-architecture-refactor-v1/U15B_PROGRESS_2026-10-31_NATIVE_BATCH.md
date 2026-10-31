@@ -290,3 +290,18 @@ explicit final write set. `archive-integrity.json` checks every entry against it
 The original and intermediate failing executable copies remain local and are excluded from the
 repository archive; their identities and limitations are retained. No historical failed verdict
 or source freeze is replaced by a later passing run.
+
+## Main-branch integration
+
+The reviewed source commit `844b2e8981` is integrated as `efb5ca6262` on
+`refactor/fret-vnext-architecture`. The sole alignment-document conflict is resolved by taking
+only the candidate ADR 0338/0344 rows and preserving every other main-branch byte, including the
+newer ADR 0345 NodeStore disposition. All 26 named correctness inputs match the reviewed source;
+all five intervening nonoverlapping files remain byte-identical to `691340ce4d`.
+
+The integrated host plus default probe suite passes 129 tests with seven pre-existing manual
+skips, including the newer observer-disabled CPU behavior regression. Integrated strict all-target
+Clippy also passes. These are additional correctness gates, not new performance measurements.
+`evidence/u15b-native-static-batch-2026-10-31/integration-validation.zip` retains conflict resolution,
+source custody and raw integrated commands; `integration-integrity.json` checks every entry.
+The original 181-entry implementation archive remains unchanged.
