@@ -27,8 +27,18 @@ The overall failure remains immutable. A new protocol campaign must reconcile ma
 operational inputs before another author begins; no S2 or U29 acceptance follows.
 The prospective [v2 protocol](evidence/U26_SOURCE_AUTHOR_PROTOCOL_V2.md) admits only a frozen,
 manifested mandatory generic Rust skill as operational input, with its reading time included.
-It changes no task, budget, Fret source/assistance boundary, or historical verdict; a fresh
-independent v2 trial remains required.
+It changes no task, budget, Fret source/assistance boundary, or historical verdict.
+
+The [first v2 S2 trial](U26_PROGRESS_2026-10-31_S2_V2_ATTEMPT1.md) now independently passes
+behavior, protocol, time and overall evaluation on frozen source `35b67f8ad3`. The author and
+one unchanged independent replay execute the same public child/Dialog regression: one passed,
+zero failed, zero skipped. The conservative final-seal bound is 2,852.093441 seconds and the
+later original-consumer custody bound is 3,092.861585 seconds, both below 90 minutes with zero
+wait exclusions. The 42 complete canonical command groups, 110 visible transcript items and all
+219 original consumer files remain unchanged; the predeclared generic Rust skill is read first
+through the recorder. Fixed coordinates, disabled outside-press, default-feature/native build
+friction and no private reclamation assertion remain explicit. This admits source-level S2 only,
+preserves all v1 failures, and supplies no package, native/GPU, performance or U29 acceptance.
 
 The [fixed-topology physical-owner slice](U27_PROGRESS_2026-10-31_PHYSICAL_OWNER.md) connects cold
 dirty staging, complete frame projection and actual Node/child/Taffy ownership reuse through the
