@@ -159,7 +159,14 @@ explicit `auto_focus = false` fix also preserves keyboard submenu entry with the
 target/timer; a new actual focus assertion fails before that registration and passes after it.
 Final combined execution passes 193 IMUI plus 722 UI-kit cases, with zero skips; strict lint,
 repository gates and independent follow-up review pass. The rejected control, preliminary passes,
-P2 finding and correction remain distinct. Native scripts and all lesson callers remain intact.
+P2 finding and correction remain distinct. At that proof checkpoint, native scripts and all lesson callers remain intact.
+
+The separate [response-only lesson retirement](U15A_PROGRESS_2026-10-31_IMUI_LESSONS.md#response-only-lesson-retirement)
+consumes that owner proof without changing its twelve Rust files. Six retained example tests,
+four wrapper/re-export compile checks, strict lint, registry checks/39 unit cases and repository
+gates pass. Exact deleted-source/script custody and a two-entry-only registry delta are retained;
+the other four lessons, dependencies and native/pixel evidence remain. This is one obsolete
+facade consumer removed, not complete IMUI/facade or native acceptance.
 
 ## Current planning checkpoint — 2026-10-29
 

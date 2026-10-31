@@ -8,7 +8,7 @@
 //! the direct IMUI control-flow story.
 //!
 //! Showcase surface for immediate-mode interaction affordances.
-//! Current proof/contract surface stays in `imui_response_signals_demo`.
+//! Response contract evidence lives in the IMUI owner tests.
 //! This file intentionally uses the root `fret::imui` lane with shadcn shell chrome so the
 //! immediate lane has one surface that looks like a product rather than a contract log.
 
@@ -443,7 +443,7 @@ fn render_showcase_header_strip(
                 .wrap(fret_core::TextWrap::Word)
                 .into_element(cx),
             ui::text(
-                "Proof stays in `imui_response_signals_demo`; this shell is for showing the lane to humans.",
+                "Response contracts are covered by IMUI owner tests; use this shell to review the interaction design.",
             )
             .text_sm()
             .wrap(fret_core::TextWrap::Word)
@@ -1766,7 +1766,7 @@ fn render_showcase_hero(
         TEST_ID_HERO,
         "IMUI SHOWCASE",
         "Immediate interaction, product shell",
-        "Keep `imui_response_signals_demo` as the proof surface. Use this one when you need to show what the lane can feel like.",
+        "Review the immediate-mode interaction design here; response contracts are covered by IMUI owner tests.",
         body,
     )
 }

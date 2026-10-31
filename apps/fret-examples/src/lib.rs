@@ -231,8 +231,6 @@ pub use fret_examples_imui::imui_hello_demo;
 #[cfg(not(target_arch = "wasm32"))]
 pub use fret_examples_imui::imui_interaction_showcase_demo;
 #[cfg(not(target_arch = "wasm32"))]
-pub use fret_examples_imui::imui_response_signals_demo;
-#[cfg(not(target_arch = "wasm32"))]
 pub use fret_examples_imui::imui_shadcn_adapter_demo;
 pub mod inf_lines_demo;
 #[cfg(not(target_arch = "wasm32"))]

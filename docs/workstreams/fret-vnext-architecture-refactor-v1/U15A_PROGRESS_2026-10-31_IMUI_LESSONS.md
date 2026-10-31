@@ -1,9 +1,10 @@
 # U15a: preserve response-signals outcomes before lesson retirement
 
 Date: 2026-10-31. Integration base: `cf878aa74f`; source intake: `b5c40f0d08`.
-Status: bounded response preservation and existing picker-focus correction validated. Final
-IMUI/UI-kit owner run passes 915 cases with no skips; strict lint, repository gates and focused
-follow-up review pass. All five lesson executables and their diagnostic callers remain present.
+Status: bounded response preservation and existing picker-focus correction validated in
+`309c7d8faa`; the separate response-only lesson retirement now passes its affected tests, caller
+compilation, strict lint, registry and repository gates. Four other IMUI lessons and their existing
+native/pixel/script callers remain present.
 
 ## Finite consumer disposition
 
@@ -18,9 +19,9 @@ The initial extraction changes six existing, already registered IMUI owner-test 
 validation and review lead to the bounded menu-close, picker-focus and submenu handoff corrections
 described below, for twelve Rust files in total. There is no new production API, harness framework,
 dependency, manifest, feature or compatibility facade, and no moved View/AppUi/LocalState runtime.
-The lesson, both binary wrappers, module/
-re-export registrations, source policy, promoted scripts, suite and registry remain untouched.
-Retiring response-signals and withdrawing its exact callers is a separate subsequent patch.
+At that owner-proof commit, the lesson, both binary wrappers, module/re-export registrations,
+source policy, promoted scripts, suite and registry remain untouched. The separate response-only
+retirement below consumes that proof without changing its owner assertions.
 
 ## Extracted owner outcomes
 
@@ -119,3 +120,37 @@ review credit; the final report and exact hashes are present separately.
 Cargo runs serially on Rust 1.92 with the shared target, one build job, `--locked --offline` and
 two test threads. No native/GPU/performance campaign or public recipe acceptance is inferred.
 Complete facade isolation, other lesson dispositions, U15b/U24a and U26-U29 remain open.
+
+## Response-only lesson retirement
+
+The separate retirement starts from `309c7d8faa` after the complete owner preservation and
+focused reviews above. It removes the exact 599-line response-signals lesson, its split-package
+and fret-demo binary wrappers, its cfg/module registration and re-export, and its include-string
+test that required old LocalState/facade spellings. All twelve preserved owner files remain
+byte-identical to the accepted proof. Three active showcase references now point to owner tests
+instead of the removed executable; the showcase's code, selectors, layout and other text remain.
+The other four lessons, their source assertions, dependency edges and adapter default-run stay.
+
+The two canonical response diagnostic scripts and their one suite manifest retire with their
+only executable. The existing registry generator removes precisely those two records (798 ->
+796), with all other objects and order identical. They are not relabeled as a native diagnostic
+suite over CPU owner tests. Historical closed workstream records and archived diagnostic evidence
+remain immutable; no active source/script caller remains. No manifest, feature, lockfile, owner
+implementation or new public API changes are needed.
+
+All six remaining split-example tests pass across nine built test binaries, retaining both
+responsive-layout outcomes and the other four source-policy cases. Empty binary harnesses are
+compiled evidence, not additional behavior tests. All four fret-demo aliases compile through the
+retained examples re-exports. Strict all-target split-example and examples-library Clippy, package
+formatting, the registry check, all 39 existing registry unit cases, layering, topology, ADR,
+workstream and skill gates pass. The independent source review identifies no
+must-fix issue in the eleven-path retirement diff and separately checks the accepted owner-source
+hashes; it does not claim to have rerun the earlier 915 CPU tests or any native/pixel journey.
+
+The exact original lesson, wrappers, scripts, suite, registry and unchanged manifests/lockfile
+are retained before deletion in
+`evidence/u15a-response-lesson-retirement-2026-10-31/raw-validation.zip`, together with the exact
+retirement delta, review, unchanged owner hashes and raw argv/streams. The adjacent README records
+the digest and entry count. Only older generated incremental caches are reclaimed for capacity;
+sources, test binaries and historical evidence remain. The locked-console read-only preflight
+does not attempt an OS surface or establish native presentation evidence.
