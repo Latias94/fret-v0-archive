@@ -391,13 +391,7 @@ fn run(logical_rows: usize, context: &WgpuContext, literals: &[Vec<u8>; 8]) {
         virtual_results: Some(Rc::clone(&virtual_signals)),
         ..Default::default()
     });
-    let mut inner = WgpuBackend::from_context(WgpuContext {
-        instance: context.instance.clone(),
-        adapter: context.adapter.clone(),
-        device: context.device.clone(),
-        queue: context.queue.clone(),
-        init_diagnostics: context.init_diagnostics.clone(),
-    });
+    let mut inner = WgpuBackend::from_context(context.clone());
     let fonts = crate::font_environment::configure(inner.renderer_mut())
         .expect("fixed virtual Workbench fonts");
     inner.renderer_mut().set_perf_enabled(true);

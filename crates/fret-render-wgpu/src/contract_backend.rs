@@ -7,6 +7,7 @@ use fret_render::{
 };
 use raw_window_handle::{HandleError, HasDisplayHandle, HasWindowHandle};
 use std::collections::HashMap;
+use std::mem::ManuallyDrop;
 use std::task::Poll;
 
 use crate::renderer::{
@@ -24,6 +25,9 @@ pub struct WgpuPreparedFrame {
 pub enum WgpuBackendError {
     Target(SurfaceTargetError),
     Render(RenderError),
+    DeviceLost { reason: wgpu::DeviceLostReason },
+    DeviceIdentityChanged,
+    DevicePoll(wgpu::PollError),
 }
 
 /// Wgpu implementation of [`fret_render::RenderBackend`].
@@ -36,7 +40,17 @@ pub struct WgpuBackend {
 }
 
 impl WgpuBackend {
+    /// Construct a renderer for the context's originally requested device and queue.
+    ///
+    /// # Panics
+    ///
+    /// Panics before renderer allocation if handles were replaced, loss is already reported, or
+    /// the admission poll fails. This infallible constructor cannot return a typed health error.
+    /// Successful admission does not make construction atomic with a later device fault.
     pub fn from_context(context: WgpuContext) -> Self {
+        context
+            .check_device_health()
+            .expect("WgpuBackend requires its original device and queue without reported loss");
         let renderer = crate::Renderer::new(&context.adapter, &context.device);
         Self {
             context,
@@ -52,6 +66,9 @@ impl WgpuBackend {
         surface: wgpu::Surface<'static>,
         coordinates: SurfaceCoordinates,
     ) -> Self {
+        context
+            .check_device_health()
+            .expect("WgpuBackend requires its original device and queue without reported loss");
         let renderer = crate::Renderer::new(&context.adapter, &context.device);
         Self {
             context,
@@ -64,10 +81,6 @@ impl WgpuBackend {
 
     pub fn context(&self) -> &WgpuContext {
         &self.context
-    }
-
-    pub fn context_mut(&mut self) -> &mut WgpuContext {
-        &mut self.context
     }
 
     pub fn renderer(&self) -> &crate::Renderer {
@@ -147,11 +160,16 @@ unsafe impl RenderBackend for WgpuBackend {
         self
     }
 
+    fn check_health(&mut self) -> Result<(), Self::Error> {
+        self.context.check_device_health()
+    }
+
     fn create_surface(
         &mut self,
         target: &BorrowedSurfaceTarget<'_>,
         metrics: SurfaceMetrics,
     ) -> Result<Self::Surface, Self::Error> {
+        self.context.check_device_health()?;
         let surface = if let Some(surface) = take_prebound_surface(
             &mut self.prebound_surface,
             &mut self.prebound_coordinates,
@@ -186,15 +204,20 @@ unsafe impl RenderBackend for WgpuBackend {
                 WgpuBackendError::Render(RenderError::CreateSurfaceFailed { source })
             })?
         };
+        // A late health failure keeps newly acquired surface custody at the process boundary,
+        // matching the coordinator's quarantine retention rather than implying a safe release.
+        let surface = ManuallyDrop::new(surface);
+        self.context.check_reported_device_health()?;
         let (width, height) = metrics.physical_size();
-        let state = SurfaceState::new(
+        let state = ManuallyDrop::new(SurfaceState::new(
             &self.context.adapter,
             &self.context.device,
-            surface,
+            ManuallyDrop::into_inner(surface),
             width,
             height,
-        )
-        .map_err(WgpuBackendError::Render)?;
+        ));
+        self.context.check_reported_device_health()?;
+        let state = ManuallyDrop::into_inner(state).map_err(WgpuBackendError::Render)?;
         Ok(WgpuSurface { state })
     }
 
@@ -203,11 +226,14 @@ unsafe impl RenderBackend for WgpuBackend {
         surface: &mut Self::Surface,
         update: SurfaceMetricsUpdate,
     ) -> Result<(), Self::Error> {
+        self.context.check_device_health()?;
         let (width, height) = update.metrics().physical_size();
-        surface
+        let resized = surface
             .state
             .resize(&self.context.device, width, height)
-            .map_err(WgpuBackendError::Render)
+            .map_err(WgpuBackendError::Render);
+        self.context.check_reported_device_health()?;
+        resized
     }
 
     fn render(
@@ -215,25 +241,29 @@ unsafe impl RenderBackend for WgpuBackend {
         surface: &mut Self::Surface,
         frame: RenderFrame<'_>,
     ) -> Result<Self::PreparedFrame, Self::Error> {
-        let (surface_texture, target_view) =
-            surface.state.get_current_frame_view().map_err(|source| {
-                WgpuBackendError::Render(RenderError::SurfaceAcquireFailed { source })
-            })?;
-        let command_buffer = self.renderer.render_scene(
+        self.context.check_device_health()?;
+        let acquired = ManuallyDrop::new(surface.state.get_current_frame_view());
+        self.context.check_reported_device_health()?;
+        let acquired = ManuallyDrop::new(ManuallyDrop::into_inner(acquired).map_err(|source| {
+            WgpuBackendError::Render(RenderError::SurfaceAcquireFailed { source })
+        })?);
+        let command_buffer = ManuallyDrop::new(self.renderer.render_scene(
             &self.context.device,
             &self.context.queue,
             RenderSceneParams {
                 format: surface.state.format(),
-                target_view: &target_view,
+                target_view: &acquired.1,
                 source: source_selection(frame.source()),
                 clear: clear_color(frame.clear()),
                 scale_factor: frame.metrics().scale_factor() as f32,
                 viewport_size: frame.metrics().physical_size(),
             },
-        );
+        ));
+        self.context.check_reported_device_health()?;
+        let (surface_texture, _target_view) = ManuallyDrop::into_inner(acquired);
         Ok(WgpuPreparedFrame {
             frame: surface_texture,
-            commands: command_buffer,
+            commands: ManuallyDrop::into_inner(command_buffer),
         })
     }
 
@@ -242,15 +272,36 @@ unsafe impl RenderBackend for WgpuBackend {
         _surface: &mut Self::Surface,
         prepared: Self::PreparedFrame,
     ) -> Result<(), Self::Error> {
-        self.context.queue.submit(Some(prepared.commands));
-        prepared.frame.present();
+        // The coordinator normally checks before transferring this frame. A callback can still
+        // arrive afterward. Retain consumed custody until process/page teardown on a late error
+        // or poll panic, as in coordinator quarantine; dropping this backend must not release it.
+        let prepared = ManuallyDrop::new(prepared);
+        self.context.check_device_health()?;
+        let WgpuPreparedFrame { frame, commands } = ManuallyDrop::into_inner(prepared);
+        let frame = ManuallyDrop::new(frame);
+        self.context.queue.submit(Some(commands));
+        self.context.check_reported_device_health()?;
+        ManuallyDrop::into_inner(frame).present();
         Ok(())
     }
 
-    fn discard(&mut self, _prepared: Self::PreparedFrame) {}
+    fn discard(&mut self, prepared: Self::PreparedFrame) {
+        let prepared = ManuallyDrop::new(prepared);
+        if self.context.check_reported_device_health().is_ok() {
+            drop(ManuallyDrop::into_inner(prepared));
+        }
+    }
 
     fn classify_error(&self, error: &Self::Error) -> BackendFailure {
+        // Reported shared-device loss outranks a surface-only rebind, including a callback that
+        // arrived after an operation returned its ordinary surface error.
+        if self.context.check_reported_device_health().is_err() {
+            return BackendFailure::Fatal;
+        }
         match error {
+            WgpuBackendError::DeviceLost { .. }
+            | WgpuBackendError::DeviceIdentityChanged
+            | WgpuBackendError::DevicePoll(_) => BackendFailure::Fatal,
             WgpuBackendError::Render(RenderError::SurfaceAcquireFailed {
                 source: SurfaceAcquireError::Lost | SurfaceAcquireError::Outdated,
             }) => BackendFailure::RebindRequired,
@@ -276,3 +327,7 @@ mod mixed_input_tests;
 #[cfg(test)]
 #[path = "contract_backend/prebound_tests.rs"]
 mod prebound_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "contract_backend/device_health_tests.rs"]
+mod device_health_tests;

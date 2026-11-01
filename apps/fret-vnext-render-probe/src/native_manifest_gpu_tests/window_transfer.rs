@@ -431,13 +431,7 @@ fn assert_numeric_ink_changed(before: &[u8], after: &[u8], top: u32, reason: &st
 }
 
 fn shared_context(context: &WgpuContext) -> WgpuContext {
-    WgpuContext {
-        instance: context.instance.clone(),
-        adapter: context.adapter.clone(),
-        device: context.device.clone(),
-        queue: context.queue.clone(),
-        init_diagnostics: context.init_diagnostics.clone(),
-    }
+    context.clone()
 }
 
 fn backend(context: &WgpuContext, observed: &Rc<RefCell<Observations>>) -> OffscreenBackend {

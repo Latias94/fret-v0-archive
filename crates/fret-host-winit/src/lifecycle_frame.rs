@@ -16,16 +16,18 @@ use fret_runtime::RuntimeRestartReason;
 use fret_runtime::lifecycle::{
     ApplicationLifecycle, LifecycleWindowEventOutcome, LifecycleWindowFrameOutcome,
     LifecycleWindowId, LifecycleWindowPresentOutcome, LifecycleWindowPresentation,
-    LifecycleWindowRenderOutcome,
+    LifecycleWindowRenderOutcome, LifecycleWindowTargetAccessError,
 };
 use fret_runtime::platform_completion::{PlatformCompletionPayload, RejectedPlatformCompletion};
 use fret_runtime::recovery::{RecoveryMode, RecoveryTarget};
+use fret_runtime::restart::UiWindowExecutionPhase;
 use fret_ui::publication::WindowUiFrameCosts;
 
 use crate::frame::{
     NativeFrameDriver, NativeFrameError, NativeFramePhase, NativeFramePort, NativeFrameReport,
     NativeFrameTimings,
 };
+use crate::lifecycle_port::PORT_BACKEND_HEALTH;
 use crate::lifecycle_port::{NativeLifecyclePort, NativeWindowPresentation};
 
 /// Code-free failure produced while composing one lifecycle-owned native frame.
@@ -295,6 +297,47 @@ struct NativeLifecycleFrameTurn<'a, B: RenderBackend> {
     dropped_stale_completions: usize,
 }
 
+impl<B: RenderBackend> NativeLifecycleFrameTurn<'_, B> {
+    fn check_normal_work(
+        &mut self,
+        phase: UiWindowExecutionPhase,
+    ) -> Result<(), NativeLifecycleFrameFailure> {
+        let publication = self
+            .lifecycle
+            .current_window_publication(self.window)
+            .ok_or(NativeLifecycleFrameFailure::WindowRejected)?;
+        let result = self
+            .lifecycle
+            .with_window_target(self.window, |port, target| {
+                port.check_backend_health(target)
+            });
+        match result {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) if error.is_rebind_required() => {
+                Err(NativeLifecycleFrameFailure::RebindRequired)
+            }
+            Ok(Err(error)) if !error.is_fatal() => Err(NativeLifecycleFrameFailure::WindowRejected),
+            Ok(Err(_)) => {
+                self.lifecycle.request_recovery(
+                    RecoveryMode::NativeRestart,
+                    RecoveryTarget::Runtime,
+                    RuntimeRestartReason::UiWindowExecutionFailed {
+                        window: self.window.scope(),
+                        publication,
+                        phase,
+                        port_code: PORT_BACKEND_HEALTH,
+                    },
+                );
+                Err(NativeLifecycleFrameFailure::RecoveryRequired)
+            }
+            Err(LifecycleWindowTargetAccessError::Protocol(_)) => {
+                Err(NativeLifecycleFrameFailure::WindowRejected)
+            }
+            Err(_) => Err(NativeLifecycleFrameFailure::RecoveryRequired),
+        }
+    }
+}
+
 /// Finish an adjacent key/text, matching echo, or scale/size packet at the budget boundary.
 /// Only two extra queued events may be consumed; unrelated tail work stays in the next turn.
 fn input_batch_len(events: &VecDeque<Event>, budget: usize) -> usize {
@@ -336,6 +379,7 @@ impl<B: RenderBackend> NativeFramePort for NativeLifecycleFrameTurn<'_, B> {
     type Error = NativeLifecycleFrameFailure;
 
     fn drain_input(&mut self) -> Result<bool, Self::Error> {
+        self.check_normal_work(UiWindowExecutionPhase::Dispatch)?;
         self.lifecycle
             .begin_input_turn()
             .map_err(|_| NativeLifecycleFrameFailure::RecoveryRequired)?;
@@ -382,6 +426,7 @@ impl<B: RenderBackend> NativeFramePort for NativeLifecycleFrameTurn<'_, B> {
     }
 
     fn republish(&mut self) -> Result<bool, Self::Error> {
+        self.check_normal_work(UiWindowExecutionPhase::Publication)?;
         match self.lifecycle.republish_invalidated_window(self.window) {
             LifecycleWindowFrameOutcome::Idle => Ok(false),
             LifecycleWindowFrameOutcome::Published { .. } => Ok(true),

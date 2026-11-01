@@ -50,6 +50,10 @@ unsafe impl RenderBackend for HeadlessBackend {
     type PreparedFrame = ();
     type Error = Infallible;
 
+    fn check_health(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
     fn capabilities(&self) -> RenderCapabilities {
         RenderCapabilities::default()
     }

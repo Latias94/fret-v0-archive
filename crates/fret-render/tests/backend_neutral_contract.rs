@@ -17,6 +17,10 @@ unsafe impl RenderBackend for Mock {
     type PreparedFrame = ();
     type Error = &'static str;
 
+    fn check_health(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
     fn capabilities(&self) -> RenderCapabilities {
         RenderCapabilities::default()
     }

@@ -49,6 +49,7 @@ const PORT_UI_LAYOUT: u32 = 0x13_09;
 const PORT_UI_PAINT: u32 = 0x13_0a;
 const PORT_RENDER_FRAME: u32 = 0x13_0b;
 const PORT_PRESENT_FRAME: u32 = 0x13_0c;
+pub(crate) const PORT_BACKEND_HEALTH: u32 = 0x13_0f;
 
 /// Exact native presentation authority retained between the render and present frame phases.
 #[doc(hidden)]
@@ -581,6 +582,27 @@ impl<B: RenderBackend> NativeLifecyclePort<B> {
         self.ui.is_empty()
     }
 
+    pub(crate) fn check_backend_health(
+        &mut self,
+        target: &mut NativeWindowTarget<B>,
+    ) -> Result<(), LifecyclePortError> {
+        target.render.check_health().map_err(|error| {
+            if native_render_error_requires_rebind(&error) {
+                LifecyclePortError::rebind_required(PORT_BACKEND_HEALTH)
+            } else if matches!(
+                error,
+                NativeRenderError::Render(RenderError::Backend {
+                    failure: BackendFailure::Transient,
+                    ..
+                })
+            ) {
+                LifecyclePortError::new(PORT_BACKEND_HEALTH)
+            } else {
+                LifecyclePortError::fatal(PORT_BACKEND_HEALTH)
+            }
+        })
+    }
+
     /// Queue one runtime-sealed platform completion for the next native frame turn.
     #[doc(hidden)]
     pub fn enqueue_platform_completion(
@@ -793,6 +815,7 @@ impl<B: RenderBackend> ApplicationLifecycleInputPort for NativeLifecyclePort<B> 
         if target.platform_window != window.platform_window() || target.retirement.is_some() {
             return Err(LifecyclePortError::new(PORT_BAD_RETIREMENT));
         }
+        self.check_backend_health(target)?;
         self.ui
             .republish_window(
                 app,
@@ -816,6 +839,7 @@ impl<B: RenderBackend> ApplicationLifecycleInputPort for NativeLifecyclePort<B> 
         if target.platform_window != window.platform_window() || target.retirement.is_some() {
             return Err(LifecyclePortError::new(PORT_BAD_RETIREMENT));
         }
+        self.check_backend_health(target)?;
         let input_geometry = target
             .input_geometry
             .ok_or_else(|| LifecyclePortError::new(PORT_UI_INPUT))?
@@ -824,7 +848,6 @@ impl<B: RenderBackend> ApplicationLifecycleInputPort for NativeLifecyclePort<B> 
         target.input_geometry = Some(input_geometry);
         target.text_input_feedback = None;
         fret_runtime::apply_window_metrics_event(app, window.platform_window(), event);
-        let services = target.render.services().ui();
         if matches!(event, Event::Pointer(_) | Event::PointerCancel(_))
             && target.layout_geometry != Some(input_geometry)
         {
@@ -833,15 +856,22 @@ impl<B: RenderBackend> ApplicationLifecycleInputPort for NativeLifecyclePort<B> 
                     app,
                     authority,
                     window.platform_window(),
-                    services,
+                    target.render.services().ui(),
                     input_geometry.bounds,
                     input_geometry.scale_factor,
                 )
                 .map_err(|_| LifecyclePortError::new(PORT_UI_LAYOUT))?;
             target.layout_geometry = Some(input_geometry);
         }
+        self.check_backend_health(target)?;
         self.ui
-            .dispatch_window_event(app, authority, window.platform_window(), services, event)
+            .dispatch_window_event(
+                app,
+                authority,
+                window.platform_window(),
+                target.render.services().ui(),
+                event,
+            )
             .map_err(|_| LifecyclePortError::new(PORT_UI_INPUT))
     }
 }
@@ -868,6 +898,7 @@ impl<B: RenderBackend> ApplicationLifecycleFramePort for NativeLifecyclePort<B> 
         if app.window_publication_head(window.scope()) != Ok(Some(publication)) {
             return Err(LifecyclePortError::new(PORT_UI_PUBLICATION));
         }
+        self.check_backend_health(target)?;
         let frame_id = RenderFrameId::new(frame_sequence)
             .ok_or_else(|| LifecyclePortError::new(PORT_RENDER_FRAME))?;
         let metrics = target.render.metrics();
@@ -905,6 +936,7 @@ impl<B: RenderBackend> ApplicationLifecycleFramePort for NativeLifecyclePort<B> 
         if app.window_publication_head(window.scope()) != Ok(Some(publication)) {
             return Err(LifecyclePortError::new(PORT_UI_PUBLICATION));
         }
+        self.check_backend_health(target)?;
 
         let _paint_activity = app
             .begin_recovery_activity(RecoveryActivityKind::Paint)

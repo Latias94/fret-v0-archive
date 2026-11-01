@@ -1,5 +1,8 @@
 mod support;
 
+#[path = "lifecycle_frame/backend_health.rs"]
+mod backend_health;
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 

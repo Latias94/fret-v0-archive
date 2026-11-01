@@ -43,12 +43,22 @@ pub enum BackendFailure {
 /// concrete surface.  It must not place raw handles in errors or other values that can outlive the
 /// corresponding [`SurfaceTargetLease`].  Returning `Poll::Ready(Ok(()))` from `poll_release`
 /// certifies that every backend surface and raw-handle use for that binding has ended.
+/// A nonfatal surface-creation error certifies that no surface or raw-target use is retained;
+/// fatal creation errors retain their lease in quarantine instead of returning it for abort.
 pub unsafe trait RenderBackend {
     type Surface;
     type PreparedFrame;
     type Error: Debug;
 
     fn capabilities(&self) -> RenderCapabilities;
+
+    /// Admit normal preparation and submission against the backend's reported health.
+    ///
+    /// A fatal failure quarantines existing binding/prepared custody. Implementations must keep
+    /// their resource services available for disposal even after rejecting normal work.
+    /// A nonfatal failure must leave any prepared frame safe for `discard`: consuming presentation
+    /// discards that exact frame before returning a nonfatal admission error.
+    fn check_health(&mut self) -> Result<(), Self::Error>;
 
     /// Returns this backend's resource services, including while a surface is being released.
     ///
@@ -137,6 +147,12 @@ pub enum BindError<E: Debug> {
     AlreadyBound(SurfaceTargetLease),
     Target(SurfaceTargetError, SurfaceTargetLease),
     Backend(BindingRejected<E>),
+    /// Fatal creation failure retains the lease because the backend may retain surface custody.
+    BackendFatal {
+        coordinates: crate::SurfaceCoordinates,
+        action: crate::SurfaceRecoveryAction,
+        error: E,
+    },
     BackendPanicked {
         coordinates: crate::SurfaceCoordinates,
         action: crate::SurfaceRecoveryAction,
@@ -272,6 +288,18 @@ impl<B: RenderBackend> RenderCoordinator<B> {
         self.backend.services()
     }
 
+    /// Check normal-work admission while retaining all binding and pending-frame custody.
+    pub fn check_health(&mut self) -> Result<(), RenderError<B::Error>> {
+        if self.binding.is_none() {
+            return Err(RenderError::NoBinding);
+        }
+        match catch_unwind(AssertUnwindSafe(|| self.backend.check_health())) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) => Err(self.backend_error(error)),
+            Err(_) => Err(self.backend_panicked()),
+        }
+    }
+
     pub fn coordinates(&self) -> Option<crate::SurfaceCoordinates> {
         self.binding.as_ref().map(|binding| binding.coordinates)
     }
@@ -314,6 +342,18 @@ impl<B: RenderBackend> RenderCoordinator<B> {
             }
             Ok(Ok(Err(error))) => {
                 match catch_unwind(AssertUnwindSafe(|| self.backend.classify_error(&error))) {
+                    Ok(BackendFailure::Fatal) => {
+                        self.quarantine(Quarantined {
+                            surface: None,
+                            lease: Some(lease),
+                            prepared: None,
+                        });
+                        Err(BindError::BackendFatal {
+                            coordinates,
+                            action,
+                            error,
+                        })
+                    }
                     Ok(failure) => Err(BindError::Backend(BindingRejected {
                         failure,
                         error,
@@ -352,13 +392,15 @@ impl<B: RenderBackend> RenderCoordinator<B> {
         token: &TargetThreadToken<'_>,
         update: SurfaceMetricsUpdate,
     ) -> Result<(), RenderError<B::Error>> {
-        let binding = self.binding.as_mut().ok_or(RenderError::NoBinding)?;
+        let binding = self.binding.as_ref().ok_or(RenderError::NoBinding)?;
         if self.pending_release.is_some() {
             return Err(RenderError::ReleasePending);
         }
         if binding.coordinates != update.coordinates() || binding.unavailable {
             return Err(RenderError::StaleCoordinates);
         }
+        self.check_health()?;
+        let binding = self.binding.as_mut().ok_or(RenderError::NoBinding)?;
         let result = catch_unwind(AssertUnwindSafe(|| {
             // SAFETY: the unsafe backend contract keeps any target-handle use dominated by the
             // existing surface and its lease; this callback only applies exact metrics.
@@ -383,7 +425,7 @@ impl<B: RenderBackend> RenderCoordinator<B> {
         &mut self,
         frame: RenderFrame<'_>,
     ) -> Result<PresentationTicket, RenderError<B::Error>> {
-        let binding = self.binding.as_mut().ok_or(RenderError::NoBinding)?;
+        let binding = self.binding.as_ref().ok_or(RenderError::NoBinding)?;
         if self.pending_release.is_some() {
             return Err(RenderError::ReleasePending);
         }
@@ -405,6 +447,8 @@ impl<B: RenderBackend> RenderCoordinator<B> {
         if binding.unavailable {
             return Err(RenderError::RebindRequired);
         }
+        self.check_health()?;
+        let binding = self.binding.as_mut().ok_or(RenderError::NoBinding)?;
         let result = catch_unwind(AssertUnwindSafe(|| {
             self.backend.render(&mut binding.surface, frame)
         }));
@@ -428,6 +472,9 @@ impl<B: RenderBackend> RenderCoordinator<B> {
         }
     }
 
+    /// Consume the exact ticket, presenting its frame or disposing nonfatal rejected work.
+    /// Fatal health failures retain pending custody; nonfatal failures discard it so a later
+    /// frame or exact release/rebind can proceed without an inaccessible pending ticket.
     pub fn present(
         &mut self,
         ticket: PresentationTicket,
@@ -438,6 +485,20 @@ impl<B: RenderBackend> RenderCoordinator<B> {
             .ok_or(RenderError::WrongPresentationTicket)?;
         if pending.identity != ticket.identity {
             return Err(RenderError::WrongPresentationTicket);
+        }
+        if let Err(error) = self.check_health() {
+            if matches!(
+                &error,
+                RenderError::Backend {
+                    failure: BackendFailure::Transient | BackendFailure::RebindRequired,
+                    ..
+                }
+            ) {
+                // This consuming call cannot return its ticket. A nonfatal health rejection
+                // authorizes normal discard, leaving retry or exact release/rebind available.
+                self.discard_presentation(ticket)?;
+            }
+            return Err(error);
         }
         let pending = self
             .pending_presentation

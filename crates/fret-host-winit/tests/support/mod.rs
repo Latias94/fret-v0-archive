@@ -16,6 +16,7 @@ use fret_render::{
 pub enum BindMode {
     Accept,
     Reject,
+    Fatal,
     Panic,
 }
 
@@ -25,6 +26,7 @@ pub enum FrameMode {
     Reject,
     RebindRequired,
     RebindOnce,
+    Fatal,
     Panic,
 }
 
@@ -36,10 +38,16 @@ pub struct MockBackend {
     pub metrics_mode: FrameMode,
     pub render_mode: Rc<Cell<FrameMode>>,
     pub present_mode: FrameMode,
+    pub health_mode: Rc<Cell<FrameMode>>,
+    pub health_calls: Rc<Cell<usize>>,
+    pub services_calls: Rc<Cell<usize>>,
     pub create_surface_calls: Rc<Cell<usize>>,
     pub render_calls: Rc<Cell<usize>>,
     pub present_calls: Rc<Cell<usize>>,
     pub metrics_calls: Rc<Cell<usize>>,
+    pub discard_calls: Rc<Cell<usize>>,
+    pub begin_release_calls: Rc<Cell<usize>>,
+    pub poll_release_calls: Rc<Cell<usize>>,
     pub last_metrics: Rc<Cell<Option<SurfaceMetrics>>>,
     pub chunk_manifests: Rc<RefCell<Vec<fret_core::SceneChunkManifest>>>,
     services: fret_render::NullRenderServices,
@@ -62,10 +70,16 @@ impl MockBackend {
             metrics_mode: FrameMode::Accept,
             render_mode: Rc::new(Cell::new(FrameMode::Accept)),
             present_mode: FrameMode::Accept,
+            health_mode: Rc::new(Cell::new(FrameMode::Accept)),
+            health_calls: Rc::new(Cell::new(0)),
+            services_calls: Rc::new(Cell::new(0)),
             create_surface_calls: Rc::new(Cell::new(0)),
             render_calls: Rc::new(Cell::new(0)),
             present_calls: Rc::new(Cell::new(0)),
             metrics_calls: Rc::new(Cell::new(0)),
+            discard_calls: Rc::new(Cell::new(0)),
+            begin_release_calls: Rc::new(Cell::new(0)),
+            poll_release_calls: Rc::new(Cell::new(0)),
             last_metrics: Rc::new(Cell::new(None)),
             chunk_manifests: Rc::new(RefCell::new(Vec::new())),
             services: fret_render::NullRenderServices,
@@ -104,11 +118,29 @@ unsafe impl RenderBackend for MockBackend {
     type PreparedFrame = RenderFrameId;
     type Error = &'static str;
 
+    fn check_health(&mut self) -> Result<(), Self::Error> {
+        self.health_calls
+            .set(self.health_calls.get().saturating_add(1));
+        match self.health_mode.get() {
+            FrameMode::Accept => Ok(()),
+            FrameMode::Reject => Err("mock health rejected"),
+            FrameMode::RebindRequired => Err("mock health needs rebind"),
+            FrameMode::RebindOnce if self.health_calls.get() == 1 => {
+                Err("mock health needs rebind")
+            }
+            FrameMode::RebindOnce => Ok(()),
+            FrameMode::Fatal => Err("mock health fatal"),
+            FrameMode::Panic => panic!("mock health panicked"),
+        }
+    }
+
     fn capabilities(&self) -> RenderCapabilities {
         RenderCapabilities::default()
     }
 
     fn services(&mut self) -> &mut dyn RenderServicePort {
+        self.services_calls
+            .set(self.services_calls.get().saturating_add(1));
         &mut self.services
     }
 
@@ -127,6 +159,7 @@ unsafe impl RenderBackend for MockBackend {
         match bind_mode {
             BindMode::Accept => Ok(()),
             BindMode::Reject => Err("mock bind rejected"),
+            BindMode::Fatal => Err("mock bind fatal"),
             BindMode::Panic => panic!("mock bind panicked"),
         }
     }
@@ -144,6 +177,7 @@ unsafe impl RenderBackend for MockBackend {
             FrameMode::Reject => Err("mock metrics rejected"),
             FrameMode::RebindRequired => Err("mock metrics needs rebind"),
             FrameMode::RebindOnce => Err("mock metrics needs rebind"),
+            FrameMode::Fatal => Err("mock metrics fatal"),
             FrameMode::Panic => panic!("mock metrics panicked"),
         }
     }
@@ -174,6 +208,7 @@ unsafe impl RenderBackend for MockBackend {
                 Err("mock render needs rebind")
             }
             FrameMode::RebindOnce => Ok(frame.frame_id()),
+            FrameMode::Fatal => Err("mock render fatal"),
             FrameMode::Panic => panic!("mock render panicked"),
         }
     }
@@ -190,14 +225,20 @@ unsafe impl RenderBackend for MockBackend {
             FrameMode::Reject => Err("mock present rejected"),
             FrameMode::RebindRequired => Err("mock present needs rebind"),
             FrameMode::RebindOnce => Err("mock present needs rebind"),
+            FrameMode::Fatal => Err("mock present fatal"),
             FrameMode::Panic => panic!("mock present panicked"),
         }
     }
 
-    fn discard(&mut self, _prepared: Self::PreparedFrame) {}
+    fn discard(&mut self, _prepared: Self::PreparedFrame) {
+        self.discard_calls
+            .set(self.discard_calls.get().saturating_add(1));
+    }
 
     fn classify_error(&self, error: &Self::Error) -> BackendFailure {
-        if error.ends_with("needs rebind") {
+        if error.ends_with("fatal") {
+            BackendFailure::Fatal
+        } else if error.ends_with("needs rebind") {
             BackendFailure::RebindRequired
         } else {
             BackendFailure::Transient
@@ -205,10 +246,14 @@ unsafe impl RenderBackend for MockBackend {
     }
 
     fn begin_release(&mut self, _surface: &mut Self::Surface) -> Result<(), Self::Error> {
+        self.begin_release_calls
+            .set(self.begin_release_calls.get().saturating_add(1));
         Ok(())
     }
 
     fn poll_release(&mut self, _surface: &mut Self::Surface) -> Poll<Result<(), Self::Error>> {
+        self.poll_release_calls
+            .set(self.poll_release_calls.get().saturating_add(1));
         let remaining = self.release_polls.get();
         if remaining == 0 {
             Poll::Ready(Ok(()))

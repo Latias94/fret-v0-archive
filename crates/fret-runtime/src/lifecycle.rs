@@ -89,12 +89,13 @@ pub struct LifecyclePortError {
     kind: LifecyclePortErrorKind,
 }
 
-/// Classification for a port failure that can be handled without entering runtime recovery.
+/// Code-free classification separating reversible failures, surface rebind and fatal recovery.
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LifecyclePortErrorKind {
     Standard,
     RebindRequired,
+    Fatal,
 }
 
 impl LifecyclePortError {
@@ -116,6 +117,20 @@ impl LifecyclePortError {
             code,
             kind: LifecyclePortErrorKind::RebindRequired,
         }
+    }
+
+    /// Reject normal work and enter sticky recovery through this same lifecycle owner.
+    #[doc(hidden)]
+    pub const fn fatal(code: u32) -> Self {
+        Self {
+            code,
+            kind: LifecyclePortErrorKind::Fatal,
+        }
+    }
+
+    #[doc(hidden)]
+    pub const fn is_fatal(self) -> bool {
+        matches!(self.kind, LifecyclePortErrorKind::Fatal)
     }
 
     #[doc(hidden)]
@@ -8321,6 +8336,22 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
                     if committed_head == Some(returned)
                         && returned != expected_publication
                         && restart_reason.is_none() => {}
+                Ok(Err(error)) if error.is_fatal() => {
+                    self.app
+                        .as_ref()
+                        .expect("an active lifecycle retains its Application")
+                        .runtime()
+                        .request_restart_no_unwind(RuntimeRestartReason::UiWindowExecutionFailed {
+                            window: id.scope,
+                            publication: committed_head.unwrap_or(expected_publication),
+                            phase: UiWindowExecutionPhase::Publication,
+                            port_code: error.code(),
+                        });
+                    return LifecycleWindowFrameOutcome::RecoveryRequired {
+                        window: Some(id),
+                        published,
+                    };
+                }
                 Ok(Err(_))
                     if committed_head == Some(expected_publication) && restart_reason.is_none() =>
                 {
@@ -8459,7 +8490,17 @@ impl<P: ApplicationLifecycleInputPort> ApplicationLifecycle<P> {
                     LifecycleWindowEventOutcome::Dispatched
                 }
             }
-            Ok(Err(_)) => {
+            Ok(Err(error)) => {
+                if error.is_fatal() {
+                    app.runtime().request_restart_no_unwind(
+                        RuntimeRestartReason::UiWindowExecutionFailed {
+                            window: id.scope,
+                            publication: publication_id,
+                            phase: UiWindowExecutionPhase::Dispatch,
+                            port_code: error.code(),
+                        },
+                    );
+                }
                 if app.runtime().current_first_restart_reason().is_some() {
                     LifecycleWindowEventOutcome::RecoveryRequired
                 } else {

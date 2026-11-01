@@ -64,6 +64,10 @@ unsafe impl RenderBackend for SmokeBackend {
     type PreparedFrame = RenderFrameId;
     type Error = SmokeBackendError;
 
+    fn check_health(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
     fn capabilities(&self) -> RenderCapabilities {
         RenderCapabilities::default()
     }

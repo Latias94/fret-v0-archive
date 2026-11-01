@@ -9,6 +9,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::task::Poll;
 
+#[path = "presentation_contract/backend_health.rs"]
+mod backend_health;
+
 struct MockBackend {
     release_polls: u8,
     render_failure: Rc<Cell<Option<BackendFailure>>>,
@@ -16,14 +19,32 @@ struct MockBackend {
     probes: Option<Rc<BackendProbes>>,
 }
 
+#[derive(Clone, Copy, Default)]
+enum BackendHealth {
+    #[default]
+    Ready,
+    Fatal,
+    Transient,
+    RebindRequired,
+    Panicking,
+}
+
 #[derive(Default)]
 struct BackendProbes {
+    create_failure: Cell<Option<BackendFailure>>,
+    surface_creates: Cell<u32>,
+    retained_surfaces: Cell<u32>,
+    health: Cell<BackendHealth>,
+    health_checks: Cell<u32>,
+    renders: Cell<u32>,
+    service_accesses: Cell<u32>,
     surface_drops: Rc<Cell<u32>>,
     prepared_drops: Rc<Cell<u32>>,
     release_starts: Cell<u32>,
     release_polls: Cell<u32>,
     presents: Cell<u32>,
     discards: Cell<u32>,
+    discarded_frame_id: Cell<Option<RenderFrameId>>,
 }
 
 unsafe impl RenderBackend for MockBackend {
@@ -31,11 +52,30 @@ unsafe impl RenderBackend for MockBackend {
     type PreparedFrame = (RenderFrameId, Option<DropProbe>);
     type Error = &'static str;
 
+    fn check_health(&mut self) -> Result<(), Self::Error> {
+        let Some(probes) = &self.probes else {
+            return Ok(());
+        };
+        probes.health_checks.set(probes.health_checks.get() + 1);
+        match probes.health.get() {
+            BackendHealth::Ready => Ok(()),
+            BackendHealth::Fatal => Err("fatal health failure"),
+            BackendHealth::Transient => Err("transient health failure"),
+            BackendHealth::RebindRequired => Err("rebind health failure"),
+            BackendHealth::Panicking => panic!("health check panicked"),
+        }
+    }
+
     fn capabilities(&self) -> RenderCapabilities {
         RenderCapabilities::default()
     }
 
     fn services(&mut self) -> &mut dyn RenderServicePort {
+        if let Some(probes) = &self.probes {
+            probes
+                .service_accesses
+                .set(probes.service_accesses.get() + 1);
+        }
         &mut self.services
     }
 
@@ -44,10 +84,27 @@ unsafe impl RenderBackend for MockBackend {
         _target: &BorrowedSurfaceTarget<'_>,
         _metrics: SurfaceMetrics,
     ) -> Result<Self::Surface, Self::Error> {
-        Ok(self
+        let surface = self
             .probes
             .as_ref()
-            .map(|probes| DropProbe(Rc::clone(&probes.surface_drops))))
+            .map(|probes| DropProbe(Rc::clone(&probes.surface_drops)));
+        if let Some(probes) = &self.probes {
+            probes.surface_creates.set(probes.surface_creates.get() + 1);
+            match probes.create_failure.get() {
+                Some(BackendFailure::Fatal) => {
+                    // Model a backend retaining an acquired surface after a late fatal error.
+                    let _ = Box::leak(Box::new(surface));
+                    probes
+                        .retained_surfaces
+                        .set(probes.retained_surfaces.get() + 1);
+                    return Err("fatal create failure");
+                }
+                Some(BackendFailure::Transient) => return Err("transient create failure"),
+                Some(BackendFailure::RebindRequired) => return Err("rebind create failure"),
+                None => {}
+            }
+        }
+        Ok(surface)
     }
 
     fn update_metrics(
@@ -63,6 +120,9 @@ unsafe impl RenderBackend for MockBackend {
         _surface: &mut Self::Surface,
         frame: RenderFrame<'_>,
     ) -> Result<Self::PreparedFrame, Self::Error> {
+        if let Some(probes) = &self.probes {
+            probes.renders.set(probes.renders.get() + 1);
+        }
         if self.render_failure.get().is_some() {
             return Err("render failed");
         }
@@ -85,16 +145,23 @@ unsafe impl RenderBackend for MockBackend {
         Ok(())
     }
 
-    fn discard(&mut self, _prepared: Self::PreparedFrame) {
+    fn discard(&mut self, prepared: Self::PreparedFrame) {
         if let Some(probes) = &self.probes {
             probes.discards.set(probes.discards.get() + 1);
+            probes.discarded_frame_id.set(Some(prepared.0));
         }
     }
 
-    fn classify_error(&self, _error: &Self::Error) -> BackendFailure {
-        self.render_failure
-            .get()
-            .unwrap_or(BackendFailure::Transient)
+    fn classify_error(&self, error: &Self::Error) -> BackendFailure {
+        match *error {
+            "fatal health failure" | "fatal create failure" => BackendFailure::Fatal,
+            "transient health failure" | "transient create failure" => BackendFailure::Transient,
+            "rebind health failure" | "rebind create failure" => BackendFailure::RebindRequired,
+            _ => self
+                .render_failure
+                .get()
+                .unwrap_or(BackendFailure::Transient),
+        }
     }
 
     fn begin_release(&mut self, _surface: &mut Self::Surface) -> Result<(), Self::Error> {

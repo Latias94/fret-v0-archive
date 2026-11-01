@@ -26,6 +26,11 @@ pub enum NativeRenderError<E: Debug> {
         failure: BackendFailure,
         error: E,
     },
+    BindFatal {
+        coordinates: fret_render::SurfaceCoordinates,
+        action: SurfaceRecoveryAction,
+        error: E,
+    },
     BindPanicked {
         coordinates: fret_render::SurfaceCoordinates,
         action: SurfaceRecoveryAction,
@@ -464,6 +469,18 @@ impl<B: RenderBackend> NativeRenderDriver<B> {
                     },
                 )))
             }
+            Ok(Err(BindError::BackendFatal {
+                coordinates,
+                action,
+                error,
+            })) => Err(Box::new((
+                target,
+                NativeRenderError::BindFatal {
+                    coordinates,
+                    action,
+                    error,
+                },
+            ))),
             Ok(Err(BindError::BackendPanicked {
                 coordinates,
                 action,
@@ -575,6 +592,15 @@ impl<B: RenderBackend> NativeRenderDriver<B> {
                 }
                 Err(NativeRenderError::BindBackend { failure, error })
             }
+            Ok(Err(BindError::BackendFatal {
+                coordinates,
+                action,
+                error,
+            })) => Err(NativeRenderError::BindFatal {
+                coordinates,
+                action,
+                error,
+            }),
             Ok(Err(BindError::BackendPanicked {
                 coordinates,
                 action,
@@ -618,6 +644,18 @@ impl<B: RenderBackend> NativeRenderDriver<B> {
             Ok(Err(error)) => Err(NativeRenderError::Metrics { update, error }),
             Err(error) => Err(NativeRenderError::Target(error)),
         }
+    }
+
+    /// Admit normal work before borrowing UI services or moving presentation custody.
+    pub fn check_health(&mut self) -> Result<(), NativeRenderError<B::Error>> {
+        if self.release_started || self.release_complete || self.pending_release_start.is_some() {
+            return Err(NativeRenderError::InvalidState(
+                "normal work is closed after release begins",
+            ));
+        }
+        self.coordinator
+            .check_health()
+            .map_err(NativeRenderError::Render)
     }
 
     /// Render one frame and return the exact move-only presentation ticket.

@@ -3,6 +3,11 @@ use fret_render::BorrowedSurfaceTarget;
 use raw_window_handle::{HandleError, HasDisplayHandle, HasWindowHandle};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
+
+mod device_health;
+
+use device_health::DeviceHealth;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 /// Summary of a single backend/adapter initialization attempt.
@@ -243,12 +248,20 @@ fn memory_hints_from_env() -> wgpu::MemoryHints {
     }
 }
 
+/// GPU handles sharing one device-loss observation across context clones.
+///
+/// This context exclusively owns the raw device's device-lost callback slot. Replacing that
+/// callback through a raw handle prevents reliable observation. Replacing the public device or
+/// queue allocation is unsupported and is rejected at backend health admission. Context clones
+/// preserve those shared allocations; raw Device/Queue equality is not a global identity proof.
+#[derive(Clone)]
 pub struct WgpuContext {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
-    pub device: wgpu::Device,
-    pub queue: wgpu::Queue,
+    pub device: Arc<wgpu::Device>,
+    pub queue: Arc<wgpu::Queue>,
     pub init_diagnostics: WgpuInitDiagnosticsSnapshot,
+    device_health: DeviceHealth,
 }
 
 pub(crate) type SurfaceCompatibleBootstrapFuture =
@@ -384,6 +397,9 @@ impl WgpuContext {
                             .await
                         {
                             Ok((device, queue)) => {
+                                let device = Arc::new(device);
+                                let queue = Arc::new(queue);
+                                let device_health = DeviceHealth::new(&device, &queue);
                                 attempts.push(WgpuInitAttemptSnapshot {
                                     backends: format_backends(backends),
                                     ok: true,
@@ -399,6 +415,7 @@ impl WgpuContext {
                                         adapter,
                                         device,
                                         queue,
+                                        device_health,
                                         init_diagnostics: WgpuInitDiagnosticsSnapshot {
                                             allow_fallback,
                                             requested_backend,
@@ -513,6 +530,9 @@ impl WgpuContext {
                         .await
                     {
                         Ok((device, queue)) => {
+                            let device = Arc::new(device);
+                            let queue = Arc::new(queue);
+                            let device_health = DeviceHealth::new(&device, &queue);
                             attempts.push(WgpuInitAttemptSnapshot {
                                 backends: format_backends(backends),
                                 ok: true,
@@ -528,6 +548,7 @@ impl WgpuContext {
                                 adapter,
                                 device,
                                 queue,
+                                device_health,
                                 init_diagnostics: WgpuInitDiagnosticsSnapshot {
                                     allow_fallback,
                                     requested_backend,
@@ -597,6 +618,9 @@ impl WgpuContext {
             })
             .await
             .map_err(|source| RenderError::RequestDeviceFailed { source })?;
+        let device = Arc::new(device);
+        let queue = Arc::new(queue);
+        let device_health = DeviceHealth::new(&device, &queue);
 
         let info = adapter.get_info();
         let downlevel = adapter.get_downlevel_capabilities();
@@ -605,6 +629,7 @@ impl WgpuContext {
             adapter,
             device,
             queue,
+            device_health,
             init_diagnostics: WgpuInitDiagnosticsSnapshot {
                 allow_fallback: false,
                 requested_backend: None,
@@ -660,6 +685,9 @@ impl WgpuContext {
             })
             .await
             .map_err(|source| RenderError::RequestDeviceFailed { source })?;
+        let device = Arc::new(device);
+        let queue = Arc::new(queue);
+        let device_health = DeviceHealth::new(&device, &queue);
 
         let info = adapter.get_info();
         let downlevel = adapter.get_downlevel_capabilities();
@@ -669,6 +697,7 @@ impl WgpuContext {
                 adapter,
                 device,
                 queue,
+                device_health,
                 init_diagnostics: WgpuInitDiagnosticsSnapshot {
                     allow_fallback,
                     requested_backend,

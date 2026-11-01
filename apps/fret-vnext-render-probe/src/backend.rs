@@ -102,7 +102,7 @@ async fn observe_bootstrap_completion(
     {
         let mut state = state.borrow_mut();
         state.adapter = Some(format!("{} ({:?})", info.name, info.backend));
-        state.device = Some(inner.context().device.clone());
+        state.device = Some(inner.context().device.as_ref().clone());
     }
     Ok(ObservedBackend {
         inner,
@@ -132,6 +132,10 @@ unsafe impl RenderBackend for ObservedBackend {
     type Surface = WgpuSurface;
     type PreparedFrame = ObservedFrame;
     type Error = WgpuBackendError;
+
+    fn check_health(&mut self) -> Result<(), Self::Error> {
+        self.inner.check_health()
+    }
 
     fn capabilities(&self) -> RenderCapabilities {
         self.inner.capabilities()

@@ -2,7 +2,6 @@
 
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::convert::Infallible;
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::task::Poll;
@@ -49,6 +48,9 @@ mod virtual_results;
 
 #[path = "native_manifest_gpu_tests/window_transfer.rs"]
 mod window_transfer;
+
+#[path = "native_manifest_gpu_tests/device_health.rs"]
+mod device_health;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SIZE: (u32, u32) = (320, 240);
@@ -209,7 +211,11 @@ fn texture(device: &wgpu::Device, metrics: SurfaceMetrics) -> wgpu::Texture {
 unsafe impl RenderBackend for OffscreenBackend {
     type Surface = Option<wgpu::Texture>;
     type PreparedFrame = PreparedOffscreenFrame;
-    type Error = Infallible;
+    type Error = fret_render_wgpu::WgpuBackendError;
+
+    fn check_health(&mut self) -> Result<(), Self::Error> {
+        self.inner.check_health()
+    }
 
     fn capabilities(&self) -> RenderCapabilities {
         RenderCapabilities {
@@ -408,7 +414,7 @@ unsafe impl RenderBackend for OffscreenBackend {
     fn discard(&mut self, _prepared: Self::PreparedFrame) {}
 
     fn classify_error(&self, error: &Self::Error) -> BackendFailure {
-        match *error {}
+        self.inner.classify_error(error)
     }
 
     fn begin_release(&mut self, _surface: &mut Self::Surface) -> Result<(), Self::Error> {
@@ -643,13 +649,7 @@ fn run_native_manifest_two_windows(shared_device: bool) {
     let contexts = if shared_device {
         let first = required_hardware_context();
         // Clone handles from exactly one device request; each backend still constructs a renderer.
-        let second = WgpuContext {
-            instance: first.instance.clone(),
-            adapter: first.adapter.clone(),
-            device: first.device.clone(),
-            queue: first.queue.clone(),
-            init_diagnostics: first.init_diagnostics.clone(),
-        };
+        let second = first.clone();
         assert_eq!(first.device, second.device);
         assert_eq!(first.queue, second.queue);
         [first, second]
@@ -1345,13 +1345,7 @@ fn run_connected_text_pixels(typing_cycles: bool) {
     } else {
         Vec::new()
     };
-    let second = WgpuContext {
-        instance: first.instance.clone(),
-        adapter: first.adapter.clone(),
-        device: first.device.clone(),
-        queue: first.queue.clone(),
-        init_diagnostics: first.init_diagnostics.clone(),
-    };
+    let second = first.clone();
     let mut port = NativeLifecyclePort::new();
     for ((id, observed), context) in ids.into_iter().zip(&observations).zip([first, second]) {
         let mut inner = WgpuBackend::from_context(context);

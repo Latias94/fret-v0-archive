@@ -174,6 +174,17 @@ a fresh binding generation. The private custody regression now clears that guard
 consumption and retains foreign-request/resource-drop checks. Full renderer274, hardware13, both consumers122 each, strict lint/format and focused source review
 pass. No actual native surface or Device-loss recovery execution is inferred.
 
+The [reported Device-health slice](U26_PROGRESS_2026-11-01_DEVICE_HEALTH.md) connects a shared
+sticky real loss observation to early normal-work admission and the existing Fatal quarantine.
+The initial cross-Instance raw-handle equality/admission failures remain retained; strong Arc
+identity passes the two required hardware cases, and the actual two-Window lifecycle yields the
+same owner's RetainedAtProcessBoundary outcome. Original custody bodies fail three coordinator
+and two native tests; fixed source passes all nine/two focused tests, complete owners1,318,
+renderer275, both consumers122 each, hardware14+2 and strict lint/format. Independent follow-up
+closes both custody defects; raw sealing is tracked in the progress note. Initial CPU publication
+on a bound pending target remains a separate unguarded follow-up. Intentional destroy is not physical reset, and direct lifecycle recovery does not prove native
+handler returned-owner custody or supervisor/replacement-child execution. U26-U29 remain pending.
+
 ## M2 - Reusable publication and ordinary rendering (pending)
 
 Units: U27, U28, U18a; U18b completes with M4 before final deletion.

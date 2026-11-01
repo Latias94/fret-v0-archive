@@ -48,6 +48,9 @@ impl RenderImageService for WgpuBackend {
         &mut self,
         request: RenderImageRegistration<'_>,
     ) -> Result<ImageId, RenderImageRegistrationError> {
+        if self.context.check_device_health().is_err() {
+            return Err(RenderImageRegistrationError::Unavailable);
+        }
         let RenderImageRegistration {
             width,
             height,
@@ -91,6 +94,9 @@ impl RenderImageService for WgpuBackend {
     }
 
     fn update_image(&mut self, update: RenderImageUpdate<'_>) -> RenderImageUpdateOutcome {
+        if self.context.check_device_health().is_err() {
+            return RenderImageUpdateOutcome::Dropped(ImageUpdateDropReason::RendererNotReady);
+        }
         match update {
             RenderImageUpdate::Rgba8(update) => self.update_rgba8_image(update),
             RenderImageUpdate::Nv12(_) | RenderImageUpdate::I420(_) => {

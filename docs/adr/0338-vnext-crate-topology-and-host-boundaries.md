@@ -306,6 +306,36 @@ renderer requests rebind of the same target, host target recreation, or quaranti
 uses a fresh target-thread borrow; old raw handles are never reused. GPU resource recovery is
 renderer-owned, while target lifetime and metrics remain host-owned.
 
+Normal-work admission checks the concrete backend before input dispatch, republication preparation,
+layout/paint, rendering and presentation can use GPU-dependent services. A reported Device loss
+is fatal and enters the existing binding quarantine plus native restart/web reload handoff; it
+must not be retried as a surface-only rebind on the same lost Device. Reversible publication/input
+rejection remains distinct from this sticky recovery disposition. A pending presentation is
+authenticated and checked while the coordinator still owns its prepared frame, surface and lease.
+Fatal surface-creation failure also retains its lease in quarantine; it cannot return a lease that
+the host may abort while a backend-retained surface still uses the target. Nonfatal pre-present
+health rejection consumes the exact pending frame through the existing discard protocol before
+returning the original error, so later frames or exact release/rebind are not stranded.
+
+One callback registered when requesting a Device publishes a monotonic, shared loss observation;
+context clones sharing that Device share the observation without replacing its callback. Callback
+code owns no UI/lifecycle/target/Device handle. Device/Queue admission authenticates the original
+shared owning allocations; registry-local raw-handle equality is not a global identity proof.
+The observation says only whether loss has been
+reported at the checked boundary: nonblocking polling and an empty observation cannot guarantee
+physical health or eliminate a concurrent fault. An explicit Device destruction test must drain
+known startup work and observe the real callback with a bounded deadline before testing the next
+admission. Intentional destruction is not evidence of an uncontrolled physical driver reset.
+
+Checks stop normal preparation/upload/submission, while the original resource-service namespace
+remains available for explicit disposal. Fatal quarantine never fabricates a release acknowledgment
+or a zero live set. A retained process-boundary outcome is valid when cleanup cannot certify exact
+release. Native EXIT alone is not proof that a supervisor restarted a replacement child. This
+contract selects the existing recovery owner; it adds no in-process Device/Renderer rebuild owner.
+Initial CPU authoring/commit on an already bound pending target is not yet guarded by this normal
+frame/republication slice. Its early admission and sticky startup disposition remain required;
+the first guarded layout/frame must not be presented as proof of initial-publication fencing.
+
 Surface-compatible bootstrap may create the first surface before the asynchronous Device request
 finishes. Its prepared surface and exact target/binding coordinates are one-shot intake custody:
 a mismatched first bind preserves both for the rightful caller, while successful consumption

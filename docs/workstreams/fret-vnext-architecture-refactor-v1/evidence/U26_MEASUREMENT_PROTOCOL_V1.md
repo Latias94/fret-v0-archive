@@ -221,6 +221,15 @@ loss are distinct; ADR 0338 allows the existing quarantine/restart outcome. Sele
 requires real loss notification and the declared owner/supervisor evidence, not a fabricated
 same-owner replacement or an injected RebindRequired alone. All protocol budgets remain unchanged.
 
+The [reported-health correctness slice](../U26_PROGRESS_2026-11-01_DEVICE_HEALTH.md) subsequently
+observes real intentional Device destruction after two completed offscreen UI readbacks. The next
+input batch stays queued and the same lifecycle reaches RetainedAtProcessBoundary with honest
+blocked-target and per-Window cleanup outcomes. Shared Arc identity is required because native
+raw-handle equality can collide across independent Instance registries; both original failures
+remain preserved. This is not a physical reset, native handler returned-owner or supervisor child
+first-frame proof. Normal-work health polling changes the source/observer tuple, so all future
+cost pairs must freeze it. No sampling, budget or remaining native/recovery obligation is waived.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

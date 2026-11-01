@@ -81,8 +81,8 @@ pub mod dx12 {
             let export = Self::export_raw(ctx, texture)?;
 
             Ok(Self {
-                device: ctx.device.clone(),
-                queue: ctx.queue.clone(),
+                device: ctx.device.as_ref().clone(),
+                queue: ctx.queue.as_ref().clone(),
                 texture: texture.clone(),
                 restore_uses: wgpu::wgt::TextureUses::RESOURCE,
                 queue_raw: export.queue,

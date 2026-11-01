@@ -176,6 +176,10 @@ mod native_lifecycle_resources {
         type PreparedFrame = ();
         type Error = Infallible;
 
+        fn check_health(&mut self) -> Result<(), Self::Error> {
+            Ok(())
+        }
+
         fn capabilities(&self) -> RenderCapabilities {
             RenderCapabilities::default()
         }

@@ -479,6 +479,120 @@ fn reversible_bind_rejection_releases_the_unaccepted_lease() {
 }
 
 #[test]
+fn fatal_initial_bind_retains_the_native_owner_lease_without_a_release_ack() {
+    let drops = std::rc::Rc::new(std::cell::Cell::new(0));
+    let metrics = SurfaceMetrics::initial(80, 80);
+    let backend = MockBackend::new(0)
+        .with_bind_mode(BindMode::Fatal)
+        .with_rebind_mode(BindMode::Accept);
+    assert_eq!(
+        fret_render::RenderBackend::classify_error(&backend, &"mock bind fatal"),
+        fret_render::BackendFailure::Fatal
+    );
+    let create_surface_calls = backend.create_surface_calls.clone();
+    let ordinary_and_release_calls = [
+        backend.services_calls.clone(),
+        backend.metrics_calls.clone(),
+        backend.render_calls.clone(),
+        backend.present_calls.clone(),
+        backend.discard_calls.clone(),
+        backend.begin_release_calls.clone(),
+        backend.poll_release_calls.clone(),
+    ];
+    let mut driver = NativeRenderDriver::new_opaque(DropProbe(drops.clone()), metrics, backend);
+
+    let coordinates = match driver.bind() {
+        Err(NativeRenderError::BindFatal {
+            coordinates,
+            action,
+            error,
+        }) => {
+            assert_eq!(
+                action,
+                fret_render::SurfaceRecoveryAction::NativeSupervisedRestart
+            );
+            assert_eq!(error, "mock bind fatal");
+            coordinates
+        }
+        other => panic!("fatal creation must retain custody in a typed bind failure: {other:?}"),
+    };
+    assert_eq!(coordinates.target(), driver.target_id());
+    assert_eq!(coordinates.target_generation(), driver.target_generation());
+    assert_eq!(
+        driver.coordinates().expect("the owner retains its lease"),
+        coordinates
+    );
+    assert_eq!(create_surface_calls.get(), 1);
+    assert!(
+        !driver.is_bound(),
+        "failed creation produced no usable binding"
+    );
+    assert!(!driver.can_drop_target());
+    assert!(!driver.release_started());
+    assert!(!driver.release_complete());
+    assert_eq!(drops.get(), 0);
+
+    // A second backend call would accept, so retries must be stopped by the real target owner.
+    for _ in 0..2 {
+        assert!(matches!(
+            driver.bind(),
+            Err(NativeRenderError::Target(
+                fret_render::SurfaceTargetError::BindingAlreadyActive
+            ))
+        ));
+        assert_eq!(create_surface_calls.get(), 1);
+        assert_eq!(driver.coordinates().unwrap(), coordinates);
+    }
+    assert!(matches!(
+        driver.rebind(),
+        Err(NativeRenderError::InvalidState(_))
+    ));
+    for disposition in [
+        SurfaceReleaseDisposition::CloseTarget,
+        SurfaceReleaseDisposition::Rebind,
+    ] {
+        assert!(
+            driver
+                .begin_release(
+                    disposition,
+                    SurfaceReleaseDeadline::at(SurfaceClockTick::new(4)),
+                    SurfaceClockTick::new(0),
+                )
+                .is_err()
+        );
+        assert!(matches!(
+            driver.poll_release(SurfaceClockTick::new(1)),
+            Poll::Ready(Err(_))
+        ));
+        assert!(!driver.release_started());
+        assert!(
+            !driver.release_complete(),
+            "fatal bind cannot synthesize an acknowledgement"
+        );
+        assert!(!driver.can_drop_target());
+        assert_eq!(driver.coordinates().unwrap(), coordinates);
+        assert_eq!(drops.get(), 0);
+    }
+    let driver = match driver.into_target() {
+        Ok(_) => panic!("an unacknowledged fatal bind cannot return a disposable target"),
+        Err(driver) => driver,
+    };
+    drop(driver);
+    assert_eq!(
+        drops.get(),
+        0,
+        "driver Drop must retain the exact native target"
+    );
+    assert_eq!(create_surface_calls.get(), 1);
+    assert_eq!(
+        ordinary_and_release_calls
+            .each_ref()
+            .map(|calls| calls.get()),
+        [0; 7]
+    );
+}
+
+#[test]
 fn panicking_bind_keeps_the_target_quarantined() {
     let drops = std::rc::Rc::new(std::cell::Cell::new(0));
     let metrics = SurfaceMetrics::initial(80, 80);
@@ -517,6 +631,89 @@ fn async_bootstrap_binds_the_same_target_coordinates() {
         driver
             .render_present(frame_for(coordinates, metrics, 1))
             .is_ok()
+    );
+}
+
+#[test]
+fn async_fatal_bind_returns_the_original_target_without_reclaiming_its_lease() {
+    struct FatalBindingBootstrap;
+
+    impl fret_render::RenderBackendBootstrap for FatalBindingBootstrap {
+        type Backend = MockBackend;
+        type Error = &'static str;
+        type Future = std::future::Ready<Result<Self::Backend, Self::Error>>;
+
+        fn begin(
+            &mut self,
+            _target: &fret_render::BorrowedSurfaceTarget<'_>,
+            _metrics: SurfaceMetrics,
+        ) -> Result<Self::Future, Self::Error> {
+            Ok(std::future::ready(Ok(
+                MockBackend::new(0).with_bind_mode(BindMode::Fatal)
+            )))
+        }
+    }
+
+    let drops = std::rc::Rc::new(std::cell::Cell::new(0));
+    let mut bootstrap = FatalBindingBootstrap;
+    let mut pending = Box::pin(
+        begin_native_render_bootstrap_opaque(
+            DropProbe(drops.clone()),
+            SurfaceMetrics::initial(96, 64),
+            &mut bootstrap,
+        )
+        .expect("ready mock bootstrap starts"),
+    );
+    let coordinates = pending.coordinates();
+    let action = pending.recovery_action();
+    assert_eq!(
+        action,
+        fret_render::SurfaceRecoveryAction::NativeSupervisedRestart
+    );
+    let failure = match poll_once(pending.as_mut()) {
+        Poll::Ready(Err(failure)) => failure,
+        other => panic!("ready bootstrap must report its fatal bind in one poll: {other:?}"),
+    };
+    assert_eq!(
+        failure
+            .target()
+            .expect("failure returns the original owner")
+            .coordinates()
+            .unwrap(),
+        coordinates
+    );
+    assert!(matches!(
+        failure.error(),
+        NativeRenderBootstrapFailureKind::Bind(NativeRenderError::BindFatal {
+            coordinates: failed,
+            action: recovery,
+            error,
+        }) if *failed == coordinates && *recovery == action && *error == "mock bind fatal"
+    ));
+    let failure = match failure.try_reclaim() {
+        Ok(_) => panic!("fatal binding is not a reversible bootstrap rejection"),
+        Err(failure) => *failure,
+    };
+    let (target, error) = failure.into_parts();
+    let mut target = target.expect("the recovery failure retains its exact owner");
+    drop(error);
+    assert_eq!(target.coordinates().unwrap(), coordinates);
+    assert!(matches!(
+        target.close_unbound(),
+        Err(fret_render::SurfaceTargetError::BindingAlreadyActive)
+    ));
+    assert!(matches!(
+        target.lease(),
+        Err(fret_render::SurfaceTargetError::BindingAlreadyActive)
+    ));
+    assert_eq!(target.coordinates().unwrap(), coordinates);
+    assert_eq!(drops.get(), 0);
+    drop(target);
+    drop(pending);
+    assert_eq!(
+        drops.get(),
+        0,
+        "fatal ready-bind custody outlives its returned error and owner"
     );
 }
 
