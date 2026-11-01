@@ -1,0 +1,101 @@
+[
+  {
+    "label": "19-final-layering",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/check_layering.py"
+    ]
+  },
+  {
+    "label": "20-final-topology",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/check_vnext_topology.py"
+    ]
+  },
+  {
+    "label": "21-final-original-base-surface",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/check_surface_policy.py",
+      "--compare-ref",
+      "22705117003604620a21f5c6295b4a61e2eb16f2"
+    ]
+  },
+  {
+    "label": "22-final-checkpoint-base-surface",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/check_surface_policy.py",
+      "--compare-ref",
+      "bcccc1d91744e67b213ba32f33946c4122004a07"
+    ]
+  },
+  {
+    "label": "23-final-inherited-workstream-surface",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/check_surface_policy.py",
+      "--compare-ref",
+      "7c9c5362d2e275badd59a57f64657204a60c0638"
+    ]
+  },
+  {
+    "label": "24-final-retained-state-debt",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/check_u9_retained_state_debt.py"
+    ]
+  },
+  {
+    "label": "25-final-adr-graph",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/check_adr_supersession.py"
+    ]
+  },
+  {
+    "label": "26-final-workstream-state",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/check_workstream_state.py"
+    ]
+  },
+  {
+    "label": "27-final-skills",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      ".agents/skills/fret_skills.py",
+      "validate",
+      "--strict",
+      "--check-anchors",
+      "--check-symbols"
+    ]
+  },
+  {
+    "label": "28-final-teaching",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/gate_default_teaching_surfaces.py"
+    ]
+  },
+  {
+    "label": "29-final-whitespace",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "git",
+      "diff",
+      "--check"
+    ]
+  }
+]

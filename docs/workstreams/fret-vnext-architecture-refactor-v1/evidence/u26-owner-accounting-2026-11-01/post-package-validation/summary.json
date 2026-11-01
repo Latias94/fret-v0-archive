@@ -1,0 +1,75 @@
+{
+  "at_utc": "2026-11-01T13:30:14.038703+00:00",
+  "results": [
+    {
+      "label": "19-final-layering",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T13:29:05.519382+00:00",
+      "finished_utc": "2026-11-01T13:29:05.587750+00:00"
+    },
+    {
+      "label": "20-final-topology",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T13:29:05.588167+00:00",
+      "finished_utc": "2026-11-01T13:29:07.209319+00:00"
+    },
+    {
+      "label": "21-final-original-base-surface",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T13:29:07.209574+00:00",
+      "finished_utc": "2026-11-01T13:29:07.585485+00:00"
+    },
+    {
+      "label": "22-final-checkpoint-base-surface",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T13:29:07.585762+00:00",
+      "finished_utc": "2026-11-01T13:29:07.781341+00:00"
+    },
+    {
+      "label": "23-final-inherited-workstream-surface",
+      "exit_code": 1,
+      "started_utc": "2026-11-01T13:29:07.781586+00:00",
+      "finished_utc": "2026-11-01T13:29:23.113060+00:00"
+    },
+    {
+      "label": "24-final-retained-state-debt",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T13:29:23.113376+00:00",
+      "finished_utc": "2026-11-01T13:29:23.145800+00:00"
+    },
+    {
+      "label": "25-final-adr-graph",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T13:29:23.146016+00:00",
+      "finished_utc": "2026-11-01T13:29:23.189435+00:00"
+    },
+    {
+      "label": "26-final-workstream-state",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T13:29:23.189693+00:00",
+      "finished_utc": "2026-11-01T13:29:23.225961+00:00"
+    },
+    {
+      "label": "27-final-skills",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T13:29:23.226187+00:00",
+      "finished_utc": "2026-11-01T13:29:23.277130+00:00"
+    },
+    {
+      "label": "28-final-teaching",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T13:29:23.277353+00:00",
+      "finished_utc": "2026-11-01T13:29:23.347767+00:00"
+    },
+    {
+      "label": "29-final-whitespace",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T13:29:23.348025+00:00",
+      "finished_utc": "2026-11-01T13:29:23.370636+00:00"
+    }
+  ],
+  "original_base_and_checkpoint_base_pass": true,
+  "inherited_categories": 14,
+  "sealed_archive_unchanged": true,
+  "scope": "Expected local policy and repository outcomes after packaging. No complete workload/memory/U29admission."
+}

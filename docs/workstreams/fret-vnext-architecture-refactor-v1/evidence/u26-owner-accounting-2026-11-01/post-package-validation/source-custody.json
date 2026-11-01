@@ -1,0 +1,10 @@
+{
+  "at_utc": "2026-11-01T13:29:25.818188+00:00",
+  "named_current_bytes_match_sealed_candidate": 1154,
+  "staged_rust_paths_match": [
+    "crates/fret-ui/src/declarative/tests/layout/text_intrinsic_rounding.rs"
+  ],
+  "archive_identity_matches": true,
+  "prior_producing_archive_identity_matches": true,
+  "scope": "Finite exact source/index/archive custody. LocalclassificationPASS is not production retirement/fullmemory/U29completion; inherited14remain."
+}

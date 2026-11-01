@@ -1,0 +1,16 @@
+{
+  "label": "22-final-checkpoint-base-surface",
+  "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+  "argv": [
+    "/opt/homebrew/bin/python3.14",
+    "tools/check_surface_policy.py",
+    "--compare-ref",
+    "bcccc1d91744e67b213ba32f33946c4122004a07"
+  ],
+  "started_utc": "2026-11-01T13:29:07.585762+00:00",
+  "env_overrides": {
+    "CARGO_BUILD_JOBS": "1",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+  }
+}

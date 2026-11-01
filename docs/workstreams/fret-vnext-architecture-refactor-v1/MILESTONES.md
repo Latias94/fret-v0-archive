@@ -326,3 +326,11 @@ close/exit, full-cycle allocator observations and strict lint pass. A real first
 rounding defect has preserved owner RED/GREEN and an unchanged pixel oracle. Old row/heap tuples
 remain historical. Own-base surface policy fails two new categories and inherited debt fails 14;
 this is an unmerged feature-branch checkpoint, not full module, native/release/memory or U29 admission.
+
+The [explicit test-boundary and allocation-origin follow-up](U26_PROGRESS_2026-11-01_OWNER_ACCOUNTING.md)
+preserves the prior checkpoint's failure and makes the existing test-only compilation boundary
+local to the regression fixture. Original-base policy now passes without scanner/ref/name changes;
+both focused configurations under the new module path, strict lint and format pass. Independent three-scale direct
+record-Box origins and scene-buffer transfer reconciliation reuse the immutable final-v19 profiles,
+with explicit unknown role/live/copy categories. No production storage optimization or U26 acceptance
+is inferred; inherited policy debt and actual native/release/full-memory gates remain open.

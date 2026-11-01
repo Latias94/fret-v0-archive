@@ -1,0 +1,22 @@
+{
+  "verified_utc": "2026-11-01T13:28:31.203441+00:00",
+  "archive": "raw-validation.zip",
+  "entries": 288,
+  "bytes": 1377184,
+  "sha256": "eb8291e70b95d2b39086973cf10191c745225598870f31e7c0b0d571c22640e5",
+  "zip_crc": "PASS",
+  "every_content_entry_bytes_sha256": "PASS",
+  "terminal_validation_records": 31,
+  "fully_streamed_validation_records": 30,
+  "manual_capture_limited_records": 1,
+  "named_inputs": 1154,
+  "rust_deltas": 1,
+  "unchanged_other_named_inputs": 1153,
+  "review_records": 279,
+  "unique_review_hashes": 106,
+  "prior_producing_archive_sha256": "683d7c8d141ae8de850e2e5a7a9c643336f88a1fdd509393c67cb656196a813a",
+  "prior_required_entries": 9,
+  "local_policy": "PASS original227051 andcheckpointbcccc underunchangedscanner/rules",
+  "inherited_policy": "FAIL14categories",
+  "goal": "U26..U29open; no memory/performance/native completion"
+}
