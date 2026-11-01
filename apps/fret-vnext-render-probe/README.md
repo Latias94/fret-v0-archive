@@ -423,6 +423,24 @@ tests pass observation disabled and never access an inactive Profiler. These val
 injected backend and harness. They do not establish per-owner allocation, a per-edit peak, actual
 GPU behavior or release timing, and do not satisfy the complete U26 memory gate.
 
+`scene-storage-diagnostics` is a separate default-off feature for the unique Recorded two-Vec
+payload family. It forwards Core's hidden lifetime counter bridge and adds scalar snapshots to
+the existing exact-mounted CPU fixture. One ignored case runs one scale per isolated process:
+
+```text
+FRET_EXACT_MOUNTED_SCALE=1000 CARGO_BUILD_JOBS=1 cargo nextest run -p fret-vnext-render-probe --features scene-storage-diagnostics --locked --offline --run-ignored ignored-only --no-capture -E 'test(exact_mounted_full_cycle_recorded_storage_evidence)'
+```
+
+Recorded-lifetime observation version1 samples before owners, during the actual render borrow,
+immediately after each successful native-driver return, after close, terminal exit and explicit
+owner Drop. Each snapshot consists of multiple atomic loads; admit only isolated fixture seams
+with quiescent creators/destructors. It is not a concurrent census. Created/destroyed count payload
+groups once across clones; the final event follows both Vec destructors, not Arc control, closure,
+shared-slice or GPU release. Actual live capacity excludes those other families and is not a peak,
+exclusive publication-role total, allocator/RSS measure or performance verdict. Feature-enabled
+guard storage/atomic work and receipt observations belong to a new tuple; timing builds omit this
+feature. See the [lifetime evidence](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-02_RECORDED_STORAGE.md).
+
 Receipt schema 4 retains `ui_work`, `renderer_work`, explicit frame `phase`, `role`, and
 `input_id`, and complete chunk-manifest observations. Phase distinguishes startup/setup/warmup/measured/resize/close; role distinguishes the
 first startup frame, a requested frame, and an extra redraw. The `inputs` ledger records every

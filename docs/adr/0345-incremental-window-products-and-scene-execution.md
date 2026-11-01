@@ -369,6 +369,13 @@ renderer retirement or GPU completion. The relative capacity bound does not repl
 publication/live-set or queue budgets. Observation versions advance with this cost boundary;
 historical measurements retain their original scope.
 
+A default-off diagnostic may count the unique Recorded payload family at construction and after
+both Vec fields are destroyed by its final strong owner. Cloning a chunk or manifest does not
+create another payload. Such multi-counter snapshots require caller-established quiescence; they
+are neither a concurrent census nor exclusive publication-role or peak memory. Keep diagnostic
+guard storage and accounting operations absent from the feature-disabled payload. Destruction of
+the two buffers does not certify Arc control-block, closure, resource or GPU retirement.
+
 ### Preserve visible order, allow proven equivalent batching
 
 ADR 0009 is amended to permit non-adjacent scheduling only inside a region where equivalence is established.

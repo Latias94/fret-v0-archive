@@ -265,6 +265,13 @@ legitimate empty text requires no resolved glyph family, while positive nonempty
 stays mandatory. The bounded validator correction starts a new source tuple. A built release
 artifact and prepared but unexecuted locked-console replay provide no release campaign verdict.
 
+The [unique Recorded lifetime observer](../U26_PROGRESS_2026-11-02_RECORDED_STORAGE.md) is another
+default-off diagnostic tuple. Its feature-enabled guard/atomic/scalar costs and multi-load
+quiescent snapshots are separate from A3/B4 allocation controls and native timing artifacts.
+Final Vec destruction in one tracked family does not establish complete publication-role memory,
+GPU/resource release, copies or peaks. Release timing builds omit this feature entirely; no budget,
+sampling minimum or admission requirement is waived by its normal-path baseline return.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

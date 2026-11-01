@@ -1510,3 +1510,10 @@ Its original typing startup fails before input on empty font-trace rows; the bou
 passes real regression RED/GREEN, required hardware and affected checks. Fixed-source native replay
 remains unexecuted after a locked preflight. All late samples and unexecuted dynamic rows remain;
 neither the short development series nor a built release artifact passes the release/memory/U29 gates.
+
+The [default-off Recorded lifetime evidence](U26_PROGRESS_2026-11-02_RECORDED_STORAGE.md) observes
+unique two-Vec payload construction/final destruction at actual isolated CPU lifecycle seams.
+Clone/fallback/panic controls and three complete scales pass; render live capacity returns to zero
+at every immediate driver-return sample. Affected hardware/host/consumer and corrected strict
+checks pass, retaining the original lint failure and both source families. This does not complete
+deep/exclusive live roles, shared/GPU storage, copy/peak or native/release admission.

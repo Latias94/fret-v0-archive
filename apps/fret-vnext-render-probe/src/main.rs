@@ -20,6 +20,12 @@ mod native;
 mod native_manifest_gpu_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod overlay;
+#[cfg(all(
+    test,
+    feature = "scene-storage-diagnostics",
+    not(target_arch = "wasm32")
+))]
+mod recorded_storage_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod report;
 #[cfg(all(test, not(target_arch = "wasm32")))]

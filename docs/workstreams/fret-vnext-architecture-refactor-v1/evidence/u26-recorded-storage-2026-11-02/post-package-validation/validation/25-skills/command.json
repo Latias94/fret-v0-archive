@@ -1,0 +1,18 @@
+{
+  "label": "25-skills",
+  "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+  "argv": [
+    "/opt/homebrew/bin/python3.14",
+    ".agents/skills/fret_skills.py",
+    "validate",
+    "--strict",
+    "--check-anchors",
+    "--check-symbols"
+  ],
+  "started_utc": "2026-11-01T16:39:46.976181+00:00",
+  "env_overrides": {
+    "CARGO_BUILD_JOBS": "1",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+  }
+}

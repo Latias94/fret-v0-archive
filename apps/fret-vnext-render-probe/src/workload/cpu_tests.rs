@@ -43,6 +43,8 @@ struct HeadlessBackend {
     services: NullRenderServices,
     backgrounds: Rc<RefCell<Vec<Vec<PaintBindingV1>>>>,
     buffers: Rc<Cell<Option<(u64, crate::scene_buffer_tests::BufferObservation)>>>,
+    #[cfg(feature = "scene-storage-diagnostics")]
+    recorded_storage: Option<crate::recorded_storage_tests::RenderObservationCell>,
 }
 
 // SAFETY: the backend retains no raw target handles and owns no external resources.
@@ -96,6 +98,13 @@ unsafe impl RenderBackend for HeadlessBackend {
             frame.frame_id().get(),
             crate::scene_buffer_tests::BufferObservation::capture(manifest),
         )));
+        #[cfg(feature = "scene-storage-diagnostics")]
+        if let Some(observations) = &self.recorded_storage {
+            observations.set(Some((
+                frame.frame_id().get(),
+                crate::recorded_storage_tests::Observation::capture(),
+            )));
+        }
         self.backgrounds.borrow_mut().push(
             manifest
                 .entries()

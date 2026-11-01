@@ -171,6 +171,11 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   release/complete-memory obligations remain; finite allocation origins do not close those gates.
   Count-only does not prove per-member continuity or complete owner/live-set/copy budgets.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics. [Owner costs](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) cover inclusive UI phases, full-root subsets, actual frame records, and named renderer upload streams; complete visit/byte/live-set coverage remains open.
+  The [default-off Recorded lifetime slice](U26_PROGRESS_2026-11-02_RECORDED_STORAGE.md) adds unique
+  two-Vec payload accounting. Three Core controls and three isolated complete nine-frame journeys
+  pass; observed buffers are gone at each immediate driver-return seam. Affected consumer/hardware,
+  host, strict and own-base source/doc gates pass; inherited policy debt remains open. This is not
+  deep/exclusive owner, peak, copy or GPU-memory admission.
   [Borrowed tree-operation counters](U26_PROGRESS_2026-10-29_NODE_WORK.md) add actual layout/measure/prepaint/paint calls; this still does not count every inventory field or byte.
   [Short-circuit inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) cover four named predicate scans; earlier/nested fields and directory work remain outside those counts.
   [Construction and storage observations](U26_PROGRESS_2026-10-29_CONSTRUCTION_STORAGE.md) add real detached mount/shell operations and shallow owner-role capacities; actual allocator/copy bytes and complete live sets remain open.

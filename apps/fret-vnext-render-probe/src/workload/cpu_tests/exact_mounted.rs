@@ -53,6 +53,10 @@ struct ExactFrameEvidence {
     owner_work: UiWork,
     exact_mounted: Observation,
     render_buffers: Option<crate::scene_buffer_tests::BufferObservation>,
+    #[cfg(feature = "scene-storage-diagnostics")]
+    recorded_at_render: Option<crate::recorded_storage_tests::Observation>,
+    #[cfg(feature = "scene-storage-diagnostics")]
+    recorded_after_drive: crate::recorded_storage_tests::Observation,
 }
 
 #[derive(serde::Serialize)]
@@ -76,6 +80,8 @@ struct ExactCycleEvidence {
     target_drops: usize,
     closed: bool,
     final_exited: bool,
+    #[cfg(feature = "scene-storage-diagnostics")]
+    recorded_storage: crate::recorded_storage_tests::CycleObservation,
 }
 
 struct Step {
@@ -294,6 +300,8 @@ fn drive_frame(
     let frame = driver
         .drive_window(lifecycle, window)
         .unwrap_or_else(|error| panic!("{} must complete without retry: {error:?}", step.action));
+    #[cfg(feature = "scene-storage-diagnostics")]
+    let recorded_after_drive = crate::recorded_storage_tests::Observation::capture();
     let drive = finish_boundary(started, before, observe_heap);
     assert_eq!(driver.pending_input_count(window), 0);
     assert!(!lifecycle.recovery_requested());
@@ -489,6 +497,10 @@ fn drive_frame(
         owner_work: costs.into(),
         exact_mounted: observation,
         render_buffers: None,
+        #[cfg(feature = "scene-storage-diagnostics")]
+        recorded_at_render: None,
+        #[cfg(feature = "scene-storage-diagnostics")]
+        recorded_after_drive,
     };
     (evidence, coordinates)
 }
@@ -496,6 +508,8 @@ fn drive_frame(
 fn run_complete_cycle(scale: Scale, observe_heap: bool) -> ExactCycleEvidence {
     let whole_before = heap_snapshot(observe_heap);
     let whole_started = Instant::now();
+    #[cfg(feature = "scene-storage-diagnostics")]
+    let recorded_before_owners = crate::recorded_storage_tests::Observation::capture();
     let initialization_before = heap_snapshot(observe_heap);
     let initialization_started = Instant::now();
     let signals = Rc::new(WorkloadSignals {
@@ -504,7 +518,15 @@ fn run_complete_cycle(scale: Scale, observe_heap: bool) -> ExactCycleEvidence {
     });
     let target_drops = Rc::new(Cell::new(0));
     let platform_window = AppWindowId::default();
+    #[cfg(not(feature = "scene-storage-diagnostics"))]
     let backend = HeadlessBackend::default();
+    #[cfg(feature = "scene-storage-diagnostics")]
+    let recorded_storage = Rc::new(Cell::new(None));
+    #[cfg(feature = "scene-storage-diagnostics")]
+    let backend = HeadlessBackend {
+        recorded_storage: Some(Rc::clone(&recorded_storage)),
+        ..Default::default()
+    };
     let backgrounds = Rc::clone(&backend.backgrounds);
     let buffers = Rc::clone(&backend.buffers);
     let mut port = NativeLifecyclePort::new();
@@ -573,6 +595,8 @@ fn run_complete_cycle(scale: Scale, observe_heap: bool) -> ExactCycleEvidence {
     };
     let initial_publication =
         finish_boundary(publication_started, publication_before, observe_heap);
+    #[cfg(feature = "scene-storage-diagnostics")]
+    let recorded_after_initial_publication = crate::recorded_storage_tests::Observation::capture();
     let initial_root_views_authored = signals.root_renders.get();
     let initial_local_views_authored = signals.local_renders.get();
     assert_eq!(initial_root_views_authored, 1);
@@ -659,6 +683,14 @@ fn run_complete_cycle(scale: Scale, observe_heap: bool) -> ExactCycleEvidence {
         assert_eq!(render_sequence, evidence.frame_sequence);
         render_buffers.assert_matches(&driver.last_ui_frame_costs().unwrap().scene_assembly);
         evidence.render_buffers = Some(render_buffers);
+        #[cfg(feature = "scene-storage-diagnostics")]
+        {
+            let (sequence, storage) = recorded_storage
+                .get()
+                .expect("actual Recorded render sample");
+            assert_eq!(sequence, evidence.frame_sequence);
+            evidence.recorded_at_render = Some(storage);
+        }
         assert_eq!(evidence.frame_sequence, frames.len() as u64 + 1);
         assert_eq!(coordinates, original_coordinates);
         assert_eq!(target_drops.get(), 0);
@@ -690,6 +722,8 @@ fn run_complete_cycle(scale: Scale, observe_heap: bool) -> ExactCycleEvidence {
         lifecycle.close_window(window),
         LifecycleWindowCloseOutcome::Closed { .. }
     ));
+    #[cfg(feature = "scene-storage-diagnostics")]
+    let recorded_after_close = crate::recorded_storage_tests::Observation::capture();
     assert!(!lifecycle.recovery_requested());
     assert!(lifecycle.window_for_platform(platform_window).is_none());
     assert!(lifecycle.current_window_publication(window).is_none());
@@ -716,6 +750,8 @@ fn run_complete_cycle(scale: Scale, observe_heap: bool) -> ExactCycleEvidence {
         }
     }
     assert!(final_exited, "final exit must settle within 32 polls");
+    #[cfg(feature = "scene-storage-diagnostics")]
+    let recorded_after_final_exit = crate::recorded_storage_tests::Observation::capture();
     let final_exit = finish_boundary(exit_started, exit_before, observe_heap);
     let drop_before = heap_snapshot(observe_heap);
     let drop_started = Instant::now();
@@ -724,10 +760,14 @@ fn run_complete_cycle(scale: Scale, observe_heap: bool) -> ExactCycleEvidence {
     drop(observer);
     drop(backgrounds);
     drop(buffers);
+    #[cfg(feature = "scene-storage-diagnostics")]
+    drop(recorded_storage);
     drop(signals);
     let actual_target_drops = target_drops.get();
     assert_eq!(actual_target_drops, 1);
     drop(target_drops);
+    #[cfg(feature = "scene-storage-diagnostics")]
+    let recorded_after_owner_drop = crate::recorded_storage_tests::Observation::capture();
     let owner_drop = finish_boundary(drop_started, drop_before, observe_heap);
     let whole_cycle = finish_boundary(whole_started, whole_before, observe_heap);
     ExactCycleEvidence {
@@ -751,6 +791,74 @@ fn run_complete_cycle(scale: Scale, observe_heap: bool) -> ExactCycleEvidence {
         target_drops: actual_target_drops,
         closed: true,
         final_exited,
+        #[cfg(feature = "scene-storage-diagnostics")]
+        recorded_storage: crate::recorded_storage_tests::CycleObservation {
+            observation_version: 1,
+            before_owners: recorded_before_owners,
+            after_initial_publication: recorded_after_initial_publication,
+            after_close: recorded_after_close,
+            after_final_exit: recorded_after_final_exit,
+            after_owner_drop: recorded_after_owner_drop,
+        },
+    }
+}
+
+#[cfg(feature = "scene-storage-diagnostics")]
+#[test]
+#[ignore = "manual one-scale isolated Recorded lifetime evidence; set FRET_EXACT_MOUNTED_SCALE"]
+fn exact_mounted_full_cycle_recorded_storage_evidence() {
+    let requested = std::env::var("FRET_EXACT_MOUNTED_SCALE")
+        .expect("set FRET_EXACT_MOUNTED_SCALE explicitly to 100, 1000 or 10000");
+    let scale = Scale::new(requested.parse().expect("the scale must be an integer"))
+        .expect("the scale must be 100, 1000 or 10000");
+    let cycle = run_complete_cycle(scale, false);
+    // Export before assertions about residuals: a failure must not erase measured live storage.
+    println!(
+        "{}",
+        serde_json::json!({
+            "kind": "exact-mounted-injected-recorded-storage-lifetime",
+            "observation_version": 1,
+            "fixture_schema_version": crate::exact_mounted::SCHEMA_VERSION,
+            "workload_version": crate::exact_mounted::WORKLOAD_VERSION,
+            "scene_storage_diagnostics_enabled": true,
+            "heap_feature_compiled": cfg!(feature = "heap-profile"),
+            "actual_gpu": false,
+            "native_os_surface": false,
+            "performance_verdict": false,
+            "full_owner_live_set_verdict": false,
+            "copied_bytes_measured": false,
+            "scene_op_size_bytes": std::mem::size_of::<SceneOp>(),
+            "text_blob_id_size_bytes": std::mem::size_of::<fret_core::TextBlobId>(),
+            "sampling_scope": "one selected test in an isolated process; synchronous fixture creator/destructor activity is quiescent at each sample; multiple atomic loads are not a transaction or a concurrent census",
+            "storage_scope": "unique registered Recorded two-Vec payload groups and actual live capacities; destroyed means both Vec destructors completed, not Arc control/closure/shared-slice/renderer/GPU storage release",
+            "limits": "no exclusive current/candidate/in-flight/cache classification, group peak, allocator/RSS/GPU bytes, machine copies, native presentation, release timing or complete U26-U29 admission",
+            "cycle": cycle,
+        })
+    );
+    let storage = &cycle.recorded_storage;
+    let baseline = storage.before_owners;
+    for sample in [
+        storage.after_close,
+        storage.after_final_exit,
+        storage.after_owner_drop,
+    ] {
+        sample.assert_same_live_storage(baseline);
+        assert_eq!(
+            sample.created.checked_sub(baseline.created),
+            sample.destroyed.checked_sub(baseline.destroyed)
+        );
+    }
+    for frame in &cycle.frames {
+        let at_render = frame
+            .recorded_at_render
+            .expect("one actual render observation");
+        let after_drive = frame.recorded_after_drive;
+        let buffers = frame.render_buffers.unwrap();
+        assert!(at_render.live_backings >= buffers.recorded_entries as usize);
+        assert!(at_render.live_ops_capacity >= buffers.retained_recording_ops_capacity as usize);
+        assert!(at_render.live_text_capacity >= buffers.retained_recording_text_capacity as usize);
+        assert!(after_drive.created >= at_render.created);
+        assert!(after_drive.destroyed >= at_render.destroyed);
     }
 }
 

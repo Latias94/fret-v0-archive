@@ -15,11 +15,16 @@ mod mask;
 mod paint;
 mod replay;
 mod shadow;
+#[cfg(feature = "scene-storage-diagnostics")]
+#[doc(hidden)]
+pub mod storage_diagnostics;
 mod stroke;
 mod validate;
 
 #[cfg(test)]
 include!("storage_tests.rs");
+#[cfg(all(test, feature = "scene-storage-diagnostics"))]
+include!("storage_diagnostics_tests.rs");
 
 pub use chunk::{
     SceneChunk, SceneChunkClosureMetadata, SceneChunkClosureUnsupportedReason,

@@ -1,0 +1,19 @@
+{
+  "at_utc": "2026-11-01T16:38:50.082331+00:00",
+  "archive": "raw-validation.zip",
+  "entries": 378,
+  "bytes": 1579208,
+  "sha256": "6da614e14dd71ed0f6ab46c5ec0e6f55d4b2695ae26a3bc8b48b07e492c55f77",
+  "archive_manifest_sha256": "94ac67ee6d5f62b876b4528f7f40ff222866a42a592de55bc71c817c8951e158",
+  "crc_and_every_content_bytes_sha256_verified": true,
+  "verification": "Successful pack_evidence.py terminal, with ZIP CRC plus every content entry byte/hash reread.",
+  "source_manifest": "inputs-v2.json (inside archive)",
+  "source_manifest_sha256": "a5d63f3f8c64ea2f1228c27a8266c396e280ad5ace4be1030b8f12dab813e730",
+  "final_review_sha256": "d8f643c0ffc5a9b81c1a2d85d9a0e25f010e7159ab3b1e903dd61ad3ecc5e3e5",
+  "final_review_inventory_sha256": "267e273b188d685777179a26d6bb2c1fa55e745009eeef9c399ac3545568ed63",
+  "custody": "1159 named inputs/10 deltas; source snapshots exact. Review183captured/141uniquehashes plus10explicit hash-onlyreads; initial failed null-snapshot assumption retained.",
+  "scope": "Default-off unique Recorded two-Vec family lifetime only. No deep/exclusive/peak/copy/GPU/native/release/U26-U29 admission; inherited14policyFAIL remains.",
+  "post_package_summary": "post-package-validation/summary.json",
+  "post_package_summary_sha256": "5e26b8a8602190d1b4de7e20a24bb05b2595b870fc3a6a4a5cb35a569b66c178",
+  "post_package_source_gates": "9 PASS; inherited14policycategoriesFAIL remains"
+}

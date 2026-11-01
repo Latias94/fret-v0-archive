@@ -24,9 +24,12 @@ enum SceneChunkBacking {
 }
 
 #[derive(Debug)]
-struct RecordedSceneBuffers {
+pub(super) struct RecordedSceneBuffers {
     ops: Vec<SceneOp>,
     text_blob_ids: Vec<TextBlobId>,
+    // Fields drop in declaration order: account only after both Vecs are destroyed.
+    #[cfg(feature = "scene-storage-diagnostics")]
+    _storage_diagnostics: super::storage_diagnostics::RecordedBufferStorageGuard,
 }
 
 impl Default for SceneChunkBacking {
@@ -404,7 +407,17 @@ impl SceneChunk {
             && capacity_is_bounded(ops.len(), ops.capacity())
             && capacity_is_bounded(text_blob_ids.len(), text_blob_ids.capacity())
         {
-            SceneChunkBacking::Recorded(Arc::new(RecordedSceneBuffers { ops, text_blob_ids }))
+            #[cfg(feature = "scene-storage-diagnostics")]
+            let capacities = (ops.capacity(), text_blob_ids.capacity());
+            SceneChunkBacking::Recorded(Arc::new(RecordedSceneBuffers {
+                ops,
+                text_blob_ids,
+                #[cfg(feature = "scene-storage-diagnostics")]
+                _storage_diagnostics: super::storage_diagnostics::RecordedBufferStorageGuard::new(
+                    capacities.0,
+                    capacities.1,
+                ),
+            }))
         } else {
             SceneChunkBacking::SuppliedSharedSlices {
                 ops: Arc::from(ops),
