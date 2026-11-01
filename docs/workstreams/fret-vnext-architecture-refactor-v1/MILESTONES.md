@@ -108,6 +108,14 @@ cases pass. Earlier lint and runtime failures remain archived; own-base and inhe
 policy remain FAIL. This is injected native event evidence, not live OS acquisition/capture,
 native presentation or an admitted cost baseline.
 
+The [independent typing oracles](U26_PROGRESS_2026-11-01_TYPING_ORACLES.md) preserve the fixed
+script while adding owner-state and literal Unicode mirror evidence. Original six-face character
+coverage genuinely fails; the corrected eight-face profile and seven hardware font/pixel cases
+pass, preserving the reference-crop failure and its fixture-only correction. Complete UI passes
+1,807 default/1,816 diagnostics, consumers 109 each, and strict lint/format/layering/topology pass.
+Own-base policy passes while inherited policy fails. Exact marked glyph/caret/selection pixels, live OS,
+native surface and complete costs remain open.
+
 ## M2 - Reusable publication and ordinary rendering (pending)
 
 Units: U27, U28, U18a; U18b completes with M4 before final deletion.

@@ -313,6 +313,15 @@ remain archived. Its own-base surface delta fails for one added UI test type use
 also fails. Recorded native events, injected renderers and focused source reviews do not establish
 physical OS acquisition, capture, native presentation, full costs or U26 closure.
 
+The [independent typing state/Unicode oracles](U26_PROGRESS_2026-11-01_TYPING_ORACLES.md)
+retain a genuine six-face font-coverage failure and an invalid edge-crop reference failure. The
+corrected explicit eight-face tuple passes both font checks (including missing-glyph rejection)
+and all five native-manifest offscreen cases on M4/Metal. The new cycle uses independent literal
+mirror pixels and marked-color ink, not an exact preedit/selection/caret pixel oracle. Complete
+UI passes 1,807 default/1,816 diagnostics; consumers 109 each, strict lint/format/layering/topology
+pass. Own-base policy passes; inherited policy fails. Extra font costs remain part of the new tuple,
+and historical six-face receipts are not matching controls.
+
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four

@@ -139,6 +139,17 @@ including click/history invalidation at each accepted scale callback even if sca
 before the next pointer event. This is not a measured improvement or a waiver for full-visit/byte/live-set reporting. Sampling and
 memory budgets are unchanged.
 
+
+The later [typing state/Unicode pixel slice](../U26_PROGRESS_2026-11-01_TYPING_ORACLES.md)
+prospectively extends only the explicit bundled-font tuple to `probe-ui-cjk-emoji-v1`. It uses
+the existing six default faces plus the existing CJK and emoji bundles, eight faces/six families,
+with system fonts disabled. Those two asset inputs add 15,801,492 bytes; loading, shaping and cache
+costs remain in total work/memory. The dependencies also change the binary's source inputs without
+the runtime flag; asset sums do not measure executable size or RSS. Original six-face coverage actually fails the fixed script;
+subsequent zero-missing font preparation and offscreen pixels do not admit native timing. The
+eight input requests, workload/schema and sampling/budgets are unchanged. Earlier default-subset
+receipts retain their original tuple and are not comparative controls for this font/source state.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

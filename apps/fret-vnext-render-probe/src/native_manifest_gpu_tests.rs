@@ -238,6 +238,14 @@ unsafe impl RenderBackend for OffscreenBackend {
         assert_eq!(perf.render_scene_source_flat_compat_frames, 0);
         assert!(perf.text_draw_calls > 0);
         assert_eq!(perf.text_scene_resource_missing_glyph_resources, 0);
+        assert_eq!(
+            self.inner
+                .renderer()
+                .text_diagnostics_snapshot(FrameId(frame.frame_id().get()))
+                .frame_missing_glyphs,
+            0,
+            "authored text must resolve real glyphs before its pixel oracle is evaluated"
+        );
         let mut observed = self.observed.borrow_mut();
         observed.render_calls += 1;
         observed.live_text_blobs = live_text_blobs;
@@ -1140,6 +1148,16 @@ fn native_manifest_scroll_results_wheel_clips_and_restores_real_offscreen_pixels
 #[test]
 #[ignore = "manual required-hardware connected text glyph pixels; offscreen GPU, no OS surface"]
 fn native_manifest_connected_text_mirror_and_independent_preedit_submit_real_offscreen_pixels() {
+    run_connected_text_pixels(false);
+}
+
+#[test]
+#[ignore = "manual required-hardware fixed typing/IME Unicode pixels; offscreen GPU, no OS surface"]
+fn native_manifest_fixed_typing_ime_cycles_submit_unicode_mirror_and_preedit_pixels() {
+    run_connected_text_pixels(true);
+}
+
+fn run_connected_text_pixels(typing_cycles: bool) {
     // Keep all literal bands away from the viewport edge, with the same tuple in both Windows.
     const SIZE: (u32, u32) = (320, 280);
     use fret_core::ImeEvent;
@@ -1151,26 +1169,28 @@ fn native_manifest_connected_text_mirror_and_independent_preedit_submit_real_off
 
     // The literal oracle has no connection to Workbench signals or its edit listener. Its three
     // fixed-height rows use the mirror's typography, ink, background, width and integer origin.
-    struct MirrorOracle;
+    struct MirrorOracle {
+        strings: &'static [&'static str],
+    }
 
     impl View for MirrorOracle {
         fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            let strings = self.strings;
             fret_ui_primitives::container()
                 .fill()
                 .background(Color::from_srgb_hex_rgb(0x171b24))
                 .child(
-                    fret_ui_primitives::column().fill().children((
-                        fret_ui_primitives::container().layout(fixed_height(120.0)),
-                        fret_ui_primitives::text("MMMM")
-                            .layout(fixed_height(40.0))
-                            .color(Color::from_srgb_hex_rgb(0x3dbb99)),
-                        fret_ui_primitives::text("WWWW")
-                            .layout(fixed_height(40.0))
-                            .color(Color::from_srgb_hex_rgb(0x3dbb99)),
-                        fret_ui_primitives::text("WMW")
-                            .layout(fixed_height(40.0))
-                            .color(Color::from_srgb_hex_rgb(0x3dbb99)),
-                    )),
+                    fret_ui_primitives::column()
+                        .fill()
+                        .child(fret_ui_primitives::container().layout(fixed_height(120.0)))
+                        .keyed_children(strings.iter().enumerate().map(|(index, value)| {
+                            (
+                                index as u64,
+                                fret_ui_primitives::text(*value)
+                                    .layout(fixed_height(40.0))
+                                    .color(Color::from_srgb_hex_rgb(0x3dbb99)),
+                            )
+                        })),
                 )
         }
     }
@@ -1272,7 +1292,18 @@ fn native_manifest_connected_text_mirror_and_independent_preedit_submit_real_off
             draft: String::new(),
         },
     );
-    let oracle_window = open(&mut lifecycle, ids[1], 0x26_7e17_0021, MirrorOracle);
+    let oracle_window = open(
+        &mut lifecycle,
+        ids[1],
+        0x26_7e17_0021,
+        MirrorOracle {
+            strings: if typing_cycles {
+                &["a😀z", "a😀文", "a😀文!"]
+            } else {
+                &["MMMM", "WWWW", "WMW"]
+            },
+        },
+    );
     let mut frames = NativeLifecycleFrameDriver::default();
     for window in [window, oracle_window] {
         let frame = frames
@@ -1292,20 +1323,33 @@ fn native_manifest_connected_text_mirror_and_independent_preedit_submit_real_off
         let m = band(oracle, 120);
         let w = band(oracle, 160);
         let is_ink = |p: &[u8]| p[1] > 100 && p[1] > p[0];
-        assert!(m.chunks_exact(4).any(is_ink), "M must have real glyph ink");
-        assert!(w.chunks_exact(4).any(is_ink), "W must have real glyph ink");
+        assert!(
+            m.chunks_exact(4).any(is_ink),
+            "the first literal needs glyph ink"
+        );
+        assert!(
+            w.chunks_exact(4).any(is_ink),
+            "the second literal needs glyph ink"
+        );
         assert!(
             m.chunks_exact(4)
                 .zip(w.chunks_exact(4))
                 .any(|(m, w)| is_ink(m) != is_ink(w)),
-            "the string oracle must distinguish M and W glyph footprints"
+            "the literal rows must have distinct glyph footprints"
         );
     }
     let assert_mirror = |expected_row: usize| {
         let actual = observations[0].borrow();
         let oracle = observations[1].borrow();
         let actual = band(actual.frames.last().unwrap(), 120);
-        let expected = band(&oracle.frames[0], 120 + expected_row * 40);
+        // The empty reference uses the interior spacer, keeping every compared band away
+        // from the Window edge, whose clip/outline pixels are not part of a text row.
+        let expected_y = match expected_row {
+            0..=2 => 120 + expected_row * 40,
+            3 => 80,
+            _ => panic!("unknown literal mirror row"),
+        };
+        let expected = band(&oracle.frames[0], expected_y);
         let different = actual
             .chunks_exact(4)
             .zip(expected.chunks_exact(4))
@@ -1364,113 +1408,184 @@ fn native_manifest_connected_text_mirror_and_independent_preedit_submit_real_off
     drive(&mut lifecycle, click(20.0), true);
     assert!(signals.panel_created.get());
     drive(&mut lifecycle, click(100.0), false);
-    drive(&mut lifecycle, vec![Event::TextInput("MMMM".into())], true);
-    assert_eq!(signals.draft_observed.borrow().as_str(), "MMMM");
-    assert_eq!(signals.text_edits.get(), 1);
-    assert_mirror(0);
-    drive(
-        &mut lifecycle,
-        vec![
-            Event::SetTextSelection {
-                anchor: 4,
-                focus: 0,
-            },
-            Event::TextInput("WWWW".into()),
-        ],
-        true,
-    );
-    assert_eq!(signals.draft_observed.borrow().as_str(), "WWWW");
-    assert_eq!(signals.text_edits.get(), 2);
-    assert_mirror(1);
-    drive(
-        &mut lifecycle,
-        vec![Event::SetTextSelection {
-            anchor: 3,
-            focus: 1,
-        }],
-        false,
-    );
-    let selected_pixels = band(observations[0].borrow().frames.last().unwrap(), 80);
-    drive(
-        &mut lifecycle,
-        vec![Event::Ime(ImeEvent::Preedit {
-            text: "M".into(),
-            cursor: Some((0, 1)),
-        })],
-        false,
-    );
-    assert_mirror(1);
-    assert_eq!(signals.text_edits.get(), 2);
-    let (preedit_pixels, panel_pixels) = {
-        let o = observations[0].borrow();
-        let current = o.frames.last().unwrap();
-        let preedit = band(current, 80);
-        let purple_ink = |pixel: &[u8]| {
+    if typing_cycles {
+        // Literal expectations are independent of the script's own expected snapshots.
+        const DRAFTS: [&str; 8] = [
+            "a😀z",
+            "a😀z",
+            "a😀z",
+            "a😀文",
+            "a😀文",
+            "a😀文",
+            "a😀文!",
+            "",
+        ];
+        const EDITS: [u64; 8] = [1, 1, 1, 2, 2, 2, 3, 4];
+        const MIRROR_ROWS: [usize; 8] = [0, 0, 0, 1, 1, 1, 2, 3];
+        let is_preedit_ink = |pixel: &[u8]| {
             pixel[2] > 120
                 && pixel[2] > pixel[0].saturating_add(4)
                 && pixel[0] > pixel[1].saturating_add(4)
         };
-        assert!(
-            !selected_pixels.chunks_exact(4).any(purple_ink),
-            "selection, base text and caret cannot satisfy the preedit ink oracle"
+        let initial = observations[0].borrow().frames.last().unwrap().rgba.clone();
+        let mut committed_field = Vec::new();
+        for sequence in 1..=crate::typing::CYCLE_REQUESTS * 2 {
+            let index = ((sequence - 1) % 8) as usize;
+            let completed_cycles = (sequence - 1) / 8;
+            let request = crate::typing::request(sequence).expect("unchanged fixed typing inputs");
+            drive(
+                &mut lifecycle,
+                request.events,
+                matches!(index, 0 | 3 | 6 | 7),
+            );
+            assert_eq!(signals.draft_observed.borrow().as_str(), DRAFTS[index]);
+            assert_eq!(signals.mirror_observed.borrow().as_str(), DRAFTS[index]);
+            assert_eq!(
+                signals.text_edits.get(),
+                completed_cycles * 4 + EDITS[index]
+            );
+            assert_mirror(MIRROR_ROWS[index]);
+            let o = observations[0].borrow();
+            let current = o.frames.last().unwrap();
+            let field = band(current, 80);
+            let ink_rows = field
+                .chunks_exact(SIZE.0 as usize * 4)
+                .filter(|row| row.chunks_exact(4).any(is_preedit_ink))
+                .count();
+            if matches!(index, 2 | 4) {
+                assert!(
+                    ink_rows >= 6,
+                    "preedit glyph rows at request {sequence}: {ink_rows}"
+                );
+                if index == 4 {
+                    assert_ne!(
+                        field, committed_field,
+                        "the second preedit must reach pixels"
+                    );
+                }
+            } else {
+                assert_eq!(
+                    ink_rows, 0,
+                    "marked ink must be absent at request {sequence}"
+                );
+            }
+            if index == 3 {
+                committed_field = field;
+            }
+            let stride = SIZE.0 as usize * 4;
+            assert_eq!(&current.rgba[..80 * stride], &initial[..80 * stride]);
+            assert_eq!(&current.rgba[160 * stride..], &initial[160 * stride..]);
+        }
+        assert!(signals.draft_observed.borrow().is_empty());
+    } else {
+        drive(&mut lifecycle, vec![Event::TextInput("MMMM".into())], true);
+        assert_eq!(signals.draft_observed.borrow().as_str(), "MMMM");
+        assert_eq!(signals.text_edits.get(), 1);
+        assert_mirror(0);
+        drive(
+            &mut lifecycle,
+            vec![
+                Event::SetTextSelection {
+                    anchor: 4,
+                    focus: 0,
+                },
+                Event::TextInput("WWWW".into()),
+            ],
+            true,
         );
-        let ink_rows = preedit
-            .chunks_exact(SIZE.0 as usize * 4)
-            .filter(|row| row.chunks_exact(4).any(purple_ink))
-            .count();
-        assert!(
-            ink_rows >= 6,
-            "preedit needs glyph ink across multiple rows, excluding the underline: {ink_rows}"
+        assert_eq!(signals.draft_observed.borrow().as_str(), "WWWW");
+        assert_eq!(signals.text_edits.get(), 2);
+        assert_mirror(1);
+        drive(
+            &mut lifecycle,
+            vec![Event::SetTextSelection {
+                anchor: 3,
+                focus: 1,
+            }],
+            false,
         );
-        assert_ne!(preedit, selected_pixels, "preedit must reach field pixels");
-        (preedit, band(current, 40))
-    };
-    let authored = (signals.root_renders.get(), signals.local_renders.get());
-    assert!(matches!(
-        lifecycle.install_extension(connected_panel_publication()),
-        LifecycleExtensionOperationOutcome::Committed { .. }
-    ));
-    drive(&mut lifecycle, Vec::new(), true);
-    assert_eq!(signals.root_renders.get(), authored.0);
-    assert_eq!(signals.local_renders.get(), authored.1 + 1);
-    assert_eq!(signals.independent_panel_revision.get(), 1);
-    assert_eq!(signals.local_updates.get(), 0);
-    assert_eq!(signals.scene_updates.get(), 0);
-    assert_mirror(1);
-    assert_ne!(
-        band(observations[0].borrow().frames.last().unwrap(), 40),
-        panel_pixels,
-        "the independent Resource publication must visibly update LocalPanel"
-    );
-    assert_eq!(
-        band(observations[0].borrow().frames.last().unwrap(), 80),
-        preedit_pixels,
-        "an independent LocalPanel publication preserves every active-preedit field pixel"
-    );
-    drive(
-        &mut lifecycle,
-        vec![Event::TextInput("must stay uncommitted".into())],
-        false,
-    );
-    assert_eq!(signals.text_edits.get(), 2);
-    assert_eq!(signals.draft_observed.borrow().as_str(), "WWWW");
-    assert_eq!(
-        band(observations[0].borrow().frames.last().unwrap(), 80),
-        preedit_pixels,
-        "composition remains active and consumes ordinary input without changing pixels"
-    );
-    drive(
-        &mut lifecycle,
-        vec![
-            Event::Ime(ImeEvent::Commit("M".into())),
-            Event::TextInput("M".into()),
-        ],
-        true,
-    );
-    assert_eq!(signals.text_edits.get(), 3);
-    assert_eq!(signals.draft_observed.borrow().as_str(), "WMW");
-    assert_eq!(signals.mirror_observed.borrow().as_str(), "WMW");
-    assert_mirror(2);
+        let selected_pixels = band(observations[0].borrow().frames.last().unwrap(), 80);
+        drive(
+            &mut lifecycle,
+            vec![Event::Ime(ImeEvent::Preedit {
+                text: "M".into(),
+                cursor: Some((0, 1)),
+            })],
+            false,
+        );
+        assert_mirror(1);
+        assert_eq!(signals.text_edits.get(), 2);
+        let (preedit_pixels, panel_pixels) = {
+            let o = observations[0].borrow();
+            let current = o.frames.last().unwrap();
+            let preedit = band(current, 80);
+            let purple_ink = |pixel: &[u8]| {
+                pixel[2] > 120
+                    && pixel[2] > pixel[0].saturating_add(4)
+                    && pixel[0] > pixel[1].saturating_add(4)
+            };
+            assert!(
+                !selected_pixels.chunks_exact(4).any(purple_ink),
+                "selection, base text and caret cannot satisfy the preedit ink oracle"
+            );
+            let ink_rows = preedit
+                .chunks_exact(SIZE.0 as usize * 4)
+                .filter(|row| row.chunks_exact(4).any(purple_ink))
+                .count();
+            assert!(
+                ink_rows >= 6,
+                "preedit needs glyph ink across multiple rows, excluding the underline: {ink_rows}"
+            );
+            assert_ne!(preedit, selected_pixels, "preedit must reach field pixels");
+            (preedit, band(current, 40))
+        };
+        let authored = (signals.root_renders.get(), signals.local_renders.get());
+        assert!(matches!(
+            lifecycle.install_extension(connected_panel_publication()),
+            LifecycleExtensionOperationOutcome::Committed { .. }
+        ));
+        drive(&mut lifecycle, Vec::new(), true);
+        assert_eq!(signals.root_renders.get(), authored.0);
+        assert_eq!(signals.local_renders.get(), authored.1 + 1);
+        assert_eq!(signals.independent_panel_revision.get(), 1);
+        assert_eq!(signals.local_updates.get(), 0);
+        assert_eq!(signals.scene_updates.get(), 0);
+        assert_mirror(1);
+        assert_ne!(
+            band(observations[0].borrow().frames.last().unwrap(), 40),
+            panel_pixels,
+            "the independent Resource publication must visibly update LocalPanel"
+        );
+        assert_eq!(
+            band(observations[0].borrow().frames.last().unwrap(), 80),
+            preedit_pixels,
+            "an independent LocalPanel publication preserves every active-preedit field pixel"
+        );
+        drive(
+            &mut lifecycle,
+            vec![Event::TextInput("must stay uncommitted".into())],
+            false,
+        );
+        assert_eq!(signals.text_edits.get(), 2);
+        assert_eq!(signals.draft_observed.borrow().as_str(), "WWWW");
+        assert_eq!(
+            band(observations[0].borrow().frames.last().unwrap(), 80),
+            preedit_pixels,
+            "composition remains active and consumes ordinary input without changing pixels"
+        );
+        drive(
+            &mut lifecycle,
+            vec![
+                Event::Ime(ImeEvent::Commit("M".into())),
+                Event::TextInput("M".into()),
+            ],
+            true,
+        );
+        assert_eq!(signals.text_edits.get(), 3);
+        assert_eq!(signals.draft_observed.borrow().as_str(), "WMW");
+        assert_eq!(signals.mirror_observed.borrow().as_str(), "WMW");
+        assert_mirror(2);
+    }
     assert_unchanged_second_window(&observations[1].borrow(), 1);
     assert!(matches!(
         lifecycle.close_window(window),
@@ -1503,7 +1618,8 @@ fn native_manifest_connected_text_mirror_and_independent_preedit_submit_real_off
         }
     }
     assert!(exited);
-    for (observed, expected_frames) in observations.iter().zip([10, 2]) {
+    let workbench_frames = if typing_cycles { 19 } else { 10 };
+    for (observed, expected_frames) in observations.iter().zip([workbench_frames, 2]) {
         let o = observed.borrow();
         assert_eq!(o.frames.len(), expected_frames);
         assert_eq!(o.render_calls, expected_frames);
@@ -1517,7 +1633,13 @@ fn native_manifest_connected_text_mirror_and_independent_preedit_submit_real_off
         assert_eq!(o.text_blobs_live_at_release, Some(0));
         assert_eq!(o.live_text_blobs, 0);
     }
-    println!(
-        "connected text: actual Workbench edits and M/W/WMW literal glyph oracle, independent LocalPanel publication preserving active preedit, deduplicated commit, hardware GPU submission/completion/readback and close retirement; offscreen only, no native OS text-client or IME integration, virtualization or performance verdict"
-    );
+    if typing_cycles {
+        println!(
+            "typing-ime: two fixed eight-request cycles, Unicode literal mirror pixels, preedit/cancel glyph ink, unchanged chrome/rows and exact frame/close retirement; hardware GPU submission/completion/readback only, no native OS input or surface/performance verdict"
+        );
+    } else {
+        println!(
+            "connected text: actual Workbench edits and M/W/WMW literal glyph oracle, independent LocalPanel publication preserving active preedit, deduplicated commit, hardware GPU submission/completion/readback and close retirement; offscreen only, no native OS text-client or IME integration, virtualization or performance verdict"
+        );
+    }
 }

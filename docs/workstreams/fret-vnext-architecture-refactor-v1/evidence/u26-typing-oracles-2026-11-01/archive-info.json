@@ -1,0 +1,13 @@
+{
+  "verified_utc": "2026-11-01T01:29:19.093209+00:00",
+  "archive": "raw-validation.zip",
+  "entries": 201,
+  "bytes": 1253338,
+  "sha256": "d5b7be10cae40122620133c9e68daeb53496613dd267a26e52ec3e9dabd8b509",
+  "per_command_outcomes": 31,
+  "zip_crc_and_every_entry_bytes_sha256": "PASS",
+  "source_manifest": "candidate-inputs-v4.json",
+  "named_inputs": 819,
+  "changed_source_snapshots": 5,
+  "scope": "Named local source/build/asset custody plus finalpreidentitydocs. Receipt identity is excluded to avoid recursion; packaging-only gates are retained beside the archive. Not full binary/environment or performanceattestation."
+}

@@ -49,11 +49,28 @@ pub(crate) fn configure(renderer: &mut Renderer) -> Result<FontEnvironment> {
         "bundled probe renderer still has system fonts enabled"
     );
     let profile = fret_fonts::default_profile();
+    let profiles = [
+        (fret_fonts::bundled_asset_bundle(), profile),
+        (
+            fret_fonts_cjk::bundled_asset_bundle(),
+            fret_fonts_cjk::default_profile(),
+        ),
+        (
+            fret_fonts_emoji::bundled_asset_bundle(),
+            fret_fonts_emoji::default_profile(),
+        ),
+    ];
     let mut resolver = InMemoryAssetResolver::new();
-    resolver.insert_bundle_entries(fret_fonts::bundled_asset_bundle(), profile.asset_entries());
-    let mut assets = Vec::with_capacity(profile.faces.len());
-    let mut blobs = Vec::with_capacity(profile.faces.len());
-    for face in profile.faces {
+    for (bundle, profile) in &profiles {
+        resolver.insert_bundle_entries(bundle.clone(), profile.asset_entries());
+    }
+    let face_count = profiles
+        .iter()
+        .map(|(_, profile)| profile.faces.len())
+        .sum();
+    let mut assets = Vec::with_capacity(face_count);
+    let mut blobs = Vec::with_capacity(face_count);
+    for face in profiles.iter().flat_map(|(_, profile)| profile.faces) {
         let resolved = resolver
             .resolve_bytes(&face.asset_request())
             .with_context(|| format!("cannot resolve bundled font {}", face.asset_key))?;
@@ -66,17 +83,19 @@ pub(crate) fn configure(renderer: &mut Renderer) -> Result<FontEnvironment> {
     }
     let loaded_faces = renderer.add_fonts(blobs);
     ensure!(
-        loaded_faces == profile.faces.len(),
-        "expected {} bundled faces, loaded {loaded_faces}",
-        profile.faces.len()
+        loaded_faces == face_count,
+        "expected {face_count} bundled faces, loaded {loaded_faces}"
     );
     let available_families = renderer.all_font_names();
+    let expected_families: Vec<_> = profiles
+        .iter()
+        .flat_map(|(_, profile)| profile.expected_family_names)
+        .collect();
     ensure!(
-        available_families.len() == profile.expected_family_names.len()
-            && profile
-                .expected_family_names
+        available_families.len() == expected_families.len()
+            && expected_families
                 .iter()
-                .all(|expected| { available_families.iter().any(|actual| actual == expected) }),
+                .all(|expected| available_families.iter().any(|actual| actual == *expected)),
         "unexpected bundled family catalog: {available_families:?}"
     );
     let family_config = TextFontFamilyConfig {
@@ -95,16 +114,16 @@ pub(crate) fn configure(renderer: &mut Renderer) -> Result<FontEnvironment> {
             .iter()
             .map(|name| (*name).to_string())
             .collect(),
-        common_fallback: profile
-            .common_fallback_families
+        common_fallback: profiles
             .iter()
+            .flat_map(|(_, profile)| profile.common_fallback_families)
             .map(|name| (*name).to_string())
             .collect(),
         ..Default::default()
     };
     renderer.set_text_font_families(&family_config);
     Ok(FontEnvironment {
-        profile: profile.name,
+        profile: "probe-ui-cjk-emoji-v1",
         assets,
         loaded_faces,
         available_families,
@@ -153,9 +172,13 @@ pub(crate) fn validate_resolution(resolution: &serde_json::Value) -> Result<()> 
                 !families.is_empty()
                     && families.iter().all(|family| {
                         family["family"].as_str().is_some_and(|name| {
-                            fret_fonts::default_profile()
-                                .expected_family_names
-                                .contains(&name)
+                            [
+                                fret_fonts::default_profile(),
+                                fret_fonts_cjk::default_profile(),
+                                fret_fonts_emoji::default_profile(),
+                            ]
+                            .iter()
+                            .any(|profile| profile.expected_family_names.contains(&name))
                         })
                     })
             })
@@ -171,6 +194,34 @@ mod tests {
     use fret_core::{TextConstraints, TextInput, TextService, TextStyle};
 
     #[test]
+    #[ignore = "requires fixed fonts and trace; required hardware typing/IME glyph coverage"]
+    fn bundled_fonts_resolve_fixed_typing_ime_characters() {
+        validate_request(true, true).expect("explicit bundled diagnostic environment required");
+        let context = pollster::block_on(fret_render_wgpu::WgpuContext::new())
+            .expect("a real GPU adapter is required; absence is not a passing result");
+        eprintln!("U26 typing font adapter: {:?}", context.adapter.get_info());
+        let mut renderer = Renderer::new(&context.adapter, &context.device);
+        let environment = configure(&mut renderer).expect("all fixed font assets must load");
+        eprintln!(
+            "U26 typing font bootstrap: {}",
+            serde_json::to_string(&environment).unwrap()
+        );
+        renderer.begin_text_diagnostics_frame();
+        for text in ["a😀z", "a😀文z", "a😀文", "a😀文候", "a😀文!"] {
+            let (blob, metrics) = renderer.prepare(
+                &TextInput::plain(text, TextStyle::default()),
+                TextConstraints::default(),
+            );
+            assert!(metrics.size.width.0 > 0.0);
+            renderer.release(blob);
+        }
+        let resolved = first_frame_resolution(&renderer, FrameId(1));
+        eprintln!("U26 typing font resolution: {resolved}");
+        validate_resolution(&resolved)
+            .expect("the unchanged typing script must resolve every glyph");
+    }
+
+    #[test]
     #[ignore = "requires FRET_TEXT_SYSTEM_FONTS=0 and FRET_TEXT_FONT_TRACE_ALL=1; actual GPU"]
     fn bundled_fonts_resolve_probe_content_and_reject_missing_glyph_evidence() {
         validate_request(true, true).expect("explicit bundled diagnostic environment required");
@@ -183,10 +234,8 @@ mod tests {
             "U26 bundled-font bootstrap: {}",
             serde_json::to_string(&environment).unwrap()
         );
-        assert_eq!(
-            environment.assets.len(),
-            fret_fonts::default_profile().faces.len()
-        );
+        assert_eq!(environment.profile, "probe-ui-cjk-emoji-v1");
+        assert_eq!(environment.assets.len(), 8);
         renderer.begin_text_diagnostics_frame();
         for text in [
             "Fret vNext — scene revision 0",

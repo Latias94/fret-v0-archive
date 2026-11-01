@@ -1012,3 +1012,213 @@ fn unrelated_partial_placement_keeps_active_text_and_invokes_its_rebound_handler
     assert_eq!(h.editor.read(&h.app, |view| view.edits).unwrap(), 2);
     h.close();
 }
+
+#[test]
+fn frozen_u26_typing_ime_script_preserves_real_editor_state_across_two_cycles() {
+    use fret_core::{KeyCode, Modifiers};
+
+    let mut h = Harness::new();
+    let owner = h.custody();
+    // Independent literals describe base/composed text, composition, UTF-16 length,
+    // directed selection, marked range, normalized platform selection, and accepted edits.
+    let oracles = [
+        ("a😀z", "a😀z", false, 4, (4, 4), None, (4, 4), 1),
+        ("a😀z", "a😀z", false, 4, (4, 3), None, (3, 4), 1),
+        ("a😀z", "a😀文z", true, 5, (3, 4), Some((3, 4)), (3, 4), 1),
+        ("a😀文", "a😀文", false, 4, (4, 4), None, (4, 4), 2),
+        ("a😀文", "a😀文候", true, 5, (4, 5), Some((4, 5)), (4, 5), 2),
+        ("a😀文", "a😀文", false, 4, (4, 4), None, (4, 4), 2),
+        ("a😀文!", "a😀文!", false, 5, (5, 5), None, (5, 5), 3),
+        ("", "", false, 0, (0, 0), None, (0, 0), 4),
+    ];
+
+    for cycle in 0..2 {
+        // Keep the frozen app script's literal inputs without importing the app or its oracle.
+        let requests = [
+            ("type", vec![Event::TextInput("a😀z".into())]),
+            (
+                "reverse_selection",
+                vec![
+                    Event::SetTextSelection {
+                        anchor: 6,
+                        focus: 1,
+                    },
+                    Event::KeyDown {
+                        key: KeyCode::ArrowRight,
+                        modifiers: Modifiers {
+                            shift: true,
+                            ..Default::default()
+                        },
+                        repeat: false,
+                    },
+                ],
+            ),
+            (
+                "preedit",
+                vec![
+                    Event::Ime(ImeEvent::Preedit {
+                        text: "文".into(),
+                        cursor: Some((0, 3)),
+                    }),
+                    Event::TextInput("uncommitted".into()),
+                ],
+            ),
+            (
+                "commit_echo",
+                vec![
+                    Event::Ime(ImeEvent::Commit("文".into())),
+                    Event::TextInput("文".into()),
+                ],
+            ),
+            (
+                "preedit_for_cancel",
+                vec![
+                    Event::Ime(ImeEvent::Preedit {
+                        text: "候".into(),
+                        cursor: Some((0, 3)),
+                    }),
+                    Event::TextInput("uncommitted".into()),
+                ],
+            ),
+            (
+                "cancel",
+                vec![Event::Ime(ImeEvent::Preedit {
+                    text: "".into(),
+                    cursor: None,
+                })],
+            ),
+            ("post_cancel_input", vec![Event::TextInput("!".into())]),
+            (
+                "clear",
+                vec![
+                    Event::SetTextSelection {
+                        anchor: 0,
+                        focus: 9,
+                    },
+                    Event::KeyDown {
+                        key: KeyCode::Backspace,
+                        modifiers: Modifiers::default(),
+                        repeat: false,
+                    },
+                ],
+            ),
+        ];
+        assert_eq!(requests.len(), oracles.len());
+        for (step, ((name, events), oracle)) in requests.into_iter().zip(&oracles).enumerate() {
+            let &(base, composed, composing, len, selection, marked, platform_selection, edits) =
+                oracle;
+            let before = h.custody();
+            let edits_before = h.editor.read(&h.app, |view| view.edits).unwrap();
+            // All events in one request share a tick, including commit and its host echo.
+            h.app.set_tick_id(TickId((cycle * 8 + step + 1) as u64));
+            for event in events {
+                h.dispatch(event);
+            }
+            let (value, accepted_edits) = h
+                .editor
+                .read(&h.app, |view| (view.value.clone(), view.edits))
+                .unwrap();
+            assert_eq!(value, base, "cycle {cycle}, step {name}: View value");
+            assert_eq!(
+                accepted_edits,
+                cycle * 4 + edits,
+                "cycle {cycle}, step {name}: accepted edits"
+            );
+            if accepted_edits != edits_before {
+                let publication = h.publish().unwrap();
+                assert_ne!(publication, before.publication);
+                h.ui.layout_window(&mut h.app, h.window, &mut h.services, h.bounds, 1.0)
+                    .unwrap();
+            } else {
+                assert_eq!(h.current().id, before.publication);
+            }
+            h.paint();
+
+            let state = h.custody();
+            assert_eq!(
+                (state.text.as_str(), state.composed_text.as_str()),
+                (base, composed),
+                "cycle {cycle}, step {name}: actual editor buffers"
+            );
+            assert!(state.snapshot.focus_is_text_input);
+            assert_eq!(
+                (
+                    state.snapshot.is_composing,
+                    state.snapshot.text_len_utf16,
+                    state.snapshot.selection_utf16,
+                    state.snapshot.marked_utf16,
+                ),
+                (composing, len, Some(selection), marked),
+                "cycle {cycle}, step {name}: direct editor snapshot"
+            );
+            assert_eq!(
+                state.address, owner.address,
+                "the same editor owns both cycles"
+            );
+            assert_eq!(state.element, owner.element);
+            assert_eq!(state.focus, Some(state.node));
+            assert_eq!(
+                h.app
+                    .window_publication_head(h.current().window_scope)
+                    .unwrap(),
+                Some(state.publication)
+            );
+            assert_eq!(
+                state.binding.runtime_binding().publication_id(),
+                state.publication
+            );
+
+            let painted = h
+                .app
+                .global::<WindowTextInputSnapshotService>()
+                .unwrap()
+                .snapshot(h.window)
+                .unwrap();
+            assert_eq!(
+                painted, &state.snapshot,
+                "paint publishes the current editor"
+            );
+            let visual = painted.visual.unwrap();
+            let cursor = painted.ime_cursor_area.unwrap();
+            let bounds = h.current().candidate.tree.node_bounds(state.node).unwrap();
+            // TrackedServices supplies synthetic metrics: this proves geometry consistency,
+            // not exact glyph widths, font coverage, or GPU rendering.
+            for rect in [bounds, visual.viewport_bounds, visual.clip_bounds, cursor] {
+                assert!(rect.origin.x.0.is_finite() && rect.origin.y.0.is_finite());
+                assert!(rect.size.width.0.is_finite() && rect.size.width.0 > 0.0);
+                assert!(rect.size.height.0.is_finite() && rect.size.height.0 > 0.0);
+            }
+            for (inner, outer) in [
+                (visual.viewport_bounds, bounds),
+                (visual.clip_bounds, visual.viewport_bounds),
+                (cursor, bounds),
+                (cursor, visual.clip_bounds),
+            ] {
+                assert!(
+                    inner.origin.x.0 >= outer.origin.x.0
+                        && inner.origin.y.0 >= outer.origin.y.0
+                        && inner.origin.x.0 + inner.size.width.0
+                            <= outer.origin.x.0 + outer.size.width.0
+                        && inner.origin.y.0 + inner.size.height.0
+                            <= outer.origin.y.0 + outer.size.height.0,
+                    "cycle {cycle}, step {name}: {inner:?} must stay inside {outer:?}"
+                );
+            }
+
+            assert_eq!(
+                h.query(PlatformTextInputQuery::SelectedTextRange),
+                Some(PlatformTextInputQueryResult::Range(Some(Utf16Range::new(
+                    platform_selection.0,
+                    platform_selection.1,
+                )))),
+                "cycle {cycle}, step {name}: normalized platform selection"
+            );
+            assert_eq!(
+                h.custody().snapshot,
+                state.snapshot,
+                "the platform query must preserve the directed editor snapshot"
+            );
+        }
+    }
+    h.close();
+}

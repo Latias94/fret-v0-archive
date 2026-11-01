@@ -3298,6 +3298,8 @@ dependencies = [
  "fret-assets",
  "fret-core",
  "fret-fonts",
+ "fret-fonts-cjk",
+ "fret-fonts-emoji",
  "fret-host-winit",
  "fret-render",
  "fret-render-wgpu",
