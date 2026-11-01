@@ -1,0 +1,13 @@
+{
+  "at_utc": "2026-11-01T08:58:39.361828+00:00",
+  "base": "0e83b775901e53ca1c29e690182e3b213dffbc40",
+  "archive": "raw-validation.zip",
+  "entries": 297,
+  "bytes": 2860717,
+  "sha256": "61a627454df34711a811378b4986f822efc028b0678dc1bb354aecf7434e0b2f",
+  "zip_crc": "PASS",
+  "every_content_entry_bytes_sha256": "PASS",
+  "original_commands": 41,
+  "final_source": "candidate-inputs-v4-terminal.json",
+  "scope": "InitialCPUpublicationreportedDevicehealth+sameLifecycleterminalretainedcustody only;notphysicalreset/OSsurfaces/supervisorchild/fullcostmemory/U26-U29admission"
+}

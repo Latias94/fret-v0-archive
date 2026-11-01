@@ -309,6 +309,13 @@ impl TestPort {
 impl ApplicationLifecyclePort for TestPort {
     type WindowTarget = TestTarget;
 
+    fn check_initial_window_target(
+        &mut self,
+        _target: &mut Self::WindowTarget,
+    ) -> Result<(), LifecyclePortError> {
+        Ok(())
+    }
+
     fn prepare_window_target(
         &mut self,
         platform_window: AppWindowId,

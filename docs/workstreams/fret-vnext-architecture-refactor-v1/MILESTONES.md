@@ -185,6 +185,16 @@ closes both custody defects; raw sealing is tracked in the progress note. Initia
 on a bound pending target remains a separate unguarded follow-up. Intentional destroy is not physical reset, and direct lifecycle recovery does not prove native
 handler returned-owner custody or supervisor/replacement-child execution. U26-U29 remain pending.
 
+The [initial-publication health fence](U26_PROGRESS_2026-11-01_INITIAL_DEVICE_HEALTH.md) adds the
+required exact-target admission before root allocation and before the whole batch publication
+continuation. Original M4/Metal post-loss authoring and host REDs are retained. Focused owner checks
+preserve known-absent publication and primary member errors; actual recovery additionally exposes
+nonterminal Retryable custody. Terminal AdmissionFailed correction passes the same actual-GPU
+journey with ack/drop[1,0] and blocked_windows0 because B has no scope. Complete owners1,327,
+UIdefault1,809/diagnostics1,818, both consumers122 each, required hardware15 and strict lint/format
+pass. Independent source review closes the known findings; raw sealing is tracked in the receipt.
+This uses the same lifecycle without a fake publication ID or an in-place GPU owner.
+
 ## M2 - Reusable publication and ordinary rendering (pending)
 
 Units: U27, U28, U18a; U18b completes with M4 before final deletion.

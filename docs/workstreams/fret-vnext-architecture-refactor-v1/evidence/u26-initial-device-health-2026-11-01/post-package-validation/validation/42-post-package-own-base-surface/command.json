@@ -1,0 +1,16 @@
+{
+  "label": "42-post-package-own-base-surface",
+  "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+  "argv": [
+    "/opt/homebrew/bin/python3.14",
+    "tools/check_surface_policy.py",
+    "--compare-ref",
+    "0e83b775901e53ca1c29e690182e3b213dffbc40"
+  ],
+  "started_utc": "2026-11-01T08:58:39.391847+00:00",
+  "env_overrides": {
+    "CARGO_BUILD_JOBS": "1",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+  }
+}

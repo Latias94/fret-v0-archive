@@ -139,10 +139,14 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   defects. Complete owners pass 1,318, renderer 275, both consumers 122 each, required hardware
   14+2 and strict plain/heap-diagnostics lint/format. Initial CPU publication below, physical reset,
   idle wake, native handler/supervisor replacement and complete U26-U29 gates remain open.
-- [ ] U26: fence first CPU authoring/commit on already bound pending targets after reported
-  Device loss, using the same lifecycle's typed startup/recovery disposition. The reported-health
-  slice guards normal input/republication/layout/frame work; a later first-frame rejection does
-  not close this initial-publication gap. Do not invent a publication ID before one exists.
+- [x] U26: validate the [initial-publication health fence](U26_PROGRESS_2026-11-01_INITIAL_DEVICE_HEALTH.md).
+  Required exact-target checks precede scope/root allocation and the whole batch continuation.
+  Original authoring-after-loss and endless recovery failures remain retained. Known-None/primary
+  errors and terminal AdmissionFailed custody pass five Runtime/four host tests and actual M4
+  recovery with no B authoring, same lifecycle, no invented publication ID or release acknowledgement.
+  Complete owners1,327, UIdefault1,809/diagnostics1,818, both consumers122 each, required hardware15,
+  strict plain/heap-diagnostics lint and format pass. Native OS/handler/supervisor, complete memory,
+  release costs/five pairs and U26-U29 remain open; raw sealing is tracked in the progress note.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics. [Owner costs](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) cover inclusive UI phases, full-root subsets, actual frame records, and named renderer upload streams; complete visit/byte/live-set coverage remains open.
   [Borrowed tree-operation counters](U26_PROGRESS_2026-10-29_NODE_WORK.md) add actual layout/measure/prepaint/paint calls; this still does not count every inventory field or byte.
   [Short-circuit inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) cover four named predicate scans; earlier/nested fields and directory work remain outside those counts.

@@ -40,6 +40,7 @@ pub struct MockBackend {
     pub present_mode: FrameMode,
     pub health_mode: Rc<Cell<FrameMode>>,
     pub health_calls: Rc<Cell<usize>>,
+    pub health_change_at: Rc<Cell<Option<(usize, FrameMode)>>>,
     pub services_calls: Rc<Cell<usize>>,
     pub create_surface_calls: Rc<Cell<usize>>,
     pub render_calls: Rc<Cell<usize>>,
@@ -72,6 +73,7 @@ impl MockBackend {
             present_mode: FrameMode::Accept,
             health_mode: Rc::new(Cell::new(FrameMode::Accept)),
             health_calls: Rc::new(Cell::new(0)),
+            health_change_at: Rc::new(Cell::new(None)),
             services_calls: Rc::new(Cell::new(0)),
             create_surface_calls: Rc::new(Cell::new(0)),
             render_calls: Rc::new(Cell::new(0)),
@@ -121,6 +123,12 @@ unsafe impl RenderBackend for MockBackend {
     fn check_health(&mut self) -> Result<(), Self::Error> {
         self.health_calls
             .set(self.health_calls.get().saturating_add(1));
+        if let Some((call, mode)) = self.health_change_at.get()
+            && self.health_calls.get() == call
+        {
+            self.health_mode.set(mode);
+            self.health_change_at.set(None);
+        }
         match self.health_mode.get() {
             FrameMode::Accept => Ok(()),
             FrameMode::Reject => Err("mock health rejected"),

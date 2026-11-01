@@ -230,6 +230,13 @@ remain preserved. This is not a physical reset, native handler returned-owner or
 first-frame proof. Normal-work health polling changes the source/observer tuple, so all future
 cost pairs must freeze it. No sampling, budget or remaining native/recovery obligation is waived.
 
+The [initial-publication health slice](../U26_PROGRESS_2026-11-01_INITIAL_DEVICE_HEALTH.md)
+adds two initial exact-target admission boundaries without changing the public workload schemas.
+It records a required-M4 post-Destroyed authoring RED and a later nonterminal recovery failure;
+correctness and terminal custody are validated separately. These checks change the source/observer
+tuple and require a new frozen timing baseline. They do not relax any sampling or memory budget,
+prove native OS/returned-owner/supervisor execution, or make health atomic with later callbacks.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

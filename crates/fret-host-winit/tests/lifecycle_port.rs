@@ -1,5 +1,8 @@
 mod support;
 
+#[path = "lifecycle_port/initial_health.rs"]
+mod initial_health;
+
 use fret_core::AppWindowId;
 use fret_host_winit::NativeLifecyclePort;
 use fret_render::SurfaceMetrics;

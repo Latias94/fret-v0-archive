@@ -652,6 +652,13 @@ impl<B: RenderBackend> NativeLifecyclePort<B> {
 impl<B: RenderBackend> ApplicationLifecyclePort for NativeLifecyclePort<B> {
     type WindowTarget = NativeWindowTarget<B>;
 
+    fn check_initial_window_target(
+        &mut self,
+        target: &mut Self::WindowTarget,
+    ) -> Result<(), LifecyclePortError> {
+        self.check_backend_health(target)
+    }
+
     fn prepare_window_target(
         &mut self,
         platform_window: AppWindowId,

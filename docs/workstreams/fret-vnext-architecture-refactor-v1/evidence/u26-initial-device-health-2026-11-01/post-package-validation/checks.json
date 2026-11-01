@@ -1,0 +1,37 @@
+[
+  {
+    "label": "42-post-package-own-base-surface",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/check_surface_policy.py",
+      "--compare-ref",
+      "0e83b775901e53ca1c29e690182e3b213dffbc40"
+    ]
+  },
+  {
+    "label": "43-post-package-adr-graph",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/check_adr_supersession.py"
+    ]
+  },
+  {
+    "label": "44-post-package-workstream-state",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/check_workstream_state.py"
+    ]
+  },
+  {
+    "label": "45-post-package-whitespace",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "git",
+      "diff",
+      "--check"
+    ]
+  }
+]

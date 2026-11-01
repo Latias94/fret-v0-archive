@@ -411,6 +411,16 @@ Raw sealing is tracked in the progress note.
 The observed one blocked target and acknowledgments [0,1] are not a zero-live-set or supervisor
 restart claim. No native surface, physical reset, release-cost or full-memory gate is admitted.
 
+The [initial CPU publication fence](U26_PROGRESS_2026-11-01_INITIAL_DEVICE_HEALTH.md) retains a
+real required-adapter RED where B authors after reported Destroyed, then checks the exact target
+before scope/root allocation and the entire staged family before publication. Focused known-None,
+primary error, heterogeneous rollback/retry and panic tests pass. A subsequent actual recovery
+FAIL exposes terminal Fatal target custody. AdmissionFailed now retains the original target and
+returns the same owner's terminal handoff. Five Runtime/four host focused, owners1,327,
+UIdefault1,809/diagnostics1,818, both consumers122 each, hardware15 and strict lint/format pass;
+independent final review closes the findings. No native OS/supervisor, physical reset or cost/memory
+gate follows from these checks. Raw original failures and final source custody remain in the receipt.
+
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four

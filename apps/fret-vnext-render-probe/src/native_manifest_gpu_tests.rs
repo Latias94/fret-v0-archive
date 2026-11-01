@@ -52,6 +52,9 @@ mod window_transfer;
 #[path = "native_manifest_gpu_tests/device_health.rs"]
 mod device_health;
 
+#[path = "native_manifest_gpu_tests/initial_device_health.rs"]
+mod initial_device_health;
+
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SIZE: (u32, u32) = (320, 240);
 

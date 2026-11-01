@@ -332,9 +332,21 @@ remains available for explicit disposal. Fatal quarantine never fabricates a rel
 or a zero live set. A retained process-boundary outcome is valid when cleanup cannot certify exact
 release. Native EXIT alone is not proof that a supervisor restarted a replacement child. This
 contract selects the existing recovery owner; it adds no in-process Device/Renderer rebuild owner.
-Initial CPU authoring/commit on an already bound pending target is not yet guarded by this normal
-frame/republication slice. Its early admission and sticky startup disposition remain required;
-the first guarded layout/frame must not be presented as proof of initial-publication fencing.
+Initial CPU authoring/commit uses a required hidden lifecycle-port admission check for the exact
+prepared target. The runtime first checks after target transfer and before scope/root allocation,
+then checks every staged member again before invoking the batch publication continuation. A known
+failure on any member rejects the whole continuation; heterogeneous static and homogeneous batches
+share this boundary. No UI-service borrow or publication ID is needed for this health query.
+Fatal admission requests the existing sticky startup recovery reason and retains the original
+target/lease under the same lifecycle; the typed startup error preserves its exact member and port
+code even if cleanup also fails. An early fatal target has a terminal admission-failed disposition,
+so ordinary release retry cannot poll it forever or report it released. Final exit cleans unrelated
+siblings, then returns the existing retained process-boundary outcome with that original target
+still owned; no logical Window or blocked-Window count is fabricated for an unallocated target.
+Reversible failures use the existing acknowledged rollback, while
+unknown/panicking target operations remain retained without retry or fabricated release success.
+This is a synchronous admission boundary, not an atomic guarantee against loss reported after the
+last check. A later first-frame rejection alone is not proof of initial-publication fencing.
 
 Surface-compatible bootstrap may create the first surface before the asynchronous Device request
 finishes. Its prepared surface and exact target/binding coordinates are one-shot intake custody:
