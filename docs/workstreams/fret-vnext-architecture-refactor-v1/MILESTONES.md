@@ -381,3 +381,10 @@ source/path consumer, release, affected renderer/probe and original hardware con
 private storage grows by four bytes on this target. The pre-implementation capacity-control
 failure, original corpus and format failures remain; reserve selection requires a new
 same-dependency comparison contract. Registry delivery and complete U26-U29 remain open.
+
+The [same-dependency capacity comparison](U28_PROGRESS_2026-11-02_CLUSTER_CAPACITY_REJECTED.md)
+completes both actual-GPU arms and all prescribed candidate checks but rejects the hint: gross
+requests/events fall while three observed global peaks violate the frozen no-increase rule.
+Only the experiment's line is removed; the original repaired-dependency materializer, both
+arms, source/binary identities and all unfavorable results remain. This is a bounded rejected
+experiment, not production optimization or native/release/full-memory/U29 admission.

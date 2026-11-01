@@ -69,3 +69,9 @@ repair and glyph-completeness proof. Its representation cost makes the old six t
 for isolating a later reserve hint. Keep them immutable; freeze a prospective same-dependency
 comparison amendment before resuming allocation selection. Do not shorten this control corpus,
 remove its assertions or relabel this failure as an intended capacity RED.
+
+The [same-dependency v2 amendment](U28_TEXT_CLUSTER_CAPACITY_V2_CONTRACT_2026-11-02.md) resumes
+only the prospective comparison after the separately committed correctness repair. It retains
+the original candidate and selection conditions but requires six new repaired-dependency A
+controls before B, with unchanged source/measurement semantics. This original contract and its
+failed control are historical evidence; the old six profiles do not become the new A arm.

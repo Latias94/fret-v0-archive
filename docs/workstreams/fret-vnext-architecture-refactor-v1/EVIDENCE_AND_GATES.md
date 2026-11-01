@@ -1543,3 +1543,11 @@ prepare corpus and both hardware selections. The direct local dependency and fou
 cost remain explicit. Old allocation profiles cannot isolate a future reserve hint after this
 repair; the [capacity contract](U28_TEXT_CLUSTER_CAPACITY_CONTRACT_2026-11-02.md) stays suspended
 until a prospective same-dependency amendment. No registry, native or full-memory gate is closed.
+
+The [v2 same-dependency comparison](U28_PROGRESS_2026-11-02_CLUSTER_CAPACITY_REJECTED.md) now
+executes that amendment and rejects the capacity hint under its frozen profile-peak criterion.
+All original pixel/resource journeys and candidate validation gates pass; those successes do
+not override the failed selection. Exact hint removal restores A's source while preserving B's
+source, executable identities and full data. Atlas-upload counter variation and unresolved
+peak causality remain explicit; no favorable rerun, threshold waiver or old-tuple substitution
+is used. Actual-host/package/cold-author and complete release/memory gates remain open.

@@ -21,11 +21,16 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 ## Next executable slices
 
+- [x] U28: execute the [same-dependency cluster-capacity v2 comparison](U28_PROGRESS_2026-11-02_CLUSTER_CAPACITY_REJECTED.md).
+  All twelve actual-GPU journeys and prescribed candidate checks pass, but three global-peak
+  observations fail the frozen no-increase condition. Reject and remove only the hint, retaining
+  both arms, original failures and historical profiles. No favorable retry or threshold waiver;
+  prioritize actual-host/package/cold-author prerequisites over another local hint variant.
 - [x] U28: complete the [bounded Parley glyph-count repair](U28_PROGRESS_2026-11-02_PARLEY_CLUSTER_COUNT.md)
   and its affected/release/hardware/review gates. The original capacity control exposed a real
   512-to-zero truncation and a separate 255-count inline collision before any reserve hint.
-  Preserve the corpus and all original failures. The [capacity experiment](U28_TEXT_CLUSTER_CAPACITY_CONTRACT_2026-11-02.md)
-  is paused; its six old heap observations cannot isolate a reserve hint after the dependency
+  Preserve the corpus and all original failures. The [original capacity experiment](U28_TEXT_CLUSTER_CAPACITY_CONTRACT_2026-11-02.md)
+  was suspended; its six old heap observations cannot isolate a reserve hint after the dependency
   representation changes. Registry-only package delivery and complete U26-U29 remain open.
 - [x] U26: compose the smallest actual-wgpu probe through the new host; keep injected-backend and real-GPU results distinct. See [integration receipt](U26_PROGRESS_2026-10-29_GPU_PROBE.md); this does not close U26.
 - [x] U26: add explicit phase/request outcome accounting and unchanged-present/pointer-only scenarios to the internal probe. [Behavior proofs](U26_PROGRESS_2026-10-29_INPUT_ACCOUNTING.md) remain separate from actual-GPU campaign admission.
