@@ -110,6 +110,23 @@ fn target_handle_error(error: HandleError) -> SurfaceTargetError {
     }
 }
 
+fn take_prebound_surface<S>(
+    surface: &mut Option<S>,
+    coordinates: &mut Option<SurfaceCoordinates>,
+    requested: SurfaceCoordinates,
+) -> Result<Option<S>, SurfaceTargetError> {
+    if let Some(expected) = *coordinates
+        && requested != expected
+    {
+        return Err(SurfaceTargetError::CoordinatesMismatch);
+    }
+    let surface = surface.take();
+    // The guard authenticates only the one-shot bootstrap surface. Later binding generations
+    // create their own surface under the current target-thread borrow.
+    *coordinates = None;
+    Ok(surface)
+}
+
 // SAFETY: WgpuSurface is destroyed before the coordinator releases its target lease, and the
 // adapter never returns or stores raw handles outside that lease-dominated surface.
 unsafe impl RenderBackend for WgpuBackend {
@@ -135,14 +152,13 @@ unsafe impl RenderBackend for WgpuBackend {
         target: &BorrowedSurfaceTarget<'_>,
         metrics: SurfaceMetrics,
     ) -> Result<Self::Surface, Self::Error> {
-        if let Some(expected) = self.prebound_coordinates
-            && target.coordinates() != expected
+        let surface = if let Some(surface) = take_prebound_surface(
+            &mut self.prebound_surface,
+            &mut self.prebound_coordinates,
+            target.coordinates(),
+        )
+        .map_err(WgpuBackendError::Target)?
         {
-            return Err(WgpuBackendError::Target(
-                SurfaceTargetError::CoordinatesMismatch,
-            ));
-        }
-        let surface = if let Some(surface) = self.prebound_surface.take() {
             surface
         } else {
             let window_handle = target
@@ -256,3 +272,7 @@ unsafe impl RenderBackend for WgpuBackend {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod mixed_input_tests;
+
+#[cfg(test)]
+#[path = "contract_backend/prebound_tests.rs"]
+mod prebound_tests;

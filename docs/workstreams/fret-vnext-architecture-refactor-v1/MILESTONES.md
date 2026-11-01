@@ -168,6 +168,12 @@ test-only integration, so native CLI/OS surfaces and genuine device-loss notific
 selected existing-owner recovery/restart outcome remain open. It does not admit a new in-process
 resource-family replacement mechanism or U26-U29 completion.
 
+The [bootstrap coordinate-consumption correction](U26_PROGRESS_2026-11-01_PREBOUND_REBIND.md)
+reproduces a default-surface first-binding guard that survives its consumed surface and rejects
+a fresh binding generation. The private custody regression now clears that guard on exact
+consumption and retains foreign-request/resource-drop checks. Full renderer274, hardware13, both consumers122 each, strict lint/format and focused source review
+pass. No actual native surface or Device-loss recovery execution is inferred.
+
 ## M2 - Reusable publication and ordinary rendering (pending)
 
 Units: U27, U28, U18a; U18b completes with M4 before final deletion.

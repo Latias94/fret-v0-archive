@@ -125,6 +125,13 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   integration adds no native CLI scenario; multi-Window OS input/surfaces, real device loss/restart,
   release comparisons and complete memory still need admission. Source-derived prebound-coordinate
   rebind rejection is unexecuted; ADR 0338 permits quarantine/restart without a new in-place owner.
+- [x] U26: correct the [bootstrap coordinate-consumption handoff](U26_PROGRESS_2026-11-01_PREBOUND_REBIND.md).
+  The private production handoff reproduces a retained first-binding guard and fresh-generation
+  rejection (two RED/two PASS), then clears coordinates only on matching consumption (four GREEN).
+  Full renderer274, required hardware13 and consumers122 each pass, with strict lint/format and
+  no confirmed source-review P0-P2. Sentinel
+  custody tests are not native surface rebind; actual Device-loss notification and the declared
+  quarantine/restart outcome, native OS surfaces and complete memory/release costs remain open.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics. [Owner costs](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) cover inclusive UI phases, full-root subsets, actual frame records, and named renderer upload streams; complete visit/byte/live-set coverage remains open.
   [Borrowed tree-operation counters](U26_PROGRESS_2026-10-29_NODE_WORK.md) add actual layout/measure/prepaint/paint calls; this still does not count every inventory field or byte.
   [Short-circuit inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) cover four named predicate scans; earlier/nested fields and directory work remain outside those counts.

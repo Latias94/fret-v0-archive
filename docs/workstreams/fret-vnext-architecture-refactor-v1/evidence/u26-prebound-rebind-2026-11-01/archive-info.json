@@ -1,0 +1,17 @@
+{
+  "at_utc": "2026-11-01T06:25:44.884953+00:00",
+  "archive": "raw-validation.zip",
+  "entries": 101,
+  "bytes": 224481,
+  "sha256": "d368e61f06e0e7ff9ec5953fc92a3611dcca2ec0090c380055033d94b225fe5e",
+  "original_command_outcomes": 20,
+  "finite_named_inputs": 847,
+  "rust_deltas": 2,
+  "source_snapshots": 4,
+  "review_read_records": 16,
+  "base": "6598d20777252e2bf30220f503db5b7419fbcb23",
+  "final_identity": "candidate-inputs-v2-green.json",
+  "crc_and_every_entry_length_hash_verified": true,
+  "scope": "privatehandoff RED/GREEN and fullaffectedacceptance only; originalfailures/inherited14policydebt preserved; native defaultSurfaceRebind/DeviceLoss/restart/fullmemory/U26-U29 notadmitted",
+  "pre_identity_receipt": "RECEIPT.pre-archive.md inside ZIP; packaging-only readcheck results beside ZIP"
+}

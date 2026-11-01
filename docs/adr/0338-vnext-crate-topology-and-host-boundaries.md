@@ -59,7 +59,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-10-31
+Last amended: 2026-11-01
 
 Decision owner: vNext package responsibilities, the shared Application lifecycle, backend-neutral
 rendering, native/web host isolation, surface-target lifetime, presentation, accessibility ingress,
@@ -305,6 +305,14 @@ Device or surface loss invalidates the binding generation, not necessarily the l
 renderer requests rebind of the same target, host target recreation, or quarantine/restart. Rebind
 uses a fresh target-thread borrow; old raw handles are never reused. GPU resource recovery is
 renderer-owned, while target lifetime and metrics remain host-owned.
+
+Surface-compatible bootstrap may create the first surface before the asynchronous Device request
+finishes. Its prepared surface and exact target/binding coordinates are one-shot intake custody:
+a mismatched first bind preserves both for the rightful caller, while successful consumption
+clears both before later bindings. The old bootstrap coordinate guard cannot reject a fresh
+binding generation after its surface has been consumed. Every later surface still requires the
+coordinator's current lease and a fresh target-thread borrow; consuming bootstrap metadata grants
+no permission to reuse old raw handles, bypass release acknowledgment, or change resource services.
 
 ### Focused native host
 

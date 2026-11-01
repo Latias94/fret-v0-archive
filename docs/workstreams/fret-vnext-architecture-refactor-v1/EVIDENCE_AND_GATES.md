@@ -393,6 +393,14 @@ raw source custody and archive sealing are tracked in the progress note. This do
 multi-Window OS/CLI, cross-Window atomic publication, direct retired-handler invocation, exact raw
 Resource slot identities, in-flight memory, release timings or actual device-loss/restart outcomes.
 
+The [bootstrap coordinate handoff](U26_PROGRESS_2026-11-01_PREBOUND_REBIND.md) has an executed
+private-production custody RED/GREEN: pending exact coordinates preserve the first surface under
+foreign requests, matching consumption clears the guard, and a later binding requests fresh
+surface creation under the existing lease/target-thread checks. Its sentinel is not a GPU surface;
+complete native rebind and actual Device loss/quarantine/restart remain separate obligations.
+Complete renderer274, required hardware13, both consumers122 each, strict lint/format and focused
+source review pass. Finite custody and raw sealing are tracked in the progress note.
+
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four
