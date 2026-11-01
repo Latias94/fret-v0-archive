@@ -1526,3 +1526,12 @@ hardware cases per selection, actual boundary counters and private scratch reuse
 route from a flag or forced miss. Affected owners, strict checks and bounded release controls
 pass; original macro/lint failures and source variants remain. Native functional replay, the
 frozen paired release campaign, full memory/copy budgets and production strategy choice are open.
+
+The [prepared-device actual-GPU heap observations](U26_PROGRESS_2026-11-02_GPU_HEAP.md) extend the
+existing exact-complement pixel fixture with optional process-wide DHAT windows. Six fixed
+single-scale/current-or-direct processes complete 54 UI frames plus independent references,
+full graph/pixel/resource checks, close and final exit. Snapshots stop after actual driver return
+and, for the full cycle, after all run-local owners drop. Original no-profiler controls and
+affected default/combined/strict checks pass. The observed mode differences are small relative
+to the gross cycles; one sample per tuple is no latency/strategy verdict. Native/release,
+exclusive live roles, machine copies, RSS and native/GPU memory remain unverified.

@@ -17,6 +17,36 @@ use fret_render_wgpu::Renderer;
 use fret_runtime::lifecycle::{ApplicationLifecycle, LifecycleWindowId};
 use std::time::Instant;
 
+fn heap_snapshot(observe_heap: bool) -> Option<crate::report::HeapSnapshot> {
+    if !observe_heap {
+        return None;
+    }
+    #[cfg(feature = "heap-profile")]
+    {
+        Some(crate::report::HeapSnapshot::from_stats(
+            dhat::HeapStats::get(),
+        ))
+    }
+    #[cfg(not(feature = "heap-profile"))]
+    panic!("actual-GPU allocation observations require heap-profile")
+}
+
+fn heap_evidence(
+    before: Option<crate::report::HeapSnapshot>,
+    after: Option<crate::report::HeapSnapshot>,
+) -> Option<serde_json::Value> {
+    before.zip(after).map(|(before, after)| {
+        assert!(after.total_bytes >= before.total_bytes);
+        assert!(after.total_blocks >= before.total_blocks);
+        serde_json::json!({
+            "observation_version": 1,
+            "before": before,
+            "after": after,
+            "delta": crate::report::HeapDelta::between(before, after),
+        })
+    })
+}
+
 const RESIZED: (u32, u32) = (384, 272);
 // These expected row counts and heading strings are independent of the Scale implementation.
 const SCALES: [(usize, usize, &str); 3] = [
@@ -519,6 +549,7 @@ struct Journey {
     observer: Observer,
     scale: Scale,
     records: Vec<serde_json::Value>,
+    observe_heap: bool,
 }
 
 impl Journey {
@@ -531,6 +562,7 @@ impl Journey {
         let roots_before = self.signals.root_renders.get();
         let locals_before = self.signals.local_renders.get();
         assert_eq!(self.driver.pending_input_count(self.window), 0);
+        let heap_before = heap_snapshot(self.observe_heap);
         let turn_started = Instant::now();
         let events = match step.input {
             Input::None => Vec::new(),
@@ -577,6 +609,7 @@ impl Journey {
             .drive_window(&mut self.lifecycle, self.window)
             .expect("one exact GPU frame, completed readback, no retry or catch-up frame");
         let drive_us = crate::report::micros(turn_started.elapsed());
+        let heap_after = heap_snapshot(self.observe_heap);
         let head = self
             .lifecycle
             .current_window_publication(self.window)
@@ -643,6 +676,9 @@ impl Journey {
             .as_object_mut()
             .unwrap()
             .extend(work.as_object().unwrap().clone());
+        if let Some(heap) = heap_evidence(heap_before, heap_after) {
+            record["drive_heap"] = heap;
+        }
         let failed_blobs = (current.rgba != reference)
             .then(|| current.text_blob_ids.iter().copied().collect::<Vec<_>>());
         drop(observed);
@@ -831,7 +867,13 @@ impl Journey {
     }
 }
 
-fn run(scale: Scale, logical_rows: usize, context: &WgpuContext, references: &[Vec<u8>]) {
+fn run(
+    scale: Scale,
+    logical_rows: usize,
+    context: &WgpuContext,
+    references: &[Vec<u8>],
+    observe_heap: bool,
+) {
     assert_eq!(scale.rows(), logical_rows);
     assert_eq!(references.len(), LITERALS.len());
     let journey_started = Instant::now();
@@ -872,6 +914,7 @@ fn run(scale: Scale, logical_rows: usize, context: &WgpuContext, references: &[V
             "wall_boundary": "immediately before open_initial_window_batch; includes root authoring/publication",
         })
     );
+    let publication_heap_before = heap_snapshot(observe_heap);
     let publication_started = Instant::now();
     let opened = lifecycle.open_initial_window_batch(
         vec![LifecycleInitialWindowRequest::new(
@@ -911,6 +954,7 @@ fn run(scale: Scale, logical_rows: usize, context: &WgpuContext, references: &[V
         },
     );
     let initial_publication_us = crate::report::micros(publication_started.elapsed());
+    let publication_heap_after = heap_snapshot(observe_heap);
     let window = match opened {
         LifecycleInitialWindowBatchOpenOutcome::Committed { windows } => {
             assert_eq!(windows.len(), 1);
@@ -928,20 +972,21 @@ fn run(scale: Scale, logical_rows: usize, context: &WgpuContext, references: &[V
         .expect("actual initial publication, before the first GPU frame");
     let mut observer = Observer::default();
     let initial_membership = observer.observe(scale, &initial_elements, false, 0, 0);
-    println!(
-        "{}",
-        serde_json::json!({
-            "kind": "exact-mounted-initial-publication-end", "unchanged_records": scale.unchanged(),
-            "publication": format!("{head:?}"), "initial_publication_wall_us": initial_publication_us,
-            "projection_and_census_wall_us": crate::report::micros(inspection_started.elapsed()),
-            "actual_frame_records": initial_elements.record_count(),
-            "membership": initial_membership.as_ref().ok(),
-            "membership_error": initial_membership.as_ref().err().map(|error|format!("{error:#}")),
-            "root_renders": signals.root_renders.get(), "local_renders": signals.local_renders.get(),
-            "ui_renderer_submissions": observed.borrow().render_calls,
-            "phase_costs": null, "phase_cost_scope": "initial publication has only this inclusive wall boundary",
-        })
-    );
+    let mut initial_record = serde_json::json!({
+        "kind": "exact-mounted-initial-publication-end", "unchanged_records": scale.unchanged(),
+        "publication": format!("{head:?}"), "initial_publication_wall_us": initial_publication_us,
+        "projection_and_census_wall_us": crate::report::micros(inspection_started.elapsed()),
+        "actual_frame_records": initial_elements.record_count(),
+        "membership": initial_membership.as_ref().ok(),
+        "membership_error": initial_membership.as_ref().err().map(|error|format!("{error:#}")),
+        "root_renders": signals.root_renders.get(), "local_renders": signals.local_renders.get(),
+        "ui_renderer_submissions": observed.borrow().render_calls,
+        "phase_costs": null, "phase_cost_scope": "initial publication has only this inclusive wall boundary",
+    });
+    if let Some(heap) = heap_evidence(publication_heap_before, publication_heap_after) {
+        initial_record["publication_heap"] = heap;
+    }
+    println!("{initial_record}");
     assert!(initial_membership.unwrap().full_graph_verified);
     assert_eq!(initial_elements.record_count(), scale.unchanged());
     assert_eq!(initial_elements.publication_id(), head);
@@ -963,6 +1008,7 @@ fn run(scale: Scale, logical_rows: usize, context: &WgpuContext, references: &[V
         observer,
         scale,
         records: Vec::new(),
+        observe_heap,
     };
     for step in &STEPS {
         journey.drive(step, &references[step.reference]);
@@ -976,33 +1022,39 @@ fn run(scale: Scale, logical_rows: usize, context: &WgpuContext, references: &[V
             "wall_boundary": "all actual GPU readbacks drained before close_window",
         })
     );
+    let close_heap_before = heap_snapshot(observe_heap);
     let close_started = Instant::now();
     let closed = journey.lifecycle.close_window(window);
     let close_us = crate::report::micros(close_started.elapsed());
-    println!(
-        "{}",
-        serde_json::json!({
-            "kind": "exact-mounted-close-end", "unchanged_records": scale.unchanged(),
-            "close_wall_us": close_us, "closed": matches!(&closed, LifecycleWindowCloseOutcome::Closed { .. }),
-            "release_started": journey.observed.borrow().release_started,
-            "release_acknowledged": journey.observed.borrow().release_acknowledged,
-            "text_blobs_live_at_release": journey.observed.borrow().text_blobs_live_at_release,
-        })
-    );
+    let close_heap_after = heap_snapshot(observe_heap);
+    let mut close_record = serde_json::json!({
+        "kind": "exact-mounted-close-end", "unchanged_records": scale.unchanged(),
+        "close_wall_us": close_us, "closed": matches!(&closed, LifecycleWindowCloseOutcome::Closed { .. }),
+        "release_started": journey.observed.borrow().release_started,
+        "release_acknowledged": journey.observed.borrow().release_acknowledged,
+        "text_blobs_live_at_release": journey.observed.borrow().text_blobs_live_at_release,
+    });
+    if let Some(heap) = heap_evidence(close_heap_before, close_heap_after) {
+        close_record["close_heap"] = heap;
+    }
+    println!("{close_record}");
     assert!(matches!(closed, LifecycleWindowCloseOutcome::Closed { .. }));
     assert!(journey.lifecycle.window_for_platform(id).is_none());
     assert!(!journey.lifecycle.recovery_requested());
+    let exit_heap_before = heap_snapshot(observe_heap);
     let exit_started = Instant::now();
     let mut exit = journey.lifecycle.begin_final_exit();
     let final_outcome = exit.poll();
     let exit_us = crate::report::micros(exit_started.elapsed());
-    println!(
-        "{}",
-        serde_json::json!({
-            "kind": "exact-mounted-final-exit", "unchanged_records": scale.unchanged(),
-            "final_exit_wall_us": exit_us, "exited": matches!(&final_outcome, LifecycleFinalExitOutcome::Exited),
-        })
-    );
+    let exit_heap_after = heap_snapshot(observe_heap);
+    let mut exit_record = serde_json::json!({
+        "kind": "exact-mounted-final-exit", "unchanged_records": scale.unchanged(),
+        "final_exit_wall_us": exit_us, "exited": matches!(&final_outcome, LifecycleFinalExitOutcome::Exited),
+    });
+    if let Some(heap) = heap_evidence(exit_heap_before, exit_heap_after) {
+        exit_record["final_exit_heap"] = heap;
+    }
+    println!("{exit_record}");
     assert!(matches!(final_outcome, LifecycleFinalExitOutcome::Exited));
     drop(exit);
     drop(journey.driver);
@@ -1069,6 +1121,89 @@ fn native_manifest_exact_mounted_complements_preserve_members_and_pixels_through
     for (unchanged, rows, heading) in SCALES {
         let scale = Scale::new(unchanged).expect("one frozen exact complement scale");
         let references = literal_frames(&context, unchanged, heading);
-        run(scale, rows, &context, &references);
+        run(scale, rows, &context, &references, false);
     }
+}
+
+#[cfg(all(feature = "heap-profile", feature = "scene-encoding-reference"))]
+#[test]
+#[ignore = "manual one-scale actual-GPU allocation evidence; explicit scale/mode and fixed fonts required"]
+fn native_manifest_exact_mounted_full_cycle_heap_evidence() {
+    assert_eq!(std::env::var("FRET_TEXT_SYSTEM_FONTS").as_deref(), Ok("0"));
+    assert_eq!(
+        std::env::var("FRET_TEXT_RELEASED_BLOB_CACHE_ENTRIES").as_deref(),
+        Ok("0")
+    );
+    let requested = std::env::var("FRET_EXACT_MOUNTED_SCALE")
+        .expect("explicit FRET_EXACT_MOUNTED_SCALE required");
+    let scale = Scale::new(requested.parse().expect("exact scale must be an integer"))
+        .expect("exact scale must be 100, 1000 or 10000");
+    let direct_requested = match std::env::var("FRET_U28_DIRECT_COMPACT_REFERENCE").as_deref() {
+        Ok("0") => false,
+        Ok("1") => true,
+        _ => panic!("explicit FRET_U28_DIRECT_COMPACT_REFERENCE=0 or 1 required"),
+    };
+    let (_, rows, heading) = SCALES
+        .into_iter()
+        .find(|(unchanged, _, _)| *unchanged == scale.unchanged())
+        .expect("independent authored row count and heading");
+    let context = required_hardware_context();
+    let info = context.adapter.get_info();
+    assert_eq!(info.backend, wgpu::Backend::Metal, "required Metal adapter");
+    assert!(info.name.contains("M4"), "required M4; observed {info:?}");
+    let references = literal_frames(&context, scale.unchanged(), heading);
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock after Unix epoch")
+        .as_nanos();
+    let directory = std::env::temp_dir().join(format!(
+        "fret-exact-gpu-heap-{}-{}-{suffix}",
+        scale.unchanged(),
+        std::process::id(),
+    ));
+    std::fs::create_dir(&directory).expect("unique profile directory");
+    let profile_path = directory.join("dhat-heap.json");
+    println!(
+        "{}",
+        serde_json::json!({
+            "kind": "exact-mounted-gpu-heap-begin", "observation_version": 1,
+            "unchanged_records": scale.unchanged(), "direct_requested": direct_requested,
+            "profile_path": profile_path, "reference_completed_readbacks": references.len(),
+            "adapter": format!("{info:?}"), "native_os_surface": false,
+        })
+    );
+    let profiler = dhat::Profiler::builder().file_name(&profile_path).build();
+    let before_cycle = heap_snapshot(true).unwrap();
+    run(scale, rows, &context, &references, true);
+    // All run-local owners are gone; the borrowed Device and literal references remain outside.
+    let after_cycle = heap_snapshot(true).unwrap();
+    drop(profiler);
+    let profile_bytes = std::fs::read(&profile_path).expect("standard DHAT profile written");
+    let profile: serde_json::Value =
+        serde_json::from_slice(&profile_bytes).expect("valid standard DHAT JSON");
+    assert!(profile.get("pps").is_some_and(serde_json::Value::is_array));
+    assert!(after_cycle.total_bytes > before_cycle.total_bytes);
+    assert!(after_cycle.total_blocks > before_cycle.total_blocks);
+    println!(
+        "{}",
+        serde_json::json!({
+            "kind": "exact-mounted-gpu-full-cycle-heap", "observation_version": 1,
+            "fixture_schema_version": crate::exact_mounted::SCHEMA_VERSION,
+            "workload_version": crate::exact_mounted::WORKLOAD_VERSION,
+            "unchanged_records": scale.unchanged(), "logical_rows": rows,
+            "direct_requested": direct_requested, "expected_ui_frames": STEPS.len(),
+            "actual_route_evidence": "each original frame's renderer_work and executed-route assertions",
+            "profile_path": profile_path, "profile_json_valid": true,
+            "heap_before_cycle": before_cycle, "heap_after_cycle": after_cycle,
+            "cycle_delta": crate::report::HeapDelta::between(before_cycle, after_cycle),
+            "cycle_scope": "prepared Device and six completed literal references before profiling; signals/backend/runtime construction, initial publication, nine UI GPU readbacks, diagnostics/assertions/JSON, close/final exit and all run-local drops included",
+            "drive_scope": "before input construction or texture/metrics resize through actual completed-readback driver return; following full projection/census/JSON is separate and remains whole-cycle cost",
+            "heap_scope": "process-wide Rust requested/reallocated and tracked-window live/peak bytes, including background threads, readback/sentinel and nine retained RGBA/JSON records; inclusive intervals overlap; peak is profile-wide",
+            "preexisting_storage": "initially untracked, deallocations ignored; reallocations during profiling import the new allocation; context/literal storage stays alive outside",
+            "limits": "native allocator/Metal memory, RSS, machine copies, exclusive owner roles and deferred process writers are not measured; final tracked nonzero is not an owner leak verdict",
+            "actual_gpu": true, "native_os_surface": false, "timing_baseline": false,
+            "performance_verdict": false, "full_owner_live_set_verdict": false,
+            "copied_bytes_measured": false, "iterations_per_tuple": 1,
+        })
+    );
 }

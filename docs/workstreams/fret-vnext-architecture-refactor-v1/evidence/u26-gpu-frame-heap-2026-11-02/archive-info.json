@@ -1,0 +1,16 @@
+{
+  "base": "c9c39599b5700b3269ff34283df58afd7a3348d9",
+  "archive": "raw-validation.zip",
+  "entries": 169,
+  "bytes": 3407242,
+  "sha256": "01f816da3cc948b10d49eaccfc12d61c68f93616d9a53d90e50b9a526b428485",
+  "original_terminal_commands": 21,
+  "all_original_commands_exit_zero": true,
+  "measurement_processes": 6,
+  "actual_measured_ui_readbacks": 54,
+  "independent_literal_readbacks": 36,
+  "samples_per_scale_mode_tuple": 1,
+  "crc_and_content_hashes_checked": true,
+  "raw_sealed": true,
+  "scope": "Prepared-device actual offscreen GPU gross Rust allocation windows; no native/release timing, complete memory/copies/live-role or U29 admission. Later package/Git checks remain separate."
+}

@@ -179,6 +179,12 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   [Borrowed tree-operation counters](U26_PROGRESS_2026-10-29_NODE_WORK.md) add actual layout/measure/prepaint/paint calls; this still does not count every inventory field or byte.
   [Short-circuit inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) cover four named predicate scans; earlier/nested fields and directory work remain outside those counts.
   [Construction and storage observations](U26_PROGRESS_2026-10-29_CONSTRUCTION_STORAGE.md) add real detached mount/shell operations and shallow owner-role capacities; actual allocator/copy bytes and complete live sets remain open.
+- [x] U26: observe [prepared-device actual-GPU frame allocations](U26_PROGRESS_2026-11-02_GPU_HEAP.md)
+  in the unchanged complete pixel/lifecycle fixture. Six frozen one-scale/mode processes finish
+  54 UI readbacks with same-binary route, full graph/pixel and cleanup checks. Gross requested
+  allocation and tracked-window peak/live observations now include actual renderer/readback work;
+  diagnostic/retained RGBA costs remain charged. One sample per tuple does not select a strategy
+  or close native/release, deep owner, copy, RSS or GPU-memory gates.
 - [x] U26: run the [public Fret DHAT feasibility pilot](U26_PROGRESS_2026-10-30_DHAT_PILOT.md). It proves the standard heap tool can observe 64 public lifecycle cycles; owner attribution, native/GPU memory, scale budgets and the full U26 memory campaign remain open.
 - [x] U26: add [optional probe heap observations](U26_PROGRESS_2026-10-30_HEAP_PROFILE.md) with feature/CLI admission, standard DHAT output and failure-preserving redraw snapshots. Successful native frame heap export and complete memory admission remain open; timing builds exclude the feature entirely.
   A [current-source release attempt](evidence/u26-native-current-2026-10-30/README.md) builds cleanly at `acaf6b25a4`, but the console changes to locked before invocation and surface acquisition fails with zero frames. Preserve this failed result; no native heap or release campaign passage is inferred.

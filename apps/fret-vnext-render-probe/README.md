@@ -516,3 +516,16 @@ lag; neither they nor desired latency establish physical GPU queue depth or an e
 The [frozen contract](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U28_DIRECT_COMPACT_REFERENCE_CONTRACT_2026-11-02.md)
 and [bounded validation](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U28_PROGRESS_2026-11-02_DIRECT_REFERENCE.md)
 separate this reference from native replay, paired release timing and complete U26-U29 admission.
+
+The ignored `native_manifest_exact_mounted_full_cycle_heap_evidence` case uses the existing
+`heap-profile,scene-encoding-reference` feature combination for one prepared-device actual-GPU
+journey. Set `FRET_EXACT_MOUNTED_SCALE` to `100`, `1000`, or `10000` and explicitly set
+`FRET_U28_DIRECT_COMPACT_REFERENCE` to `0` or `1`, alongside the fixed-font hardware-test environment.
+One isolated nextest invocation profiles all nine original UI frames through close/final exit
+and run-local owner destruction; the Device and six literal references are prepared beforehand.
+Drive snapshots stop at completed-readback driver return, before full projection/receipt work
+that remains part of the gross cycle. Ordinary exact hardware tests keep profiling disabled.
+The [allocation observation contract](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_GPU_HEAP_CONTRACT_2026-11-02.md)
+and [actual results](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-02_GPU_HEAP.md)
+retain requested/reallocated bytes, tracked-window live/profile-peak values and all diagnostic
+costs. They provide no native-surface, release-timing, RSS/GPU-memory, copy or exclusive-owner verdict.
