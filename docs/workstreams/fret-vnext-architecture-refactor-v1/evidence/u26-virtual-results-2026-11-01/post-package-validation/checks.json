@@ -1,0 +1,75 @@
+[
+  {
+    "label": "42-post-package-own-base-surface",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/check_surface_policy.py",
+      "--compare-ref",
+      "1c0e1a4b9db373727d1622bea4a173e0e66e3dd4"
+    ]
+  },
+  {
+    "label": "43-post-package-inherited-workstream-surface",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/check_surface_policy.py",
+      "--compare-ref",
+      "7c9c5362d2e275badd59a57f64657204a60c0638"
+    ]
+  },
+  {
+    "label": "44-post-package-retained-debt",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/check_u9_retained_state_debt.py"
+    ]
+  },
+  {
+    "label": "45-post-package-adr-graph",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/check_adr_supersession.py"
+    ]
+  },
+  {
+    "label": "46-post-package-workstream-state",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/check_workstream_state.py"
+    ]
+  },
+  {
+    "label": "47-post-package-skills",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      ".agents/skills/fret_skills.py",
+      "validate",
+      "--strict",
+      "--check-anchors",
+      "--check-symbols"
+    ]
+  },
+  {
+    "label": "48-post-package-teaching",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "/opt/homebrew/bin/python3.14",
+      "tools/gate_default_teaching_surfaces.py"
+    ]
+  },
+  {
+    "label": "49-post-package-whitespace",
+    "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+    "argv": [
+      "git",
+      "diff",
+      "--check"
+    ]
+  }
+]

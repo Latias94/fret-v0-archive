@@ -383,6 +383,7 @@ mod native_lifecycle_resources {
                     panel: None,
                     overlay_panel: None,
                     global_panel: None,
+                    virtual_panel: None,
                     scene_revision: 0,
                     draft: String::new(),
                 },

@@ -83,16 +83,22 @@ fn virtual_list_wheel_scroll_is_placement_local_when_the_handle_is_shared() {
     assert_eq!(list_a_id, prev_list_a_id);
     assert_eq!(list_b_id, prev_list_b_id);
 
-    // Before scroll, there is no scroll transform applied (offset=0).
+    // Text can have its own local transform. Inspect the exact wheel translation, rather than
+    // treating every scene transform as a virtual-list children transform.
+    let scroll_transform =
+        fret_core::Transform2D::translation(fret_core::Point::new(Px(-20.0), Px(0.0)));
+    let scroll_transforms = |scene: &Scene| {
+        scene
+            .ops()
+            .iter()
+            .filter(|op| matches!(op, SceneOp::PushTransform { transform } if *transform == scroll_transform))
+            .count()
+    };
     let mut scene_before = Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut scene_before, 1.0);
-    let before_push_transforms = scene_before
-        .ops()
-        .iter()
-        .filter(|op| matches!(op, SceneOp::PushTransform { .. }))
-        .count();
     assert_eq!(
-        before_push_transforms, 0,
+        scroll_transforms(&scene_before),
+        0,
         "expected no children scroll transforms before wheel scroll"
     );
 
@@ -132,24 +138,13 @@ fn virtual_list_wheel_scroll_is_placement_local_when_the_handle_is_shared() {
 
     let mut scene_after = Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut scene_after, 1.0);
-    let after_push_transforms: Vec<String> = scene_after
-        .ops()
-        .iter()
-        .filter(|op| matches!(op, SceneOp::PushTransform { .. }))
-        .map(|op| format!("{op:?}"))
-        .collect();
 
     // Only the exact hit placement applies a transform. Reading the shared handle during paint
     // would produce two identical transforms here and reintroduce cross-placement geometry.
     assert_eq!(
-        after_push_transforms.len(),
+        scroll_transforms(&scene_after),
         1,
         "expected only the hit virtual-list placement to apply a scroll transform"
-    );
-    assert!(
-        after_push_transforms[0].contains("-20"),
-        "expected scroll transform to include the wheel delta (-20px): {:?}",
-        after_push_transforms[0]
     );
 }
 

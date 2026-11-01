@@ -847,7 +847,7 @@ impl ElementKernelState {
                     crate::text::coords::compute_text_box_mapping_for_vertical_placement(
                         cx.services.text(),
                         blob,
-                        bounds,
+                        fret_core::Rect::new(fret_core::Point::default(), bounds.size),
                         metrics,
                         style.vertical_placement,
                     );
@@ -855,6 +855,11 @@ impl ElementKernelState {
                 if clip_text_to_layout_bounds {
                     push_text_clip(cx.scene, cx.bounds);
                 }
+                // Keep the baseline local until the content translation has cancelled scrolling.
+                // Adding it to a large row coordinate first loses subpixel precision in f32.
+                cx.scene.push(SceneOp::PushTransform {
+                    transform: fret_core::Transform2D::translation(bounds.origin),
+                });
                 cx.scene.push(SceneOp::Text {
                     order: DrawOrder(0),
                     origin,
@@ -863,6 +868,7 @@ impl ElementKernelState {
                     outline: None,
                     shadow: None,
                 });
+                cx.scene.push(SceneOp::PopTransform);
                 if clip_text_to_layout_bounds {
                     pop_text_clip(cx.scene);
                 }

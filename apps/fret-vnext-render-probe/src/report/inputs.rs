@@ -1,10 +1,11 @@
 use std::time::Instant;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 
 use super::{
-    GlobalSnapshot, ImageSnapshot, OverlaySnapshot, ScrollSnapshot, TypingSnapshot, micros,
+    GlobalSnapshot, ImageSnapshot, OverlaySnapshot, ScrollSnapshot, TypingSnapshot,
+    VirtualSnapshot, micros,
 };
 
 pub(crate) const INPUT_DEADLINE_US: u64 = 8_333;
@@ -45,6 +46,12 @@ pub(crate) enum InputKind {
         before: ScrollSnapshot,
         expected: ScrollSnapshot,
         delta_y: f32,
+    },
+    VirtualResults {
+        step: &'static str,
+        logical_rows: usize,
+        expected_offset_y: f32,
+        expected_panel_updates: u64,
     },
     TypingIme {
         step: &'static str,
@@ -263,6 +270,41 @@ impl InputLedger {
             "scroll input {id} frame {frame_id} semantic mismatch: before={before:?}, expected={expected:?}, observed={observed:?}"
         );
         Ok(())
+    }
+
+    pub fn validate_virtual(
+        &self,
+        id: u64,
+        frame_id: u64,
+        observed: Option<&VirtualSnapshot>,
+    ) -> Result<()> {
+        let input = self
+            .records
+            .get(usize::try_from(id)?.wrapping_sub(1))
+            .ok_or_else(|| anyhow::anyhow!("unknown input id {id}"))?;
+        let InputKind::VirtualResults {
+            step,
+            logical_rows,
+            expected_offset_y,
+            expected_panel_updates,
+        } = &input.trigger
+        else {
+            return Ok(());
+        };
+        ensure!(
+            matches!(input.outcome, InputOutcome::AwaitingCompletion { frame_id: expected } if expected == frame_id),
+            "virtual input {id} step {step} observation does not match its presented frame {frame_id}"
+        );
+        let observed = observed.ok_or_else(|| {
+            anyhow::anyhow!(
+                "virtual input {id} step {step} frame {frame_id} has no synchronous redraw observation"
+            )
+        })?;
+        observed
+            .validate(*logical_rows, *expected_offset_y, *expected_panel_updates)
+            .with_context(|| {
+                format!("virtual input {id} step {step} frame {frame_id} semantic mismatch")
+            })
     }
 
     pub fn validate_typing(

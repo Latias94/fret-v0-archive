@@ -106,6 +106,16 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   ops, but both still request 48,848 geometry-write bytes at the fixed 32-row correctness scale.
   No cache behavior was changed to hide that observation. Native schema 9 surface export,
   virtualization/recovery, release comparisons and complete allocation/copy/live sets stay open.
+- [x] U26: connect and validate the [fixed-visible virtualization slice](U26_PROGRESS_2026-11-01_VIRTUAL_RESULTS.md).
+  Actual M4/Metal pixels pass two eight-request cycles at 100/1,000/10,000 logical rows with a fixed
+  twenty-row viewport. Exact input-owner tests pass after correcting an inactive-axis test predicate.
+  Input-time placement invalidation fixes stale rows in a presented request; local Text transforms
+  fix large-scroll glyph cancellation. Every scale observes at most 57 mounted records and 265 row
+  constructions, while full-root scroll rebuilds, O(N) keys and full encoding/uploads remain visible.
+  Full UI default/diagnostics pass 1,818 each; default-optimization host/primitives pass 189, and
+  both consumers pass 121 each. Strict lint and format pass. The opt-level=0 eight-root host stack
+  abort remains explicit and open; native schema 10 surfaces, recovery, release costs and complete
+  memory remain open. Original CPU/GPU/fixture and configuration failures remain archived.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics. [Owner costs](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) cover inclusive UI phases, full-root subsets, actual frame records, and named renderer upload streams; complete visit/byte/live-set coverage remains open.
   [Borrowed tree-operation counters](U26_PROGRESS_2026-10-29_NODE_WORK.md) add actual layout/measure/prepaint/paint calls; this still does not count every inventory field or byte.
   [Short-circuit inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) cover four named predicate scans; earlier/nested fields and directory work remain outside those counts.

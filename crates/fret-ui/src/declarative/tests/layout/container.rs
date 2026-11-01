@@ -463,7 +463,12 @@ fn container_applies_padding_and_paints_background() {
     let mut scene = Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut scene, 1.0);
 
-    assert_eq!(scene.ops_len(), 2);
+    assert_eq!(scene.ops_len(), 4);
+    assert!(matches!(
+        &scene.ops()[1..],
+        [SceneOp::PushTransform { transform }, SceneOp::Text { .. }, SceneOp::PopTransform]
+            if *transform == fret_core::Transform2D::translation(text_bounds.origin)
+    ));
     match scene.ops()[0] {
         SceneOp::Quad {
             rect, background, ..
@@ -680,7 +685,15 @@ fn container_paints_shadow_before_background() {
     let mut scene = Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut scene, 1.0);
 
-    assert_eq!(scene.ops_len(), 3);
+    assert_eq!(scene.ops_len(), 5);
+    let text_bounds = ui
+        .debug_node_bounds(ui.children(container_node)[0])
+        .unwrap();
+    assert!(matches!(
+        &scene.ops()[2..],
+        [SceneOp::PushTransform { transform }, SceneOp::Text { .. }, SceneOp::PopTransform]
+            if *transform == fret_core::Transform2D::translation(text_bounds.origin)
+    ));
 
     let shadow_bounds = match scene.ops()[0] {
         SceneOp::ShadowRRect {

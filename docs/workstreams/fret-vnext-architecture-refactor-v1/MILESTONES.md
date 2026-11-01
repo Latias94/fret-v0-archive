@@ -149,6 +149,16 @@ and even the unchanged control still uploads full geometry. No cache/locality op
 budget acceptance is claimed. Native surface export, complete scaling/workload/recovery and
 release timing/memory gates remain open.
 
+The [fixed-visible virtualization slice](U26_PROGRESS_2026-11-01_VIRTUAL_RESULTS.md) connects true
+placement-owned list construction at 100/1,000/10,000 logical rows with a fixed twenty-row viewport.
+Same-request input placement invalidation and local Text baselines repair stale membership and
+large-scroll glyph precision. Two cycles at each scale pass strict hardware pixels and exact input
+owner tests; all original failures remain. Full UI default/diagnostics pass 1,818 each, default-optimization host/primitives 189, both consumers
+121 each, with strict default lint and format. The opt-level=0 eight-root host stack abort remains
+open; source review and original failures remain preserved. At most 57 mounted records do not make total work constant: complete keys, full-root scrolling,
+scene encoding/uploads and source/observer changes remain measured obligations. Native surfaces,
+recovery, release timing and full memory remain open.
+
 ## M2 - Reusable publication and ordinary rendering (pending)
 
 Units: U27, U28, U18a; U18b completes with M4 before final deletion.

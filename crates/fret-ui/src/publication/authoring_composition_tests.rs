@@ -30,6 +30,8 @@ const WINDOW_KEY: ScopeKey = ScopeKey::from_u128(0x8a_c11d_0001);
 mod sealed_frame_tests;
 #[path = "shared_description_tests.rs"]
 mod shared_description_tests;
+#[path = "virtual_scroll_input_tests.rs"]
+mod virtual_scroll_input_tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ViewCoordinate {

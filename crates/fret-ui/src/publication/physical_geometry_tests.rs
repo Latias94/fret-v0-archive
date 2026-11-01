@@ -707,6 +707,13 @@ fn assert_geometry_scene_matches(physical: &Scene, detached: &Scene) {
                 "rounded clip op {index}"
             ),
             (SceneOp::PopClip, SceneOp::PopClip) => {}
+            (
+                SceneOp::PushTransform { transform: actual },
+                SceneOp::PushTransform {
+                    transform: expected,
+                },
+            ) => assert_eq!(actual, expected, "transform op {index}"),
+            (SceneOp::PopTransform, SceneOp::PopTransform) => {}
             _ => panic!("unexpected operation or paint order mismatch at op {index}"),
         }
     }

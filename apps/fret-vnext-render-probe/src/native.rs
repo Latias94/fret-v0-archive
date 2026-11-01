@@ -69,9 +69,17 @@ enum Journey {
     Initial,
     CreatePanel { input_id: u64 },
     TextFocus { input_id: u64 },
+    VirtualSetup { redraws: u8, after_frame_id: u64 },
     Steady { sequence: u64, input_id: u64 },
     Resize { input_id: u64 },
     Close,
+}
+
+impl Journey {
+    fn waits_for_virtual_setup_frame(self, latest_frame_id: Option<u64>) -> bool {
+        matches!(self, Self::VirtualSetup { after_frame_id, .. }
+            if latest_frame_id.is_none_or(|frame| frame <= after_frame_id))
+    }
 }
 
 struct Probe<F>
@@ -242,6 +250,26 @@ where
             SamplePhase::Measured
         };
         match self.scenario {
+            Scenario::VirtualResults => {
+                let logical_rows = self
+                    .signals
+                    .virtual_results
+                    .as_ref()
+                    .context("virtual-results has no owner")?
+                    .logical_rows;
+                let request = crate::virtual_results::request(sequence, logical_rows)?;
+                self.request_input(
+                    phase,
+                    InputKind::VirtualResults {
+                        step: request.step,
+                        logical_rows,
+                        expected_offset_y: request.expected_offset_y,
+                        expected_panel_updates: request.expected_panel_updates,
+                    },
+                    None,
+                    request.events,
+                )
+            }
             Scenario::UnrelatedImage => {
                 let request = crate::unrelated_image::request(sequence)?;
                 let control = Rc::clone(
@@ -434,6 +462,53 @@ where
         }
     }
 
+    fn begin_virtual_or_wait(
+        &mut self,
+        redraws: u8,
+        event_loop: &dyn ActiveEventLoop,
+    ) -> Result<()> {
+        let ready = self
+            .signals
+            .virtual_results
+            .as_ref()
+            .context("virtual setup has no owner")?
+            .snapshot(self.signals.local_updates.get())
+            .ready_at_start();
+        if ready {
+            let input_id = self.request_steady(1, event_loop)?;
+            self.phase = Journey::Steady {
+                sequence: 1,
+                input_id,
+            };
+        } else {
+            ensure!(
+                redraws < 16,
+                "virtual-results initial range failed to stabilize after sixteen setup redraws"
+            );
+            self.state.borrow_mut().phase = SamplePhase::Setup;
+            let after_frame_id = self
+                .state
+                .borrow()
+                .frames
+                .last()
+                .context("virtual setup has no completed frame")?
+                .frame_id;
+            self.phase = Journey::VirtualSetup {
+                redraws: redraws + 1,
+                after_frame_id,
+            };
+            let binding = self
+                .owner
+                .binding_for_application(self.application)
+                .context("virtual setup has no binding")?;
+            ensure!(
+                self.owner.request_window_redraw(binding),
+                "virtual setup redraw binding became stale"
+            );
+        }
+        Ok(())
+    }
+
     fn advance(&mut self, event_loop: &dyn ActiveEventLoop) -> Result<()> {
         if Instant::now() >= self.deadline {
             self.state.borrow_mut().timed_out = true;
@@ -454,7 +529,7 @@ where
         while let Ok(completion) = self.completions.try_recv() {
             self.state.borrow_mut().accept_completion(completion)?;
         }
-        let (complete, metrics_revision) = {
+        let (complete, metrics_revision, latest_frame_id) = {
             let state = self.state.borrow();
             (
                 state.all_frames_complete(),
@@ -462,9 +537,10 @@ where
                     .frames
                     .last()
                     .map_or(0, |frame| frame.metrics_revision),
+                state.frames.last().map(|frame| frame.frame_id),
             )
         };
-        if complete {
+        if complete && !self.phase.waits_for_virtual_setup_frame(latest_frame_id) {
             match self.phase {
                 Journey::Initial => {
                     let input_id =
@@ -478,7 +554,9 @@ where
                         self.signals.panel_created.get(),
                         "setup click did not create a child Entity"
                     );
-                    if self.scenario == Scenario::TypingIme {
+                    if self.scenario == Scenario::VirtualResults {
+                        self.begin_virtual_or_wait(0, event_loop)?;
+                    } else if self.scenario == Scenario::TypingIme {
                         let input_id =
                             self.click(100.0, SamplePhase::Setup, InputKind::TextFocus, None)?;
                         self.phase = Journey::TextFocus { input_id };
@@ -499,10 +577,18 @@ where
                         input_id,
                     };
                 }
+                Journey::VirtualSetup { redraws, .. } => {
+                    self.begin_virtual_or_wait(redraws, event_loop)?
+                }
                 Journey::Steady { sequence, input_id }
                     if self.state.borrow().inputs.is_complete(input_id) =>
                 {
-                    let expected_updates = if self.scenario == Scenario::LocalEdit {
+                    let expected_updates = if self.scenario == Scenario::VirtualResults {
+                        let logical_rows =
+                            self.signals.virtual_results.as_ref().unwrap().logical_rows;
+                        crate::virtual_results::request(sequence, logical_rows)?
+                            .expected_panel_updates
+                    } else if self.scenario == Scenario::LocalEdit {
                         sequence
                     } else {
                         0
@@ -648,12 +734,18 @@ where
                 .global_change
                 .as_ref()
                 .map(|observed| observed.snapshot());
+            let virtual_observed = self
+                .signals
+                .virtual_results
+                .as_ref()
+                .map(|observed| observed.snapshot(self.signals.local_updates.get()));
             let after = self.state.borrow().frames.len();
             let unambiguous_observation = after == before + 1;
             if (scroll_observed.is_some()
                 || typing_observed.is_some()
                 || overlay_observed.is_some()
-                || global_observed.is_some())
+                || global_observed.is_some()
+                || virtual_observed.is_some())
                 && after > before + 1
             {
                 self.state.borrow_mut().failure.get_or_insert_with(|| {
@@ -674,6 +766,7 @@ where
                     frame.typing_observed = typing_observed.clone();
                     frame.overlay_observed = overlay_observed;
                     frame.global_observed = global_observed.clone();
+                    frame.virtual_observed = virtual_observed.clone();
                 }
                 frame.native_phases_us = timings.map(Into::into);
                 frame.ui_work = ui_costs
@@ -763,6 +856,8 @@ pub(crate) fn run(args: Args) -> Result<()> {
     let heap_before_runtime = heap_snapshot(heap_profile_active);
     let state = Rc::new(RefCell::new(ProbeState::default()));
     let signals = Rc::new(WorkloadSignals {
+        virtual_results: (args.scenario == Scenario::VirtualResults)
+            .then(|| Rc::new(crate::workload::virtual_results::Signals::new(args.rows))),
         unrelated_image: (args.scenario == Scenario::UnrelatedImage).then(|| {
             Rc::new(RefCell::new(crate::unrelated_image::Control::new(
                 args.diagnostics,
@@ -795,6 +890,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
             panel: None,
             overlay_panel: None,
             global_panel: None,
+            virtual_panel: None,
             scene_revision: 0,
             draft: String::new(),
         };
@@ -973,12 +1069,12 @@ pub(crate) fn run(args: Args) -> Result<()> {
         "heap profiling was active; timing observations include profiler overhead"
     };
     let mut receipt = json!({
-        "schema_version": match args.scenario { Scenario::UnrelatedImage => 9, Scenario::GlobalChange => 8, Scenario::NestedOverlay => 7, Scenario::TypingIme => 6, Scenario::ScrollResults => 5, _ => 4 }, "kind": "vnext-real-gpu-probe", "success": success,
-        "workload_version": match args.scenario { Scenario::UnrelatedImage => 8, Scenario::GlobalChange => 7, Scenario::NestedOverlay => 6, Scenario::TypingIme => 5, Scenario::ScrollResults => 4, _ => 3 },
+        "schema_version": match args.scenario { Scenario::VirtualResults => 10, Scenario::UnrelatedImage => 9, Scenario::GlobalChange => 8, Scenario::NestedOverlay => 7, Scenario::TypingIme => 6, Scenario::ScrollResults => 5, _ => 4 }, "kind": "vnext-real-gpu-probe", "success": success,
+        "workload_version": match args.scenario { Scenario::VirtualResults => 9, Scenario::UnrelatedImage => 8, Scenario::GlobalChange => 7, Scenario::NestedOverlay => 6, Scenario::TypingIme => 5, Scenario::ScrollResults => 4, _ => 3 },
         "frame_input": "complete UI-owned Window manifest; assembly is separate from paint and included in native render-phase CPU time",
         "scope": "U26 integration receipt; not a frozen baseline or U29 performance verdict",
         "adapter": state.adapter, "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
-        "mounted_rows": args.rows, "warmup_requests": args.warmup,
+        "mounted_rows": if args.scenario == Scenario::VirtualResults { None } else { Some(args.rows) }, "warmup_requests": args.warmup,
         "measured_requests": args.frames, "scenario": args.scenario, "diagnostics": args.diagnostics,
         "visible": !args.hidden,
         "font_environment": {
@@ -1089,6 +1185,19 @@ pub(crate) fn run(args: Args) -> Result<()> {
             "last_applied": control.latest, "resources_released": control.released,
         });
     }
+    if let Some(virtual_results) = &signals.virtual_results {
+        receipt["virtual_results"] = json!({
+            "logical_rows": args.rows, "fixed_visible_rows": 20, "viewport_height": 440,
+            "row_height": 22, "requested_overscan": 2, "keep_alive": 0,
+            "requests_per_cycle": crate::virtual_results::CYCLE_REQUESTS,
+            "ownership": "placement-owned ViewCx virtual_list in a separate Entity; immutable complete keys; observations never author state",
+            "sampling_boundary": "scroll/extents, actual row-builder indices and panel count frozen after one synchronous redraw; matching GPU completion validates only that frame",
+            "construction_scope": "last invoked row indices are construction evidence, not a direct committed-membership snapshot; owner mounted counts and GPU pixels are separate evidence",
+            "setup": "bounded additional setup redraws before the first request; all retained as setup frames, no later-state repair of requested frames",
+            "final_state": virtual_results.snapshot(signals.local_updates.get()),
+            "limitations": "fixed portable inputs and declared geometry; full-key validation/work/storage are not constant-cost; no native surface, release scaling or complete memory admission",
+        });
+    }
     let mut stdout = std::io::stdout().lock();
     let destination: &mut dyn Write = if let Some(output) = &mut output {
         output
@@ -1109,6 +1218,22 @@ pub(crate) fn run(args: Args) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn virtual_setup_callbacks_wait_for_a_new_frame_identity() {
+        let phase = Journey::VirtualSetup {
+            redraws: 1,
+            after_frame_id: 3,
+        };
+        // Device/proxy/wait callbacks can repeat before the requested redraw is dispatched.
+        for _ in 0..100 {
+            assert!(phase.waits_for_virtual_setup_frame(Some(3)));
+        }
+        assert!(phase.waits_for_virtual_setup_frame(None));
+        assert!(phase.waits_for_virtual_setup_frame(Some(2)));
+        assert!(!phase.waits_for_virtual_setup_frame(Some(4)));
+        assert!(!Journey::Initial.waits_for_virtual_setup_frame(Some(3)));
+    }
 
     #[test]
     fn gpu_poll_panic_becomes_a_recordable_failure_without_dropping_its_payload() {

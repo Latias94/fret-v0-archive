@@ -1,0 +1,13 @@
+{
+  "label": "46-post-package-workstream-state",
+  "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+  "argv": [
+    "/opt/homebrew/bin/python3.14",
+    "tools/check_workstream_state.py"
+  ],
+  "started_utc": "2026-11-01T05:24:10.582017+00:00",
+  "env_overrides": {
+    "CARGO_BUILD_JOBS": "1",
+    "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+  }
+}

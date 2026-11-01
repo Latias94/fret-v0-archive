@@ -936,9 +936,11 @@ fn wrapped_text_paint_width_shrink_reinvalidates_layout_when_height_grows() {
             ops,
             [
                 fret_core::SceneOp::PushClipRRect { rect, .. },
+                fret_core::SceneOp::PushTransform { transform },
                 fret_core::SceneOp::Text { .. },
+                fret_core::SceneOp::PopTransform,
                 fret_core::SceneOp::PopClip,
-            ] if *rect
+            ] if *transform == fret_core::Transform2D::IDENTITY && *rect
                 == Rect::new(
                     fret_core::Point::new(Px(0.0), Px(0.0)),
                     Size::new(Px(80.0), Px(10.0)),
@@ -1075,9 +1077,11 @@ fn wrapped_text_cached_prepared_metrics_reinvalidate_when_bounds_height_shrinks(
             ops,
             [
                 fret_core::SceneOp::PushClipRRect { rect, .. },
+                fret_core::SceneOp::PushTransform { transform },
                 fret_core::SceneOp::Text { .. },
+                fret_core::SceneOp::PopTransform,
                 fret_core::SceneOp::PopClip,
-            ] if *rect
+            ] if *transform == fret_core::Transform2D::IDENTITY && *rect
                 == Rect::new(
                     fret_core::Point::new(Px(0.0), Px(0.0)),
                     Size::new(Px(160.0), Px(10.0)),
@@ -1152,9 +1156,11 @@ fn wrapped_text_first_paint_reinvalidates_layout_when_height_grows() {
             ops,
             [
                 fret_core::SceneOp::PushClipRRect { rect, .. },
+                fret_core::SceneOp::PushTransform { transform },
                 fret_core::SceneOp::Text { .. },
+                fret_core::SceneOp::PopTransform,
                 fret_core::SceneOp::PopClip,
-            ] if *rect
+            ] if *transform == fret_core::Transform2D::IDENTITY && *rect
                 == Rect::new(
                     fret_core::Point::new(Px(0.0), Px(0.0)),
                     Size::new(Px(80.0), Px(10.0)),

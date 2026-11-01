@@ -1,0 +1,23 @@
+{
+  "created_utc": "2026-11-01T05:23:28.351829+00:00",
+  "archive": "raw-validation.zip",
+  "entries": 388,
+  "bytes": 1784470,
+  "sha256": "c76f46717dc4c2b8bfac8aa4dab88b0303b45adc03e7aa1651d12689e5a672bc",
+  "crc_and_each_entry_sha256_verified": true,
+  "original_executed_command_outcomes": 40,
+  "base": "1c0e1a4b9db373727d1622bea4a173e0e66e3dd4",
+  "final_source_manifest": "candidate-inputs-v7-axis-projection.json",
+  "finite_named_inputs": 842,
+  "final_rust_deltas": 26,
+  "version_source_snapshots": 150,
+  "recorded_source_review_reads": [
+    60,
+    24,
+    14,
+    20,
+    13
+  ],
+  "scope": "Finite offscreen correctness and selected-profile validation. Original failures, unoptimized eight-root stack abort and inherited policy failures are retained. No native OS surface/release/full-memory/U26-U29 admission.",
+  "pre_identity_receipt": "RECEIPT.pre-archive.md in archive; final packaging-only gates remain beside archive."
+}

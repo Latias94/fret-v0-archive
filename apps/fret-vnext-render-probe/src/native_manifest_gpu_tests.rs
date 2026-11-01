@@ -44,6 +44,9 @@ mod global_change;
 #[path = "native_manifest_gpu_tests/unrelated_image.rs"]
 mod unrelated_image;
 
+#[path = "native_manifest_gpu_tests/virtual_results.rs"]
+mod virtual_results;
+
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SIZE: (u32, u32) = (320, 240);
 
@@ -1027,6 +1030,7 @@ fn native_manifest_scroll_results_wheel_clips_and_restores_real_offscreen_pixels
                 panel: None,
                 overlay_panel: None,
                 global_panel: None,
+                virtual_panel: None,
                 scene_revision: 0,
                 draft: String::new(),
             },
@@ -1382,6 +1386,7 @@ fn run_connected_text_pixels(typing_cycles: bool) {
             panel: None,
             overlay_panel: None,
             global_panel: None,
+            virtual_panel: None,
             scene_revision: 0,
             draft: String::new(),
         },

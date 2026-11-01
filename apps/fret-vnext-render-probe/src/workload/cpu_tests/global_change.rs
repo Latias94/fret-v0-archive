@@ -66,6 +66,7 @@ fn global_change_native_cycles_publish_actual_theme_and_resize_metrics() {
                 panel: None,
                 overlay_panel: None,
                 global_panel: None,
+                virtual_panel: None,
                 scene_revision: 0,
                 draft: String::new(),
             },

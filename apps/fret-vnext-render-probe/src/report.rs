@@ -12,6 +12,7 @@ mod renderer;
 mod typing;
 mod ui;
 mod unrelated_image;
+mod virtual_results;
 pub(crate) use global_change::GlobalSnapshot;
 pub(crate) use inputs::{FrameRole, INPUT_DEADLINE_US, InputKind, InputLedger, SamplePhase};
 pub(crate) use overlay::{OverlayDismissal, OverlaySnapshot};
@@ -19,6 +20,7 @@ pub(crate) use renderer::RendererWork;
 pub(crate) use typing::TypingSnapshot;
 pub(crate) use ui::UiWork;
 pub(crate) use unrelated_image::ImageSnapshot;
+pub(crate) use virtual_results::VirtualSnapshot;
 
 pub(crate) fn micros(value: Duration) -> u64 {
     u64::try_from(value.as_micros()).unwrap_or(u64::MAX)
@@ -182,6 +184,8 @@ pub(crate) struct FrameSample {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scroll_observed: Option<ScrollSnapshot>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub virtual_observed: Option<VirtualSnapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub typing_observed: Option<TypingSnapshot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overlay_observed: Option<OverlaySnapshot>,
@@ -230,6 +234,7 @@ impl FrameSample {
             local_views_authored: 0,
             scene_revision: 0,
             scroll_observed: None,
+            virtual_observed: None,
             typing_observed: None,
             overlay_observed: None,
             global_observed: None,
@@ -326,6 +331,14 @@ impl ProbeState {
             {
                 self.failure
                     .get_or_insert_with(|| format!("scroll frame validation failed: {error:#}"));
+                return Err(error);
+            }
+            if let Err(error) =
+                self.inputs
+                    .validate_virtual(id, frame.frame_id, frame.virtual_observed.as_ref())
+            {
+                self.failure
+                    .get_or_insert_with(|| format!("virtual frame validation failed: {error:#}"));
                 return Err(error);
             }
             if let Err(error) =

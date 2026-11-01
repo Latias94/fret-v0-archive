@@ -14,6 +14,7 @@ use fret_ui_primitives::{column, container, pressable, row, scroll, text, text_i
 
 pub(crate) mod global_change;
 mod nested_overlay;
+pub(crate) mod virtual_results;
 
 const CONNECTED_PANEL_EXTENSION: ExtensionId = ExtensionId::from_u128(0x26_7e17_0001);
 const CONNECTED_PANEL_REVISION: Resource<u64> = Resource::transient(
@@ -68,6 +69,7 @@ pub(crate) struct Workbench {
     pub panel: Option<Entity<LocalPanel>>,
     pub overlay_panel: Option<Entity<nested_overlay::Panel>>,
     pub global_panel: Option<Entity<global_change::Panel>>,
+    pub virtual_panel: Option<Entity<virtual_results::Panel>>,
     pub scene_revision: u64,
     pub draft: String,
 }
@@ -84,6 +86,7 @@ pub(crate) struct LocalPanel {
 
 #[derive(Default)]
 pub(crate) struct WorkloadSignals {
+    pub virtual_results: Option<Rc<virtual_results::Signals>>,
     pub unrelated_image: Option<Rc<RefCell<crate::unrelated_image::Control>>>,
     pub global_change: Option<Rc<global_change::Signals>>,
     pub nested_overlay: Option<Rc<RefCell<crate::report::OverlaySnapshot>>>,
@@ -247,6 +250,16 @@ impl View for Workbench {
                             fret_ui::ActionFailure::from_entity_error(failure.into_parts().0)
                         })?);
                     }
+                    if let Some(observed) = &view.signals.virtual_results {
+                        view.virtual_panel = Some(
+                            cx.try_new_entity(virtual_results::Panel::new(Rc::clone(observed)))
+                                .map_err(|failure| {
+                                    fret_ui::ActionFailure::from_entity_error(
+                                        failure.into_parts().0,
+                                    )
+                                })?,
+                        );
+                    }
                     view.signals.panel_created.set(true);
                 }
                 Ok(ActivateOutcome::none())
@@ -259,7 +272,12 @@ impl View for Workbench {
                 .color(accent),
             );
         let scene_revision = self.scene_revision;
-        let rows = column().keyed_children((0..self.rows).map(move |index| {
+        let static_rows = if self.signals.virtual_results.is_some() {
+            0
+        } else {
+            self.rows
+        };
+        let rows = column().keyed_children((0..static_rows).map(move |index| {
             (
                 index as u64,
                 container()
@@ -345,6 +363,7 @@ impl View for Workbench {
                     .optional_child(self.global_panel.clone())
                     .optional_child(connected)
                     .optional_child(external_viewport)
+                    .optional_child(self.virtual_panel.clone())
                     .child(rows),
             ),
         )

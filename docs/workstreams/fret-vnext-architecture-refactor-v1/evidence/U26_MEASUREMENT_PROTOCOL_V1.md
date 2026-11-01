@@ -196,6 +196,20 @@ Current correctness receipts do not supply a native schema 9 OS-surface run, rel
 live-set admission or the remaining workload matrix. Added diagnostic/optional-owner storage
 requires a fresh frozen source/executable tuple even for existing scenario versions.
 
+The [fixed-visible virtualization workload](../U26_PROGRESS_2026-11-01_VIRTUAL_RESULTS.md) adds
+workload 9 / schema 10 for that scenario. Logical count is exactly 100/1,000/10,000 while the
+440-DIP viewport keeps twenty 22-DIP rows visible. The frozen eight-request cycle uses wheel,
+local edits, End/Start controls and scroll restoration; the existing 120 warmup/600 measured
+minimums form complete cycles and all sampling/decision budgets remain unchanged. At most sixteen
+additional setup redraws await new completed frame identities and stay in accounting. Each steady
+request must be correct in its own frame, without a repair redraw. Callback indices, actual mounted
+records and literal GPU pixels are separate observations; callbacks are not a raw committed
+membership product. Complete immutable key validation remains O(N). Extra ordinary Text scene
+transforms preserve the baseline at large offsets and remain part of total assembly/encoding work.
+These owner, observer and executable changes require a new frozen cost tuple for every scenario.
+The required-adapter offscreen correctness case and bounded mounted rows do not admit native
+schema 10 OS surfaces, diagnostics-off release costs, complete memory or the remaining matrix.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

@@ -366,6 +366,21 @@ This is an uncensored fixed-scale test observation, not a released performance o
 Bounded source review has no confirmed P0-P2; native schema 9 surface, in-flight release, complete
 workload/scales and allocation/copy/live-set gates stay open.
 
+The [virtualization receipt](U26_PROGRESS_2026-11-01_VIRTUAL_RESULTS.md) freezes workload 9 /
+schema 10, fixed twenty-row visibility and logical counts 100/1,000/10,000. Strict requested-frame
+GPU windows, wheel translation/clipping and full restoration pass two eight-request cycles at each
+scale; exact input-owner scheduling tests pass separately. Three setup plus sixteen requested UI
+frames per scale and eight independent literal references remain separately counted. Source review
+identifies a native setup callback/frame accounting P2, fixed by a new-frame identity wait; no real
+native callback run is inferred. Original wrong-frame, pixel and fixture failures are retained.
+Selected-profile acceptance passes full UI default/diagnostics 1,818 each, default-optimization
+host/primitives 189, both consumers 121 each and strict default lint/format. The opt-level=0
+eight-root host stack abort remains open. Final custody authenticates 842 named inputs, 26 Rust
+deltas and 150 source snapshots; bounded source review retains its original P2 and source-level
+resolution, with no new confirmed P0-P2. Bounded mounted/constructed rows do
+not hide O(N) keys, full-root scroll fallback or 40,336-byte named geometry writes on the selected
+request frames. No native schema 10 surface, release/memory campaign or U26-U29 admission follows.
+
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four

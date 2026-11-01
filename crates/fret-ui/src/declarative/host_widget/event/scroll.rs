@@ -264,24 +264,35 @@ pub(super) fn handle_virtual_list(
         // not force a layout pass.
         cx.invalidate_self(inv);
         if needs_visible_range_rerender {
-            let retained = cx
-                .phase
-                .with_window_state(&mut *cx.app, window, |window_state| {
-                    if !window_state.has_retained_virtual_list_host_state(element) {
-                        return false;
-                    }
-                    window_state.mark_retained_virtual_list_needs_reconcile(
-                        element,
-                        crate::tree::UiDebugRetainedVirtualListReconcileKind::Escape,
-                    );
-                    true
-                });
-            if !retained {
-                cx.notify();
+            if let Some(product) =
+                cx.phase
+                    .virtual_window_product(element, props.len, props.items_revision)
+            {
+                // Input precedes publication. Queue the exact current placement now so this
+                // frame authors the visible rows before prepaint consumes the new offset.
+                cx.app.invalidate_current_view_placement_for_ui(
+                    product.binding.publication,
+                    product.binding.placement,
+                );
+            } else {
+                let retained = cx
+                    .phase
+                    .with_window_state(&mut *cx.app, window, |window_state| {
+                        if !window_state.has_retained_virtual_list_host_state(element) {
+                            return false;
+                        }
+                        window_state.mark_retained_virtual_list_needs_reconcile(
+                            element,
+                            crate::tree::UiDebugRetainedVirtualListReconcileKind::Escape,
+                        );
+                        true
+                    });
+                if !retained {
+                    cx.notify();
+                }
+                // Legacy non-retained boundary shifts remain owned by prepaint, which observes
+                // and attributes the old rendered window together with the new offset.
             }
-            // Non-retained window-boundary shifts are owned by prepaint. Forcing a view-cache
-            // rerender from the wheel event lets render commit the new window before prepaint can
-            // observe and attribute the "old rendered window + new offset" transition.
         }
         cx.request_redraw();
         cx.stop_propagation();

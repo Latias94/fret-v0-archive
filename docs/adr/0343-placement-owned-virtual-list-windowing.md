@@ -20,7 +20,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-10-30
+Last amended: 2026-11-01
 
 Decision owner: virtual-list data inputs, row-construction authority, prepaint window products,
 placement-local invalidation, transactional membership, bounded keep-alive, and virtualizer failure
@@ -134,8 +134,13 @@ flowchart LR
     J --> E
 ```
 
-Input may proactively dirty when geometry is sufficient; prepaint remains the authoritative
-calculation. Changes coalesce by list binding and revision.
+When finalized geometry is sufficient and consumed scroll input moves visible rows outside the
+current constructed window, input must dirty the exact authenticated current placement before the
+next publication. Normal View rendering selects the rows against the latest code-free offset;
+the request frame must not present the old membership and defer its repair to another frame.
+Input still cannot construct rows or change membership. Prepaint remains the authoritative window
+product calculation, including geometry changes first discovered after rendering. Changes coalesce
+by list binding and revision. In-window transforms and clamped input need no additional row render.
 
 ### Bind list identity directly to placement
 
@@ -175,6 +180,11 @@ Layout commits extents to a sealed index and advances its revision. Measured loo
 prefix-sum or equivalent index and invokes no user code. Window products record stable anchor key/
 index and local offset. Validated corrections preserve the anchor; disappearance uses a documented
 nearest-survivor/start fallback.
+
+Large logical row positions must not change visible glyph placement through cancellation of a
+baseline already rounded into the content coordinate. Text painting can retain its baseline in a
+local scene transform until the scroll/content translations compose. Such representation changes
+remain part of measured scene and encoding work; they do not establish a zero-cost scroll path.
 
 Programmatic reveal is a typed code-free request addressed to the binding and key/index. It updates
 virtualizer state and invalidates the placement; it never invokes a row builder directly.

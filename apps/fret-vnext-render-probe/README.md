@@ -178,6 +178,32 @@ not a proof of external zero-copy ingestion. The
 [workstream receipt](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_UNRELATED_IMAGE.md)
 preserves exact evidence, failures, source review and remaining native/matrix/cost obligations.
 
+`--scenario virtual-results` uses workload 9 / receipt schema 10. Only this scenario interprets
+`--rows` as logical data count, accepting exactly 100, 1000 or 10000; other scenarios retain
+their mounted/static-row meaning. For example, `--scenario virtual-results --rows 1000 --warmup 8
+--frames 16` selects one warmup cycle and two measured cycles. Both request counts must be
+multiples of eight. The workload creates an ordinary child Entity with a true placement-owned
+VirtualList, twenty visible 22-DIP rows in a 440-DIP viewport, requested overscan two, keep-alive
+zero and immutable complete keys. Key validation and its O(N) work remain included.
+
+Each eight-request cycle wheels down 220, edits the local counter while scrolled, clicks End,
+wheels up 220, clicks Start, wheels down 220, edits again and wheels back to the start. Portable
+events target the actual controls; existing handle commands perform End/Start. Setup may use up
+to sixteen extra redraws, each awaiting a new completed frame before another attempt. All setup
+frames remain recorded. Steady requests have no catch-up allowance. Each presented frame freezes
+its scroll geometry, actual row-builder indices and counter revision before matching completion
+validates them. Callback observations describe construction, not raw committed membership.
+The receipt leaves `mounted_rows` null and names the separate logical count under `virtual_results`.
+
+The ignored required-M4/Metal test uses a 960x640, 1x offscreen target at all three logical scales,
+independent literal glyph windows, translation/clipping checks, complete viewport restoration and
+release/exit checks. It separately counts eight literal Renderer/readback pairs and every actual
+UI frame/readback pair. Ordinary Text retains a local baseline through scene transforms to avoid
+large-scroll f32 cancellation; the extra transform ops remain measured work. The
+[virtualization receipt](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_VIRTUAL_RESULTS.md)
+preserves the original wrong-request-frame, glyph-coordinate and fixture failures. Offscreen
+correctness does not admit the native OS-surface, release timing or complete memory campaign.
+
 Serial steady requests send real portable `PointerEvent::Wheel` events at logical (20,120)
 through the existing native lifecycle ingress. Alternating delta Y -64/+64 expects offset Y
 64/0, continuing the same sequence across warmup and measurement. The script never sets offsets

@@ -19,6 +19,8 @@ mod typing;
 #[cfg(not(target_arch = "wasm32"))]
 mod unrelated_image;
 #[cfg(not(target_arch = "wasm32"))]
+mod virtual_results;
+#[cfg(not(target_arch = "wasm32"))]
 mod workload;
 
 #[cfg(all(feature = "heap-profile", not(target_arch = "wasm32")))]
@@ -42,6 +44,7 @@ enum Scenario {
     NestedOverlay,
     GlobalChange,
     UnrelatedImage,
+    VirtualResults,
 }
 
 /// Internal vNext host/GPU evidence; not a public application starter.
@@ -94,6 +97,10 @@ fn main() -> anyhow::Result<()> {
     font_environment::validate_request(args.bundled_fonts, args.diagnostics)?;
     anyhow::ensure!((1..=10_000).contains(&args.rows), "rows must be 1..=10000");
     anyhow::ensure!(
+        args.scenario != Scenario::VirtualResults || matches!(args.rows, 100 | 1000 | 10000),
+        "virtual-results rows must be the logical scale 100, 1000 or 10000"
+    );
+    anyhow::ensure!(
         args.scenario != Scenario::ScrollResults || args.rows >= 32,
         "scroll-results requires at least 32 physically mounted rows"
     );
@@ -121,6 +128,11 @@ fn main() -> anyhow::Result<()> {
         args.scenario != Scenario::UnrelatedImage
             || (args.frames.is_multiple_of(2) && args.warmup.is_multiple_of(2)),
         "unrelated-image requires frames and warmup to be multiples of two"
+    );
+    anyhow::ensure!(
+        args.scenario != Scenario::VirtualResults
+            || (args.frames.is_multiple_of(8) && args.warmup.is_multiple_of(8)),
+        "virtual-results requires frames and warmup to be multiples of eight"
     );
     anyhow::ensure!(
         (1..=300).contains(&args.timeout_secs),

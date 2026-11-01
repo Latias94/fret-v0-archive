@@ -505,6 +505,7 @@ fn native_manifest_global_change_cycles_update_theme_and_responsive_row_pixels()
                 panel: None,
                 overlay_panel: None,
                 global_panel: None,
+                virtual_panel: None,
                 scene_revision: 0,
                 draft: String::new(),
             },

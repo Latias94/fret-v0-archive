@@ -30,6 +30,9 @@ mod nested_overlay;
 #[path = "cpu_tests/global_change.rs"]
 mod global_change;
 
+#[path = "cpu_tests/virtual_results.rs"]
+mod virtual_results;
+
 // TestApp has no public paint boundary. Keep native publication, layout, and paint real;
 // only GPU submission is replaced, using the existing headless resource services.
 #[derive(Debug, Default)]
@@ -269,6 +272,7 @@ fn run_workload_cycle_with_owner_measurements(
                 panel: None,
                 overlay_panel: None,
                 global_panel: None,
+                virtual_panel: None,
                 scene_revision: 0,
                 draft: String::new(),
             },
@@ -780,6 +784,7 @@ fn connected_text_native_lifecycle_preserves_reverse_selection_and_active_preedi
                 panel: None,
                 overlay_panel: None,
                 global_panel: None,
+                virtual_panel: None,
                 scene_revision: 0,
                 draft: String::new(),
             },

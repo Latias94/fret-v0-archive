@@ -432,6 +432,7 @@ fn native_manifest_nested_overlay_cycles_preserve_focus_barriers_and_ordered_pix
                 panel: None,
                 overlay_panel: None,
                 global_panel: None,
+                virtual_panel: None,
                 scene_revision: 0,
                 draft: String::new(),
             },

@@ -1,0 +1,14 @@
+{
+  "label": "49-post-package-whitespace",
+  "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+  "argv": [
+    "git",
+    "diff",
+    "--check"
+  ],
+  "started_utc": "2026-11-01T05:24:10.760892+00:00",
+  "env_overrides": {
+    "CARGO_BUILD_JOBS": "1",
+    "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+  }
+}
