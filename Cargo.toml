@@ -2,6 +2,8 @@
 members = ["crates/*", "ecosystem/*", "apps/*"]
 default-members = ["crates/*", "ecosystem/*"]
 exclude = [
+    # Bounded upstream correctness repair; selected as a direct path dependency.
+    "vendor/parley",
     # Not part of the default workspace yet (maybe promoted or moved to `apps/` later).
     # Incomplete / incubating.
     # Removed crates (kept excluded even if directories linger locally).
@@ -65,7 +67,7 @@ fluent-bundle = "0.16.0"
 fluent-fallback = "0.7.2"
 fluent-syntax = "0.12.0"
 unic-langid = "0.9"
-parley = "0.7.0"
+parley = { version = "=0.7.0-fret.1", path = "vendor/parley" }
 read-fonts = "0.37.0"
 swash = { version = "0.2.6", features = ["scale"] }
 ttf-parser = "0.25.1"

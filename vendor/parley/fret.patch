@@ -1,0 +1,54 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -11,0 +12,2 @@
++[workspace]
++
+@@ -16 +18 @@
+-version = "0.7.0"
++version = "0.7.0-fret.1"
+--- a/src/layout/data.rs
++++ b/src/layout/data.rs
+@@ -26,2 +26,2 @@
+-    /// Number of glyphs in this cluster (0xFF = single glyph stored inline)
+-    pub(crate) glyph_len: u8,
++    /// Number of glyphs in this cluster.
++    pub(crate) glyph_len: u32,
+@@ -30 +30 @@
+-    /// If `glyph_len == 0xFF`, then `glyph_offset` is a glyph identifier,
++    /// If `has_inline_glyph()`, then `glyph_offset` is a glyph identifier,
+@@ -42,0 +43,6 @@
++    pub(crate) const INLINE_GLYPH: u16 = 4;
++
++    #[inline(always)]
++    pub(crate) fn has_inline_glyph(self) -> bool {
++        self.flags & Self::INLINE_GLYPH != 0
++    }
+@@ -514 +520 @@
+-                    if cluster.glyph_len != 0xFF {
++                    if !cluster.has_inline_glyph() {
+@@ -899 +905 @@
+-    let glyph_len = (total_glyphs - glyph_offset) as u8;
++    let glyph_len = total_glyphs - glyph_offset;
+@@ -905 +911 @@
+-            (0_u8, 0_u32, advance)
++            (0_u32, 0_u32, advance)
+@@ -910 +916 @@
+-            (0_u8, 0_u32, 0.0)
++            (0_u32, 0_u32, 0.0)
+@@ -915 +921 @@
+-            (0xFF_u8, inline_glyph_id.unwrap(), advance)
++            (1_u32, inline_glyph_id.unwrap(), advance)
+@@ -923,0 +930,5 @@
++    let inline_flag = if inline_glyph_id.is_some() {
++        ClusterData::INLINE_GLYPH
++    } else {
++        0
++    };
+@@ -926 +937 @@
+-        flags: (&cluster_type).into(),
++        flags: u16::from(&cluster_type) | inline_flag,
+--- a/src/layout/cluster.rs
++++ b/src/layout/cluster.rs
+@@ -208 +208 @@
+-        if self.data.glyph_len == 0xFF {
++        if self.data.has_inline_glyph() {

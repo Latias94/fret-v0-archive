@@ -1535,3 +1535,11 @@ and, for the full cycle, after all run-local owners drop. Original no-profiler c
 affected default/combined/strict checks pass. The observed mode differences are small relative
 to the gross cycles; one sample per tuple is no latency/strategy verdict. Native/release,
 exclusive live roles, machine copies, RSS and native/GPU memory remain unverified.
+
+The [Parley glyph-count correctness receipt](U28_PROGRESS_2026-11-02_PARLEY_CLUSTER_COUNT.md)
+and [prospective contract](U28_PARLEY_CLUSTER_CORRECTNESS_CONTRACT_2026-11-02.md) preserve the
+real 512-to-zero panic, 255-to-one output failure, complete consumer glyph controls, original
+prepare corpus and both hardware selections. The direct local dependency and four-byte stride
+cost remain explicit. Old allocation profiles cannot isolate a future reserve hint after this
+repair; the [capacity contract](U28_TEXT_CLUSTER_CAPACITY_CONTRACT_2026-11-02.md) stays suspended
+until a prospective same-dependency amendment. No registry, native or full-memory gate is closed.

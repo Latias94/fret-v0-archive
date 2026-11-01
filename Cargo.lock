@@ -5970,9 +5970,7 @@ dependencies = [
 
 [[package]]
 name = "parley"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ada5338c3a9794af7342e6f765b6e78740db37378aced034d7bf72c96b94ed94"
+version = "0.7.0-fret.1"
 dependencies = [
  "fontique",
  "harfrust",

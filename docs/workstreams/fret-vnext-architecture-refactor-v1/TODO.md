@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-11-01
+Last updated: 2026-11-02
 
 Authority: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`.
 This file records current execution state; the plan owns requirements and dependency order.
@@ -21,6 +21,12 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 ## Next executable slices
 
+- [x] U28: complete the [bounded Parley glyph-count repair](U28_PROGRESS_2026-11-02_PARLEY_CLUSTER_COUNT.md)
+  and its affected/release/hardware/review gates. The original capacity control exposed a real
+  512-to-zero truncation and a separate 255-count inline collision before any reserve hint.
+  Preserve the corpus and all original failures. The [capacity experiment](U28_TEXT_CLUSTER_CAPACITY_CONTRACT_2026-11-02.md)
+  is paused; its six old heap observations cannot isolate a reserve hint after the dependency
+  representation changes. Registry-only package delivery and complete U26-U29 remain open.
 - [x] U26: compose the smallest actual-wgpu probe through the new host; keep injected-backend and real-GPU results distinct. See [integration receipt](U26_PROGRESS_2026-10-29_GPU_PROBE.md); this does not close U26.
 - [x] U26: add explicit phase/request outcome accounting and unchanged-present/pointer-only scenarios to the internal probe. [Behavior proofs](U26_PROGRESS_2026-10-29_INPUT_ACCOUNTING.md) remain separate from actual-GPU campaign admission.
   [Six subsequent schema 3 GPU integration runs](evidence/u26-schema3-gpu-2026-10-30/README.md) completed all requests in local-edit/unchanged/pointer scenarios in both diagnostic modes; development-profile late observations remain recorded and the frozen release campaign is still open.

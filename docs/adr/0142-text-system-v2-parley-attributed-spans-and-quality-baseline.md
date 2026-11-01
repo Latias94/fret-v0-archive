@@ -124,6 +124,12 @@ Parley is used as the “shaping engine”; higher-level decisions are not deleg
 
 - wrap boundaries, ellipsis/truncation, and multi-line assembly are Fret-owned.
 
+The [bounded packed-count repair](../workstreams/fret-vnext-architecture-refactor-v1/U28_PROGRESS_2026-11-02_PARLEY_CLUSTER_COUNT.md)
+preserves every shaped glyph across the dependency's former eight-bit count and inline-sentinel
+collision. Its direct source dependency carries a private count/flag correction without changing
+Fret's shaping or wrapping contracts. Existing text/run limits and registry-only distribution
+remain separate open obligations; the local repair does not accept this proposed ADR wholesale.
+
 ### 4) Implement multi-line layout via a dedicated wrapper layer (Zed/GPUI-aligned)
 
 Introduce a `LineWrapper`-like layer inside the renderer text system:

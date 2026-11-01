@@ -383,6 +383,94 @@ fn text_shape_records_cluster_metadata_for_inter_ligature() {
 }
 
 #[test]
+fn prepared_clusters_preserve_empty_blank_and_mark_heavy_line_geometry() {
+    let ctx = pollster::block_on(crate::WgpuContext::new()).expect("wgpu context");
+    eprintln!(
+        "cluster preparation control adapter: {:?}",
+        ctx.adapter.get_info()
+    );
+    let mut text = text_system_with_inter_fixture(&ctx.device);
+    let style = TextStyle {
+        font: fret_core::FontId::family(inter_fixture_family(&mut text)),
+        size: Px(16.0),
+        ..Default::default()
+    };
+    let cases = [
+        ("empty", String::new()),
+        ("spaces", " ".repeat(512)),
+        ("blank lines", "\n".repeat(32)),
+        (
+            "one mark-heavy cluster",
+            format!("a{}", "\u{0301}\u{0327}".repeat(256)),
+        ),
+        ("many marked clusters", "a\u{0301}\u{0327} ".repeat(64)),
+        ("multiline ligatures", "ffi -> mixed text\n".repeat(64)),
+        ("mixed direction", "abc אבג العربية xyz".to_string()),
+    ];
+    for (name, content) in cases {
+        for wrap in [TextWrap::None, TextWrap::Word, TextWrap::Grapheme] {
+            eprintln!(
+                "cluster preparation input: {name}; wrap={wrap:?}; bytes={}",
+                content.len()
+            );
+            let (blob, metrics) = text.prepare(
+                &content,
+                &style,
+                TextConstraints {
+                    max_width: Some(Px(80.0)),
+                    wrap,
+                    overflow: TextOverflow::Clip,
+                    align: fret_core::TextAlign::Start,
+                    scale_factor: 1.25,
+                },
+            );
+            let shape = prepared_shape_for_blob(&text, blob);
+            assert!(metrics.size.width.0.is_finite(), "{name}: width");
+            assert!(metrics.size.height.0.is_finite(), "{name}: height");
+            assert!(metrics.baseline.0.is_finite(), "{name}: baseline");
+            assert!(!shape.lines().is_empty(), "{name}: empty lines keep layout");
+            if !shape.glyphs().is_empty() {
+                assert_shape_cluster_metadata_consistent(shape);
+            }
+            for cluster in shape.clusters() {
+                let range = cluster.text_range();
+                assert!(
+                    range.start <= range.end && range.end <= content.len(),
+                    "{name}: {range:?}"
+                );
+                assert!(
+                    content.is_char_boundary(range.start) && content.is_char_boundary(range.end)
+                );
+                assert!((cluster.line_index() as usize) < shape.lines().len());
+                assert!(
+                    cluster
+                        .visual_bounds()
+                        .iter()
+                        .all(|value| value.is_finite())
+                );
+            }
+            for glyph in shape.glyphs() {
+                assert!(glyph.rect().iter().all(|value| value.is_finite()));
+            }
+            for line in shape.lines() {
+                for &(offset, x) in line.caret_stops() {
+                    assert!(
+                        offset <= content.len() && content.is_char_boundary(offset),
+                        "{name}: caret {offset}"
+                    );
+                    assert!(x.0.is_finite(), "{name}: caret position");
+                }
+            }
+            if content.is_empty() {
+                assert_eq!(shape.lines().len(), 1);
+                assert!(shape.glyphs().is_empty() && shape.clusters().is_empty());
+            }
+            text.release(blob);
+        }
+    }
+}
+
+#[test]
 fn cluster_residency_pins_complete_multi_glyph_cluster() {
     let ctx = pollster::block_on(crate::WgpuContext::new()).expect("wgpu context");
     let mut text = text_system_with_inter_fixture(&ctx.device);

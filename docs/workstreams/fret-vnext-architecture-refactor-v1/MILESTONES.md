@@ -374,3 +374,10 @@ and, for the full cycle, after all run-local owners drop. Original no-profiler c
 affected default/combined/strict checks pass. The observed mode differences are small relative
 to the gross cycles; one sample per tuple is no latency/strategy verdict. Native/release,
 exclusive live roles, machine copies, RSS and native/GPU memory remain unverified.
+
+The [bounded Parley count correction](U28_PROGRESS_2026-11-02_PARLEY_CLUSTER_COUNT.md) preserves
+complete real glyph counts through the former eight-bit and inline-sentinel boundaries, with
+source/path consumer, release, affected renderer/probe and original hardware controls. Its
+private storage grows by four bytes on this target. The pre-implementation capacity-control
+failure, original corpus and format failures remain; reserve selection requires a new
+same-dependency comparison contract. Registry delivery and complete U26-U29 remain open.

@@ -1516,6 +1516,165 @@ mod tests {
     }
 
     #[test]
+    fn mark_heavy_clusters_preserve_glyphs_across_packed_count_boundaries() {
+        let mut shaper = ParleyShaper::new_without_system_fonts();
+        let inter = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/font-archive/fret-fonts-bootstrap-full/Inter-roman.ttf"
+        ));
+        assert!(shaper.add_fonts([inter.to_vec()]) > 0);
+        let style = TextStyle {
+            font: FontId::family("Inter"),
+            size: Px(16.0),
+            ..Default::default()
+        };
+        for (pairs, extra_marks, expected_glyphs) in [
+            (127, 0, 254),
+            (127, 1, 255),
+            (128, 0, 256),
+            (128, 1, 257),
+            (256, 0, 512),
+        ] {
+            let input = format!(
+                "a{}{}",
+                "\u{0301}\u{0327}".repeat(pairs),
+                "\u{0301}".repeat(extra_marks)
+            );
+            let shaped = shaper.shape_single_line(TextInputRef::plain(&input, &style), 1.25);
+            assert_eq!(
+                shaped.glyphs().len(),
+                expected_glyphs,
+                "pairs={pairs}; extra_marks={extra_marks}"
+            );
+            for glyph in shaped.glyphs() {
+                assert_ne!(glyph.id(), 0, "the pinned font covers every input mark");
+                let range = glyph.text_range();
+                assert!(range.start < range.end && range.end <= input.len());
+                assert!(input.is_char_boundary(range.start) && input.is_char_boundary(range.end));
+                assert!(glyph.x().is_finite() && glyph.y().is_finite());
+                assert!(glyph.advance().is_finite());
+            }
+            assert_eq!(shaped.clusters().first().unwrap().text_range().start, 0);
+            assert_eq!(
+                shaped.clusters().last().unwrap().text_range().end,
+                input.len()
+            );
+        }
+    }
+
+    #[test]
+    fn cluster_storage_preserves_prefixed_runs_glyph_order_and_spacing() {
+        let mut shaper = ParleyShaper::new_without_system_fonts();
+        assert!(
+            shaper.add_fonts([include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../assets/font-archive/fret-fonts-bootstrap-full/Inter-roman.ttf"
+            ))
+            .to_vec()])
+                > 0
+        );
+        let style = TextStyle {
+            font: FontId::family("Inter"),
+            size: Px(16.0),
+            ..Default::default()
+        };
+        let prefix = "q\u{0308} ";
+        let prefix_shape = shaper.shape_single_line(TextInputRef::plain(prefix, &style), 1.25);
+        assert_eq!(prefix_shape.glyphs().len(), 3);
+        let prefix_cluster = shaper.layout.lines().next().unwrap().runs().next().unwrap();
+        assert_eq!(prefix_cluster.get(0).unwrap().glyphs().count(), 2);
+
+        for separate_run in [false, true] {
+            let mut previous: Vec<ParleyGlyph> = Vec::new();
+            for count in [254, 255, 256, 257, 512] {
+                let input = format!("{prefix}a{}z", "\u{0301}".repeat(count));
+                let spans = [
+                    TextSpan {
+                        len: prefix.len(),
+                        shaping: TextShapingStyle {
+                            weight: Some(FontWeight(700)),
+                            ..Default::default()
+                        },
+                        paint: Default::default(),
+                    },
+                    TextSpan {
+                        len: input.len() - prefix.len(),
+                        shaping: Default::default(),
+                        paint: Default::default(),
+                    },
+                ];
+                let input_ref = if separate_run {
+                    TextInputRef::Attributed {
+                        text: &input,
+                        base: &style,
+                        spans: &spans,
+                    }
+                } else {
+                    TextInputRef::plain(&input, &style)
+                };
+                let shaped = shaper.shape_single_line(input_ref, 1.25);
+                assert_eq!(shaped.glyphs().len(), count + 4);
+                let mark_glyphs = &shaped.glyphs()[3..3 + count];
+                for (actual, old) in mark_glyphs.iter().zip(&previous) {
+                    assert_eq!(actual.id(), old.id());
+                    assert_eq!(actual.x(), old.x());
+                    assert_eq!(actual.y(), old.y());
+                    assert_eq!(actual.advance(), old.advance());
+                    assert_eq!(actual.normalized_coords(), old.normalized_coords());
+                }
+                let mark_id = mark_glyphs[1].id();
+                assert_ne!(mark_id, 0);
+                assert!(mark_glyphs[1..].iter().all(|glyph| glyph.id() == mark_id));
+                let line = shaper.layout.lines().next().unwrap();
+                assert_eq!(line.runs().count(), if separate_run { 2 } else { 1 });
+                let run = line.runs().last().unwrap();
+                let cluster = run
+                    .clusters()
+                    .find(|cluster| cluster.text_range().start == prefix.len())
+                    .unwrap();
+                let raw: Vec<_> = cluster.glyphs().collect();
+                assert_eq!(raw.len(), count);
+                if separate_run {
+                    let prefix_run = line.runs().next().unwrap();
+                    assert_ne!(
+                        prefix_run.normalized_coords(),
+                        run.normalized_coords(),
+                        "the prefix uses the pinned variable font at a different weight"
+                    );
+                }
+                assert!(
+                    raw.iter()
+                        .all(|glyph| glyph.style_index == raw[0].style_index)
+                );
+                previous = mark_glyphs.to_vec();
+            }
+        }
+
+        let input = format!("{prefix}a{}z", "\u{0301}".repeat(256));
+        let normal = shaper.shape_single_line(TextInputRef::plain(&input, &style), 1.25);
+        let spaced = shaper.shape_single_line(
+            TextInputRef::plain(
+                &input,
+                &TextStyle {
+                    letter_spacing_em: Some(0.05),
+                    ..style
+                },
+            ),
+            1.25,
+        );
+        assert_eq!(normal.glyphs().len(), spaced.glyphs().len());
+        let last_external = normal.glyphs().len() - 2;
+        assert_eq!(
+            spaced.glyphs()[last_external].advance(),
+            normal.glyphs()[last_external].advance() + 1.0
+        );
+        assert_eq!(
+            spaced.glyphs().last().unwrap().advance(),
+            normal.glyphs().last().unwrap().advance() + 1.0
+        );
+    }
+
+    #[test]
     fn shaping_properties_map_wght_axis_to_font_weight() {
         let base = TextStyle {
             font: FontId::family("Roboto Flex"),

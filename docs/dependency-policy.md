@@ -58,6 +58,13 @@ versions.
   - `winit`
 - When reading upstream references, prefer pinned `repo-ref/*` checkouts. See `docs/repo-ref.md`.
 
+The bounded [Parley glyph-count correction](workstreams/fret-vnext-architecture-refactor-v1/U28_PROGRESS_2026-11-02_PARLEY_CLUSTER_COUNT.md)
+uses the existing workspace dependency with an exact local version and a direct path into excluded
+`vendor/parley`. Its provenance and small patch retain upstream licenses/features/dependencies.
+Source/path consumers receive the repair; registry-only package admission remains open until a
+reviewed shipping dependency or explicit distribution decision supplies it. This does not authorize
+unrelated vendoring or a general dependency fork policy.
+
 ## Error/Logging Dependencies
 
 - `thiserror`: typed errors in library crates.

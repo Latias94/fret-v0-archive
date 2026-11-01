@@ -1,0 +1,276 @@
+{
+  "upstream_package": "parley",
+  "upstream_version": "0.7.0",
+  "local_version": "0.7.0-fret.1",
+  "upstream_revision": "10fedab4bfd4254a227a1a0f9602b6218e1fe447",
+  "upstream_subdirectory": "parley",
+  "registry_archive_sha256": "ada5338c3a9794af7342e6f765b6e78740db37378aced034d7bf72c96b94ed94",
+  "source": "https://crates.io/api/v1/crates/parley/0.7.0/download",
+  "changed_files": [
+    "Cargo.toml",
+    "src/layout/data.rs",
+    "src/layout/cluster.rs"
+  ],
+  "patch_sha256": "86d86d29af73d752335e51a41dc35e7435de0f24cb629eac7c3f6813efdc6002",
+  "upstream_files": [
+    {
+      "path": ".cargo_vcs_info.json",
+      "sha256": "9122e2196fd5b20a9daa1dceb4ece7655028cc3c5199c36b41086a95090df7b9",
+      "bytes": 100
+    },
+    {
+      "path": "Cargo.toml",
+      "sha256": "a89ed3b3f2df077bc5d7e565162b03c17c40571f843fe7bb3d1fb6d06c251155",
+      "bytes": 3344
+    },
+    {
+      "path": "Cargo.toml.orig",
+      "sha256": "e7434c1e37823147e9fe652a042225cc341ec277a62fcd77a228b709cc38622a",
+      "bytes": 1347
+    },
+    {
+      "path": "LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "bytes": 10847
+    },
+    {
+      "path": "LICENSE-MIT",
+      "sha256": "285111f788d3856f28c164b3760aa151cad55310fa16e19103f36f3052b033f0",
+      "bytes": 1058
+    },
+    {
+      "path": "README.md",
+      "sha256": "d36ad2d560e0798dd1d9345b2cb1bacfc6b36f2cd096f118baecfdcfc08b74c8",
+      "bytes": 2443
+    },
+    {
+      "path": "src/bidi.rs",
+      "sha256": "bb3009937ff4237649d27917b9f941da104f9f8bfcddbeb325966c074701fc84",
+      "bytes": 26594
+    },
+    {
+      "path": "src/builder.rs",
+      "sha256": "b71e18573a74985827eb41ae2b075ca5bbfd42679721fab31084ce5c8c9827f5",
+      "bytes": 6118
+    },
+    {
+      "path": "src/context.rs",
+      "sha256": "3df90553eab4538f4548f5622ec38a7f040b6c70c1af1484786ba9615167580c",
+      "bytes": 6801
+    },
+    {
+      "path": "src/editing/cursor.rs",
+      "sha256": "b7e6df5978fbe5cf6936733f74e7d3297607ff5e2ae59a5924084d8747ffb3d4",
+      "bytes": 16986
+    },
+    {
+      "path": "src/editing/editor.rs",
+      "sha256": "6c086fd2e6421423b2c25589d15936d157fc559c9fbe47a0c9baeead6c32867b",
+      "bytes": 45827
+    },
+    {
+      "path": "src/editing/mod.rs",
+      "sha256": "3e93709ddd495a77c7d6ccca1dd09a55c6823adbf0ecfb205ce8ecbf843cd1d7",
+      "bytes": 202
+    },
+    {
+      "path": "src/editing/selection.rs",
+      "sha256": "7c8b47ec0e6b09e5366047654e4934b8a512874fb2901212785510030dcf0e5c",
+      "bytes": 25853
+    },
+    {
+      "path": "src/font.rs",
+      "sha256": "62f6d126c6169e0cd163c2676de60c7e168df9e990a80303fcead812becc4a32",
+      "bytes": 604
+    },
+    {
+      "path": "src/inline_box.rs",
+      "sha256": "d65878476dcaa3060447fe84f8352d009ec826a7f557cd690582c49da06fa16e",
+      "bytes": 656
+    },
+    {
+      "path": "src/layout/accessibility.rs",
+      "sha256": "519d099eb3b92d9a857e826ec95ad57b21eee1294c2661268664abb69f221099",
+      "bytes": 6487
+    },
+    {
+      "path": "src/layout/alignment.rs",
+      "sha256": "e2455488b161b81adc4497dea3496ba09ca303d18fd7a570202fe7a8481785cf",
+      "bytes": 7315
+    },
+    {
+      "path": "src/layout/cluster.rs",
+      "sha256": "929639b28c88e72a7183aebad564a4fd6adf9bdb6f4de82f2fbd0cfeb9e6f913",
+      "bytes": 21500
+    },
+    {
+      "path": "src/layout/data.rs",
+      "sha256": "ce5a9b55de67e4f97a1c98f3f4c561ab5a04e69a3599d190ca8a31fbd0104a49",
+      "bytes": 34357
+    },
+    {
+      "path": "src/layout/glyph.rs",
+      "sha256": "4a5c5a8ca07a7ccf77df63fdca5c5c906f0acf319e71266d7a416a48c1b41d07",
+      "bytes": 447
+    },
+    {
+      "path": "src/layout/layout.rs",
+      "sha256": "67dd148d23a035076274dfca2b175c41a48ec1419f5e4650aee68f2a833f2129",
+      "bytes": 5842
+    },
+    {
+      "path": "src/layout/line.rs",
+      "sha256": "476a6c5d90c79d266c991a226caa7a687caa15a329b42d85c7c97a04bd858106",
+      "bytes": 9572
+    },
+    {
+      "path": "src/layout/line_break.rs",
+      "sha256": "ac90966aa13fc760bc1e81604d606a93a23876472ead0eae7b700780183fa71d",
+      "bytes": 40216
+    },
+    {
+      "path": "src/layout/mod.rs",
+      "sha256": "9fbaeffde3b1869dbe13f50f03fb39065e56d016e1e52af6588930584d3139a4",
+      "bytes": 2758
+    },
+    {
+      "path": "src/layout/run.rs",
+      "sha256": "1d9d524f0853f41e770beac1a36e71530383cf076d2bc4a4f6c1024cac2fca70",
+      "bytes": 6573
+    },
+    {
+      "path": "src/lib.rs",
+      "sha256": "fc792c6b7a765db6ac3eab9042afb6fa2c29307246f5cf23d7e2d6121e8685b0",
+      "bytes": 5218
+    },
+    {
+      "path": "src/lru_cache.rs",
+      "sha256": "f55ff29e9a1ec0431332b748aa152562a247a3c751a3457aa641122c7e0cb52a",
+      "bytes": 5127
+    },
+    {
+      "path": "src/resolve/mod.rs",
+      "sha256": "9a4ca8871088457708b236692a59f9140032aca75f7bdac1238e37fdd54c1f58",
+      "bytes": 19665
+    },
+    {
+      "path": "src/resolve/range.rs",
+      "sha256": "3d11cd75e6d5fdaaf946145fa1434af170854b09208498d1105c463f9f033cf3",
+      "bytes": 7690
+    },
+    {
+      "path": "src/resolve/tree.rs",
+      "sha256": "679ba598cf56d43879a26c0f8c98f5fcf6ea66eb299b6e7f14b8c579e99e0f96",
+      "bytes": 6382
+    },
+    {
+      "path": "src/shape/cache.rs",
+      "sha256": "935c3f9e7224be419930dda89197dc252c77e8dcb43ad197e39fc5f9aedd61fa",
+      "bytes": 4952
+    },
+    {
+      "path": "src/shape/mod.rs",
+      "sha256": "b487c95c60f20a394eb75776d989e3b33b40d53057878aee7e4a92eeccec5e15",
+      "bytes": 20175
+    },
+    {
+      "path": "src/style/brush.rs",
+      "sha256": "d09dfa6e3283c03550186bced5f9f32ce39c4f5798b2979b02f945dc2c55b8e6",
+      "bytes": 294
+    },
+    {
+      "path": "src/style/font.rs",
+      "sha256": "e538d642d8f64830d41663181691299e30e1e4685e79e6c3e8b1a4f3a9b23f08",
+      "bytes": 6363
+    },
+    {
+      "path": "src/style/mod.rs",
+      "sha256": "9a5d623fcc1d6318c9dab6fd0b232298d22149dfd4c4a94d3072bc3e2dac33ad",
+      "bytes": 8600
+    },
+    {
+      "path": "src/style/styleset.rs",
+      "sha256": "db146274209acfa2634cfef8bde809dba1eac1471add9229733283ffdf5cdbb7",
+      "bytes": 3150
+    },
+    {
+      "path": "src/swash_convert.rs",
+      "sha256": "e2c1860b925b153c1ce9eba3d3c365dcb105fca21335803be3af429e763122d4",
+      "bytes": 2911
+    },
+    {
+      "path": "src/tests/mod.rs",
+      "sha256": "ac252968eaafe4e45fe3c1587e7474e1e22cb7ba04cb31a46c80689ef4dc8d66",
+      "bytes": 195
+    },
+    {
+      "path": "src/tests/test_basic.rs",
+      "sha256": "8a62fd8c44b2e3a17b9abd6fe0f87623f22a9ec757068ca79af8f7957ed133ca",
+      "bytes": 28207
+    },
+    {
+      "path": "src/tests/test_builders.rs",
+      "sha256": "d4184502d573f346f4a3766ddd8f30286357648b76497b78a4beae252a04554f",
+      "bytes": 11834
+    },
+    {
+      "path": "src/tests/test_cursor.rs",
+      "sha256": "859431f114eb4113f80078f21692ca0ebecf666d5d2afb6c20086739f2785e8c",
+      "bytes": 2025
+    },
+    {
+      "path": "src/tests/test_editor.rs",
+      "sha256": "a34ca9f797bce9c6960ea4fd4f9ad4021536dee304a3bb89e512ce2436606c2b",
+      "bytes": 2500
+    },
+    {
+      "path": "src/tests/test_lines.rs",
+      "sha256": "e1336f6a0fa937889fd5c069c45428e0a68a48fb49d37e98bb7419b8093979e8",
+      "bytes": 19829
+    },
+    {
+      "path": "src/tests/test_wrap.rs",
+      "sha256": "e64e55960c63f78696c475d4d583ffbc0803ebab39fc7eba4d29f976d6dc56d2",
+      "bytes": 11990
+    },
+    {
+      "path": "src/tests/utils/asserts.rs",
+      "sha256": "44cfd2f20f651343fba9bced1c131dd76c0efb451371775403d07d40549a1e60",
+      "bytes": 3002
+    },
+    {
+      "path": "src/tests/utils/cursor_test.rs",
+      "sha256": "45dfce8ddc20120e14883da0a6aa52237949943143bbe4845e70b7e157c7d60b",
+      "bytes": 15448
+    },
+    {
+      "path": "src/tests/utils/env.rs",
+      "sha256": "f3b0f9d363fae2af2924b415db351f57ce122d66fc4f642b58d3f21843110c9d",
+      "bytes": 14260
+    },
+    {
+      "path": "src/tests/utils/mod.rs",
+      "sha256": "85ea6f35a8287e5a8abfcc40b9ea3eae8179a07ba48bb78768b3e4977574ae1e",
+      "bytes": 290
+    },
+    {
+      "path": "src/tests/utils/renderer.rs",
+      "sha256": "a80885d315ff41ea790442d40f0973950ab6b1ab90751acde01a6e711e5744cf",
+      "bytes": 16952
+    },
+    {
+      "path": "src/util.rs",
+      "sha256": "b8136b9be2948f61867c0aad80bf17e3551bcb996e049acb862fc32bd3a9895f",
+      "bytes": 1528
+    }
+  ],
+  "upstream_repository_support_files": [
+    {
+      "path": ".rustfmt.toml",
+      "source": "https://raw.githubusercontent.com/linebender/parley/10fedab4bfd4254a227a1a0f9602b6218e1fe447/.rustfmt.toml",
+      "sha256": "2c482b2296efb2a884eba33e6e0c07a4dbcb219714c2f81bf7f83ed38fe35c18",
+      "reason": "Published crate omits the matching upstream formatter style; restore it without formatting unrelated upstream source."
+    }
+  ],
+  "patch_context_lines": 0
+}
