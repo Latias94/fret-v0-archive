@@ -381,6 +381,18 @@ resolution, with no new confirmed P0-P2. Bounded mounted/constructed rows do
 not hide O(N) keys, full-root scroll fallback or 40,336-byte named geometry writes on the selected
 request frames. No native schema 10 surface, release/memory campaign or U26-U29 admission follows.
 
+The [two-Window transfer receipt](U26_PROGRESS_2026-11-01_WINDOW_TRANSFER.md) freezes dynamic B
+installation after A setup, two eight-action cycles, two explicitly retained Window frames per
+action and a final A interaction after B closes. The same Entity identity/state resolves A11→13
+and B22 during rendering and handler execution; its sole App Resource owner drops it after final
+exit. Thirty-seven UI frames (A19/B18) plus 23 independent literal frames pass full RGBA partitions,
+release/text-zero/drop checks. Their readback copies are separate. Thirteen required hardware
+cases, both consumer builds (122 each), strict lint and format pass on final test-only source.
+Original clear/line-height reference mismatches and lint failures remain. Bounded source review,
+raw source custody and archive sealing are tracked in the progress note. This does not prove native
+multi-Window OS/CLI, cross-Window atomic publication, direct retired-handler invocation, exact raw
+Resource slot identities, in-flight memory, release timings or actual device-loss/restart outcomes.
+
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four

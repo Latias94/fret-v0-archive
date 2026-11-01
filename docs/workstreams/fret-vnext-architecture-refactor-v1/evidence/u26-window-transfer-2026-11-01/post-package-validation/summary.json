@@ -1,0 +1,51 @@
+{
+  "at_utc": "2026-11-01T06:12:10.312894+00:00",
+  "results": [
+    {
+      "label": "31-post-package-own-base-surface",
+      "exit_code": 0,
+      "expected_exit_code": 0
+    },
+    {
+      "label": "32-post-package-inherited-workstream-surface",
+      "exit_code": 1,
+      "expected_exit_code": 1
+    },
+    {
+      "label": "33-post-package-retained-debt",
+      "exit_code": 0,
+      "expected_exit_code": 0
+    },
+    {
+      "label": "34-post-package-retained-debt",
+      "exit_code": 0,
+      "expected_exit_code": 0
+    },
+    {
+      "label": "35-post-package-adr-graph",
+      "exit_code": 0,
+      "expected_exit_code": 0
+    },
+    {
+      "label": "36-post-package-workstream-state",
+      "exit_code": 0,
+      "expected_exit_code": 0
+    },
+    {
+      "label": "37-post-package-skills",
+      "exit_code": 0,
+      "expected_exit_code": 0
+    },
+    {
+      "label": "38-post-package-teaching",
+      "exit_code": 0,
+      "expected_exit_code": 0
+    },
+    {
+      "label": "39-post-package-whitespace",
+      "exit_code": 0,
+      "expected_exit_code": 0
+    }
+  ],
+  "scope": "packaging-only read checks; inherited fourteen-category policy remains FAIL"
+}

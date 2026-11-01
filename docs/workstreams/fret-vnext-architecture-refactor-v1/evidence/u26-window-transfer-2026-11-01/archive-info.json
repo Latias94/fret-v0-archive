@@ -1,0 +1,17 @@
+{
+  "created_utc": "2026-11-01T06:11:34.863007+00:00",
+  "archive": "raw-validation.zip",
+  "entries": 194,
+  "bytes": 841009,
+  "sha256": "02a2a27dc1631b8ac720f9694c780990ada6eb4ed86fed58d4911a04ad69809e",
+  "base": "281975b046cc7fe5bdf3019e06187ec27de2eb83",
+  "final_source_identity": "candidate-inputs-v6-lint.json",
+  "finite_named_inputs": 845,
+  "rust_deltas": 6,
+  "source_snapshots": 32,
+  "independent_review_read_records": 74,
+  "original_command_outcomes": 29,
+  "crc_and_each_entry_hash_verified": true,
+  "scope": "test-only offscreen actualGPU/lifecycle evidence with original failures; no nativeCLI/OSsurface/recovery/release/fullmemory/U26-U29 admission",
+  "pre_identity_receipt": "RECEIPT.pre-archive.md inside ZIP; packaging-only checks beside ZIP"
+}

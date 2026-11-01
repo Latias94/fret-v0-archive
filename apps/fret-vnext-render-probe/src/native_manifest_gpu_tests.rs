@@ -47,6 +47,9 @@ mod unrelated_image;
 #[path = "native_manifest_gpu_tests/virtual_results.rs"]
 mod virtual_results;
 
+#[path = "native_manifest_gpu_tests/window_transfer.rs"]
+mod window_transfer;
+
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SIZE: (u32, u32) = (320, 240);
 

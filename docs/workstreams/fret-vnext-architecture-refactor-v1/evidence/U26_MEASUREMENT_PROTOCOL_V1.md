@@ -210,6 +210,17 @@ These owner, observer and executable changes require a new frozen cost tuple for
 The required-adapter offscreen correctness case and bounded mounted rows do not admit native
 schema 10 OS surfaces, diagnostics-off release costs, complete memory or the remaining matrix.
 
+The [two-Window transfer integration](../U26_PROGRESS_2026-11-01_WINDOW_TRANSFER.md) is a separate
+cfg(test) actual-GPU journey and does not change native CLI schemas or versions. It executes 37 UI
+frames (four startup/setup, two per sixteen logical actions, one after sibling close) and 23
+independent literal references with separately counted copies. Actual frame/scope/Entity/resource
+checks and strict whole-image equality are useful lifecycle evidence, not a native OS-surface,
+release-timing or memory campaign. Its count is not a substitute for the 120/600 sampling minima,
+five pairs, admitted tuple, or remaining native/recovery rows. Surface rebind and actual Device
+loss are distinct; ADR 0338 allows the existing quarantine/restart outcome. Selecting that outcome
+requires real loss notification and the declared owner/supervisor evidence, not a fabricated
+same-owner replacement or an injected RebindRequired alone. All protocol budgets remain unchanged.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

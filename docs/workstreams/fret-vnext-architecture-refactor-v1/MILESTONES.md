@@ -159,6 +159,15 @@ open; source review and original failures remain preserved. At most 57 mounted r
 scene encoding/uploads and source/observer changes remain measured obligations. Native surfaces,
 recovery, release timing and full memory remain open.
 
+The [dynamic two-Window transfer slice](U26_PROGRESS_2026-11-01_WINDOW_TRANSFER.md) proves a
+later-opened B target, one Entity's preserved state under four occurrence moves, Window Resource
+rebinding, old-source inactivity and B-close/A-survival. Whole-image GPU pixels pass 37 UI frames
+with 23 independent reference frames; complete hardware/consumer/lint checks pass. Original
+reference/style failures and full geometry writes on unchanged presentation remain. This is a
+test-only integration, so native CLI/OS surfaces and genuine device-loss notification plus the
+selected existing-owner recovery/restart outcome remain open. It does not admit a new in-process
+resource-family replacement mechanism or U26-U29 completion.
+
 ## M2 - Reusable publication and ordinary rendering (pending)
 
 Units: U27, U28, U18a; U18b completes with M4 before final deletion.

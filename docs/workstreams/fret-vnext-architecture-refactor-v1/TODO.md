@@ -116,6 +116,15 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   both consumers pass 121 each. Strict lint and format pass. The opt-level=0 eight-root host stack
   abort remains explicit and open; native schema 10 surfaces, recovery, release costs and complete
   memory remain open. Original CPU/GPU/fixture and configuration failures remain archived.
+- [x] U26: execute the [dynamic two-Window transfer slice](U26_PROGRESS_2026-11-01_WINDOW_TRANSFER.md).
+  A handles setup before B target/Window registration; the same App-owned Entity moves through
+  exact Window scopes with independent Local state. Thirty-seven UI frames and 23 independent
+  references pass whole-image M4/Metal pixels, scoped author/handler reads, old-source inactivity,
+  B-close/A-survival and consuming final exit. Thirteen hardware cases, consumers 122 each, strict
+  lint/format pass. Original clear/line-height reference and style failures remain. This cfg(test)
+  integration adds no native CLI scenario; multi-Window OS input/surfaces, real device loss/restart,
+  release comparisons and complete memory still need admission. Source-derived prebound-coordinate
+  rebind rejection is unexecuted; ADR 0338 permits quarantine/restart without a new in-place owner.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics. [Owner costs](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) cover inclusive UI phases, full-root subsets, actual frame records, and named renderer upload streams; complete visit/byte/live-set coverage remains open.
   [Borrowed tree-operation counters](U26_PROGRESS_2026-10-29_NODE_WORK.md) add actual layout/measure/prepaint/paint calls; this still does not count every inventory field or byte.
   [Short-circuit inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) cover four named predicate scans; earlier/nested fields and directory work remain outside those counts.

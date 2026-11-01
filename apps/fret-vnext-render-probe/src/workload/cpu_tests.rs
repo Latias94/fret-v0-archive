@@ -33,6 +33,9 @@ mod global_change;
 #[path = "cpu_tests/virtual_results.rs"]
 mod virtual_results;
 
+#[path = "cpu_tests/window_transfer.rs"]
+mod window_transfer;
+
 // TestApp has no public paint boundary. Keep native publication, layout, and paint real;
 // only GPU submission is replaced, using the existing headless resource services.
 #[derive(Debug, Default)]

@@ -1,0 +1,13 @@
+{
+  "label": "35-post-package-adr-graph",
+  "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+  "argv": [
+    "/opt/homebrew/bin/python3.14",
+    "tools/check_adr_supersession.py"
+  ],
+  "started_utc": "2026-11-01T06:11:53.308855+00:00",
+  "env_overrides": {
+    "CARGO_BUILD_JOBS": "1",
+    "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+  }
+}

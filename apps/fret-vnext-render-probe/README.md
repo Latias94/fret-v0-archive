@@ -204,6 +204,22 @@ large-scroll f32 cancellation; the extra transform ops remain measured work. The
 preserves the original wrong-request-frame, glyph-coordinate and fixture failures. Offscreen
 correctness does not admit the native OS-surface, release timing or complete memory campaign.
 
+The separately ignored `native_manifest_window_transfer_*` test exercises a dynamic second
+offscreen target/Window and one Entity's occurrence moving between exact Window Resource scopes.
+It opens A and handles setup before registering/opening B through the existing lifecycle owner.
+Two cycles of child/local edits, transfer, old-source clicks and scoped changes retain every
+intermediate frame: sixteen logical actions explicitly drive the input Window and its sibling,
+without a cross-Window atomicity claim. Four startup/setup plus 32 action frames and one A frame
+after B closes total 37 actual UI submissions/readbacks (A19/B18). Twenty-three independent literal
+reference submissions/readbacks and every readback copy are separately counted. All 320x240 RGBA
+bytes, real count/scope glyphs, the preserved Entity identity, actual handler-scope reads and final
+zero-resource/drop/exit boundaries are checked. References freeze both the native default clear
+and ordinary Text's FixedFromStyle policy; the original incomplete-reference failures remain.
+This is a cfg(test) fixture, not a new CLI scenario, schema version or native OS-surface receipt.
+See the [transfer receipt](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_WINDOW_TRANSFER.md)
+for exact scope, source review and costs. Surface rebind, actual device loss/restart, native CLI
+integration, complete memory and release costs remain separate gates.
+
 Serial steady requests send real portable `PointerEvent::Wheel` events at logical (20,120)
 through the existing native lifecycle ingress. Alternating delta Y -64/+64 expects offset Y
 64/0, continuing the same sequence across warmup and measurement. The script never sets offsets
