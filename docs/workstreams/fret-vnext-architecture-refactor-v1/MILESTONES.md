@@ -130,6 +130,15 @@ consumers per configuration and eight required Metal font/pixel cases. Strict li
 layering/topology and bounded source reviews pass. Independent glyph references share renderer
 limits; native schema 7 surface export, full workload/scales and release costs remain open.
 
+The [connected global-change slice](U26_PROGRESS_2026-11-01_GLOBAL_CHANGE.md) uses the existing
+THEME Resource and actual size requests for a fixed four-step cycle. Corresponding-frame state,
+real 13px/19px typography, 22px/32px rows, 960x640/800x560 physical targets, responsive right-label
+motion and exact restore pixels pass injected/required-hardware acceptance. An incorrect pure-color
+row-edge predicate retains its original failure and is replaced with byte-exact literal boundary
+quads, with no tolerance increase. Both consumers and strict lint/format/layering/topology pass.
+This is a source/offscreen correctness slice; native schema 8 OS-surface export, complete matrix,
+release timing and complete memory remain open.
+
 ## M2 - Reusable publication and ordinary rendering (pending)
 
 Units: U27, U28, U18a; U18b completes with M4 before final deletion.

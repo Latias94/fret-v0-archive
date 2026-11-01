@@ -343,6 +343,16 @@ source reviews find no confirmed P0-P2. Own-base policy passes, inherited 14-cat
 Source/synthetic ledger association is separate from the offscreen behavior proof; no native CLI
 schema 7 OS-surface receipt, physical input/focus, in-flight release or complete costs are admitted.
 
+The [global Theme/resize receipt](U26_PROGRESS_2026-11-01_GLOBAL_CHANGE.md) freezes workload 7 /
+schema 8, actual Theme content revisions and physical metrics independently. Real child actions
+invalidate the root through THEME while the root Entity is not updated. Two four-request cycles
+bind actual RenderFrame N+2 to eight literal Theme/counter/size states. Four literal Renderer
+submissions are separate from ten authored completion/readbacks; fixed glyph/row bands, exact
+160px responsive motion, unchanged left overlap, lower-scene restore and final zero-text release
+pass. Original row-edge oracle failure remains. Nine hardware cases, both consumer builds and
+strict lint/format/layering/topology pass. Same-renderer common errors, synchronous in-flight
+limits, native schema 8 surface export and complete release/memory/workload gates remain open.
+
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four

@@ -21,7 +21,8 @@ use fret_host_winit::{
     NativeWindowSurfaceSizeRequestOutcome,
 };
 use fret_runtime::lifecycle::{
-    ApplicationLifecycle, ApplicationLifecycleBootstrap, LifecycleInitialWindowRequest,
+    ApplicationLifecycle, ApplicationLifecycleBootstrap, LifecycleApplicationStartupOutcome,
+    LifecycleInitialApplicationResources, LifecycleInitialWindowRequest,
     LifecycleInitialWindowStaticBatchOpenOutcome, LifecycleInitialWindowStaticOpenOutcome,
     LifecyclePortError, LifecycleWindowRequest,
 };
@@ -234,13 +235,76 @@ where
         self.request_input(phase, kind, revision, events.map(Event::Pointer))
     }
 
-    fn request_steady(&mut self, sequence: u64) -> Result<u64> {
+    fn request_steady(&mut self, sequence: u64, event_loop: &dyn ActiveEventLoop) -> Result<u64> {
         let phase = if sequence <= self.warmup {
             SamplePhase::Warmup
         } else {
             SamplePhase::Measured
         };
         match self.scenario {
+            Scenario::GlobalChange => {
+                let request = crate::global_change::request(sequence)?;
+                match request.input {
+                    crate::global_change::Input::ThemeClick => self.click(
+                        60.0,
+                        phase,
+                        InputKind::GlobalChange {
+                            step: request.step,
+                            expected: request.expected,
+                            metrics_before: None,
+                            expected_size: request.expected_size,
+                        },
+                        None,
+                    ),
+                    crate::global_change::Input::Resize(size) => {
+                        let binding = self
+                            .owner
+                            .binding_for_application(self.application)
+                            .context("global resize has no native binding")?;
+                        let input_id = {
+                            let mut state = self.state.borrow_mut();
+                            let before = state
+                                .frames
+                                .last()
+                                .context("global resize has no presented metrics")?
+                                .metrics_revision;
+                            state.phase = phase;
+                            state.inputs.begin(
+                                phase,
+                                InputKind::GlobalChange {
+                                    step: request.step,
+                                    expected: request.expected,
+                                    metrics_before: Some(before),
+                                    expected_size: request.expected_size,
+                                },
+                                None,
+                                Instant::now(),
+                            )?
+                        };
+                        if let NativeWindowSurfaceSizeRequestOutcome::AppliedImmediately { size } =
+                            self.owner
+                                .request_window_surface_size(
+                                    binding,
+                                    PhysicalSize::new(size.0, size.1),
+                                )
+                                .map_err(|failure| {
+                                    anyhow::anyhow!("global resize rejected: {failure:?}")
+                                })?
+                        {
+                            self.owner.window_event(
+                                event_loop,
+                                binding.native(),
+                                WindowEvent::SurfaceResized(size),
+                            );
+                        }
+                        ensure!(
+                            self.owner.request_window_redraw(binding),
+                            "global resize redraw binding became stale"
+                        );
+                        Ok(input_id)
+                    }
+                }
+            }
             Scenario::LocalEdit => self.click(60.0, phase, InputKind::LocalEdit, Some(sequence)),
             Scenario::AllDirty => self.click(
                 20.0,
@@ -393,7 +457,7 @@ where
                             self.click(100.0, SamplePhase::Setup, InputKind::TextFocus, None)?;
                         self.phase = Journey::TextFocus { input_id };
                     } else {
-                        let input_id = self.request_steady(1)?;
+                        let input_id = self.request_steady(1, event_loop)?;
                         self.phase = Journey::Steady {
                             sequence: 1,
                             input_id,
@@ -403,7 +467,7 @@ where
                 Journey::TextFocus { input_id }
                     if self.state.borrow().inputs.is_complete(input_id) =>
                 {
-                    let input_id = self.request_steady(1)?;
+                    let input_id = self.request_steady(1, event_loop)?;
                     self.phase = Journey::Steady {
                         sequence: 1,
                         input_id,
@@ -432,7 +496,7 @@ where
                     );
                     if sequence < self.requests {
                         let sequence = sequence + 1;
-                        let input_id = self.request_steady(sequence)?;
+                        let input_id = self.request_steady(sequence, event_loop)?;
                         self.phase = Journey::Steady { sequence, input_id };
                     } else {
                         self.begin_resize(event_loop, metrics_revision)?;
@@ -553,11 +617,17 @@ where
                 .nested_overlay
                 .as_ref()
                 .map(|observed| *observed.borrow());
+            let global_observed = self
+                .signals
+                .global_change
+                .as_ref()
+                .map(|observed| observed.snapshot());
             let after = self.state.borrow().frames.len();
             let unambiguous_observation = after == before + 1;
             if (scroll_observed.is_some()
                 || typing_observed.is_some()
-                || overlay_observed.is_some())
+                || overlay_observed.is_some()
+                || global_observed.is_some())
                 && after > before + 1
             {
                 self.state.borrow_mut().failure.get_or_insert_with(|| {
@@ -577,6 +647,7 @@ where
                     frame.scroll_observed = scroll_observed;
                     frame.typing_observed = typing_observed.clone();
                     frame.overlay_observed = overlay_observed;
+                    frame.global_observed = global_observed.clone();
                 }
                 frame.native_phases_us = timings.map(Into::into);
                 frame.ui_work = ui_costs
@@ -666,6 +737,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
     let heap_before_runtime = heap_snapshot(heap_profile_active);
     let state = Rc::new(RefCell::new(ProbeState::default()));
     let signals = Rc::new(WorkloadSignals {
+        global_change: (args.scenario == Scenario::GlobalChange).then(Rc::default),
         connected_text: args.scenario == Scenario::TypingIme,
         nested_overlay: (args.scenario == Scenario::NestedOverlay).then(Rc::default),
         results_scroll: (args.scenario == Scenario::ScrollResults)
@@ -691,6 +763,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
             signals: Rc::clone(&signals),
             panel: None,
             overlay_panel: None,
+            global_panel: None,
             scene_revision: 0,
             draft: String::new(),
         };
@@ -707,7 +780,22 @@ pub(crate) fn run(args: Args) -> Result<()> {
             diagnostics: args.diagnostics,
             bundled_fonts: args.bundled_fonts,
         };
-        let lifecycle = ApplicationLifecycleBootstrap::new(NativeLifecyclePort::new())
+        let mut lifecycle = ApplicationLifecycleBootstrap::new(NativeLifecyclePort::new());
+        if args.scenario == Scenario::GlobalChange {
+            let mut resources = LifecycleInitialApplicationResources::default();
+            resources.push(
+                fret_ui::environment::THEME,
+                crate::workload::global_change::initial_theme(),
+            );
+            ensure!(
+                matches!(
+                    lifecycle.install_application_resources_and_extensions(resources, Vec::new()),
+                    LifecycleApplicationStartupOutcome::Installed { change: None }
+                ),
+                "global Theme Resource bootstrap rejected"
+            );
+        }
+        let lifecycle = lifecycle
             .attach_ui()
             .map_err(|_| anyhow::anyhow!("native UI authority unavailable"))?;
         let (mut app, startup) = NativeLifecycleApplication::new(
@@ -845,8 +933,8 @@ pub(crate) fn run(args: Args) -> Result<()> {
         "heap profiling was active; timing observations include profiler overhead"
     };
     let mut receipt = json!({
-        "schema_version": match args.scenario { Scenario::NestedOverlay => 7, Scenario::TypingIme => 6, Scenario::ScrollResults => 5, _ => 4 }, "kind": "vnext-real-gpu-probe", "success": success,
-        "workload_version": match args.scenario { Scenario::NestedOverlay => 6, Scenario::TypingIme => 5, Scenario::ScrollResults => 4, _ => 3 },
+        "schema_version": match args.scenario { Scenario::GlobalChange => 8, Scenario::NestedOverlay => 7, Scenario::TypingIme => 6, Scenario::ScrollResults => 5, _ => 4 }, "kind": "vnext-real-gpu-probe", "success": success,
+        "workload_version": match args.scenario { Scenario::GlobalChange => 7, Scenario::NestedOverlay => 6, Scenario::TypingIme => 5, Scenario::ScrollResults => 4, _ => 3 },
         "frame_input": "complete UI-owned Window manifest; assembly is separate from paint and included in native render-phase CPU time",
         "scope": "U26 integration receipt; not a frozen baseline or U29 performance verdict",
         "adapter": state.adapter, "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
@@ -932,6 +1020,20 @@ pub(crate) fn run(args: Args) -> Result<()> {
             "oracle": "exact open/action/dismiss/close state and reasons validated on the corresponding presented frame at matching GPU completion; subsequent Enter activation checks autofocus/restoration",
             "limitations": "fixed portable inputs; no native OS input, direct focus observation, arbitrary geometry or release performance admission",
             "final_state": *signals.nested_overlay.as_ref().expect("opt-in overlay observation").borrow(),
+        });
+    }
+    if args.scenario == Scenario::GlobalChange {
+        receipt["global_change"] = json!({
+            "requests_per_cycle": crate::global_change::CYCLE_REQUESTS,
+            "sequence": ["theme_large", "resize_narrow", "theme_base", "resize_wide"],
+            "wide_physical_size": crate::global_change::WIDE_SIZE,
+            "narrow_physical_size": crate::global_change::NARROW_SIZE,
+            "ownership": "App-scoped THEME, actual GlobalPanel update_resource and apply_config; observations never author the View",
+            "theme_revision_kind": "Theme internal content revision; exact Resource dependency revision is not independently exported",
+            "sampling_boundary": "Theme fields and authored control count frozen after one delegated redraw; only its single presented frame receives the snapshot",
+            "oracle": "exact frozen Theme snapshot on matching GPU completion; resize stamp requires expected physical size and strictly newer metrics",
+            "limitations": "portable controls and native size requests; no physical input, scanout, cost/memory or general Theme/resize admission",
+            "final_state": signals.global_change.as_ref().expect("global observations").snapshot(),
         });
     }
     let mut stdout = std::io::stdout().lock();

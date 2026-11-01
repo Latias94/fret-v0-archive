@@ -172,6 +172,17 @@ tuple; historical scenario versions describe their own receipts, not a reusable 
 Offscreen correctness and injected lifecycle results cannot substitute for native surface export,
 complete workload/scales, allocation/copy/live-set admission or a U29 disposition.
 
+The [global Theme/resize workload](../U26_PROGRESS_2026-11-01_GLOBAL_CHANGE.md) introduces
+workload version 7 / schema 8 for `global-change` only. The four-request cycle changes the actual
+App-scoped Theme through a real child control, narrows physical size to 800x560, restores the base
+Theme and restores 960x640. Warmup and measured counts must be multiples of four. The existing
+minimums of 120 warmup/600 measured requests already form whole cycles; pairing and budgets do
+not change. Theme internal content revision, Resource dependency revision and renderer metrics
+revision remain distinct. Corresponding-frame semantic snapshots and strict resize size/revision
+stamping do not replace actual geometric/pixel evidence or a native OS-surface receipt. This
+source adds scalar report and optional Entity storage, requiring a fresh frozen cost tuple for
+all scenario comparisons. Existing content versions do not identify the changed executable.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

@@ -11,6 +11,7 @@ cargo run -j 1 -p fret-vnext-render-probe -- --scenario all-dirty --output /tmp/
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario scroll-results --rows 100 --output /tmp/fret-scroll-results.json
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario typing-ime --warmup 8 --frames 8 --output /tmp/fret-typing-ime.json
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario nested-overlay --warmup 16 --frames 16 --output /tmp/fret-nested-overlay.json
+cargo run -j 1 -p fret-vnext-render-probe -- --scenario global-change --warmup 4 --frames 4 --output /tmp/fret-global-change.json
 cargo run -j 1 -p fret-vnext-render-probe --features heap-profile -- --heap-profile /tmp/fret-heap.json --output /tmp/fret-gpu-profiled.json
 cargo nextest run -j 1 -p fret-vnext-render-probe
 cargo nextest run -j 1 -p fret-vnext-render-probe --features heap-profile
@@ -121,6 +122,28 @@ focus and synchronous offscreen readback do not prove OS input/focus, native pre
 Tab traversal, in-flight retirement, release costs or complete memory/workload admission.
 The [workstream receipt](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_NESTED_OVERLAY.md)
 records original failures, the typed outside-dismiss focus repair and final acceptance status.
+
+`global-change` uses workload version 7 / receipt schema 8. An App-scoped existing THEME Resource
+starts with probe-base (revision 2, 13px font/16px line height, foreground #d7dee9, background
+#171b24). A real child-control click switches it to probe-large (19px/26px, #f4cd82/#34304b).
+The four-request cycle is large Theme, resize to 800x560, base Theme, resize to 960x640.
+Both warmup and measured counts must be multiples of four; the example is only a smoke size.
+The actual Theme content revision advances once per transition. It is distinct from Runtime
+Resource dependency revisions and the renderer metrics revision.
+
+Workbench reads actual Resource values for its root/chrome/rows. Only this scenario gives rows
+line-height-plus-six height and separates the bullet/label to the two edges. Narrowing the target
+must reposition the right label rather than merely clipping a stale wide layout. Observations
+never drive authoring; each presented frame freezes the actual Theme fields and authored control
+count. Completion validates that exact snapshot. Resize stamping additionally requires the
+expected physical size and a strictly newer metrics revision. An unmatched redraw remains an
+extra frame and cannot acquire the pending request's input latency.
+
+The [global-change workstream note](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_GLOBAL_CHANGE.md)
+records the prospective contract and current acceptance. Same-Theme resize, font/row geometry
+and fixed palette checks require actual GPU evidence; source/synthetic ledger proofs alone do
+not supply it. No native surface, physical input/scanout, full workload, release timing or memory
+admission follows from the scenario or a changed metrics number.
 
 Serial steady requests send real portable `PointerEvent::Wheel` events at logical (20,120)
 through the existing native lifecycle ingress. Alternating delta Y -64/+64 expects offset Y

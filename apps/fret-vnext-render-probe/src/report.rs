@@ -5,11 +5,13 @@ use fret_render::SurfaceMetrics;
 use fret_render_wgpu::RenderPerfSnapshot;
 use serde::Serialize;
 
+mod global_change;
 mod inputs;
 mod overlay;
 mod renderer;
 mod typing;
 mod ui;
+pub(crate) use global_change::GlobalSnapshot;
 pub(crate) use inputs::{FrameRole, INPUT_DEADLINE_US, InputKind, InputLedger, SamplePhase};
 pub(crate) use overlay::{OverlayDismissal, OverlaySnapshot};
 pub(crate) use renderer::RendererWork;
@@ -181,6 +183,8 @@ pub(crate) struct FrameSample {
     pub typing_observed: Option<TypingSnapshot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overlay_observed: Option<OverlaySnapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub global_observed: Option<GlobalSnapshot>,
     pub gpu_completion_observed_us: Option<u64>,
     pub input_to_present_return_us: Option<u64>,
     pub input_to_gpu_completion_observed_us: Option<u64>,
@@ -222,6 +226,7 @@ impl FrameSample {
             scroll_observed: None,
             typing_observed: None,
             overlay_observed: None,
+            global_observed: None,
             gpu_completion_observed_us: None,
             input_to_present_return_us: None,
             input_to_gpu_completion_observed_us: None,
@@ -329,6 +334,14 @@ impl ProbeState {
             {
                 self.failure
                     .get_or_insert_with(|| format!("overlay frame validation failed: {error:#}"));
+                return Err(error);
+            }
+            if let Err(error) =
+                self.inputs
+                    .validate_global(id, frame.frame_id, frame.global_observed.as_ref())
+            {
+                self.failure
+                    .get_or_insert_with(|| format!("global frame validation failed: {error:#}"));
                 return Err(error);
             }
             self.inputs.completed(

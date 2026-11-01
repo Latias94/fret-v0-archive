@@ -1,0 +1,12 @@
+{
+  "created_utc": "2026-11-01T03:28:48.483668+00:00",
+  "archive": "raw-validation.zip",
+  "entries": 194,
+  "bytes": 630047,
+  "sha256": "be4846c150f13e766f338508ae287314113e026931aabfb3c9af9f48f93a8164",
+  "verification": "ZIP CRC and every manifest content entry bytes/SHA-256 match",
+  "original_command_outcomes": 27,
+  "review": "all15appdelta+24supportsections source-only;39paths,36of830plus3outside",
+  "scope": "functional/offscreen/source correctness; own-base policyPASS/inherited14-categoryFAIL; no nativeCLI8surface or fullcost/memory/U26-U29 admission",
+  "post_package_checks": "separate beside ZIP; pre-identity receipt body archived, final identity metadata excluded to avoid self-reference"
+}

@@ -1,0 +1,15 @@
+{
+  "at_utc": "2026-11-01T03:29:19.209720+00:00",
+  "stage_check_before_fix": {
+    "argv": [
+      "git",
+      "diff",
+      "--cached",
+      "--check"
+    ],
+    "exit_code": 2,
+    "diagnostic": "README.md:5: trailing whitespace; no commit created"
+  },
+  "fix": "trim only trailing whitespace in owned evidence receipt; source/archive unchanged",
+  "context": "earlier git diff --check excludes new untracked receipt; staged check covers added content"
+}

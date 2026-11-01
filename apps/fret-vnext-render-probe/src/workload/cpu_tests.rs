@@ -27,6 +27,9 @@ use crate::report::{HeapDelta, HeapSnapshot, UiWork};
 #[path = "cpu_tests/nested_overlay.rs"]
 mod nested_overlay;
 
+#[path = "cpu_tests/global_change.rs"]
+mod global_change;
+
 // TestApp has no public paint boundary. Keep native publication, layout, and paint real;
 // only GPU submission is replaced, using the existing headless resource services.
 #[derive(Debug, Default)]
@@ -265,6 +268,7 @@ fn run_workload_cycle_with_owner_measurements(
                 signals: Rc::clone(&signals),
                 panel: None,
                 overlay_panel: None,
+                global_panel: None,
                 scene_revision: 0,
                 draft: String::new(),
             },
@@ -775,6 +779,7 @@ fn connected_text_native_lifecycle_preserves_reverse_selection_and_active_preedi
                 signals: Rc::clone(&signals),
                 panel: None,
                 overlay_panel: None,
+                global_panel: None,
                 scene_revision: 0,
                 draft: String::new(),
             },

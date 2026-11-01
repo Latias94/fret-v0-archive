@@ -3,6 +3,8 @@ mod backend;
 #[cfg(not(target_arch = "wasm32"))]
 mod font_environment;
 #[cfg(not(target_arch = "wasm32"))]
+mod global_change;
+#[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod native_manifest_gpu_tests;
@@ -36,6 +38,7 @@ enum Scenario {
     ScrollResults,
     TypingIme,
     NestedOverlay,
+    GlobalChange,
 }
 
 /// Internal vNext host/GPU evidence; not a public application starter.
@@ -105,6 +108,11 @@ fn main() -> anyhow::Result<()> {
         args.scenario != Scenario::NestedOverlay
             || (args.frames.is_multiple_of(16) && args.warmup.is_multiple_of(16)),
         "nested-overlay requires frames and warmup to be multiples of sixteen"
+    );
+    anyhow::ensure!(
+        args.scenario != Scenario::GlobalChange
+            || (args.frames.is_multiple_of(4) && args.warmup.is_multiple_of(4)),
+        "global-change requires frames and warmup to be multiples of four"
     );
     anyhow::ensure!(
         (1..=300).contains(&args.timeout_secs),

@@ -430,6 +430,7 @@ fn native_manifest_nested_overlay_cycles_preserve_focus_barriers_and_ordered_pix
                 signals: Rc::clone(&signals),
                 panel: None,
                 overlay_panel: None,
+                global_panel: None,
                 scene_revision: 0,
                 draft: String::new(),
             },

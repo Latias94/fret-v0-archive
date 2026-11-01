@@ -38,6 +38,9 @@ mod text_reference;
 #[path = "native_manifest_gpu_tests/nested_overlay.rs"]
 mod nested_overlay;
 
+#[path = "native_manifest_gpu_tests/global_change.rs"]
+mod global_change;
+
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SIZE: (u32, u32) = (320, 240);
 
@@ -965,6 +968,7 @@ fn native_manifest_scroll_results_wheel_clips_and_restores_real_offscreen_pixels
                 signals: Rc::clone(&signals),
                 panel: None,
                 overlay_panel: None,
+                global_panel: None,
                 scene_revision: 0,
                 draft: String::new(),
             },
@@ -1318,6 +1322,7 @@ fn run_connected_text_pixels(typing_cycles: bool) {
             signals: Rc::clone(&signals),
             panel: None,
             overlay_panel: None,
+            global_panel: None,
             scene_revision: 0,
             draft: String::new(),
         },

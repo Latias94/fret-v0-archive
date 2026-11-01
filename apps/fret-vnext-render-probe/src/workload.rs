@@ -6,10 +6,13 @@ use fret_runtime::Entity;
 use fret_runtime::extension::ExtensionId;
 use fret_runtime::resource::{Resource, ResourceId, ResourceScopes};
 use fret_ui::authoring::{EitherElement, TextEdit};
-use fret_ui::element::{FlexItemStyle, LayoutStyle, Length, Overflow, ScrollAxis, SizeStyle};
+use fret_ui::element::{
+    FlexItemStyle, LayoutStyle, Length, MainAlign, Overflow, ScrollAxis, SizeStyle,
+};
 use fret_ui::{ActivateOutcome, IntoElement, ParentElement, ScrollHandle, View, ViewCx};
 use fret_ui_primitives::{column, container, pressable, row, scroll, text, text_input};
 
+pub(crate) mod global_change;
 mod nested_overlay;
 
 const CONNECTED_PANEL_EXTENSION: ExtensionId = ExtensionId::from_u128(0x26_7e17_0001);
@@ -64,6 +67,7 @@ pub(crate) struct Workbench {
     pub signals: Rc<WorkloadSignals>,
     pub panel: Option<Entity<LocalPanel>>,
     pub overlay_panel: Option<Entity<nested_overlay::Panel>>,
+    pub global_panel: Option<Entity<global_change::Panel>>,
     pub scene_revision: u64,
     pub draft: String,
 }
@@ -80,6 +84,7 @@ pub(crate) struct LocalPanel {
 
 #[derive(Default)]
 pub(crate) struct WorkloadSignals {
+    pub global_change: Option<Rc<global_change::Signals>>,
     pub nested_overlay: Option<Rc<RefCell<crate::report::OverlaySnapshot>>>,
     pub connected_text: bool,
     pub text_edits: Cell<u64>,
@@ -149,13 +154,43 @@ impl View for Workbench {
         self.signals
             .root_renders
             .set(self.signals.root_renders.get() + 1);
+        let global = self
+            .signals
+            .global_change
+            .as_ref()
+            .map(|observed| {
+                cx.read_resource(fret_ui::environment::THEME, |theme| {
+                    global_change::observe(theme, observed)
+                })
+            })
+            .transpose()?;
+        let accent = global.map_or_else(
+            || accent_color(self.scene_revision),
+            |(_, foreground, _)| foreground,
+        );
+        let surface = global.map_or_else(
+            || surface_color(self.scene_revision),
+            |(background, _, _)| background,
+        );
+        let row_height = global.map_or(22.0, |(_, _, height)| height);
+        let row_layout = global.map_or_else(LayoutStyle::default, |_| fixed_height(row_height));
+        let row_justify = if global.is_some() {
+            MainAlign::SpaceBetween
+        } else {
+            MainAlign::Start
+        };
         let setup = pressable()
             .layout(fixed_height(40.0))
-            .test_id(if self.panel.is_some() || self.overlay_panel.is_some() {
-                "probe.all-dirty"
-            } else {
-                "probe.create-panel"
-            })
+            .test_id(
+                if self.panel.is_some()
+                    || self.overlay_panel.is_some()
+                    || self.global_panel.is_some()
+                {
+                    "probe.all-dirty"
+                } else {
+                    "probe.create-panel"
+                },
+            )
             .on_activate(cx.listener(|view, _, cx| {
                 if let Some(panel) = &view.panel {
                     let revision = view.scene_revision + 1;
@@ -169,6 +204,11 @@ impl View for Workbench {
                     cx.update(panel, |panel, _| panel.scene_revision = revision)
                         .map_err(fret_ui::ActionFailure::from_entity_error)?;
                     view.scene_revision = revision;
+                } else if let Some(panel) = &view.global_panel {
+                    let revision = view.scene_revision + 1;
+                    cx.update(panel, |panel, _| panel.scene_revision = revision)
+                        .map_err(fret_ui::ActionFailure::from_entity_error)?;
+                    view.scene_revision = revision;
                 } else {
                     if let Some(observed) = &view.signals.nested_overlay {
                         let panel = nested_overlay::Panel::new(
@@ -178,6 +218,16 @@ impl View for Workbench {
                             Rc::clone(&view.signals.scene_updates),
                         );
                         view.overlay_panel = Some(cx.try_new_entity(panel).map_err(|failure| {
+                            fret_ui::ActionFailure::from_entity_error(failure.into_parts().0)
+                        })?);
+                    } else if let Some(observed) = &view.signals.global_change {
+                        let panel = global_change::Panel::new(
+                            Rc::clone(observed),
+                            Rc::clone(&view.signals.local_renders),
+                            view.scene_revision,
+                            Rc::clone(&view.signals.scene_updates),
+                        );
+                        view.global_panel = Some(cx.try_new_entity(panel).map_err(|failure| {
                             fret_ui::ActionFailure::from_entity_error(failure.into_parts().0)
                         })?);
                     } else {
@@ -205,27 +255,27 @@ impl View for Workbench {
                     "Fret vNext — scene revision {}",
                     self.scene_revision
                 ))
-                .color(accent_color(self.scene_revision)),
+                .color(accent),
             );
         let scene_revision = self.scene_revision;
         let rows = column().keyed_children((0..self.rows).map(move |index| {
             (
                 index as u64,
                 container()
-                    .layout(fixed_height(22.0))
+                    .layout(fixed_height(row_height))
                     .background(if (index as u64 + scene_revision).is_multiple_of(2) {
                         Color::from_srgb_hex_rgb(0x222936)
                     } else {
                         Color::from_srgb_hex_rgb(0x293140)
                     })
                     .child(
-                        row().children((
-                            text("●").color(accent_color(scene_revision)),
+                        row().layout(row_layout).justify(row_justify).children((
+                            text("●").color(accent),
                             text(format!(
                                 "Retained row {index:05} — scene {}",
                                 scene_revision
                             ))
-                            .color(accent_color(scene_revision)),
+                            .color(accent),
                         )),
                     ),
             )
@@ -274,18 +324,18 @@ impl View for Workbench {
                         .test_id("probe.draft-mirror"),
                 )))
             });
-        container()
-            .fill()
-            .background(surface_color(self.scene_revision))
-            .child(
+        Ok::<_, fret_ui::AuthoringError>(
+            container().fill().background(surface).child(
                 column()
                     .fill()
                     .child(setup)
                     .optional_child(self.panel.clone())
                     .optional_child(self.overlay_panel.clone())
+                    .optional_child(self.global_panel.clone())
                     .optional_child(connected)
                     .child(rows),
-            )
+            ),
+        )
     }
 }
 

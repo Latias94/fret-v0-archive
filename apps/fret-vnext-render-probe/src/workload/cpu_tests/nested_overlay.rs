@@ -36,6 +36,7 @@ fn nested_overlay_native_cycles_restore_focus_and_block_obscured_controls() {
                 signals: Rc::clone(&signals),
                 panel: None,
                 overlay_panel: None,
+                global_panel: None,
                 scene_revision: 0,
                 draft: String::new(),
             },

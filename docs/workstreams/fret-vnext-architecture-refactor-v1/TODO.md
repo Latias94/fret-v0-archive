@@ -88,6 +88,15 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   font/pixel cases pass, as do strict lint/format/layering/topology and bounded source reviews.
   Own-base surface passes; inherited workstream surface remains FAIL. No native CLI schema 7
   OS-surface export, physical focus/input, release-cost or full-workload admission is claimed.
+- [x] U26: connect the [global Theme/resize workload](U26_PROGRESS_2026-11-01_GLOBAL_CHANGE.md).
+  Existing App-scoped THEME, real child controls and actual native size requests implement the
+  four-step cycle; separate Theme-content/renderer-metrics revisions and matching-frame snapshots
+  retain exact admission. Required M4/Metal pixels prove font/row-height changes, 160px right-label
+  relocation, same-Theme left overlap and base-wide restoration. Three focused CPU/report cases,
+  nine hardware cases, both consumers (115 each) and strict lint/format/layering/topology pass.
+  Native CLI schema 8 surface export, full workload/scales, release costs and complete memory remain
+  open; original boundary-oracle failure is preserved. Source review and sealed evidence are tracked
+  in the progress note rather than inferred from runtime checks.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics. [Owner costs](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) cover inclusive UI phases, full-root subsets, actual frame records, and named renderer upload streams; complete visit/byte/live-set coverage remains open.
   [Borrowed tree-operation counters](U26_PROGRESS_2026-10-29_NODE_WORK.md) add actual layout/measure/prepaint/paint calls; this still does not count every inventory field or byte.
   [Short-circuit inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) cover four named predicate scans; earlier/nested fields and directory work remain outside those counts.

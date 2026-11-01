@@ -3,7 +3,7 @@ use std::time::Instant;
 use anyhow::{Result, ensure};
 use serde::Serialize;
 
-use super::{OverlaySnapshot, ScrollSnapshot, TypingSnapshot, micros};
+use super::{GlobalSnapshot, OverlaySnapshot, ScrollSnapshot, TypingSnapshot, micros};
 
 pub(crate) const INPUT_DEADLINE_US: u64 = 8_333;
 
@@ -51,6 +51,12 @@ pub(crate) enum InputKind {
     NestedOverlay {
         step: &'static str,
         expected: OverlaySnapshot,
+    },
+    GlobalChange {
+        step: &'static str,
+        expected: GlobalSnapshot,
+        metrics_before: Option<u64>,
+        expected_size: (u32, u32),
     },
     Resize {
         metrics_before: u64,
@@ -151,6 +157,16 @@ impl InputLedger {
             expected_size,
         } = &input.trigger
             && (metrics_revision <= *metrics_before || physical_size != *expected_size)
+        {
+            return None;
+        }
+        if let InputKind::GlobalChange {
+            metrics_before,
+            expected_size,
+            ..
+        } = &input.trigger
+            && (physical_size != *expected_size
+                || metrics_before.is_some_and(|before| metrics_revision <= before))
         {
             return None;
         }
@@ -293,6 +309,35 @@ impl InputLedger {
         ensure!(
             observed == expected,
             "overlay input {id} step {step} frame {frame_id} semantic mismatch: expected={expected:?}, observed={observed:?}"
+        );
+        Ok(())
+    }
+
+    pub fn validate_global(
+        &self,
+        id: u64,
+        frame_id: u64,
+        observed: Option<&GlobalSnapshot>,
+    ) -> Result<()> {
+        let input = self
+            .records
+            .get(usize::try_from(id)?.wrapping_sub(1))
+            .ok_or_else(|| anyhow::anyhow!("unknown input id {id}"))?;
+        let InputKind::GlobalChange { step, expected, .. } = &input.trigger else {
+            return Ok(());
+        };
+        ensure!(
+            matches!(input.outcome, InputOutcome::AwaitingCompletion { frame_id: expected } if expected == frame_id),
+            "global input {id} step {step} observation does not match its presented frame {frame_id}"
+        );
+        let observed = observed.ok_or_else(|| {
+            anyhow::anyhow!(
+                "global input {id} step {step} frame {frame_id} has no synchronous redraw observation"
+            )
+        })?;
+        ensure!(
+            observed == expected,
+            "global input {id} step {step} frame {frame_id} semantic mismatch: expected={expected:?}, observed={observed:?}"
         );
         Ok(())
     }
