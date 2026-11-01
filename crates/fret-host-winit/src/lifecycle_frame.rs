@@ -295,7 +295,7 @@ struct NativeLifecycleFrameTurn<'a, B: RenderBackend> {
     dropped_stale_completions: usize,
 }
 
-/// Finish an adjacent key/text packet or matching cross-channel echo at the budget boundary.
+/// Finish an adjacent key/text, matching echo, or scale/size packet at the budget boundary.
 /// Only two extra queued events may be consumed; unrelated tail work stays in the next turn.
 fn input_batch_len(events: &VecDeque<Event>, budget: usize) -> usize {
     let mut end = budget.min(events.len());
@@ -306,6 +306,7 @@ fn input_batch_len(events: &VecDeque<Event>, budget: usize) -> usize {
     while end < limit {
         let continues = match (events.get(end - 1), events.get(end)) {
             (Some(Event::KeyDown { .. }), Some(Event::TextInput(_))) => true,
+            (Some(Event::WindowScaleFactorChanged(_)), Some(Event::WindowResized { .. })) => true,
             (
                 Some(Event::Ime(fret_core::ImeEvent::Commit(commit))),
                 Some(Event::TextInput(text)),

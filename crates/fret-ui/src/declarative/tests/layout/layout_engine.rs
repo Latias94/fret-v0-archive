@@ -1,6 +1,89 @@
 use super::*;
 
 #[test]
+fn clean_height_resize_uses_solved_child_geometry_for_growing_and_shrinking_footer() {
+    use crate::element::{FlexItemStyle, LayoutStyle, Length, SizeStyle};
+
+    let mut app = TestHost::new();
+    let mut ui = UiTree::new();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+    let mut services = FakeTextService::default();
+    let bounds = Rect::new(Point::default(), Size::new(Px(320.0), Px(200.0)));
+    let root = render_root(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "height-footer",
+        |cx| {
+            vec![cx.column(
+                crate::element::ColumnProps {
+                    layout: LayoutStyle {
+                        size: SizeStyle {
+                            width: Length::Fill,
+                            height: Length::Fill,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                |cx| {
+                    vec![
+                        cx.spacer(crate::element::SpacerProps {
+                            layout: LayoutStyle {
+                                flex: FlexItemStyle {
+                                    grow: 1.0,
+                                    basis: Length::Px(Px(0.0)),
+                                    ..Default::default()
+                                },
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        }),
+                        cx.pressable(
+                            crate::element::PressableProps {
+                                layout: LayoutStyle {
+                                    size: SizeStyle {
+                                        width: Length::Fill,
+                                        height: Length::Px(Px(40.0)),
+                                        ..Default::default()
+                                    },
+                                    flex: FlexItemStyle {
+                                        shrink: 0.0,
+                                        ..Default::default()
+                                    },
+                                    ..Default::default()
+                                },
+                                ..Default::default()
+                            },
+                            |_, _| Vec::<AnyElement>::new(),
+                        ),
+                    ]
+                },
+            )]
+        },
+    );
+    ui.set_root(root);
+    let column = ui.children(root)[0];
+    let footer = ui.children(column)[1];
+    for height in [200.0, 400.0, 100.0, 200.0] {
+        let current = Rect::new(Point::default(), Size::new(Px(320.0), Px(height)));
+        ui.layout_all(&mut app, &mut services, current, 1.0);
+        assert_eq!(ui.debug_node_bounds(column).unwrap(), current);
+        assert_eq!(
+            ui.debug_node_bounds(footer).unwrap(),
+            Rect::new(
+                Point::new(Px(0.0), Px(height - 40.0)),
+                Size::new(Px(320.0), Px(40.0))
+            )
+        );
+    }
+}
+
+#[test]
 fn layout_sidecar_exposes_attached_test_id_in_node_debug_and_filtering() {
     let mut app = TestHost::new();
     let mut ui: UiTree = UiTree::new();

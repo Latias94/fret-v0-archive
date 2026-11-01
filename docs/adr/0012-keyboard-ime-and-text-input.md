@@ -102,7 +102,8 @@ member. After native generation, accepted-member, close and recovery admission, 
 owned portable events into that member's existing lifecycle input queue. Author handlers run
 only when the ordinary frame driver drains input; no author code runs in the OS translation
 callback. A renderer rebind retains these queued events for the same lifecycle Window until
-the exact target is acknowledged again. Metrics keep their existing coalesced rebind path.
+the exact target is acknowledged again. Renderer metrics remain coalesced during rebind;
+portable scale/size barriers retain arrival order before later pointer input (ADR 0263).
 
 Locked behavior:
 
@@ -123,7 +124,7 @@ Locked behavior:
   text in a later batch does not remain suppressed by a prior commit. Closed dispatch refuses
   advancement, and counter exhaustion requires recovery instead of reusing a turn identity.
 - An input budget is a bounded scheduling cut, not permission to split an already queued
-  adjacent key/text packet or matching text/IME echo. At the cut, the native driver may finish
+  adjacent key/text packet, matching text/IME echo, or scale/logical-size packet. At the cut, the native driver may finish
   at most two extra queued events for those pairs. It neither drains unrelated tail work nor
   waits for future OS callbacks. Remaining input requests the same live Window's next redraw
   through the existing handoff; POLL alone is not a redraw request. Unseen OS echoes arriving

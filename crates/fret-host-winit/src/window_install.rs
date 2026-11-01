@@ -481,10 +481,6 @@ impl<BE: Debug, RE: Debug> NativeWindowTargetBootstrapFailure<BE, RE> {
 }
 
 #[cfg(test)]
-#[path = "../tests/support/mod.rs"]
-mod test_support;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use crate::event_loop::{
@@ -498,7 +494,7 @@ mod tests {
     use std::cell::Cell;
     use winit::window::WindowId;
 
-    use super::test_support::{DropProbe, MockBackend, ReadyBootstrap, poll_once};
+    use crate::test_support::{DropProbe, MockBackend, ReadyBootstrap, poll_once};
 
     #[test]
     fn cleanup_install_keeps_the_original_identity_pending_until_exact_close_ack() {

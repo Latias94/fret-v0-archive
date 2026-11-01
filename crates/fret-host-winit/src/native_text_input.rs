@@ -12,6 +12,16 @@ pub(crate) struct NativeTextInputState {
 }
 
 impl NativeTextInputState {
+    pub(crate) fn modifiers(&self) -> Modifiers {
+        Modifiers {
+            shift: self.raw_modifiers.shift_key(),
+            ctrl: self.raw_modifiers.control_key() && !self.alt_gr_down,
+            alt: self.raw_modifiers.alt_key() && !self.alt_gr_down,
+            alt_gr: self.alt_gr_down,
+            meta: self.raw_modifiers.meta_key(),
+        }
+    }
+
     /// Translate an event after the caller has admitted the exact live target.
     ///
     /// Returns whether the event was recognized, including events that produce no output.
@@ -35,14 +45,7 @@ impl NativeTextInputState {
                     return true;
                 }
 
-                let modifiers = Modifiers {
-                    shift: self.raw_modifiers.shift_key(),
-                    // AltGr is distinct from Ctrl+Alt; keep Shift and Meta unchanged.
-                    ctrl: self.raw_modifiers.control_key() && !self.alt_gr_down,
-                    alt: self.raw_modifiers.alt_key() && !self.alt_gr_down,
-                    alt_gr: self.alt_gr_down,
-                    meta: self.raw_modifiers.meta_key(),
-                };
+                let modifiers = self.modifiers();
                 let key = match event.physical_key {
                     PhysicalKey::Code(code) => code,
                     PhysicalKey::Unidentified(_) => KeyCode::Unidentified,

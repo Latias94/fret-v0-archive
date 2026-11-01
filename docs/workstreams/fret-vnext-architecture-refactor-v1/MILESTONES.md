@@ -95,6 +95,19 @@ four existing M4/Metal offscreen oracles pass. Own-base surface delta passes and
 still fails. The native CLI itself, live OS and complete text-state/geometry/pixel row remain
 unexecuted; no frozen timing or memory comparison is admitted by this mechanism receipt.
 
+The [native mouse connection](U26_PROGRESS_2026-11-01_NATIVE_POINTER.md) now translates
+admitted mouse callbacks through the existing Window queue and preserves portable geometry order
+through renderer rebind. Actual regressions expose missing blur cancellation, returning-drag
+activation and stale relative-layout hit testing; the candidate adds explicit WindowBlurred
+cancellation, honors mouse is_click and restricts the width-only geometry shortcut. Complete
+default core/UI/Runtime/native passes 3,225 tests, including direct height geometry and input-budget
+cases. Diagnostics UI passes 1,815. A later genuine scale-roundtrip RED is corrected at each
+accepted native transition. Final native tests pass 178, consumers pass 109 in each profile,
+strict lint/format, frozen diagnostics, layering/topology and four existing M4/Metal offscreen
+cases pass. Earlier lint and runtime failures remain archived; own-base and inherited surface
+policy remain FAIL. This is injected native event evidence, not live OS acquisition/capture,
+native presentation or an admitted cost baseline.
+
 ## M2 - Reusable publication and ordinary rendering (pending)
 
 Units: U27, U28, U18a; U18b completes with M4 before final deletion.

@@ -51,6 +51,7 @@ fn forced_colors_mode_label(mode: fret_core::ForcedColorsMode) -> &'static str {
 fn viewport_cancel_reason_label(reason: fret_core::PointerCancelReason) -> &'static str {
     match reason {
         fret_core::PointerCancelReason::LeftWindow => "left_window",
+        fret_core::PointerCancelReason::WindowBlurred => "window_blurred",
     }
 }
 

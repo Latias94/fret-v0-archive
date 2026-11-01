@@ -6,6 +6,9 @@ mod native_text;
 #[path = "lifecycle_application/ime_feedback.rs"]
 mod ime_feedback;
 
+#[path = "lifecycle_application/native_pointer.rs"]
+mod native_pointer;
+
 use std::cell::Cell;
 use std::future::{Future, Ready, ready};
 use std::pin::Pin;

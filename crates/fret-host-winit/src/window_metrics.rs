@@ -1,10 +1,10 @@
 //! Native surface-metrics translation at the exact lifecycle target boundary.
 //!
-//! Winit reports physical sizes and `f64` scale factors.  The renderer receives a host-assigned
-//! monotonic metrics revision first; only after that update is accepted do we enqueue the portable
-//! event consumed by the next lifecycle frame.
+//! Winit reports physical sizes and `f64` scale factors. Ordinary callbacks update the renderer
+//! before enqueueing input. During rebind, validated portable geometry stays ordered with input
+//! while the renderer coalesces its latest deferred metrics until acknowledgement.
 
-use fret_core::{Event, Px};
+use fret_core::{Event, Point, Px, Rect, Size};
 use fret_render::{MetricsUpdateOutcome, RenderBackend, SurfaceMetrics, SurfaceMetricsRevision};
 use winit::event::WindowEvent;
 
@@ -15,6 +15,38 @@ use crate::render_driver::NativeRenderError;
 enum NativeMetricsEvent {
     Resized,
     ScaleChanged,
+}
+
+type PortableMetricEvents = (Event, Option<Event>);
+
+/// Logical geometry of the input prefix, independently of a renderer's later metrics.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct NativeInputGeometry {
+    pub(crate) bounds: Rect,
+    pub(crate) scale_factor: f32,
+}
+
+impl NativeInputGeometry {
+    pub(crate) fn with_event(self, event: &Event) -> Result<Self, ()> {
+        let mut next = self;
+        match event {
+            Event::WindowResized { width, height } => {
+                if !width.0.is_finite() || !height.0.is_finite() || width.0 < 0.0 || height.0 < 0.0
+                {
+                    return Err(());
+                }
+                next.bounds.size = Size::new(*width, *height);
+            }
+            Event::WindowScaleFactorChanged(scale) => {
+                if !scale.is_finite() || *scale <= 0.0 {
+                    return Err(());
+                }
+                next.scale_factor = *scale;
+            }
+            _ => {}
+        }
+        Ok(next)
+    }
 }
 
 /// Owned native metrics state that can survive an acknowledged renderer rebind.
@@ -33,6 +65,18 @@ impl NativeSurfaceMetricState {
             physical_height,
             scale_factor: metrics.scale_factor(),
         }
+    }
+
+    pub(crate) const fn scale_factor(self) -> f64 {
+        self.scale_factor
+    }
+
+    pub(crate) fn input_geometry(self) -> Option<NativeInputGeometry> {
+        let (width, height) = logical_dimensions(self)?;
+        Some(NativeInputGeometry {
+            bounds: Rect::new(Point::default(), Size::new(width, height)),
+            scale_factor: self.scale_factor as f32,
+        })
     }
 }
 
@@ -75,11 +119,24 @@ impl DeferredNativeMetricsEvent {
         self.metrics
     }
 
+    /// A scale transition includes its logical size; the queue finishes this adjacent packet.
+    pub(crate) fn portable_events(self) -> Option<PortableMetricEvents> {
+        let (width, height) = logical_dimensions(self.metrics)?;
+        let resize = Event::WindowResized { width, height };
+        match self.event {
+            NativeMetricsEvent::Resized => Some((resize, None)),
+            NativeMetricsEvent::ScaleChanged => Some((
+                Event::WindowScaleFactorChanged(self.metrics.scale_factor as f32),
+                Some(resize),
+            )),
+        }
+    }
+
     /// Apply this owned update only after the exact target has a bound renderer again.
     pub(crate) fn apply<B: RenderBackend>(
         self,
         target: &mut NativeWindowTarget<B>,
-    ) -> Result<Option<Event>, NativeRenderError<B::Error>> {
+    ) -> Result<Option<PortableMetricEvents>, NativeRenderError<B::Error>> {
         let current = target.renderer().metrics();
         if NativeSurfaceMetricState::from_metrics(current) == self.metrics {
             return Ok(None);
@@ -101,28 +158,11 @@ impl DeferredNativeMetricsEvent {
             current.visible(),
         )
         .map_err(NativeRenderError::Target)?;
-        let portable = match self.event {
-            NativeMetricsEvent::Resized => {
-                let Some((width, height)) = logical_dimensions(metrics) else {
-                    return Err(NativeRenderError::InvalidState(
-                        "native resize has unrepresentable logical dimensions",
-                    ));
-                };
-                Event::WindowResized { width, height }
-            }
-            NativeMetricsEvent::ScaleChanged => {
-                let scale_factor = metrics.scale_factor() as f32;
-                if !scale_factor.is_finite()
-                    || scale_factor <= 0.0
-                    || logical_dimensions(metrics).is_none()
-                {
-                    return Err(NativeRenderError::InvalidState(
-                        "native scale change has unrepresentable logical geometry",
-                    ));
-                }
-                Event::WindowScaleFactorChanged(scale_factor)
-            }
-        };
+        let portable = self
+            .portable_events()
+            .ok_or(NativeRenderError::InvalidState(
+                "native metrics have unrepresentable logical geometry",
+            ))?;
 
         match target.renderer_mut().update_metrics(metrics)? {
             MetricsUpdateOutcome::Applied(_) => Ok(Some(portable)),
@@ -139,7 +179,7 @@ impl DeferredNativeMetricsEvent {
 pub(crate) fn translate_event<B: RenderBackend>(
     target: &mut NativeWindowTarget<B>,
     event: &WindowEvent,
-) -> Result<Option<Event>, NativeRenderError<B::Error>> {
+) -> Result<Option<PortableMetricEvents>, NativeRenderError<B::Error>> {
     let basis = NativeSurfaceMetricState::from_metrics(target.renderer().metrics());
     let Some(event) = DeferredNativeMetricsEvent::from_window_event(basis, event) else {
         return Ok(None);
@@ -147,10 +187,11 @@ pub(crate) fn translate_event<B: RenderBackend>(
     event.apply(target)
 }
 
-fn logical_dimensions(metrics: SurfaceMetrics) -> Option<(Px, Px)> {
-    let (width, height) = metrics.physical_size();
-    let scale = metrics.scale_factor();
-    if !scale.is_finite() || scale <= 0.0 || scale > f64::from(f32::MAX) {
+fn logical_dimensions(metrics: NativeSurfaceMetricState) -> Option<(Px, Px)> {
+    let width = metrics.physical_width;
+    let height = metrics.physical_height;
+    let scale = metrics.scale_factor;
+    if !scale.is_finite() || scale <= 0.0 || scale > f64::from(f32::MAX) || scale as f32 <= 0.0 {
         return None;
     }
     let logical_width = f64::from(width) / scale;

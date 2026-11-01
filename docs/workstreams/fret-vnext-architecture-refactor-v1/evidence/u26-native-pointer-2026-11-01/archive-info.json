@@ -1,0 +1,13 @@
+{
+  "verified_utc": "2026-11-01T00:52:16.089470+00:00",
+  "archive": "raw-validation.zip",
+  "entries": 502,
+  "bytes": 2197482,
+  "sha256": "3af59bf4b902e82be93bf16a78ef98c8fe1db93e558e70372e261f6586194c01",
+  "per_command_outcomes": 60,
+  "zip_crc_and_each_entry_bytes_sha256": "PASS",
+  "source_manifest": "candidate-local-inputs-v10.json",
+  "named_inputs": 799,
+  "changed_source_contract_snapshots": 21,
+  "limits": "Named local source/build and final pre-identity document custody. Receipt identity cannot be an archive input; pre-identity body is separately recorded. Packaging-only checks are sidecar records, not claimed archived inside this ZIP."
+}

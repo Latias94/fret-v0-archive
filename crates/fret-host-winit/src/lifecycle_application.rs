@@ -35,6 +35,7 @@ use crate::lifecycle_port::{
     NativePortRegistrationError, PORT_TARGET_RELEASE_PENDING,
 };
 use crate::native_ime::{NativeImeState, NativeImeTarget};
+use crate::native_pointer_input::NativePointerInputState;
 use crate::native_text_input::NativeTextInputState;
 use crate::render_driver::{NativeRenderBootstrapFailure, NativeRenderBootstrapStartFailure};
 use crate::window_install::{
@@ -44,6 +45,10 @@ use crate::window_install::{
 };
 use crate::window_metrics::{DeferredNativeMetricsEvent, NativeSurfaceMetricState};
 use crate::window_registry::NativeWindowBinding;
+
+#[cfg(test)]
+#[path = "lifecycle_application/pointer_tests.rs"]
+mod pointer_tests;
 
 /// Constructor rejection returns every input, including the sole prepared lifecycle.
 #[doc(hidden)]
@@ -89,6 +94,7 @@ where
     window: Option<LifecycleWindowId>,
     accepted: bool,
     text_input: NativeTextInputState,
+    pointer_input: NativePointerInputState,
     ime: NativeImeState<fret_ui::publication::WindowTextInputFocus>,
     rebind: Option<PendingNativeRebind>,
     close_requested: bool,
@@ -366,6 +372,7 @@ where
                     window: None,
                     accepted: false,
                     text_input: NativeTextInputState::default(),
+                    pointer_input: NativePointerInputState::default(),
                     ime: NativeImeState::default(),
                     rebind: None,
                     close_requested: false,
@@ -1102,12 +1109,10 @@ where
                         .map(Option::flatten)
                 });
                 match translated {
-                    Ok(Ok(event)) => {
+                    Ok(Ok(_event)) => {
                         self.members[index].rebind = None;
                         if !self.members[index].close_requested {
-                            if let Some(event) = event {
-                                self.frame_driver.enqueue_window_event(window, event);
-                            }
+                            // Portable metrics already precede later input in arrival order.
                             self.redraw_requests.push(window.platform_window());
                         }
                         NativeEventLoopDirective::WAIT
@@ -1323,6 +1328,15 @@ where
         if self.stopping || self.recovery_requested() {
             return NativeEventLoopDirective::EXIT;
         }
+        if matches!(event, WindowEvent::Focused(false)) {
+            let owner = self.owner.as_mut().expect("live native owner");
+            let member = &mut owner.members[index];
+            member
+                .pointer_input
+                .cancel_on_blur(member.text_input.modifiers(), |event| {
+                    owner.frame_driver.enqueue_window_event(window, event);
+                });
+        }
         let translated = {
             let NativeLifecycleApplicationOwner {
                 members,
@@ -1342,38 +1356,83 @@ where
                 NativeEventLoopDirective::WAIT
             };
         }
+        let deferred = self.members[index]
+            .rebind
+            .as_ref()
+            .and_then(|pending| pending.deferred_metrics);
+        let basis = match deferred.map(DeferredNativeMetricsEvent::metrics) {
+            Some(basis) => basis,
+            None => match self.lifecycle.with_window_target(window, |_, target| {
+                NativeSurfaceMetricState::from_metrics(target.renderer().metrics())
+            }) {
+                Ok(basis) => basis,
+                Err(_) => {
+                    self.request_recovery();
+                    return NativeEventLoopDirective::EXIT;
+                }
+            },
+        };
+        let pointer = {
+            let NativeLifecycleApplicationOwner {
+                members,
+                frame_driver,
+                ..
+            } = self.owner.as_mut().expect("live native owner");
+            let member = &mut members[index];
+            member.pointer_input.translate(
+                event,
+                basis.scale_factor(),
+                member.text_input.modifiers(),
+                std::time::Instant::now(),
+                |event| frame_driver.enqueue_window_event(window, event),
+            )
+        };
+        match pointer {
+            Ok(true) => {
+                return if self.members[index].rebind.is_some() {
+                    NativeEventLoopDirective::POLL
+                } else {
+                    NativeEventLoopDirective::WAIT
+                };
+            }
+            Err(()) => {
+                self.request_recovery();
+                return NativeEventLoopDirective::EXIT;
+            }
+            Ok(false) => {}
+        }
         if self.members[index].rebind.is_some() {
-            let deferred = self.members[index]
-                .rebind
-                .as_ref()
-                .expect("pending rebind")
-                .deferred_metrics;
-            let basis = match deferred.map(DeferredNativeMetricsEvent::metrics) {
-                Some(basis) => basis,
-                None => match self.lifecycle.with_window_target(window, |_, target| {
-                    NativeSurfaceMetricState::from_metrics(target.renderer().metrics())
-                }) {
-                    Ok(basis) => basis,
-                    Err(_) => {
-                        self.request_recovery();
-                        return NativeEventLoopDirective::EXIT;
-                    }
-                },
-            };
             if let Some(deferred) = DeferredNativeMetricsEvent::from_window_event(basis, event) {
+                let Some((portable, resize)) = deferred.portable_events() else {
+                    self.request_recovery();
+                    return NativeEventLoopDirective::EXIT;
+                };
+                if let WindowEvent::ScaleFactorChanged { scale_factor, .. } = event {
+                    self.members[index].pointer_input.admit_scale(*scale_factor);
+                }
                 self.members[index]
                     .rebind
                     .as_mut()
                     .expect("pending rebind")
                     .deferred_metrics = Some(deferred);
+                self.frame_driver.enqueue_window_event(window, portable);
+                if let Some(resize) = resize {
+                    self.frame_driver.enqueue_window_event(window, resize);
+                }
             }
             return NativeEventLoopDirective::POLL;
         }
         match self.lifecycle.with_window_target(window, |_, target| {
             crate::window_metrics::translate_event(target, event)
         }) {
-            Ok(Ok(Some(event))) => {
-                self.frame_driver.enqueue_window_event(window, event);
+            Ok(Ok(Some((portable, resize)))) => {
+                if let WindowEvent::ScaleFactorChanged { scale_factor, .. } = event {
+                    self.members[index].pointer_input.admit_scale(*scale_factor);
+                }
+                self.frame_driver.enqueue_window_event(window, portable);
+                if let Some(resize) = resize {
+                    self.frame_driver.enqueue_window_event(window, resize);
+                }
                 NativeEventLoopDirective::WAIT
             }
             Ok(Ok(None)) => NativeEventLoopDirective::WAIT,

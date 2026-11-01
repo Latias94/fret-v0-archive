@@ -1259,6 +1259,11 @@ impl UiTree {
         prev_bounds: Rect,
         scale_factor: f32,
     ) -> Option<Vec<(NodeId, Rect)>> {
+        // These manual contracts preserve child heights and only prove width changes.
+        // A height transition must use the newly solved engine geometry or normal layout.
+        if (bounds.size.height.0 - prev_bounds.size.height.0).abs() > 0.01 {
+            return None;
+        }
         self.clean_manual_geometry_child_bounds_checked(
             app,
             phase,

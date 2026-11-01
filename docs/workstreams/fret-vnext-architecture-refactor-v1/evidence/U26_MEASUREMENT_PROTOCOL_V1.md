@@ -125,6 +125,20 @@ those obligations remain part of the matrix. Warmup/measured counts must be mult
 which preserves the original 120/600 minimums. Scenario implementation and injected correctness
 alone do not admit a native run, release timing, memory campaign or the full workload matrix.
 
+The prospective [native mouse connection](../U26_PROGRESS_2026-11-01_NATIVE_POINTER.md) adds
+coordinate validation, per-Window click/button state, native event translation and ordered
+portable metrics barriers during renderer rebind. These operations and retained values belong
+to total host cost even though the existing scripted probe injects portable pointer events.
+Injected native-event correctness is separate from live OS acquisition and cannot admit the
+actual-host or timing tuple. Preserve earlier receipts with their original source; freeze this
+resulting native host before comparative measurement. The later resize correction retains two
+small per-target input/layout geometry values, prepares input layout only when that geometry
+changes, and rejects a width-only manual shortcut on height changes. Its scale/size packet adds
+one portable event per admitted native scale transition. All of this remains total host/UI cost,
+including click/history invalidation at each accepted scale callback even if scale returns
+before the next pointer event. This is not a measured improvement or a waiver for full-visit/byte/live-set reporting. Sampling and
+memory budgets are unchanged.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

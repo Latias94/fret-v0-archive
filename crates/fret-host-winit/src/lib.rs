@@ -14,6 +14,7 @@ mod lifecycle_frame;
 mod lifecycle_initial_window;
 pub mod lifecycle_port;
 mod native_ime;
+mod native_pointer_input;
 mod native_text_input;
 pub mod recovery;
 pub mod render_driver;
@@ -21,6 +22,10 @@ mod window_install;
 mod window_metrics;
 pub mod window_registry;
 pub mod window_sources;
+
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod test_support;
 
 pub use completions::{NativePlatformCompletionDrainReport, NativePlatformCompletionQueue};
 pub use event_loop::{

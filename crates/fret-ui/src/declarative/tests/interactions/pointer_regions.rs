@@ -1181,6 +1181,7 @@ fn declarative_pointer_region_can_handle_pointer_cancel() {
                     let _ = action_cx.update_model(&counter_cancel, |v: &mut u32| {
                         *v = v.saturating_add(match cancel.reason {
                             fret_core::PointerCancelReason::LeftWindow => 100,
+                            fret_core::PointerCancelReason::WindowBlurred => 100,
                         })
                     });
                     action_cx.request_redraw();

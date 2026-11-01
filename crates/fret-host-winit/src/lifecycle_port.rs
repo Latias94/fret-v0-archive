@@ -33,6 +33,7 @@ use winit::window::Window;
 use crate::completions::NativePlatformCompletionQueue;
 use crate::render_driver::{NativeRenderDriver, NativeRenderError};
 use crate::window_install::NativeWindowInstallIdentity;
+use crate::window_metrics::{NativeInputGeometry, NativeSurfaceMetricState};
 use fret_ui::publication::{LifecycleWindowUiStore, PreparedLifecycleWindowUiRetirement};
 
 const PORT_MISSING_TARGET: u32 = 0x13_01;
@@ -124,6 +125,8 @@ pub struct NativeWindowTarget<B: RenderBackend> {
     unpublished_release_attempted: bool,
     unpublished_release_failed: bool,
     text_input_feedback: Option<PresentedTextInputFeedback>,
+    input_geometry: Option<NativeInputGeometry>,
+    layout_geometry: Option<NativeInputGeometry>,
 }
 
 impl<B: RenderBackend> std::fmt::Debug for NativeWindowTarget<B> {
@@ -139,6 +142,8 @@ impl<B: RenderBackend> std::fmt::Debug for NativeWindowTarget<B> {
 
 impl<B: RenderBackend> NativeWindowTarget<B> {
     fn new(platform_window: AppWindowId, render: NativeRenderDriver<B>) -> Self {
+        let input_geometry =
+            NativeSurfaceMetricState::from_metrics(render.metrics()).input_geometry();
         Self {
             platform_window,
             render,
@@ -148,6 +153,8 @@ impl<B: RenderBackend> NativeWindowTarget<B> {
             unpublished_release_attempted: false,
             unpublished_release_failed: false,
             text_input_feedback: None,
+            input_geometry,
+            layout_geometry: None,
         }
     }
 
@@ -809,9 +816,30 @@ impl<B: RenderBackend> ApplicationLifecycleInputPort for NativeLifecyclePort<B> 
         if target.platform_window != window.platform_window() || target.retirement.is_some() {
             return Err(LifecyclePortError::new(PORT_BAD_RETIREMENT));
         }
+        let input_geometry = target
+            .input_geometry
+            .ok_or_else(|| LifecyclePortError::new(PORT_UI_INPUT))?
+            .with_event(event)
+            .map_err(|_| LifecyclePortError::new(PORT_UI_INPUT))?;
+        target.input_geometry = Some(input_geometry);
         target.text_input_feedback = None;
         fret_runtime::apply_window_metrics_event(app, window.platform_window(), event);
         let services = target.render.services().ui();
+        if matches!(event, Event::Pointer(_) | Event::PointerCancel(_))
+            && target.layout_geometry != Some(input_geometry)
+        {
+            self.ui
+                .layout_window_for_input(
+                    app,
+                    authority,
+                    window.platform_window(),
+                    services,
+                    input_geometry.bounds,
+                    input_geometry.scale_factor,
+                )
+                .map_err(|_| LifecyclePortError::new(PORT_UI_LAYOUT))?;
+            target.layout_geometry = Some(input_geometry);
+        }
         self.ui
             .dispatch_window_event(app, authority, window.platform_window(), services, event)
             .map_err(|_| LifecyclePortError::new(PORT_UI_INPUT))
@@ -870,6 +898,10 @@ impl<B: RenderBackend> ApplicationLifecycleFramePort for NativeLifecyclePort<B> 
                 scale_factor,
             )
             .map_err(|_| LifecyclePortError::new(PORT_UI_LAYOUT))?;
+        target.layout_geometry = Some(NativeInputGeometry {
+            bounds,
+            scale_factor,
+        });
         if app.window_publication_head(window.scope()) != Ok(Some(publication)) {
             return Err(LifecyclePortError::new(PORT_UI_PUBLICATION));
         }

@@ -120,6 +120,51 @@ The runtime’s responsibility is to provide:
 
 ## Consequences
 
+### Native lifecycle mouse connection
+
+The vNext native lifecycle admits one logical mouse stream (PointerId(0)) per exact accepted
+Window. Mouse Enter/Move and left/right/middle buttons use their callback's physical position,
+converted in f64 with the admitted scale before finite f32 DIP narrowing. Negative/outside
+coordinates are preserved. Unsupported touch/pen/unknown sources and extra buttons do not
+claim mouse support. Hover moves are allowed without an active button contact; duplicate Down
+and unmatched Up do not create extra contact transitions.
+
+Click normalization uses six DIP of slop and a 500ms interval, matching the existing native
+tracker. Drag travel cannot be undone by returning to the start. Scale changes preserve held
+buttons but invalidate click qualification and completed sequences, including a scale excursion
+that returns to its starting value before another pointer callback. Each validated native scale
+transition updates this state at admission, independently of renderer-metrics coalescing.
+Leave cancels with the
+pre-clear button snapshot and optional last position; blur clears translation state and retains
+one Window-focus event, preceded by an explicit mouse `PointerCancel` with reason
+`WindowBlurred`. Resetting only host state is insufficient to cancel UI pressed/capture state.
+The UI uses its existing cancellation path; blur is not mislabeled as LeftWindow. Logical capture
+remains UI-owned, not native OS capture. Numeric rejection requests recovery before mutating
+translation state. Pressable focus-on-release and activation require `Up.is_click` for mouse as
+well as touch, so a drag returning to its origin does not become a click.
+
+Wheel uses known mouse position, 20 DIP per line (the existing desktop configuration), and one
+physical-to-logical conversion for pixel deltas. Both axes/signs are preserved. Finite nonzero
+deltas are forwarded independent of native wheel phase; phase does not cancel button capture.
+Missing mouse position drops wheel without inventing an origin target. Pointer modifiers reuse
+the keyboard adapter's AltGr normalization.
+
+During renderer rebind, the renderer's deferred metrics remain coalesced. Each valid portable
+metrics callback is nevertheless queued at arrival before later pointer coordinates converted
+with that deferred basis. Exact acknowledgement applies the latest renderer metrics without a
+second portable barrier. Frames remain paused until acknowledgement; no raw-event side queue
+or recovery substitute is introduced for ordinary DPI/rebind ordering. This is the intended
+connection contract; its implementation and evidence are tracked by the dated U26 receipt.
+
+Input hit geometry follows the consumed queue prefix, independently of later renderer metrics.
+A native scale transition queues its scale and derived logical size adjacently; the existing
+bounded input cut finishes that packet without consuming an unrelated pointer tail. Each target
+keeps only its current input geometry and last layout geometry. A pointer whose input geometry
+differs prepares the existing current-publication input layout before hit testing. Render layout
+records its actual geometry separately, so an earlier queued pointer is never silently rebased
+onto the renderer's final deferred dimensions. Unchanged geometry adds only scalar comparison;
+this does not introduce a new full-tree check on every pointer or a second event queue.
+
 - Mobile readiness is improved without committing to a specific gesture framework early.
 - Component ecosystems can stay portable by capability-gating hover-only affordances.
 - Complex interactions (docking, DnD, viewport tools) can evolve to multi-pointer semantics without

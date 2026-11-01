@@ -55,7 +55,14 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   regressions pass. Its own-base legacy delta still fails for an internal UiTree type use
   and an alignment-document type mention;
   actual OS activation/candidate behavior and frozen costs are not established by these tests.
-- [ ] U26: prove real OS text-client/IME and presentation. Native pointer acquisition, callbacks
+- [x] U26: connect admitted native mouse values through the existing Window queue.
+  The [native mouse slice](U26_PROGRESS_2026-11-01_NATIVE_POINTER.md) adds click/cancel normalization,
+  ordered deferred-DPI/rebind input and current-prefix hit geometry. Original blur/drag/height/DPI
+  REDs remain archived. Core/UI/Runtime/native passes 3,225, diagnostics UI 1,815; after the later
+  scale correction final native passes 178, both consumers 109 each, strict lint/format, frozen
+  diagnostics and four existing M4/Metal offscreen cases pass. Own-base and inherited surface
+  policy remain FAIL; none of these results proves live OS input or a cost improvement.
+- [ ] U26: prove real OS text-client/IME and presentation. Physical pointer acquisition, callbacks
   crossing Redraw, candidate UI and platform focus/DPI/composition behavior remain unexecuted.
 - [x] U26: connect the [fixed typing/IME CLI workload](U26_PROGRESS_2026-11-01_TYPING_IME_PROBE.md).
   Its prospective eight-request sequence freezes committed draft/mirror/edit-count expectations

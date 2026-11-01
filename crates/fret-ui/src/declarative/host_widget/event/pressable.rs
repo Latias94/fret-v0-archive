@@ -385,10 +385,9 @@ pub(super) fn handle_pressable(
                 };
                 let hovered = cx.bounds.contains(*position) || moved <= 2.0;
 
-                let is_touch = *pointer_type == fret_core::PointerType::Touch;
                 if pressed
                     && hovered
-                    && (!is_touch || *is_click)
+                    && *is_click
                     && !down.is_some_and(|down| down.hit_is_text_input)
                 {
                     // Pointer interactions should move focus to the pressable even when
@@ -401,7 +400,7 @@ pub(super) fn handle_pressable(
                     // focus the node.
                     cx.request_focus(cx.node);
                 }
-                if pressed && hovered && (!is_touch || *is_click) && !skip_activate {
+                if pressed && hovered && *is_click && !skip_activate {
                     invoke_pressable_activation(
                         this,
                         cx,

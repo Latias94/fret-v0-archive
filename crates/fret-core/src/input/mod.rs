@@ -208,6 +208,8 @@ pub enum PointerEvent {
 pub enum PointerCancelReason {
     /// The pointer left the window (e.g. cursor left the window, or touch tracking was canceled).
     LeftWindow,
+    /// The owning native window lost focus while its mouse interaction was active.
+    WindowBlurred,
 }
 
 #[derive(Debug, Clone, PartialEq)]

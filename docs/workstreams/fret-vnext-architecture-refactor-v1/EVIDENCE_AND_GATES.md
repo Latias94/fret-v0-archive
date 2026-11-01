@@ -300,6 +300,19 @@ pass 109 tests; strict10/format11 and four existing M4/Metal offscreen12 cases p
 passes; inherited workstream14 fails in 14 categories. The native CLI and its Unicode glyph/
 geometry/marked-state/OS journeys remain unexecuted; no workload/cost or U26 closure follows.
 
+The [native mouse connection](U26_PROGRESS_2026-11-01_NATIVE_POINTER.md) adds exact-Window
+mouse normalization and ordered input-prefix geometry through renderer rebind. Original missing
+blur-cancel, returning-drag activation and resize-hit REDs remain retained. Their candidate
+corrections pass all 3,225 default core/UI/Runtime/native tests, including explicit cancellation,
+height grow/shrink, bounded scale/size packets and real native-value owner cases. One manual UI
+case is skipped. Diagnostics UI passes 1,815. A later genuine DPI-roundtrip RED exposes missed
+click/history invalidation even after scale returns; the corrected final native suite passes
+178. Both final consumers pass 109 each; strict lint/format, frozen diagnostics, layering/topology
+and four existing M4/Metal offscreen cases pass. All original REDs and both corrected lint failures
+remain archived. Its own-base surface delta fails for one added UI test type use; inherited policy
+also fails. Recorded native events, injected renderers and focused source reviews do not establish
+physical OS acquisition, capture, native presentation, full costs or U26 closure.
+
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four
