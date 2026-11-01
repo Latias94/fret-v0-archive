@@ -383,6 +383,14 @@ it cannot replace the initial startup result or be stored as a host callback. On
 Window and its original receipt admit the new member for ordinary dispatch. Closing an installed
 but unaccepted member follows existing startup-failure cleanup, with no invented release proof.
 
+Hidden owner diagnostics may select owned code-free element data by exact publication ID; that
+selection is not current-head or execution authority. The existing native owner authenticates the
+accepted live target binding and Window, checks its current lifecycle head, observes that same
+port's product and rechecks head/window/scope before returning it. Missing, stale, closing and
+recovery-fenced observations remain unavailable. An actual occupied-record count is separate from
+explicit full tree/record consistency inspection; neither grants App/UI authority or proves
+physical allocation continuity, complete live memory or rendering completion.
+
 The host authenticates publication disposition against the same lifecycle's actual poststate;
 callback projection, a recovery-fenced missing lookup, or absence from quarantine cannot certify
 target release. A consuming handler transfers the same lifecycle and its pending bootstrap/error

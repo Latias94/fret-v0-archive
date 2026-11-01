@@ -1,0 +1,13 @@
+{
+  "at_utc": "2026-11-01T12:50:08.940995+00:00",
+  "argv": [
+    "git",
+    "diff",
+    "--cached",
+    "--check"
+  ],
+  "exit_code": 2,
+  "stderr": "docs/adr/IMPLEMENTATION_ALIGNMENT.md:55: new blank line at EOF.",
+  "cause": "Moving the unchanged0251 row into the table left an extra empty final line.",
+  "scope": "Parent documentation formatting mistake; no source/contract/gate change."
+}

@@ -204,6 +204,41 @@ large-scroll f32 cancellation; the extra transform ops remain measured work. The
 preserves the original wrong-request-frame, glyph-coordinate and fixture failures. Offscreen
 correctness does not admit the native OS-surface, release timing or complete memory campaign.
 
+`--mounted-elements 100|1000|10000` opts the four static scenarios (`local-edit`,
+`unchanged-present`, `pointer-only`, `all-dirty`) into workload11 / receipt schema12. It requires
+`--bundled-fonts`, rejects an explicit `--rows`, and does not change other scenario versions.
+The entire unchanged committed-record complement of LocalPanel is exactly N after setup: one
+synthetic Window scaffold, seven fixed authored chrome/heading/collection records and the existing
+four-record mixed rows. Two meaningful results headings permit23/248/2498 rows at the three scales.
+LocalPanel contributes two dirty records, so total frame records are N before setup and N+2 after
+setup; authored records exclude the explicitly reported scaffold. All-dirty changes that same
+non-panel partition's content and paint; it is not called unchanged content in that phase.
+
+Every presented frame requests the exact accepted Window/head's actual record total. This O(1)
+count path does not scan a tree or enable debug telemetry. With `--diagnostics`, the same source
+also requests owned code-free element inspection, checks actual tree/record edges and attachment,
+walks the complete root, and validates every shell/row/panel member and Text against the fixed
+fixture. Orphans, missing/duplicate edges and unexpected wrappers fail even when a total happens
+to match. Count-only frames leave actual subset membership and identity checks unobserved; they
+never borrow proof from a preceding diagnostic frame. Full inspection storage, traversal and
+validation are explicit observer work, included in redraw CPU observations.
+
+The setup's logical membership baseline is fixed; ordinary local/pointer/present frames must
+preserve it, while all-dirty permits new tree-local NodeIds with the same logical topology. Equal
+NodeIds or element IDs do not prove no physical remount or kernel/allocation continuity; existing
+owner handoff/construction tests and counters remain separate. The optional full-cycle allocator
+case runs one scale per process, including initial publication and explicit final exit, and does
+not provide exclusive owner/copied-byte/native-GPU/RSS or complete live-set admission. This
+[exact-scale workstream receipt](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_EXACT_MOUNTED.md)
+records current validation status. No valid native OS run, compact-reference performance comparison,
+five release pairs or complete U26/U29 verdict follows from implementing or compiling this path.
+
+Example requires a drawable native desktop and is not execution evidence:
+
+```text
+FRET_TEXT_SYSTEM_FONTS=0 FRET_TEXT_FONT_TRACE_ALL=1 CARGO_BUILD_JOBS=1 cargo run -p fret-vnext-render-probe --locked --offline -- --scenario local-edit --mounted-elements 1000 --bundled-fonts --diagnostics --output /tmp/fret-exact-mounted.json
+```
+
 The separately ignored `native_manifest_window_transfer_*` test exercises a dynamic second
 offscreen target/Window and one Entity's occurrence moving between exact Window Resource scopes.
 It opens A and handles setup before registering/opening B through the existing lifecycle owner.

@@ -289,8 +289,30 @@ fn queued_window_bootstraps_after_the_first_frame_and_keeps_its_exact_receipt() 
             .is_empty()
     );
     let first = begin_opaque_install(&mut core, 701, Rc::clone(&first_target_drops));
+    assert!(
+        core.application_mut()
+            .window_publication_elements(first, true)
+            .unwrap()
+            .is_none(),
+        "unaccepted targets grant no current observation"
+    );
     accept_initial(&mut core, first);
     frame(&mut core, first);
+    let count = core
+        .application_mut()
+        .window_publication_elements(first, false)
+        .unwrap()
+        .expect("accepted current observation");
+    assert!(count.inspection().is_none());
+    let full = core
+        .application_mut()
+        .window_publication_elements(first, true)
+        .unwrap()
+        .expect("explicit full observation");
+    assert_eq!(full.publication_id(), count.publication_id());
+    assert_eq!(full.record_count(), count.record_count());
+    assert_eq!(full.platform_window(), first.application());
+    assert!(full.inspection().unwrap().node(full.root()).is_some());
     assert_eq!(first_render.get(), 1);
     assert_eq!(first_present.get(), 1);
     assert_eq!(second_render.get(), 0);
@@ -316,6 +338,12 @@ fn queued_window_bootstraps_after_the_first_frame_and_keeps_its_exact_receipt() 
             .is_empty()
     );
     let second = begin_opaque_install(&mut core, 702, Rc::clone(&second_target_drops));
+    assert!(
+        core.application_mut()
+            .window_publication_elements(second, true)
+            .unwrap()
+            .is_none()
+    );
     let calls = Rc::new(Cell::new(0));
     let mut continuation = Some(publisher(
         request(702),
@@ -413,6 +441,13 @@ fn queued_window_bootstraps_after_the_first_frame_and_keeps_its_exact_receipt() 
     assert_eq!(first_clicks.get(), 1);
     assert_eq!(second_clicks.get(), 1);
     close(&mut core, second);
+    assert!(
+        core.application_mut()
+            .window_publication_elements(second, true)
+            .unwrap()
+            .is_none(),
+        "closed binding has no publication observation"
+    );
     assert_eq!(second_release.get(), 1);
     assert_eq!(second_target_drops.get(), 1);
     assert_eq!(second_root_drops.get(), 1);
@@ -524,6 +559,13 @@ fn queued_admission_and_foreign_bindings_leave_the_original_continuation_untouch
         .unwrap();
     assert_ne!(different_generation.generation(), second.generation());
     for binding in [foreign, different_generation] {
+        assert!(
+            core.application_mut()
+                .window_publication_elements(binding, true)
+                .unwrap()
+                .is_none(),
+            "foreign generations have no observation"
+        );
         assert!(matches!(
             core.application_mut()
                 .publish_queued_window(binding, &mut continuation),
@@ -1082,6 +1124,19 @@ fn runtime_fatal_before_dynamic_acceptance_retains_the_original_receipt_and_firs
     assert_eq!(uncalled_calls.get(), 0);
     assert_eq!(uncalled_drops.get(), 0);
 
+    assert!(
+        core.application_mut()
+            .window_publication_elements(first, true)
+            .unwrap()
+            .is_none(),
+        "recovery fences observation without replacing first failure"
+    );
+    assert!(
+        core.application_mut()
+            .window_publication_elements(second, false)
+            .unwrap()
+            .is_none()
+    );
     let outcome = core.application_mut().poll_window_install(second);
     assert!(
         matches!(

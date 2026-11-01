@@ -1,0 +1,8 @@
+[gate] legacy surface delta policy
+[gate] FAIL: 2 violation(s)
+  - crates/fret-ui/src/declarative/tests/layout/text_intrinsic_rounding.rs:139: legacy-surface-growth
+      legacy surface 'host.ui-tree-generic' in root 'crates/fret-ui' grew from 2140 at 227051170036 to 2143 (+3); aggregate debt may only shrink
+      ui: &mut UiTree,
+  - docs/adr/IMPLEMENTATION_ALIGNMENT.md:26: legacy-surface-growth
+      legacy surface 'host.ui-tree-generic' in root 'docs' grew from 83 at 227051170036 to 84 (+1); aggregate debt may only shrink
+      | [0251](0251-text-intrinsic-sizing-min-max-content-v1.md) | Partially aligned | The renderer preserves raw intrinsic text metrics; the [exact-scale precision slice](../workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_EXACT_MOUNTED.md) records actual first-frame Word wrapping after fractional device-edge rounding. A narrow plain-Text allocation repair passes real UiTree/Taffy RED/GREEN at fractional scales and a finite-width wrapping control, including the warm measurement cache. The unchanged three-scale M4/Metal whole-image journey passes all nine frames plus close/exit. Styled/selectable equivalence, actual OS surfaces and full cost/memory admission remain unproven. | `declarative/host_widget/measure.rs`, `declarative/tests/layout/text_intrinsic_rounding.rs` |

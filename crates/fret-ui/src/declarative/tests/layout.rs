@@ -32,4 +32,5 @@ mod layout_engine;
 mod mechanism_harness;
 mod scroll;
 mod text;
+mod text_intrinsic_rounding;
 mod viewport_roots;

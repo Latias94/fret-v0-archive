@@ -1,0 +1,13 @@
+{
+  "at_utc": "2026-11-01T12:50:08.998896+00:00",
+  "argv": [
+    "git",
+    "diff",
+    "--cached",
+    "--check"
+  ],
+  "exit_code": 0,
+  "stdout": "",
+  "stderr": "",
+  "correction": "Remove only the extra final empty line in the parent-edited alignment document; preserve all row text."
+}

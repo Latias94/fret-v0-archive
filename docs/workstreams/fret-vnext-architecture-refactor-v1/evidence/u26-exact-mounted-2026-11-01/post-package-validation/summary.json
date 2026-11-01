@@ -1,0 +1,68 @@
+{
+  "at_utc": "2026-11-01T12:49:45.090791+00:00",
+  "expected_outcomes_match": true,
+  "results": [
+    {
+      "label": "75-checkpoint-layering",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T12:48:40.067460+00:00",
+      "finished_utc": "2026-11-01T12:48:40.136397+00:00"
+    },
+    {
+      "label": "76-checkpoint-topology",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T12:48:40.136662+00:00",
+      "finished_utc": "2026-11-01T12:48:41.767182+00:00"
+    },
+    {
+      "label": "77-checkpoint-own-base-surface",
+      "exit_code": 1,
+      "started_utc": "2026-11-01T12:48:41.767460+00:00",
+      "finished_utc": "2026-11-01T12:48:54.994946+00:00"
+    },
+    {
+      "label": "78-checkpoint-inherited-workstream-surface",
+      "exit_code": 1,
+      "started_utc": "2026-11-01T12:48:54.995299+00:00",
+      "finished_utc": "2026-11-01T12:49:10.399148+00:00"
+    },
+    {
+      "label": "79-checkpoint-retained-state-debt",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T12:49:10.399478+00:00",
+      "finished_utc": "2026-11-01T12:49:10.430880+00:00"
+    },
+    {
+      "label": "80-checkpoint-adr-graph",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T12:49:10.431117+00:00",
+      "finished_utc": "2026-11-01T12:49:10.474682+00:00"
+    },
+    {
+      "label": "81-checkpoint-workstream-state",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T12:49:10.474904+00:00",
+      "finished_utc": "2026-11-01T12:49:10.509898+00:00"
+    },
+    {
+      "label": "82-checkpoint-skills",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T12:49:10.510111+00:00",
+      "finished_utc": "2026-11-01T12:49:10.560360+00:00"
+    },
+    {
+      "label": "83-checkpoint-teaching",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T12:49:10.560650+00:00",
+      "finished_utc": "2026-11-01T12:49:10.631870+00:00"
+    },
+    {
+      "label": "84-checkpoint-whitespace",
+      "exit_code": 0,
+      "started_utc": "2026-11-01T12:49:10.633569+00:00",
+      "finished_utc": "2026-11-01T12:49:10.655296+00:00"
+    }
+  ],
+  "known_blockers": "newownbase2, inherited14surfacepolicyFAIL; no mainFF or fullmodule/U26 admission",
+  "sealed_archive_unchanged": true
+}

@@ -538,6 +538,46 @@ where
             .map(|window| self.frame_driver.pending_input_count(window))
     }
 
+    /// Observe only the exact accepted live binding and its current publication. The returned
+    /// code-free values confer no execution authority; full inspection is explicitly expensive.
+    #[doc(hidden)]
+    pub fn window_publication_elements(
+        &mut self,
+        binding: NativeWindowBinding,
+        full_inspection: bool,
+    ) -> Result<Option<fret_ui::publication::WindowUiPublicationElements>, fret_ui::AuthoringError>
+    {
+        let Some(index) = self.member_index(binding) else {
+            return Ok(None);
+        };
+        let member = &self.members[index];
+        if self.stopping || self.recovery_requested() || !member.accepted || member.close_requested
+        {
+            return Ok(None);
+        }
+        let Some(window) = member.window else {
+            return Ok(None);
+        };
+        let Some(publication) = self.lifecycle.current_window_publication(window) else {
+            return Ok(None);
+        };
+        let result = self.lifecycle.with_window_target(window, |port, _| {
+            port.ui_mut()
+                .publication_elements(publication, full_inspection)
+        });
+        let Ok(elements) = result else {
+            return Ok(None);
+        };
+        let elements = elements?;
+        if elements.platform_window() != binding.application()
+            || elements.window_scope() != window.scope()
+            || self.lifecycle.current_window_publication(window) != Some(publication)
+        {
+            return Ok(None);
+        }
+        Ok(Some(elements))
+    }
+
     pub fn startup_custody(&self) -> NativeInitialWindowStartup<S, F, T> {
         self.startup.clone()
     }

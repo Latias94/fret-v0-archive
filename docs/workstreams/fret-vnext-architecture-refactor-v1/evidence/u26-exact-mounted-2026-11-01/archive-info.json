@@ -1,0 +1,18 @@
+{
+  "verified_utc": "2026-11-01T12:47:26.409936+00:00",
+  "archive": "raw-validation.zip",
+  "entries": 1200,
+  "bytes": 11570849,
+  "sha256": "683d7c8d141ae8de850e2e5a7a9c643336f88a1fdd509393c67cb656196a813a",
+  "zip_crc": "PASS",
+  "every_content_entry_bytes_sha256": "PASS",
+  "recorded_validation_commands": 80,
+  "prepared_unexecuted_commands": 5,
+  "final_candidate": "v19-global-reference-allocation",
+  "named_inputs": 1154,
+  "rust_deltas": 17,
+  "source_version_snapshots": 261,
+  "review_version_records": 722,
+  "unique_review_snapshot_hashes": 388,
+  "merge_disposition": "Feature checkpoint only; newownbase2/inherited14surfacepolicyFAIL; noFFmain; noU26completion."
+}

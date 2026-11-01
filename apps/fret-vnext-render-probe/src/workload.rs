@@ -88,6 +88,7 @@ pub(crate) struct LocalPanel {
 
 #[derive(Default)]
 pub(crate) struct WorkloadSignals {
+    pub exact_mounted: Option<crate::exact_mounted::Scale>,
     pub virtual_results: Option<Rc<virtual_results::Signals>>,
     pub unrelated_image: Option<Rc<RefCell<crate::unrelated_image::Control>>>,
     pub global_change: Option<Rc<global_change::Signals>>,
@@ -277,30 +278,47 @@ impl View for Workbench {
         let static_rows = if self.signals.virtual_results.is_some() {
             0
         } else {
-            self.rows
+            self.signals
+                .exact_mounted
+                .map_or(self.rows, |scale| scale.rows())
         };
-        let rows = column().keyed_children((0..static_rows).map(move |index| {
-            (
-                index as u64,
-                container()
-                    .layout(fixed_height(row_height))
-                    .background(if (index as u64 + scene_revision).is_multiple_of(2) {
-                        Color::from_srgb_hex_rgb(0x222936)
-                    } else {
-                        Color::from_srgb_hex_rgb(0x293140)
-                    })
-                    .child(
-                        row().layout(row_layout).justify(row_justify).children((
-                            text("●").color(accent),
-                            text(format!(
-                                "Retained row {index:05} — scene {}",
-                                scene_revision
-                            ))
-                            .color(accent),
-                        )),
-                    ),
-            )
-        }));
+        let mut collection = column();
+        if self.signals.exact_mounted.is_some() {
+            collection = collection.test_id("probe.exact-results");
+        }
+        let rows = collection
+            .optional_child(self.signals.exact_mounted.map(|_| {
+                text("Retained results")
+                    .layout(fixed_height(22.0))
+                    .color(accent)
+            }))
+            .optional_child(self.signals.exact_mounted.map(|scale| {
+                text(format!("{} result rows", scale.rows()))
+                    .layout(fixed_height(22.0))
+                    .color(accent)
+            }))
+            .keyed_children((0..static_rows).map(move |index| {
+                (
+                    index as u64,
+                    container()
+                        .layout(fixed_height(row_height))
+                        .background(if (index as u64 + scene_revision).is_multiple_of(2) {
+                            Color::from_srgb_hex_rgb(0x222936)
+                        } else {
+                            Color::from_srgb_hex_rgb(0x293140)
+                        })
+                        .child(
+                            row().layout(row_layout).justify(row_justify).children((
+                                text("●").color(accent),
+                                text(format!(
+                                    "Retained row {index:05} — scene {}",
+                                    scene_revision
+                                ))
+                                .color(accent),
+                            )),
+                        ),
+                )
+            }));
         let rows = if let Some(handle) = &self.signals.results_scroll {
             EitherElement::left(
                 scroll(ScrollAxis::Y)

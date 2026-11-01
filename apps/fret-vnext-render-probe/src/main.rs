@@ -1,6 +1,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod backend;
 #[cfg(not(target_arch = "wasm32"))]
+mod exact_mounted;
+#[cfg(not(target_arch = "wasm32"))]
 mod font_environment;
 #[cfg(not(target_arch = "wasm32"))]
 mod global_change;
@@ -60,8 +62,11 @@ enum Scenario {
 #[derive(Debug, Parser)]
 struct Args {
     /// Number of physically mounted static rows (not a virtualized logical row count).
-    #[arg(long, default_value_t = 100)]
+    #[arg(long, default_value_t = 100, conflicts_with = "mounted_elements")]
     rows: usize,
+    /// Exact unchanged committed records beside the two-record local panel (includes scaffold).
+    #[arg(long)]
+    mounted_elements: Option<usize>,
     /// Number of measured requests after warmup, each awaited through GPU completion.
     #[arg(long, default_value_t = 8)]
     frames: u32,
@@ -104,6 +109,26 @@ fn main() -> anyhow::Result<()> {
     validate_heap_profile_request(args.heap_profile.as_deref())?;
     #[cfg(not(target_arch = "wasm32"))]
     font_environment::validate_request(args.bundled_fonts, args.diagnostics)?;
+    if let Some(scale) = args.mounted_elements {
+        anyhow::ensure!(
+            matches!(scale, 100 | 1000 | 10000),
+            "--mounted-elements must be 100, 1000 or 10000"
+        );
+        anyhow::ensure!(
+            matches!(
+                args.scenario,
+                Scenario::LocalEdit
+                    | Scenario::UnchangedPresent
+                    | Scenario::PointerOnly
+                    | Scenario::AllDirty
+            ),
+            "--mounted-elements requires local-edit, unchanged-present, pointer-only or all-dirty"
+        );
+        anyhow::ensure!(
+            args.bundled_fonts,
+            "--mounted-elements requires --bundled-fonts"
+        );
+    }
     if args.scenario == Scenario::Lifecycle {
         anyhow::ensure!(
             args.warmup == 0 && args.frames == 16,

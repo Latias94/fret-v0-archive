@@ -237,6 +237,18 @@ correctness and terminal custody are validated separately. These checks change t
 tuple and require a new frozen timing baseline. They do not relax any sampling or memory budget,
 prove native OS/returned-owner/supervisor execution, or make health atomic with later callbacks.
 
+The [exact mounted-scale integration](../U26_PROGRESS_2026-11-01_EXACT_MOUNTED.md) prospectively
+selects workload11/schema12 for an opt-in static fixture. At each named scale N, the entire
+unchanged committed-record complement after setup is N, including the explicitly named synthetic
+Window scaffold; LocalPanel contributes exactly2 dirty records, complete records=N+2 and authored
+records=N+1. All-dirty uses the same non-panel partition/cardinality with changed content. Actual
+full tree/record census must establish those roles and every edge; requested rows or count-only
+metadata cannot substitute. Count-only timing and full diagnostic inspection report their different
+proof/observer boundaries. This clarifies one fixture's denominator without changing any budget,
+sampling or admission rule, admitting a native/release campaign, or relabelling historical row-scale
+results. The newer versioned lifecycle script remains workload10/schema11 with its separate cold
+37-frame destructive boundary, not120/600 steady cost samples.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

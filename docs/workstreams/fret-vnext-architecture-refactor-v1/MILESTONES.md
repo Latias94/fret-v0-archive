@@ -318,3 +318,11 @@ required-hardware cases, strict lint and CLI build/admission checks pass. The pu
 recovery race has an actual retained RED/GREEN. Native OS execution remains unadmitted under two
 locked-console preflights; complete costs/memory/five release pairs and U29 stay open. These results
 do not reclassify older offscreen transfer/device receipts as native surface execution.
+
+The [exact mounted-scale checkpoint](U26_PROGRESS_2026-11-01_EXACT_MOUNTED.md) freezes the entire
+complement at 100/1,000/10,000 committed records, including the explicit scaffold and excluding the
+two-record dirty panel. Complete CPU and M4/Metal nine-frame journeys, actual full graph/content,
+close/exit, full-cycle allocator observations and strict lint pass. A real first-frame Word-width
+rounding defect has preserved owner RED/GREEN and an unchanged pixel oracle. Old row/heap tuples
+remain historical. Own-base surface policy fails two new categories and inherited debt fails 14;
+this is an unmerged feature-branch checkpoint, not full module, native/release/memory or U29 admission.

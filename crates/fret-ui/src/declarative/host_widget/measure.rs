@@ -310,6 +310,30 @@ fn fallback_measure_grid(
     clamp_to_constraints_in_measure(desired, props.layout, cx.constraints)
 }
 
+// Keep an unconstrained natural Word width large enough after cumulative device-edge rounding.
+// Real width constraints still pass through the existing clamp and wrapping policy unchanged.
+fn intrinsic_word_allocation_size(
+    mut size: Size,
+    props: &TextProps,
+    constraints: LayoutConstraints,
+    text_constraints: TextConstraints,
+    scale_factor: f32,
+) -> Size {
+    if props.wrap == TextWrap::Word
+        && matches!(props.layout.size.width, Length::Auto)
+        && constraints.known.width.is_none()
+        && matches!(constraints.available.width, AvailableSpace::MaxContent)
+        && text_constraints.max_width.is_none()
+        && size.width.0.is_finite()
+        && size.width.0 >= 0.0
+        && scale_factor.is_finite()
+        && scale_factor > 0.0
+    {
+        size.width = crate::pixel_snap::snap_px_ceil(size.width, scale_factor);
+    }
+    size
+}
+
 fn text_max_width_for_constraints(constraints: LayoutConstraints, wrap: TextWrap) -> Option<Px> {
     if let Some(known_w) = constraints.known.width {
         return Some(known_w);
@@ -1183,8 +1207,15 @@ impl ElementKernelState {
                 text_constraints.max_width,
             )
         {
+            let allocation_size = intrinsic_word_allocation_size(
+                measured_size,
+                props,
+                layout_constraints,
+                text_constraints,
+                cx.scale_factor,
+            );
             let clamped =
-                clamp_to_constraints_in_measure(measured_size, props.layout, layout_constraints);
+                clamp_to_constraints_in_measure(allocation_size, props.layout, layout_constraints);
             cx.tree.clear_node_text_wrap_none_measure_cache(cx.node);
             cx.tree.set_node_text_wrapped_measure_cache(
                 cx.node,
@@ -1216,8 +1247,15 @@ impl ElementKernelState {
                 ),
             )
         };
+        let allocation_size = intrinsic_word_allocation_size(
+            measured_size,
+            props,
+            layout_constraints,
+            text_constraints,
+            cx.scale_factor,
+        );
         let clamped =
-            clamp_to_constraints_in_measure(measured_size, props.layout, layout_constraints);
+            clamp_to_constraints_in_measure(allocation_size, props.layout, layout_constraints);
 
         if props.wrap == TextWrap::None {
             cx.tree.clear_node_text_wrapped_measure_cache(cx.node);

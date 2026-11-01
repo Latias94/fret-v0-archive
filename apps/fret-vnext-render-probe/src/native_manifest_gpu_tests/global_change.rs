@@ -279,7 +279,7 @@ fn literal_frames(context: &WgpuContext) -> [Vec<u8>; 4] {
             .size
             .width
             .0
-            .round();
+            .ceil();
         assert!(bullet_width > 2.0 && bullet_width < 24.0);
         let (bullet, bullet_metrics) =
             literal_run(&mut renderer, &mut owned, "●", &style, bullet_width);
@@ -302,16 +302,17 @@ fn literal_frames(context: &WgpuContext) -> [Vec<u8>; 4] {
                 &TextInput::plain(label.as_str(), style.clone()),
                 TextConstraints::default(),
             );
-            // TaffyLayoutEngine::default enables device-pixel rounding. With SpaceBetween,
-            // the right edge is the literal Window width and the left edge rounds W - width.
-            let left = (size.0 as f32 - natural.size.width.0).round();
+            // ADR 0251 D4 covers unconstrained Auto/Word allocation to a device pixel.
+            // At this fixed 1x scale, SpaceBetween anchors the ceil-width label at W - width.
+            let label_allocation_width = natural.size.width.0.ceil();
+            let left = size.0 as f32 - label_allocation_width;
             assert!(left >= size.0 as f32 - 320.0 && left >= 480.0);
             let (label, metrics) = literal_run(
                 &mut renderer,
                 &mut owned,
                 &label,
                 &style,
-                size.0 as f32 - left,
+                label_allocation_width,
             );
             // The filled row stretches both line boxes to 22/32; center placement adds 3px.
             literal_text(

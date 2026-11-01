@@ -37,7 +37,6 @@ use crate::authoring::{
     ViewPlacementAuthoringSeed, ViewPlacementBinding, WindowLoweringProduct, WindowOverlayLowering,
     lower_initial_window_root_at, lower_window_root_at, placement_authoring_catalog_is_exact,
 };
-#[cfg(feature = "diagnostics")]
 use crate::declarative::frame::{ElementInstance, layout_style_for_instance};
 use crate::declarative::frame::{FrameDataProof, ScrollHandleBinding, WindowFrame};
 use crate::elements::{ElementContext, WindowElementState, global_root};
@@ -3156,8 +3155,52 @@ impl WindowUiSnapshot {
     }
 }
 
-/// Owned, code-free element inspection for one current Window publication.
-#[cfg(feature = "diagnostics")]
+/// Owned, code-free observations of one explicitly selected UI publication.
+///
+/// Selection by ID does not authenticate a current head or grant execution authority. The
+/// count-only projection contains no borrowed product or retained description pins.
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct WindowUiPublicationElements {
+    publication: WindowPublicationId,
+    platform_window: AppWindowId,
+    window_scope: fret_runtime::resource::ScopeId,
+    root: NodeId,
+    record_count: usize,
+    inspection: Option<WindowUiElementInspection>,
+}
+
+impl WindowUiPublicationElements {
+    pub const fn publication_id(&self) -> WindowPublicationId {
+        self.publication
+    }
+
+    pub const fn platform_window(&self) -> AppWindowId {
+        self.platform_window
+    }
+
+    pub const fn window_scope(&self) -> fret_runtime::resource::ScopeId {
+        self.window_scope
+    }
+
+    /// The synthetic Window scaffold, included in the occupied record count and full inspection.
+    pub const fn root(&self) -> NodeId {
+        self.root
+    }
+
+    /// Actual occupied frame records, including retained records not attached to a layer root.
+    /// A diagnostic graph walk must establish mounted membership separately.
+    pub const fn record_count(&self) -> usize {
+        self.record_count
+    }
+
+    pub fn inspection(&self) -> Option<&WindowUiElementInspection> {
+        self.inspection.as_ref()
+    }
+}
+
+/// Owned, code-free element inspection for one selected Window publication.
+#[doc(hidden)]
 #[derive(Debug, Clone)]
 pub struct WindowUiElementInspection {
     publication: WindowPublicationId,
@@ -3165,7 +3208,6 @@ pub struct WindowUiElementInspection {
     nodes: HashMap<NodeId, WindowUiElementInspectionNode>,
 }
 
-#[cfg(feature = "diagnostics")]
 impl WindowUiElementInspection {
     pub const fn publication_id(&self) -> WindowPublicationId {
         self.publication
@@ -3181,7 +3223,7 @@ impl WindowUiElementInspection {
 }
 
 /// One code-free node in [`WindowUiElementInspection`].
-#[cfg(feature = "diagnostics")]
+#[doc(hidden)]
 #[derive(Debug, Clone)]
 pub struct WindowUiElementInspectionNode {
     node: NodeId,
@@ -3189,10 +3231,14 @@ pub struct WindowUiElementInspectionNode {
     kind: &'static str,
     layout: crate::element::LayoutStyle,
     opacity: Option<f32>,
+    test_id: Option<Arc<str>>,
+    text: Option<Arc<str>>,
+    text_color: Option<fret_core::Color>,
     children: Vec<NodeId>,
+    actual_tree_matches: bool,
+    is_attached: bool,
 }
 
-#[cfg(feature = "diagnostics")]
 impl WindowUiElementInspectionNode {
     pub const fn node(&self) -> NodeId {
         self.node
@@ -3214,9 +3260,103 @@ impl WindowUiElementInspectionNode {
         self.opacity
     }
 
+    pub fn test_id(&self) -> Option<&str> {
+        self.test_id.as_deref()
+    }
+
+    /// Plain Text content from the occupied frame record, without resolving inherited style.
+    pub fn text(&self) -> Option<&str> {
+        self.text.as_deref()
+    }
+
+    /// The explicit plain Text color, if set; other element kinds return None.
+    pub const fn text_color(&self) -> Option<fret_core::Color> {
+        self.text_color
+    }
+
+    /// Ordered children in the selected publication's frame directory.
     pub fn children(&self) -> &[NodeId] {
         &self.children
     }
+
+    /// The actual tree node and kernel match this element/kind and its complete child slice.
+    /// This is an observation, not physical storage identity or execution authority.
+    pub const fn actual_tree_matches(&self) -> bool {
+        self.actual_tree_matches
+    }
+
+    /// Reachable through actual child edges from an installed layer root, including hidden layers.
+    pub const fn is_attached(&self) -> bool {
+        self.is_attached
+    }
+}
+
+fn publication_element_inspection(
+    product: &WindowUiPublication,
+) -> Result<WindowUiElementInspection, AuthoringError> {
+    let tree = &product.candidate.tree;
+    let frame = &product.candidate.frame;
+    let base_root = tree.base_root();
+    let mut roots = tree.children(product.root);
+    roots.extend(
+        tree.visible_layer_roots_in_paint_order()
+            .into_iter()
+            .filter(|root| Some(*root) != base_root),
+    );
+    // Traverse the actual layer forest once. Parent pointers or the frame directory alone do
+    // not establish attachment, and repeating a root walk per record would be quadratic.
+    let attached = tree
+        .attached_nodes_for_kernel_handoff()
+        .map_err(|_| AuthoringError::PublicationCapacity)?;
+    let mut nodes = HashMap::new();
+    nodes
+        .try_reserve(frame.instances.len())
+        .map_err(|_| AuthoringError::PublicationCapacity)?;
+    for (node, record) in frame.instances.iter() {
+        let frame_children = frame.children.get(node);
+        let mut children = Vec::new();
+        children
+            .try_reserve_exact(frame_children.map_or(0, |children| children.len()))
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        if let Some(frame_children) = frame_children {
+            children.extend_from_slice(frame_children);
+        }
+        let opacity = match &record.instance {
+            ElementInstance::Opacity(props) => Some(props.opacity),
+            _ => None,
+        };
+        let (text, text_color) = match &record.instance {
+            ElementInstance::Text(props) => (Some(Arc::clone(&props.text)), props.color),
+            _ => (None, None),
+        };
+        let actual_tree_matches = tree.debug_node_element(node) == Some(record.element)
+            && tree.node_element_record(node).is_some_and(|actual| {
+                actual.element() == record.element && actual.kind() == record.instance.kernel_kind()
+            })
+            && frame_children.is_some_and(|children| tree.children_ref(node) == children.as_ref());
+        nodes.insert(
+            node,
+            WindowUiElementInspectionNode {
+                node,
+                element: record.element,
+                kind: record.instance.kind_name(),
+                layout: layout_style_for_instance(&record.instance),
+                opacity,
+                test_id: crate::declarative::frame::effective_test_id_arc_for_record(record)
+                    .cloned(),
+                text,
+                text_color,
+                children,
+                actual_tree_matches,
+                is_attached: attached.contains(&node),
+            },
+        );
+    }
+    Ok(WindowUiElementInspection {
+        publication: product.id,
+        roots,
+        nodes,
+    })
 }
 
 /// Detached Window UI product store coordinated by `Application` publication heads.
@@ -5523,6 +5663,36 @@ impl LifecycleWindowUiStore {
             placement_authoring_routes: HashMap::new(),
             frame_measurements: None,
         }
+    }
+
+    /// Observe one exact publication without admitting current-head work.
+    ///
+    /// The count-only branch performs a map lookup and scalar reads, with no scan, allocation or
+    /// observation clock. Full inspection explicitly copies every occupied frame record and
+    /// traverses the actual tree for attachment; it is expensive diagnostic observer work.
+    #[doc(hidden)]
+    pub fn publication_elements(
+        &self,
+        publication: WindowPublicationId,
+        full_inspection: bool,
+    ) -> Result<WindowUiPublicationElements, AuthoringError> {
+        let product = self
+            .publications
+            .get(&publication)
+            .ok_or(AuthoringError::MissingWindowPublication { publication })?;
+        let inspection = if full_inspection {
+            Some(publication_element_inspection(product)?)
+        } else {
+            None
+        };
+        Ok(WindowUiPublicationElements {
+            publication: product.id,
+            platform_window: product.platform_window,
+            window_scope: product.window_scope,
+            root: product.root,
+            record_count: product.candidate.frame.instances.len(),
+            inspection,
+        })
     }
 
     /// Start scalar cost observations for one host frame, without enabling tree debug telemetry.
@@ -8965,44 +9135,7 @@ impl WindowUiRuntime {
         let Some(product) = self.current_product(app, window)? else {
             return Ok(None);
         };
-        let tree = &product.candidate.tree;
-        let base_root = tree.base_root();
-        let mut roots = tree.children(product.root);
-        roots.extend(
-            tree.visible_layer_roots_in_paint_order()
-                .into_iter()
-                .filter(|root| Some(*root) != base_root),
-        );
-        let mut nodes = HashMap::with_capacity(product.candidate.frame.instances.len());
-        for (node, record) in product.candidate.frame.instances.iter() {
-            let children = product
-                .candidate
-                .frame
-                .children
-                .get(node)
-                .map(|children| children.to_vec())
-                .unwrap_or_default();
-            let opacity = match &record.instance {
-                ElementInstance::Opacity(props) => Some(props.opacity),
-                _ => None,
-            };
-            nodes.insert(
-                node,
-                WindowUiElementInspectionNode {
-                    node,
-                    element: record.element,
-                    kind: record.instance.kind_name(),
-                    layout: layout_style_for_instance(&record.instance),
-                    opacity,
-                    children,
-                },
-            );
-        }
-        Ok(Some(WindowUiElementInspection {
-            publication: product.id,
-            roots,
-            nodes,
-        }))
+        publication_element_inspection(product).map(Some)
     }
 
     fn current_product<'a>(
@@ -9604,6 +9737,8 @@ fn drop_ui_publication_field<T>(value: T, panicked: &mut bool) {
 #[cfg(test)]
 mod tests {
     mod lifecycle_resource_close_test;
+    #[path = "../publication_elements_tests.rs"]
+    mod publication_elements_tests;
     use std::cell::{Cell, RefCell};
     use std::collections::{HashMap, HashSet};
     use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};

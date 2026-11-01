@@ -204,6 +204,8 @@ pub(crate) struct FrameSample {
     pub input_started: Option<Instant>,
     pub renderer_work: Option<RendererWork>,
     pub ui_work: Option<UiWork>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exact_mounted: Option<crate::exact_mounted::Observation>,
     pub flat_scene_ops: Option<u64>,
     pub chunk_manifest_entries: Option<u64>,
     pub chunk_manifest_ops: Option<u64>,
@@ -248,6 +250,7 @@ impl FrameSample {
             input_started: None,
             renderer_work: perf.map(RendererWork::from),
             ui_work: None,
+            exact_mounted: None,
             flat_scene_ops: None,
             chunk_manifest_entries: None,
             chunk_manifest_ops: None,

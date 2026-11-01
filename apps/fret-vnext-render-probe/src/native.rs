@@ -100,6 +100,8 @@ where
     scenario: Scenario,
     deadline: Instant,
     heap_profile_active: bool,
+    exact_observer: crate::exact_mounted::Observer,
+    diagnostics: bool,
 }
 
 #[cfg(feature = "heap-profile")]
@@ -753,12 +755,52 @@ where
                     "one redraw produced multiple frames; semantic observations cannot identify each frame".to_string()
                 });
             }
+            let exact_mounted =
+                if let Some(scale) = self.signals.exact_mounted.filter(|_| after > before) {
+                    let observed_at = Instant::now();
+                    let result = (|| -> Result<_> {
+                        ensure!(
+                            unambiguous_observation,
+                            "exact scale redraw lacks one unambiguous presented frame"
+                        );
+                        let binding = self
+                            .owner
+                            .binding_for_application(self.application)
+                            .context("exact scale current native binding missing")?;
+                        let elements = self
+                            .owner
+                            .application_mut()
+                            .window_publication_elements(binding, self.diagnostics)?
+                            .context("exact scale current publication unavailable")?;
+                        let mut snapshot = self.exact_observer.observe(
+                            scale,
+                            &elements,
+                            self.signals.panel_created.get(),
+                            self.signals.scene_updates.get(),
+                            self.signals.local_updates.get(),
+                        )?;
+                        snapshot.inspection_cpu_us = micros(observed_at.elapsed());
+                        Ok(snapshot)
+                    })();
+                    match result {
+                        Ok(snapshot) => Some(snapshot),
+                        Err(error) => {
+                            self.state.borrow_mut().failure.get_or_insert_with(|| {
+                                format!("exact mounted observation failed: {error:#}")
+                            });
+                            None
+                        }
+                    }
+                } else {
+                    None
+                };
             let elapsed = micros(started.elapsed());
             let heap_after = heap_snapshot(self.heap_profile_active);
             let timings = self.owner.application().last_frame_timings();
             let ui_costs = self.owner.application().last_ui_frame_costs();
             for frame in &mut self.state.borrow_mut().frames[before..] {
                 frame.redraw_cpu_us = elapsed;
+                frame.exact_mounted = exact_mounted.clone();
                 frame.root_views_authored = self.signals.root_renders.get() - roots_before;
                 frame.local_views_authored = self.signals.local_renders.get() - locals_before;
                 frame.scene_revision = self.signals.scene_updates.get();
@@ -856,7 +898,12 @@ pub(crate) fn run(args: Args) -> Result<()> {
         .map(|path| dhat::Profiler::builder().file_name(path).build());
     let heap_before_runtime = heap_snapshot(heap_profile_active);
     let state = Rc::new(RefCell::new(ProbeState::default()));
+    let exact_scale = args
+        .mounted_elements
+        .map(crate::exact_mounted::Scale::new)
+        .transpose()?;
     let signals = Rc::new(WorkloadSignals {
+        exact_mounted: exact_scale,
         virtual_results: (args.scenario == Scenario::VirtualResults)
             .then(|| Rc::new(crate::workload::virtual_results::Signals::new(args.rows))),
         unrelated_image: (args.scenario == Scenario::UnrelatedImage).then(|| {
@@ -989,6 +1036,8 @@ pub(crate) fn run(args: Args) -> Result<()> {
             scenario: args.scenario,
             deadline,
             heap_profile_active,
+            exact_observer: crate::exact_mounted::Observer::default(),
+            diagnostics: args.diagnostics,
         };
         let result = EventLoop::new()
             .context("actual GPU probe requires a native display")?
@@ -1069,13 +1118,46 @@ pub(crate) fn run(args: Args) -> Result<()> {
     } else {
         "heap profiling was active; timing observations include profiler overhead"
     };
+    let exact_frames_complete = exact_scale.is_none()
+        || state
+            .frames
+            .iter()
+            .all(|frame| frame.exact_mounted.is_some());
+    let success = success && exact_frames_complete;
+    let schema_version = if exact_scale.is_some() {
+        crate::exact_mounted::SCHEMA_VERSION
+    } else {
+        match args.scenario {
+            Scenario::VirtualResults => 10,
+            Scenario::UnrelatedImage => 9,
+            Scenario::GlobalChange => 8,
+            Scenario::NestedOverlay => 7,
+            Scenario::TypingIme => 6,
+            Scenario::ScrollResults => 5,
+            _ => 4,
+        }
+    };
+    let workload_version = if exact_scale.is_some() {
+        crate::exact_mounted::WORKLOAD_VERSION
+    } else {
+        match args.scenario {
+            Scenario::VirtualResults => 9,
+            Scenario::UnrelatedImage => 8,
+            Scenario::GlobalChange => 7,
+            Scenario::NestedOverlay => 6,
+            Scenario::TypingIme => 5,
+            Scenario::ScrollResults => 4,
+            _ => 3,
+        }
+    };
     let mut receipt = json!({
-        "schema_version": match args.scenario { Scenario::VirtualResults => 10, Scenario::UnrelatedImage => 9, Scenario::GlobalChange => 8, Scenario::NestedOverlay => 7, Scenario::TypingIme => 6, Scenario::ScrollResults => 5, _ => 4 }, "kind": "vnext-real-gpu-probe", "success": success,
-        "workload_version": match args.scenario { Scenario::VirtualResults => 9, Scenario::UnrelatedImage => 8, Scenario::GlobalChange => 7, Scenario::NestedOverlay => 6, Scenario::TypingIme => 5, Scenario::ScrollResults => 4, _ => 3 },
+        "schema_version": schema_version, "kind": "vnext-real-gpu-probe", "success": success,
+        "workload_version": workload_version,
         "frame_input": "complete UI-owned Window manifest; assembly is separate from paint and included in native render-phase CPU time",
         "scope": "U26 integration receipt; not a frozen baseline or U29 performance verdict",
         "adapter": state.adapter, "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
-        "mounted_rows": if args.scenario == Scenario::VirtualResults { None } else { Some(args.rows) }, "warmup_requests": args.warmup,
+        "mounted_rows": if args.scenario == Scenario::VirtualResults { None } else { Some(exact_scale.map_or(args.rows,|scale|scale.rows())) },
+        "warmup_requests": args.warmup,
         "measured_requests": args.frames, "scenario": args.scenario, "diagnostics": args.diagnostics,
         "visible": !args.hidden,
         "font_environment": {
@@ -1125,6 +1207,12 @@ pub(crate) fn run(args: Args) -> Result<()> {
         "event_loop_error": event_result.err().map(|error| format!("{error:#}")),
         "frames": state.frames,
     });
+    if exact_scale.is_some() {
+        receipt["exact_mounted_scale"] = serde_json::to_value(exact_scale)?;
+        receipt["exact_mounted_scope"] = json!(
+            "entire unchanged committed frame-record complement including synthetic scaffold; dirty LocalPanel2, complete records N+2 after setup; full graph only when diagnostics actually observed; IDs alone do not prove physical no-remount or full memory"
+        );
+    }
     if args.scenario == Scenario::ScrollResults {
         receipt["scroll_results"] = json!({
             "viewport_height_logical_px": 440,

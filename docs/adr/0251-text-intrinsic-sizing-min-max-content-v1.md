@@ -93,6 +93,28 @@ without relying on those placeholder widths.
 When a layout is resolved with a definite width, the wrap width used for measurement MUST match the
 wrap width used for preparing the paintable blob, so that parent heights reserve sufficient space.
 
+### D4 — Preserve unconstrained Word allocation through device-edge rounding
+
+The renderer's intrinsic width remains its raw shaped metric. When the UI layout adapter returns
+an allocation for plain `Word` Text with Auto width, no known width, MaxContent width availability,
+and no effective finite text width, it covers the natural width to a device pixel before applying
+the existing constraint clamp. This prevents cumulative edge rounding at a fractional sibling origin
+from shrinking the allocation enough to introduce a new line in the first prepared frame.
+
+Only the returned allocation width changes; height, baseline, raw measured-size cache and shaping
+input remain intact. Fresh and wrapped-node-cache results apply the same normalization before the
+clamp. Known/Definite/MinContent, explicit Px/max-width and other wrap modes retain their existing
+semantics; a genuine narrow Word constraint must still wrap and allocate its lines. Invalid width
+or scale does not enter this normalization. Paint continues to prepare against its actual allocated
+bounds, rather than borrowing a previous larger blob width or relying on a repair redraw.
+
+This is layout-allocation coverage under the existing device-rounding policy, not a change to D1's
+text-system intrinsic metric, a global wrap epsilon or a component-specific nowrap workaround.
+The [exact-scale workstream evidence](../workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_EXACT_MOUNTED.md)
+records original first-frame glyph failures, actual constraint diagnostics and validation status.
+The initial implementation covers plain Word Text; equivalent styled/selectable paths require
+their own evidence rather than an inferred blanket guarantee.
+
 ## Implementation Notes (non-normative)
 
 Recommended architecture:

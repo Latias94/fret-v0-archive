@@ -154,6 +154,13 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 - [ ] U26: execute that schema11/workload10/script1 CLI on a drawable native desktop. Both read-only
   preflights report locked; CPU/opaque and existing offscreen GPU cases do not admit OS surfaces.
   Complete mounted scales, owner/copy/live-set and release pairs remain open.
+- [ ] U26: validate [exact unchanged mounted-record scales](U26_PROGRESS_2026-11-01_EXACT_MOUNTED.md)
+  through the same Workbench and complete startup/update/close/final-exit journeys. Actual whole
+  N-member complement (including scaffold), dirty2 and totalN+2 pass full CPU/M4/Metal checks.
+  Full-cycle heap, focused intrinsic Word RED/GREEN, complete owners and strict lint pass. New
+  own-base policy debt (two categories) blocks admission/merge; inherited 14-category debt and
+  native/release/complete-memory obligations remain. Keep this an unmerged internal checkpoint.
+  Count-only does not prove per-member continuity or complete owner/live-set/copy budgets.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics. [Owner costs](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) cover inclusive UI phases, full-root subsets, actual frame records, and named renderer upload streams; complete visit/byte/live-set coverage remains open.
   [Borrowed tree-operation counters](U26_PROGRESS_2026-10-29_NODE_WORK.md) add actual layout/measure/prepaint/paint calls; this still does not count every inventory field or byte.
   [Short-circuit inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) cover four named predicate scans; earlier/nested fields and directory work remain outside those counts.

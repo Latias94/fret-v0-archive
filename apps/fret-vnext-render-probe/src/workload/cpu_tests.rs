@@ -1226,3 +1226,6 @@ fn u26_injected_backend_structural_scaling_evidence() {
     });
     println!("{evidence}");
 }
+
+#[path = "cpu_tests/exact_mounted.rs"]
+mod exact_mounted;
