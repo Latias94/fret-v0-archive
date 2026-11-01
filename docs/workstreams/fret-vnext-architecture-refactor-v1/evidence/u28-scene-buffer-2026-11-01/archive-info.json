@@ -1,0 +1,17 @@
+{
+  "verified_at_utc": "2026-11-01T15:11:31.371403+00:00",
+  "archive": "raw-validation.zip",
+  "entries": 767,
+  "content_entries": 766,
+  "bytes": 6750675,
+  "sha256": "ffc3733418150ef2d07179252a59a7c0ab35615a9ef772299911d875dda2ade4",
+  "archive_manifest_sha256": "34999914c9ef0cdfdf269b4a80ee6efa920532d2d871c414ba06c420feb368ff",
+  "crc_and_all_content_bytes_sha256_verified_by": "sealed pack_evidence.py execution; successful terminal result",
+  "final_review_report_sha256": "e4f4299a4ae437727fc59fb945d1097662a33f67f35a7aab0c7c2f68bfd5ef63",
+  "final_review_inventory_sha256": "04619ba7a89e9f54b342a22f130b6390a75a041d3b034a8d424979ffa5e63e58",
+  "current_input_custody_sha256": "9139118af28c0cf88673208d9956ca227df7db664a6fa67f09ca0fee118dc55f",
+  "scope": "Immutable finite diagnostic experiment archive. Post-package checks and actual Git integration are external receipts; no complete U26-U29/native/release/full-memory claim.",
+  "post_package_summary": "post-package-validation/summary.json",
+  "post_package_summary_sha256": "6cc7b15a04110f210ff9dbb643bc6e2d47e0130e79831668a84d13cc2ba54232",
+  "post_package_gates": "9 PASS; inherited policy retains 14 failing categories"
+}

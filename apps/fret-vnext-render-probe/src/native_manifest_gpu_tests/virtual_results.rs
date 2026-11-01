@@ -312,6 +312,7 @@ fn record_frame(
         .last_ui_frame_costs()
         .expect("actual virtual UI-owner costs");
     assert_eq!(costs.frame_sequence, current.sequence);
+    current.buffers.assert_matches(&costs.scene_assembly);
     assert_eq!(observed.render_calls, observed.frames.len());
     assert_eq!(observed.frames.len() as u64, current.sequence);
     assert_eq!(current.metrics.physical_size(), TARGET_SIZE);

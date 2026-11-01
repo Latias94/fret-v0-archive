@@ -90,6 +90,12 @@ impl SceneChunkManifest {
         &self.entries
     }
 
+    /// Actual entry Vec capacity, not allocator-request bytes or unique retained chunk storage.
+    #[doc(hidden)]
+    pub fn entries_capacity(&self) -> usize {
+        self.entries.capacity()
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }

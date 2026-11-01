@@ -1,0 +1,44 @@
+[gate] legacy surface delta policy
+[gate] FAIL: 14 violation(s)
+  - apps/fret-ui-gallery/src/ui/pages/ai_agent_demo.rs:6: legacy-surface-growth
+      legacy surface 'authoring.into-ui-element' in root 'apps/fret-ui-gallery' grew from 431 at 7c9c5362d2e2 to 522 (+91); aggregate debt may only shrink
+      use fret_ui_kit::IntoUiElement;
+  - apps/fret-ui-gallery/Cargo.toml:43: legacy-surface-growth
+      legacy surface 'compat.fret-app' in root 'apps/fret-ui-gallery' grew from 43 at 7c9c5362d2e2 to 45 (+2); aggregate debt may only shrink
+      fret-app = { path = "../../crates/fret-app" }
+  - apps/fret-ui-gallery/Cargo.toml:53: legacy-surface-growth
+      legacy surface 'compat.fret-ui-kit' in root 'apps/fret-ui-gallery' grew from 1120 at 7c9c5362d2e2 to 1165 (+45); aggregate debt may only shrink
+      fret-ui-kit = { path = "../../ecosystem/fret-ui-kit" }
+  - apps/fret-ui-gallery/src/driver/menubar.rs:7: legacy-surface-growth
+      legacy surface 'host.element-context-generic' in root 'apps/fret-ui-gallery' grew from 191 at 7c9c5362d2e2 to 653 (+462); aggregate debt may only shrink
+      use fret_ui::{ElementContext, GlobalElementId, Invalidation};
+  - apps/fret-ui-gallery/src/driver/runtime_driver.rs:25: legacy-surface-growth
+      legacy surface 'host.ui-tree-generic' in root 'apps/fret-ui-gallery' grew from 10 at 7c9c5362d2e2 to 13 (+3); aggregate debt may only shrink
+      use fret_ui::UiTree;
+  - apps/fret-ui-gallery/src/driver/menubar.rs:5: legacy-surface-growth
+      legacy surface 'state.model' in root 'apps/fret-ui-gallery' grew from 63 at 7c9c5362d2e2 to 99 (+36); aggregate debt may only shrink
+      use fret_runtime::Model;
+  - apps/fret-vnext-render-probe/README.md:427: legacy-surface-growth
+      legacy surface 'state.global-type' in root 'apps/fret-vnext-render-probe' grew from 0 at 7c9c5362d2e2 to 1 (+1); aggregate debt may only shrink
+      The serial script does not coalesce inputs. Global, warmup and measured counts retain their admitted
+  - crates/fret-ui/src/declarative/mount.rs:225: legacy-surface-growth
+      legacy surface 'host.ui-tree-generic' in root 'crates/fret-ui' grew from 2112 at 7c9c5362d2e2 to 2140 (+28); aggregate debt may only shrink
+      ui: &UiTree,
+  - crates/fret-ui/src/declarative/tests/interactions/text_input.rs:157: legacy-surface-growth
+      legacy surface 'state.global-api' in root 'crates/fret-ui' grew from 248 at 7c9c5362d2e2 to 252 (+4); aggregate debt may only shrink
+      app.set_global(fret_runtime::PlatformCapabilities::default());
+  - ecosystem/fret-imui/src/tests/composition/mount_smoke.rs:59: legacy-surface-growth
+      legacy surface 'compat.fret-ui-kit' in root 'ecosystem/fret-imui' grew from 165 at 7c9c5362d2e2 to 171 (+6); aggregate debt may only shrink
+      use fret_ui_kit::imui::UiWriterUiKitExt as _;
+  - ecosystem/fret-imui/src/tests/composition/mount_smoke.rs:213: legacy-surface-growth
+      legacy surface 'host.element-context-generic' in root 'ecosystem/fret-imui' grew from 93 at 7c9c5362d2e2 to 96 (+3); aggregate debt may only shrink
+      let render = |cx: &mut ElementContext<'_>| {
+  - ecosystem/fret-imui/src/tests/composition/mount_smoke.rs:11: legacy-surface-growth
+      legacy surface 'host.ui-tree-generic' in root 'ecosystem/fret-imui' grew from 218 at 7c9c5362d2e2 to 223 (+5); aggregate debt may only shrink
+      let mut ui = UiTree::new();
+  - ecosystem/fret-imui/src/tests/composition/mount_smoke.rs:15: legacy-surface-growth
+      legacy surface 'state.global-api' in root 'ecosystem/fret-imui' grew from 180 at 7c9c5362d2e2 to 183 (+3); aggregate debt may only shrink
+      app.set_global(PlatformCapabilities::default());
+  - ecosystem/fret-ui-kit/src/lib.rs:314: legacy-surface-growth
+      legacy surface 'host.ui-tree-generic' in root 'ecosystem/fret-ui-kit' grew from 237 at 7c9c5362d2e2 to 238 (+1); aggregate debt may only shrink
+      pub use fret_ui::{ElementContext, Invalidation, Theme, UiTree};

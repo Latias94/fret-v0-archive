@@ -42,6 +42,7 @@ mod window_transfer;
 struct HeadlessBackend {
     services: NullRenderServices,
     backgrounds: Rc<RefCell<Vec<Vec<PaintBindingV1>>>>,
+    buffers: Rc<Cell<Option<(u64, crate::scene_buffer_tests::BufferObservation)>>>,
 }
 
 // SAFETY: the backend retains no raw target handles and owns no external resources.
@@ -91,6 +92,10 @@ unsafe impl RenderBackend for HeadlessBackend {
             panic!("the native workload must submit its complete UI-owned manifest");
         };
         assert!(debug_scene.is_none());
+        self.buffers.set(Some((
+            frame.frame_id().get(),
+            crate::scene_buffer_tests::BufferObservation::capture(manifest),
+        )));
         self.backgrounds.borrow_mut().push(
             manifest
                 .entries()

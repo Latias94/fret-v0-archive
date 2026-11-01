@@ -249,6 +249,14 @@ sampling or admission rule, admitting a native/release campaign, or relabelling 
 results. The newer versioned lifecycle script remains workload10/schema11 with its separate cold
 37-frame destructive boundary, not120/600 steady cost samples.
 
+The [bounded recording-buffer experiment](../U28_PROGRESS_2026-11-01_SCENE_BUFFER.md) starts new
+instrumented control/candidate tuples with scene-assembly observation version2 and exact schema13 /
+workload11. It separates logical payload, new slices, actual recorded capacities/spare, completed
+compact conversions and enclosing entry footprint. Its isolated diagnostic full cycles and temporary
+selection gates are not this release campaign, exclusive memory/physical copies or a waiver of any
+budget below. Existing non-exact workload versions preserve authored semantics, but their new nested
+observation version still starts a different cost tuple. Earlier raw profiles remain historical.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

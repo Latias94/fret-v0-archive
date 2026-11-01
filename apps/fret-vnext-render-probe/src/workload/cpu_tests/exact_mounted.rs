@@ -52,6 +52,7 @@ struct ExactFrameEvidence {
     native_phases_us: PhaseTimings,
     owner_work: UiWork,
     exact_mounted: Observation,
+    render_buffers: Option<crate::scene_buffer_tests::BufferObservation>,
 }
 
 #[derive(serde::Serialize)]
@@ -351,6 +352,54 @@ fn drive_frame(
     assert_eq!(costs.scene_assembly.operation.failures, 0);
     assert_eq!(costs.scene_assembly.entries, 1);
     assert!(costs.scene_assembly.ops > 0);
+    let assembly = costs.scene_assembly;
+    assert_eq!(
+        assembly.logical_payload_bytes,
+        assembly.ops * std::mem::size_of::<SceneOp>() as u64
+            + assembly.text_blob_references * std::mem::size_of::<fret_core::TextBlobId>() as u64
+    );
+    assert_eq!(assembly.recorded_entries + assembly.slice_entries, 1);
+    assert!(assembly.recording_ops_capacity >= assembly.ops);
+    assert!(assembly.recording_text_capacity >= assembly.text_blob_references);
+    assert_eq!(
+        assembly.retained_recording_capacity_bytes,
+        assembly.retained_recording_ops_capacity * std::mem::size_of::<SceneOp>() as u64
+            + assembly.retained_recording_text_capacity
+                * std::mem::size_of::<fret_core::TextBlobId>() as u64
+    );
+    if assembly.recorded_entries == 1 {
+        assert_eq!(assembly.arc_slice_payload_bytes, 0);
+        assert_eq!(
+            assembly.retained_recording_ops_capacity,
+            assembly.recording_ops_capacity
+        );
+        assert_eq!(
+            assembly.retained_recording_text_capacity,
+            assembly.recording_text_capacity
+        );
+        assert!(assembly.retained_recording_ops_capacity <= 2 * assembly.ops);
+        assert!(assembly.retained_recording_text_capacity <= 2 * assembly.text_blob_references);
+        assert_eq!(
+            assembly.retained_recording_spare_bytes + assembly.logical_payload_bytes,
+            assembly.retained_recording_capacity_bytes
+        );
+    } else {
+        assert_eq!(
+            assembly.arc_slice_payload_bytes,
+            assembly.logical_payload_bytes
+        );
+        assert_eq!(assembly.retained_recording_capacity_bytes, 0);
+        assert_eq!(assembly.retained_recording_spare_bytes, 0);
+    }
+    assert_eq!(
+        assembly.scene_chunk_size_bytes,
+        std::mem::size_of::<fret_core::SceneChunk>() as u64
+    );
+    assert_eq!(
+        assembly.manifest_entry_size_bytes,
+        std::mem::size_of::<fret_core::SceneChunkManifestEntry>() as u64
+    );
+    assert!(assembly.manifest_entry_capacity >= assembly.entries);
     assert_eq!(
         costs.phase_retained_inventory.calls,
         input_packets as u64 + 2
@@ -439,6 +488,7 @@ fn drive_frame(
         native_phases_us: driver.last_frame_timings().unwrap().into(),
         owner_work: costs.into(),
         exact_mounted: observation,
+        render_buffers: None,
     };
     (evidence, coordinates)
 }
@@ -456,6 +506,7 @@ fn run_complete_cycle(scale: Scale, observe_heap: bool) -> ExactCycleEvidence {
     let platform_window = AppWindowId::default();
     let backend = HeadlessBackend::default();
     let backgrounds = Rc::clone(&backend.backgrounds);
+    let buffers = Rc::clone(&backend.buffers);
     let mut port = NativeLifecyclePort::new();
     port.register_opaque(
         platform_window,
@@ -595,7 +646,7 @@ fn run_complete_cycle(scale: Scale, observe_heap: bool) -> ExactCycleEvidence {
             authored: (0, 0),
         },
     ] {
-        let (evidence, coordinates) = drive_frame(
+        let (mut evidence, coordinates) = drive_frame(
             &mut lifecycle,
             &mut driver,
             window,
@@ -604,6 +655,10 @@ fn run_complete_cycle(scale: Scale, observe_heap: bool) -> ExactCycleEvidence {
             step,
             observe_heap,
         );
+        let (render_sequence, render_buffers) = buffers.get().expect("actual render-time buffers");
+        assert_eq!(render_sequence, evidence.frame_sequence);
+        render_buffers.assert_matches(&driver.last_ui_frame_costs().unwrap().scene_assembly);
+        evidence.render_buffers = Some(render_buffers);
         assert_eq!(evidence.frame_sequence, frames.len() as u64 + 1);
         assert_eq!(coordinates, original_coordinates);
         assert_eq!(target_drops.get(), 0);
@@ -668,6 +723,7 @@ fn run_complete_cycle(scale: Scale, observe_heap: bool) -> ExactCycleEvidence {
     drop(driver);
     drop(observer);
     drop(backgrounds);
+    drop(buffers);
     drop(signals);
     let actual_target_drops = target_drops.get();
     assert_eq!(actual_target_drops, 1);

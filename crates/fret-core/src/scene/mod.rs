@@ -18,6 +18,9 @@ mod shadow;
 mod stroke;
 mod validate;
 
+#[cfg(test)]
+include!("storage_tests.rs");
+
 pub use chunk::{
     SceneChunk, SceneChunkClosureMetadata, SceneChunkClosureUnsupportedReason,
     SceneChunkDrawStreamSummary, SceneChunkOpRange, SceneChunkResourceClosure,
@@ -760,6 +763,12 @@ pub struct SceneRecording {
 pub type Scene = SceneRecording;
 
 impl SceneRecording {
+    /// Actual op/index Vec capacities at this observation boundary, excluding nested storage.
+    #[doc(hidden)]
+    pub fn buffer_capacities(&self) -> (usize, usize) {
+        (self.ops.capacity(), self.text_blob_ids.capacity())
+    }
+
     pub fn clear(&mut self) {
         self.ops.clear();
         self.text_blob_ids.clear();

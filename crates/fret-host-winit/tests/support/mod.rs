@@ -51,6 +51,7 @@ pub struct MockBackend {
     pub poll_release_calls: Rc<Cell<usize>>,
     pub last_metrics: Rc<Cell<Option<SurfaceMetrics>>>,
     pub chunk_manifests: Rc<RefCell<Vec<fret_core::SceneChunkManifest>>>,
+    pub last_manifest_capacity: Rc<Cell<Option<usize>>>,
     services: fret_render::NullRenderServices,
 }
 
@@ -84,6 +85,7 @@ impl MockBackend {
             poll_release_calls: Rc::new(Cell::new(0)),
             last_metrics: Rc::new(Cell::new(None)),
             chunk_manifests: Rc::new(RefCell::new(Vec::new())),
+            last_manifest_capacity: Rc::new(Cell::new(None)),
             services: fret_render::NullRenderServices,
         }
     }
@@ -206,6 +208,8 @@ unsafe impl RenderBackend for MockBackend {
                 debug_scene.is_none(),
                 "native input needs no diagnostic scene"
             );
+            self.last_manifest_capacity
+                .set(Some(manifest.entries_capacity()));
             self.chunk_manifests.borrow_mut().push(manifest.clone());
         }
         match self.render_mode.get() {

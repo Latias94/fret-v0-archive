@@ -72,6 +72,7 @@ struct PixelFrame {
     chunk_count: usize,
     text_ops: usize,
     text_blob_ids: HashSet<TextBlobId>,
+    buffers: crate::scene_buffer_tests::BufferObservation,
 }
 
 #[derive(Default)]
@@ -127,6 +128,7 @@ struct PreparedOffscreenFrame {
     chunk_count: usize,
     text_ops: usize,
     text_blob_ids: HashSet<TextBlobId>,
+    buffers: crate::scene_buffer_tests::BufferObservation,
 }
 
 fn submit_readback(
@@ -374,6 +376,7 @@ unsafe impl RenderBackend for OffscreenBackend {
             chunk_count: manifest.entries().len(),
             text_ops,
             text_blob_ids: ids,
+            buffers: crate::scene_buffer_tests::BufferObservation::capture(manifest),
         })
     }
 
@@ -413,6 +416,7 @@ unsafe impl RenderBackend for OffscreenBackend {
             chunk_count: prepared.chunk_count,
             text_ops: prepared.text_ops,
             text_blob_ids: prepared.text_blob_ids,
+            buffers: prepared.buffers,
         });
         Ok(())
     }

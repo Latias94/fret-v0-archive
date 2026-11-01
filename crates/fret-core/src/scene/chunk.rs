@@ -9,15 +9,54 @@ use slotmap::Key;
 
 #[derive(Debug, Default, Clone)]
 pub struct SceneChunk {
-    ops: Arc<[SceneOp]>,
-    text_blob_ids: Arc<[TextBlobId]>,
+    backing: SceneChunkBacking,
     closure: SceneChunkClosureMetadata,
     fingerprint: u64,
 }
 
+#[derive(Debug, Clone)]
+enum SceneChunkBacking {
+    Recorded(Arc<RecordedSceneBuffers>),
+    SuppliedSharedSlices {
+        ops: Arc<[SceneOp]>,
+        text_blob_ids: Arc<[TextBlobId]>,
+    },
+}
+
+#[derive(Debug)]
+struct RecordedSceneBuffers {
+    ops: Vec<SceneOp>,
+    text_blob_ids: Vec<TextBlobId>,
+}
+
+impl Default for SceneChunkBacking {
+    fn default() -> Self {
+        Self::SuppliedSharedSlices {
+            ops: Arc::default(),
+            text_blob_ids: Arc::default(),
+        }
+    }
+}
+
+impl SceneChunkBacking {
+    fn ops(&self) -> &[SceneOp] {
+        match self {
+            Self::Recorded(buffers) => &buffers.ops,
+            Self::SuppliedSharedSlices { ops, .. } => ops,
+        }
+    }
+
+    fn text_blob_ids(&self) -> &[TextBlobId] {
+        match self {
+            Self::Recorded(buffers) => &buffers.text_blob_ids,
+            Self::SuppliedSharedSlices { text_blob_ids, .. } => text_blob_ids,
+        }
+    }
+}
+
 impl From<SceneRecording> for SceneChunk {
     fn from(scene: SceneRecording) -> Self {
-        Self::from_ops_and_text_blob_ids(Arc::from(scene.ops), Arc::from(scene.text_blob_ids))
+        Self::from_recorded_buffers(scene.ops, scene.text_blob_ids)
     }
 }
 
@@ -351,10 +390,28 @@ impl SceneChunkClosureMetadata {
 
 impl SceneChunk {
     pub fn from_scene(scene: &SceneRecording) -> Self {
-        Self::from_ops_and_text_blob_ids(
-            Arc::from(scene.ops().to_vec()),
-            Arc::from(scene.text_blob_ids().to_vec()),
-        )
+        Self::from_recorded_buffers(scene.ops().to_vec(), scene.text_blob_ids().to_vec())
+    }
+
+    fn from_recorded_buffers(ops: Vec<SceneOp>, text_blob_ids: Vec<TextBlobId>) -> Self {
+        let capacity_is_bounded = |len: usize, capacity: usize| {
+            len.checked_mul(2)
+                .is_some_and(|maximum| capacity <= maximum)
+        };
+        // Decide before conversion: oversized or swapped storage must compact both buffers.
+        // A zero-length text index is admitted only when its capacity is also zero.
+        let backing = if !ops.is_empty()
+            && capacity_is_bounded(ops.len(), ops.capacity())
+            && capacity_is_bounded(text_blob_ids.len(), text_blob_ids.capacity())
+        {
+            SceneChunkBacking::Recorded(Arc::new(RecordedSceneBuffers { ops, text_blob_ids }))
+        } else {
+            SceneChunkBacking::SuppliedSharedSlices {
+                ops: Arc::from(ops),
+                text_blob_ids: Arc::from(text_blob_ids),
+            }
+        };
+        Self::from_backing(backing)
     }
 
     pub fn from_ops(ops: Arc<[SceneOp]>) -> Self {
@@ -373,6 +430,12 @@ impl SceneChunk {
         ops: Arc<[SceneOp]>,
         text_blob_ids: Arc<[TextBlobId]>,
     ) -> Self {
+        Self::from_backing(SceneChunkBacking::SuppliedSharedSlices { ops, text_blob_ids })
+    }
+
+    fn from_backing(backing: SceneChunkBacking) -> Self {
+        let ops = backing.ops();
+        let text_blob_ids = backing.text_blob_ids();
         #[cfg(debug_assertions)]
         debug_assert!(
             ops.iter()
@@ -387,29 +450,40 @@ impl SceneChunk {
         let fingerprint = ops
             .iter()
             .fold(0, |fingerprint, op| mix_scene_op(fingerprint, *op));
-        let closure = SceneChunkClosureMetadata::from_ops(&ops, &text_blob_ids);
+        let closure = SceneChunkClosureMetadata::from_ops(ops, text_blob_ids);
         Self {
-            ops,
-            text_blob_ids,
+            backing,
             closure,
             fingerprint,
         }
     }
 
     pub fn ops(&self) -> &[SceneOp] {
-        &self.ops
+        self.backing.ops()
     }
 
     pub fn ops_len(&self) -> usize {
-        self.ops.len()
+        self.ops().len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.ops.is_empty()
+        self.ops().is_empty()
     }
 
     pub fn text_blob_ids(&self) -> &[TextBlobId] {
-        &self.text_blob_ids
+        self.backing.text_blob_ids()
+    }
+
+    /// Actual retained Vec capacities, when the chunk owns recorded Vec buffers.
+    /// Shared slices have no observable Vec capacity; absence is not zero storage.
+    #[doc(hidden)]
+    pub fn recorded_buffer_capacities(&self) -> Option<(usize, usize)> {
+        match &self.backing {
+            SceneChunkBacking::Recorded(buffers) => {
+                Some((buffers.ops.capacity(), buffers.text_blob_ids.capacity()))
+            }
+            SceneChunkBacking::SuppliedSharedSlices { .. } => None,
+        }
     }
 
     pub fn closure(&self) -> &SceneChunkClosureMetadata {

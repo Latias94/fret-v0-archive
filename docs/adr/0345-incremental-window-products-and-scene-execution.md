@@ -349,11 +349,25 @@ without selecting an input policy or retaining a parallel diagnostic scene. The 
 directory may contain one independently closed chunk for the entire Window, including base
 chrome, interleaved children and overlays. This is a full-frame assembly strategy, not fragment
 locality or native presentation acceptance. Consuming the temporary recording avoids extra
-intermediate vector clones; immutable slice construction, complete fingerprints/resource closure
-scans, directory construction and renderer replay remain real work. Scene assembly is measured
-separately from UI paint, with explicit operation/index payload counts; those payload counts are
-not total allocated/copied bytes or a complete live set. Workload/report versions advance with
-this input/cost boundary; historical FlatCompat measurements remain historical.
+intermediate vector clones. The sole immutable chunk may retain those recorded buffers through
+one private shared owner when ops are nonempty and both buffers independently satisfy a checked
+capacity bound of at most twice their own length; a zero-length stream requires zero capacity.
+Otherwise both buffers use the compact slice conversion, with no implicit per-freeze shrink or
+unbounded retention of swapped/reserved storage. Supplied shared-slice inputs preserve their
+existing payload ownership. All admissions use the same final-content fingerprint, resource
+closure and replay semantics. Default and consuming an empty recording retain their respective
+existing closure behavior.
+
+Actual retained capacity, spare, shared control storage and enclosing entry footprint remain
+costs even when a length-sized destination allocation is avoided. Complete fingerprints/resource
+closure scans, directory construction and renderer replay also remain real work. Scene assembly
+is measured separately from UI paint; logical op/index payload, new Arc-slice payload, actual
+recorded capacities and completed compact conversions have separate meanings. Count the conversion
+before an empty output is discarded or later feedback fails. None of these shallow referenced
+quantities establishes unique current/candidate/in-flight/cache storage, machine-copy traffic,
+renderer retirement or GPU completion. The relative capacity bound does not replace the absolute
+publication/live-set or queue budgets. Observation versions advance with this cost boundary;
+historical measurements retain their original scope.
 
 ### Preserve visible order, allow proven equivalent batching
 

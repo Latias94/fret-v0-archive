@@ -630,6 +630,7 @@ impl Journey {
             "root_views_authored": authored.0, "local_views_authored": authored.1,
             "input_events": input_count, "publication_progress": outcome.report().publication_progress(),
             "owner_work": crate::report::UiWork::from(costs),
+            "render_buffers": current.buffers,
             "renderer_work": crate::report::RendererWork::from(current.perf),
             "host_phase_timings_us": crate::report::PhaseTimings::from(self.driver.last_frame_timings().unwrap()),
             "chunk_count": current.chunk_count, "text_ops": current.text_ops,
@@ -715,6 +716,17 @@ impl Journey {
         assert_eq!(self.signals.local_updates.get(), step.updates);
         assert_eq!(self.signals.scene_updates.get(), step.scene);
         assert_eq!(costs.phase_retained_inventory.incomplete, 0);
+        current.buffers.assert_matches(&costs.scene_assembly);
+        assert_eq!(costs.scene_assembly.entries, current.chunk_count as u64);
+        assert_eq!(
+            costs.scene_assembly.text_blob_references,
+            current.text_ops as u64
+        );
+        assert_eq!(
+            costs.scene_assembly.recorded_entries + costs.scene_assembly.slice_entries,
+            current.chunk_count as u64
+        );
+        assert!(costs.scene_assembly.manifest_entry_capacity >= current.chunk_count as u64);
         assert_eq!(current.perf.render_scene_source_chunk_manifest_frames, 1);
         assert_eq!(current.perf.render_scene_source_flat_compat_frames, 0);
         assert_eq!(current.perf.text_scene_resource_missing_glyph_resources, 0);

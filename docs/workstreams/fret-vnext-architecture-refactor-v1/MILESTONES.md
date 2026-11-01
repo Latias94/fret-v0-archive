@@ -334,3 +334,11 @@ both focused configurations under the new module path, strict lint and format pa
 record-Box origins and scene-buffer transfer reconciliation reuse the immutable final-v19 profiles,
 with explicit unknown role/live/copy categories. No production storage optimization or U26 acceptance
 is inferred; inherited policy debt and actual native/release/full-memory gates remain open.
+
+The [bounded scene-buffer experiment](U28_PROGRESS_2026-11-01_SCENE_BUFFER.md) freezes an instrumented
+compact-slice control before comparing one private moved-buffer candidate. Core ownership RED/GREEN,
+all sixteen M4/Metal cases and three whole-cycle allocation/peak gates pass. Actual retained spare,
+entry stride and same-frame render metadata remain explicit; earlier failed or wrong-scope commands
+are retained. Complete affected suites and strict lint pass for the selected bounded prototype;
+inherited policy debt, native/release/full-owner memory and U29 remain open. The relative per-buffer
+capacity bound does not amend the frozen live budgets.

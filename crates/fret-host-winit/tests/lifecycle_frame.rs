@@ -159,6 +159,7 @@ fn open_lifecycle_with_root<V: View>(
 fn lifecycle_frame_submits_the_complete_ui_manifest_without_a_diagnostic_scene() {
     let backend = MockBackend::new(0);
     let manifests = Rc::clone(&backend.chunk_manifests);
+    let original_capacity = Rc::clone(&backend.last_manifest_capacity);
     let (mut lifecycle, window) = open_lifecycle_with_backend(AppWindowId::default(), backend);
     let mut frames = NativeLifecycleFrameDriver::default();
     frames.set_frame_timings_enabled(true);
@@ -209,10 +210,34 @@ fn lifecycle_frame_submits_the_complete_ui_manifest_without_a_diagnostic_scene()
     assert_eq!(costs.scene_assembly.entries, 1);
     assert_eq!(costs.scene_assembly.ops, manifest.ops_len() as u64);
     assert_eq!(costs.scene_assembly.text_blob_references, 1);
+    let payload = (std::mem::size_of_val(entry.chunk().ops())
+        + std::mem::size_of_val(entry.chunk().text_blob_ids())) as u64;
+    assert_eq!(costs.scene_assembly.logical_payload_bytes, payload);
+    let recorded = entry.chunk().recorded_buffer_capacities();
     assert_eq!(
         costs.scene_assembly.arc_slice_payload_bytes,
-        (std::mem::size_of_val(entry.chunk().ops())
-            + std::mem::size_of_val(entry.chunk().text_blob_ids())) as u64
+        if recorded.is_some() { 0 } else { payload }
+    );
+    assert_eq!(
+        costs.scene_assembly.recorded_entries,
+        u64::from(recorded.is_some())
+    );
+    assert_eq!(
+        costs.scene_assembly.slice_entries,
+        u64::from(recorded.is_none())
+    );
+    assert_eq!(
+        costs.scene_assembly.manifest_entry_capacity,
+        original_capacity.get().expect("capacity before mock clone") as u64
+    );
+    assert_eq!(
+        costs.scene_assembly.manifest_entry_capacity_bytes,
+        (original_capacity.get().unwrap()
+            * std::mem::size_of::<fret_core::SceneChunkManifestEntry>()) as u64
+    );
+    assert_eq!(
+        costs.scene_assembly.scene_chunk_size_bytes,
+        std::mem::size_of::<fret_core::SceneChunk>() as u64
     );
     drop(observed);
 

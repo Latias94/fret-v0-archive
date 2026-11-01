@@ -26,21 +26,55 @@ impl From<WindowUiOperationCosts> for UiOperationWork {
 
 #[derive(Debug, Serialize)]
 struct SceneAssemblyWork {
+    observation_version: u32,
     operation: UiOperationWork,
     entries: u64,
     ops: u64,
     text_blob_references: u64,
     arc_slice_payload_bytes: u64,
+    logical_payload_bytes: u64,
+    recording_ops_capacity: u64,
+    recording_text_capacity: u64,
+    recording_buffer_capacity_bytes: u64,
+    retained_recording_ops_capacity: u64,
+    retained_recording_text_capacity: u64,
+    retained_recording_capacity_bytes: u64,
+    retained_recording_spare_bytes: u64,
+    recorded_entries: u64,
+    slice_entries: u64,
+    compact_recording_conversions: u64,
+    scene_chunk_size_bytes: u64,
+    manifest_entry_size_bytes: u64,
+    boundary_fragment_entry_size_bytes: u64,
+    manifest_entry_capacity: u64,
+    manifest_entry_capacity_bytes: u64,
 }
 
 impl From<fret_ui::publication::WindowUiSceneAssemblyCosts> for SceneAssemblyWork {
     fn from(costs: fret_ui::publication::WindowUiSceneAssemblyCosts) -> Self {
         Self {
+            observation_version: 2,
             operation: costs.operation.into(),
             entries: costs.entries,
             ops: costs.ops,
             text_blob_references: costs.text_blob_references,
             arc_slice_payload_bytes: costs.arc_slice_payload_bytes,
+            logical_payload_bytes: costs.logical_payload_bytes,
+            recording_ops_capacity: costs.recording_ops_capacity,
+            recording_text_capacity: costs.recording_text_capacity,
+            recording_buffer_capacity_bytes: costs.recording_buffer_capacity_bytes,
+            retained_recording_ops_capacity: costs.retained_recording_ops_capacity,
+            retained_recording_text_capacity: costs.retained_recording_text_capacity,
+            retained_recording_capacity_bytes: costs.retained_recording_capacity_bytes,
+            retained_recording_spare_bytes: costs.retained_recording_spare_bytes,
+            recorded_entries: costs.recorded_entries,
+            slice_entries: costs.slice_entries,
+            compact_recording_conversions: costs.compact_recording_conversions,
+            scene_chunk_size_bytes: costs.scene_chunk_size_bytes,
+            manifest_entry_size_bytes: costs.manifest_entry_size_bytes,
+            boundary_fragment_entry_size_bytes: costs.boundary_fragment_entry_size_bytes,
+            manifest_entry_capacity: costs.manifest_entry_capacity,
+            manifest_entry_capacity_bytes: costs.manifest_entry_capacity_bytes,
         }
     }
 }

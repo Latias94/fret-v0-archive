@@ -24,6 +24,8 @@ mod overlay;
 mod report;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod resource_retirement_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod scene_buffer_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod typing;
 #[cfg(not(target_arch = "wasm32"))]

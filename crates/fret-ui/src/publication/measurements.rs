@@ -72,9 +72,13 @@ pub struct WindowUiNodeWork {
     pub paint_performed: u64,
 }
 
-/// Complete Window recording conversion after paint. Payload bytes count the newly constructed
-/// op/index Arc slices only, excluding closure/directory storage and allocator overhead. They are
-/// not total allocation requests, physical copies, retained-resource bytes or a complete live set.
+/// Complete Window recording conversion after paint. Arc-slice payload counts newly constructed
+/// slices; logical payload and actual recording capacities have separate fields. Recorded output
+/// capacities/spare describe referenced Vec storage, not unique current/candidate/in-flight roles.
+/// Capacity/output scalar observations remain total frame work outside the timed operation; the
+/// completed compact-conversion count is recorded at that transition, including before a later
+/// feedback failure. Closure, allocator overhead, nested resources, machine copies and complete
+/// live storage are excluded from byte fields.
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WindowUiSceneAssemblyCosts {
@@ -83,6 +87,24 @@ pub struct WindowUiSceneAssemblyCosts {
     pub ops: u64,
     pub text_blob_references: u64,
     pub arc_slice_payload_bytes: u64,
+    pub logical_payload_bytes: u64,
+    pub recording_ops_capacity: u64,
+    pub recording_text_capacity: u64,
+    pub recording_buffer_capacity_bytes: u64,
+    pub retained_recording_ops_capacity: u64,
+    pub retained_recording_text_capacity: u64,
+    pub retained_recording_capacity_bytes: u64,
+    pub retained_recording_spare_bytes: u64,
+    pub recorded_entries: u64,
+    pub slice_entries: u64,
+    /// Completed fresh recording conversions to compact slices, including discarded empty output.
+    /// One conversion can allocate two slices; this is not an allocation or supplied-Arc count.
+    pub compact_recording_conversions: u64,
+    pub scene_chunk_size_bytes: u64,
+    pub manifest_entry_size_bytes: u64,
+    pub boundary_fragment_entry_size_bytes: u64,
+    pub manifest_entry_capacity: u64,
+    pub manifest_entry_capacity_bytes: u64,
 }
 
 /// Completed operations in detached publication mounting and preserved-shell construction.

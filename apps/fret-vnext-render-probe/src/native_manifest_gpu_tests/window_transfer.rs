@@ -576,6 +576,7 @@ impl Journey {
             .frames
             .last()
             .expect("retained complete intermediate pixels");
+        current.buffers.assert_matches(&costs.scene_assembly);
         let record = serde_json::json!({
             "kind": "window-transfer-required-gpu-frame",
             "phase": phase,

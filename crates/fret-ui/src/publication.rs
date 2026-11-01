@@ -5842,25 +5842,64 @@ impl LifecycleWindowUiStore {
             .as_mut()
             .filter(|sample| sample.window == window)
             .map(|sample| &mut sample.costs.scene_assembly);
-        let output =
-            measurements::measure_result(costs.as_mut().map(|costs| &mut costs.operation), || {
-                let mut manifest = fret_core::SceneChunkManifest::default();
-                manifest.push(fret_core::SceneChunkManifestEntry::new(
-                    fret_core::SceneChunk::from(scene),
-                    bounds,
-                    fret_core::Point::default(),
-                ));
-                let feedback = text_feedback::finish_capture(
-                    &self.publications,
-                    app,
-                    authority,
-                    window,
-                    text_input,
-                )?;
-                Ok::<_, AuthoringError>(WindowUiPaintOutput::new(manifest, feedback))
-            })?;
+        let recording_capacities = costs.as_ref().map(|_| scene.buffer_capacities());
+        let (operation, mut compact_conversions) = match costs.as_deref_mut() {
+            Some(costs) => (
+                Some(&mut costs.operation),
+                Some(&mut costs.compact_recording_conversions),
+            ),
+            None => (None, None),
+        };
+        let output = measurements::measure_result(operation, || {
+            let mut manifest = fret_core::SceneChunkManifest::default();
+            let chunk = fret_core::SceneChunk::from(scene);
+            if let Some(count) = compact_conversions.as_mut()
+                && chunk.recorded_buffer_capacities().is_none()
+            {
+                **count = count.saturating_add(1);
+            }
+            manifest.push(fret_core::SceneChunkManifestEntry::new(
+                chunk,
+                bounds,
+                fret_core::Point::default(),
+            ));
+            let feedback = text_feedback::finish_capture(
+                &self.publications,
+                app,
+                authority,
+                window,
+                text_input,
+            )?;
+            Ok::<_, AuthoringError>(WindowUiPaintOutput::new(manifest, feedback))
+        })?;
         if let Some(costs) = costs {
             let manifest = output.manifest();
+            let (op_capacity, text_capacity) = recording_capacities.unwrap();
+            costs.recording_ops_capacity = costs
+                .recording_ops_capacity
+                .saturating_add(op_capacity as u64);
+            costs.recording_text_capacity = costs
+                .recording_text_capacity
+                .saturating_add(text_capacity as u64);
+            costs.recording_buffer_capacity_bytes =
+                costs.recording_buffer_capacity_bytes.saturating_add(
+                    (op_capacity * std::mem::size_of::<fret_core::SceneOp>()) as u64
+                        + (text_capacity * std::mem::size_of::<fret_core::TextBlobId>()) as u64,
+                );
+            costs.scene_chunk_size_bytes = std::mem::size_of::<fret_core::SceneChunk>() as u64;
+            costs.manifest_entry_size_bytes =
+                std::mem::size_of::<fret_core::SceneChunkManifestEntry>() as u64;
+            costs.boundary_fragment_entry_size_bytes =
+                std::mem::size_of::<crate::tree::BoundarySceneFragmentEntry>() as u64;
+            costs.manifest_entry_capacity = costs
+                .manifest_entry_capacity
+                .saturating_add(manifest.entries_capacity() as u64);
+            costs.manifest_entry_capacity_bytes =
+                costs.manifest_entry_capacity_bytes.saturating_add(
+                    (manifest.entries_capacity()
+                        * std::mem::size_of::<fret_core::SceneChunkManifestEntry>())
+                        as u64,
+                );
             costs.entries = costs.entries.saturating_add(manifest.len() as u64);
             for entry in manifest.entries() {
                 let chunk = entry.chunk();
@@ -5868,10 +5907,30 @@ impl LifecycleWindowUiStore {
                 costs.text_blob_references = costs
                     .text_blob_references
                     .saturating_add(chunk.text_blob_ids().len() as u64);
-                costs.arc_slice_payload_bytes = costs.arc_slice_payload_bytes.saturating_add(
-                    std::mem::size_of_val(chunk.ops()) as u64
-                        + std::mem::size_of_val(chunk.text_blob_ids()) as u64,
-                );
+                let payload = std::mem::size_of_val(chunk.ops()) as u64
+                    + std::mem::size_of_val(chunk.text_blob_ids()) as u64;
+                costs.logical_payload_bytes = costs.logical_payload_bytes.saturating_add(payload);
+                if let Some((ops, text)) = chunk.recorded_buffer_capacities() {
+                    let capacity = (ops * std::mem::size_of::<fret_core::SceneOp>()) as u64
+                        + (text * std::mem::size_of::<fret_core::TextBlobId>()) as u64;
+                    costs.recorded_entries = costs.recorded_entries.saturating_add(1);
+                    costs.retained_recording_ops_capacity = costs
+                        .retained_recording_ops_capacity
+                        .saturating_add(ops as u64);
+                    costs.retained_recording_text_capacity = costs
+                        .retained_recording_text_capacity
+                        .saturating_add(text as u64);
+                    costs.retained_recording_capacity_bytes = costs
+                        .retained_recording_capacity_bytes
+                        .saturating_add(capacity);
+                    costs.retained_recording_spare_bytes = costs
+                        .retained_recording_spare_bytes
+                        .saturating_add(capacity.saturating_sub(payload));
+                } else {
+                    costs.slice_entries = costs.slice_entries.saturating_add(1);
+                    costs.arc_slice_payload_bytes =
+                        costs.arc_slice_payload_bytes.saturating_add(payload);
+                }
             }
         }
         Ok(output)

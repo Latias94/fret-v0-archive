@@ -205,7 +205,7 @@ preserves the original wrong-request-frame, glyph-coordinate and fixture failure
 correctness does not admit the native OS-surface, release timing or complete memory campaign.
 
 `--mounted-elements 100|1000|10000` opts the four static scenarios (`local-edit`,
-`unchanged-present`, `pointer-only`, `all-dirty`) into workload11 / receipt schema12. It requires
+`unchanged-present`, `pointer-only`, `all-dirty`) into workload11 / receipt schema13. It requires
 `--bundled-fonts`, rejects an explicit `--rows`, and does not change other scenario versions.
 The entire unchanged committed-record complement of LocalPanel is exactly N after setup: one
 synthetic Window scaffold, seven fixed authored chrome/heading/collection records and the existing
@@ -232,6 +232,16 @@ not provide exclusive owner/copied-byte/native-GPU/RSS or complete live-set admi
 [exact-scale workstream receipt](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_EXACT_MOUNTED.md)
 records current validation status. No valid native OS run, compact-reference performance comparison,
 five release pairs or complete U26/U29 verdict follows from implementing or compiling this path.
+
+Scene-assembly observation version2 separates logical op/index payload, newly constructed Arc-slice
+payload, actual recording capacities, retained Recorded capacity/spare and actual chunk/entry
+strides. A completed compact-conversion count includes empty output discarded by the manifest;
+entry counts describe retained nonempty output. Shared slices have no observed Vec capacity. These
+are shallow referenced quantities, not exclusive current/candidate/in-flight/cache or copied bytes.
+The [bounded buffer experiment](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U28_PROGRESS_2026-11-01_SCENE_BUFFER.md)
+keeps whole-cycle observer costs and the previous measurement tuples distinct. Other scenario
+versions retain their authored semantics; the nested observation version still changes their cost
+tuple, so earlier receipts are not current-source performance controls.
 
 Example requires a drawable native desktop and is not execution evidence:
 
