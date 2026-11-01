@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-11-01
+Last updated: 2026-11-02
 
 The plan owns execution order; these milestones record evidence scope and remaining work.
 Historical completion does not imply the October incremental-performance target is implemented.
@@ -285,6 +285,13 @@ Compact full-frame assembly/upload remains valid under ADR 0345 and the cost bud
 ## M3 - Consumer and product-investment checkpoint (pending)
 
 Units: U15a/U15b, U24a, U29.
+
+The [locked archive transport foundation](U24A_PROGRESS_2026-11-02_REGISTRY_TRANSPORT.md) now
+consumes one unmodified Cargo-verified support archive through an isolated local registry. Its
+five real Cargo rejection cases, receipt/replay/configuration controls and bounded source review
+pass. The original shared-target sandbox denial remains recorded. This is infrastructure only:
+the actual facade cut, packaged TestApp/native/Extension journeys, cold authors and root admission
+remain pending; M3 is not complete.
 
 The [native initial-batch capability](U15B_PROGRESS_2026-10-31_NATIVE_BATCH.md) is a bounded host
 prerequisite with full affected correctness, focused release/offscreen and independent review evidence. It preserves the one prepared lifecycle, typed roots/results,

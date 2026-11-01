@@ -21,6 +21,12 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 ## Next executable slices
 
+- [x] U24a prerequisite: implement the bounded [locked archive transport](U24A_PROGRESS_2026-11-02_REGISTRY_TRANSPORT.md)
+  using one Cargo-verified support package, a checksum-verified third-party mirror and independent
+  consumer locks. Actual consumption and five Cargo rejection cases pass under checkout/cache/network
+  denial, with receipt-bound replay and inherited-configuration controls. Preserve the original
+  shared-target denial. This admits no public root or TestApp/native/Extension/cold-author journey;
+  the actual facade cut and complete U24a remain open.
 - [x] U26: prove the test-only [connected managed validation](U26_PROGRESS_2026-11-02_MANAGED_VALIDATION.md)
   with real Tokio Tasks, independent panel/dense publication and literal GPU pixels. Preserve
   the original compile and dense-rerender failures; await the App-domain controls Task separately
