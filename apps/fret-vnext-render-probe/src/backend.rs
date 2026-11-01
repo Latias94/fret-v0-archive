@@ -17,12 +17,14 @@ use fret_render_wgpu::{
 
 use crate::font_environment;
 use crate::report::{FrameSample, GpuCompletion, ProbeState, micros};
+use crate::unrelated_image::{Control, GpuFixture};
 
 pub(crate) struct ObservedBootstrap {
     pub state: Rc<RefCell<ProbeState>>,
     pub completions: Sender<GpuCompletion>,
     pub diagnostics: bool,
     pub bundled_fonts: bool,
+    pub unrelated_image: Option<Rc<RefCell<Control>>>,
 }
 
 impl RenderBackendBootstrap for ObservedBootstrap {
@@ -47,12 +49,14 @@ impl RenderBackendBootstrap for ObservedBootstrap {
         let completions = self.completions.clone();
         let diagnostics = self.diagnostics;
         let bundled_fonts = self.bundled_fonts;
+        let unrelated_image = self.unrelated_image.clone();
         Ok(Box::pin(observe_bootstrap_completion(
             future,
             state,
             completions,
             diagnostics,
             bundled_fonts,
+            unrelated_image,
         )))
     }
 }
@@ -63,6 +67,7 @@ async fn observe_bootstrap_completion(
     completions: Sender<GpuCompletion>,
     diagnostics: bool,
     bundled_fonts: bool,
+    unrelated_image: Option<Rc<RefCell<Control>>>,
 ) -> anyhow::Result<ObservedBackend> {
     let mut inner = future.await.inspect_err(|error| {
         state
@@ -84,6 +89,15 @@ async fn observe_bootstrap_completion(
         }
     }
     inner.renderer_mut().set_perf_enabled(diagnostics);
+    let unrelated_image = unrelated_image
+        .map(|control| GpuFixture::new(&mut inner, control))
+        .transpose()
+        .inspect_err(|error| {
+            state
+                .borrow_mut()
+                .failure
+                .get_or_insert_with(|| format!("image fixture bootstrap failed: {error:#}"));
+        })?;
     let info = inner.context().adapter.get_info();
     {
         let mut state = state.borrow_mut();
@@ -95,6 +109,7 @@ async fn observe_bootstrap_completion(
         state,
         completions,
         capture_font_resolution: bundled_fonts && diagnostics,
+        unrelated_image,
     })
 }
 
@@ -103,6 +118,7 @@ pub(crate) struct ObservedBackend {
     state: Rc<RefCell<ProbeState>>,
     completions: Sender<GpuCompletion>,
     capture_font_resolution: bool,
+    unrelated_image: Option<GpuFixture>,
 }
 
 pub(crate) struct ObservedFrame {
@@ -151,6 +167,19 @@ unsafe impl RenderBackend for ObservedBackend {
         frame: RenderFrame<'_>,
     ) -> Result<Self::PreparedFrame, Self::Error> {
         let start = Instant::now();
+        let image_upload_cpu_us = if let Some(fixture) = &mut self.unrelated_image {
+            let upload_started = Instant::now();
+            let applied = fixture.apply_pending(&mut self.inner).map_err(|error| {
+                self.state
+                    .borrow_mut()
+                    .failure
+                    .get_or_insert_with(|| format!("unrelated image update failed: {error:#}"));
+                WgpuBackendError::Render(fret_render_wgpu::RenderError::WgpuBootstrapInvariant)
+            })?;
+            applied.then(|| micros(upload_started.elapsed()))
+        } else {
+            None
+        };
         let inner = self.inner.render(surface, frame).inspect_err(|error| {
             self.state
                 .borrow_mut()
@@ -173,6 +202,16 @@ unsafe impl RenderBackend for ObservedBackend {
         let perf = self.inner.renderer_mut().take_last_frame_perf_snapshot();
         let mut sample =
             FrameSample::new(frame.frame_id().get(), frame.metrics(), render_cpu_us, perf);
+        sample.image_upload_cpu_us = image_upload_cpu_us;
+        if let Some(fixture) = &mut self.unrelated_image {
+            sample.image_observed = Some(fixture.observe(perf.as_ref()).map_err(|error| {
+                self.state
+                    .borrow_mut()
+                    .failure
+                    .get_or_insert_with(|| format!("image frame observation failed: {error:#}"));
+                WgpuBackendError::Render(fret_render_wgpu::RenderError::WgpuBootstrapInvariant)
+            })?);
+        }
         match frame.source() {
             RenderFrameSource::FlatCompat { scene } => {
                 sample.flat_scene_ops = Some(u64::try_from(scene.ops().len()).unwrap_or(u64::MAX));
@@ -222,6 +261,15 @@ unsafe impl RenderBackend for ObservedBackend {
     }
 
     fn begin_release(&mut self, surface: &mut Self::Surface) -> Result<(), Self::Error> {
+        if let Some(fixture) = self.unrelated_image.take() {
+            fixture.release(&mut self.inner).map_err(|error| {
+                self.state
+                    .borrow_mut()
+                    .failure
+                    .get_or_insert_with(|| format!("image resource release failed: {error:#}"));
+                WgpuBackendError::Render(fret_render_wgpu::RenderError::WgpuBootstrapInvariant)
+            })?;
+        }
         self.inner.begin_release(surface)?;
         self.state.borrow_mut().releases_started += 1;
         Ok(())
@@ -258,6 +306,7 @@ mod tests {
                 sender,
                 false,
                 false,
+                None,
             ));
             let mut context = Context::from_waker(Waker::noop());
             assert!(matches!(

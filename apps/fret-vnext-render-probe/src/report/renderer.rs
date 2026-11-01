@@ -68,6 +68,10 @@ pub(crate) struct RendererWork {
     pub(crate) text_atlas_uploads: u64,
     pub(crate) text_atlas_upload_bytes: u64,
 
+    // Current GPU registry generations sampled from the backend resource owner.
+    pub(crate) gpu_image_registry_generation: u64,
+    pub(crate) gpu_render_target_registry_generation: u64,
+
     pub(crate) encode_scene_stack_ops: u64,
     pub(crate) encode_scene_clip_ops: u64,
     pub(crate) encode_scene_mask_ops: u64,
@@ -170,6 +174,8 @@ impl From<RenderPerfSnapshot> for RendererWork {
             image_upload_bytes: perf.image_upload_bytes,
             text_atlas_uploads: perf.text_atlas_uploads,
             text_atlas_upload_bytes: perf.text_atlas_upload_bytes,
+            gpu_image_registry_generation: perf.gpu_image_registry_generation,
+            gpu_render_target_registry_generation: perf.gpu_render_target_registry_generation,
             encode_scene_stack_ops: perf.encode_scene_stack_ops,
             encode_scene_clip_ops: perf.encode_scene_clip_ops,
             encode_scene_mask_ops: perf.encode_scene_mask_ops,

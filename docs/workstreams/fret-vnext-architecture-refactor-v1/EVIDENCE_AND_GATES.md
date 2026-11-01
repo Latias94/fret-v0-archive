@@ -353,6 +353,19 @@ pass. Original row-edge oracle failure remains. Nine hardware cases, both consum
 strict lint/format/layering/topology pass. Same-renderer common errors, synchronous in-flight
 limits, native schema 8 surface export and complete release/memory/workload gates remain open.
 
+The [unrelated-image receipt](U26_PROGRESS_2026-11-01_UNRELATED_IMAGE.md) freezes workload 8 /
+schema 9 and two repeated cycles of alternating real image replacements. Actual last-frame/aggregate registry
+telemetry distinguishes image delta N from target delta 0 and accepted sequence. Seven UI frames,
+seven separate source copies and five standalone registered-ID projections are independently
+counted. All UI bytes and viewport quadrants stay unchanged while actual image content changes;
+registry/Text zero, release acknowledgment and exit pass. Eleven hardware cases, 270 renderer unit
+tests, both consumers 117 each and strict lint/format pass. One original import compile failure
+remains. The control shows image-generation-only global-key misses reencoding 33 quads/66 texts/
+one viewport, versus zero ops on unchanged presentation; both request 48,848 geometry-write bytes.
+This is an uncensored fixed-scale test observation, not a released performance or memory result.
+Bounded source review has no confirmed P0-P2; native schema 9 surface, in-flight release, complete
+workload/scales and allocation/copy/live-set gates stay open.
+
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four

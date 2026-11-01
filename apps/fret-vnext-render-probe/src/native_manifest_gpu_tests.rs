@@ -41,10 +41,16 @@ mod nested_overlay;
 #[path = "native_manifest_gpu_tests/global_change.rs"]
 mod global_change;
 
+#[path = "native_manifest_gpu_tests/unrelated_image.rs"]
+mod unrelated_image;
+
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SIZE: (u32, u32) = (320, 240);
 
 struct PixelFrame {
+    perf: fret_render_wgpu::RenderPerfSnapshot,
+    image_observed: Option<crate::report::ImageSnapshot>,
+    image_rgba: Option<Vec<u8>>,
     sequence: u64,
     coordinates: SurfaceCoordinates,
     metrics: SurfaceMetrics,
@@ -56,6 +62,9 @@ struct PixelFrame {
 
 #[derive(Default)]
 struct Observations {
+    image_resources_released: bool,
+    images_live_at_release: Option<u64>,
+    render_targets_live_at_release: Option<u64>,
     frames: Vec<PixelFrame>,
     render_calls: usize,
     release_started: usize,
@@ -86,6 +95,7 @@ impl Drop for RendererDropObservation {
 }
 
 struct OffscreenBackend {
+    unrelated_image: Option<crate::unrelated_image::GpuFixture>,
     inner: WgpuBackend,
     observed: Rc<RefCell<Observations>>,
     // Fields drop in declaration order: observe only after the owned backend/renderer drops.
@@ -93,6 +103,8 @@ struct OffscreenBackend {
 }
 
 struct PreparedOffscreenFrame {
+    perf: fret_render_wgpu::RenderPerfSnapshot,
+    image_observed: Option<crate::report::ImageSnapshot>,
     sequence: u64,
     commands: wgpu::CommandBuffer,
     validation: wgpu::ErrorScopeGuard,
@@ -235,6 +247,11 @@ unsafe impl RenderBackend for OffscreenBackend {
         surface: &mut Self::Surface,
         frame: RenderFrame<'_>,
     ) -> Result<Self::PreparedFrame, Self::Error> {
+        if let Some(fixture) = &mut self.unrelated_image {
+            fixture
+                .apply_pending(&mut self.inner)
+                .expect("apply actual unrelated image replacement");
+        }
         let RenderFrameSource::ChunkManifest {
             manifest,
             debug_scene,
@@ -312,6 +329,11 @@ unsafe impl RenderBackend for OffscreenBackend {
         assert_eq!(perf.render_scene_source_flat_compat_frames, 0);
         assert!(perf.text_draw_calls > 0);
         assert_eq!(perf.text_scene_resource_missing_glyph_resources, 0);
+        let image_observed = self.unrelated_image.as_mut().map(|fixture| {
+            fixture
+                .observe(Some(&perf))
+                .expect("actual image and fixed-target registry observations")
+        });
         assert_eq!(
             self.inner
                 .renderer()
@@ -324,6 +346,8 @@ unsafe impl RenderBackend for OffscreenBackend {
         observed.render_calls += 1;
         observed.live_text_blobs = live_text_blobs;
         Ok(PreparedOffscreenFrame {
+            perf,
+            image_observed,
             sequence: frame.frame_id().get(),
             commands,
             validation,
@@ -346,7 +370,24 @@ unsafe impl RenderBackend for OffscreenBackend {
             prepared.commands,
             prepared.validation,
         );
+        let image_rgba = self.unrelated_image.as_ref().map(|fixture| {
+            // Copy the actual source texture after UI completion, without another Renderer call.
+            let context = self.inner.context();
+            let encoder = context.device.create_command_encoder(&Default::default());
+            let validation = context
+                .device
+                .push_error_scope(wgpu::ErrorFilter::Validation);
+            submit_readback(
+                context,
+                fixture.image_texture(),
+                encoder.finish(),
+                validation,
+            )
+        });
         self.observed.borrow_mut().frames.push(PixelFrame {
+            perf: prepared.perf,
+            image_observed: prepared.image_observed,
+            image_rgba,
             sequence: prepared.sequence,
             coordinates: prepared.coordinates,
             metrics: prepared.metrics,
@@ -365,6 +406,12 @@ unsafe impl RenderBackend for OffscreenBackend {
     }
 
     fn begin_release(&mut self, _surface: &mut Self::Surface) -> Result<(), Self::Error> {
+        if let Some(fixture) = self.unrelated_image.take() {
+            fixture
+                .release(&mut self.inner)
+                .expect("explicit image and fixed-target unregister");
+            self.observed.borrow_mut().image_resources_released = true;
+        }
         let mut observed = self.observed.borrow_mut();
         assert_eq!(observed.release_started, 0);
         assert_eq!(
@@ -395,6 +442,15 @@ unsafe impl RenderBackend for OffscreenBackend {
         );
         let mut observed = self.observed.borrow_mut();
         observed.live_text_blobs = live_text_blobs;
+        if observed.image_resources_released {
+            let perf = self
+                .inner
+                .renderer_mut()
+                .take_perf_snapshot()
+                .expect("resource release owner diagnostics");
+            observed.images_live_at_release = Some(perf.gpu_images_live);
+            observed.render_targets_live_at_release = Some(perf.gpu_render_targets_live);
+        }
         observed.text_blobs_live_at_release = Some(live_text_blobs);
         assert_eq!(observed.release_started, 1);
         assert!(observed.services_during_release > 0);
@@ -612,6 +668,7 @@ fn run_native_manifest_two_windows(shared_device: bool) {
             OffscreenBackend {
                 inner,
                 observed: Rc::clone(observed),
+                unrelated_image: None,
                 _renderer_drop_observation: RendererDropObservation(Rc::clone(observed)),
             },
         )
@@ -946,6 +1003,7 @@ fn native_manifest_scroll_results_wheel_clips_and_restores_real_offscreen_pixels
         OffscreenBackend {
             inner,
             observed: Rc::clone(&observed),
+            unrelated_image: None,
             _renderer_drop_observation: RendererDropObservation(Rc::clone(&observed)),
         },
     )
@@ -1299,6 +1357,7 @@ fn run_connected_text_pixels(typing_cycles: bool) {
             OffscreenBackend {
                 inner,
                 observed: Rc::clone(observed),
+                unrelated_image: None,
                 _renderer_drop_observation: RendererDropObservation(Rc::clone(observed)),
             },
         )

@@ -84,6 +84,7 @@ pub(crate) struct LocalPanel {
 
 #[derive(Default)]
 pub(crate) struct WorkloadSignals {
+    pub unrelated_image: Option<Rc<RefCell<crate::unrelated_image::Control>>>,
     pub global_change: Option<Rc<global_change::Signals>>,
     pub nested_overlay: Option<Rc<RefCell<crate::report::OverlaySnapshot>>>,
     pub connected_text: bool,
@@ -324,6 +325,16 @@ impl View for Workbench {
                         .test_id("probe.draft-mirror"),
                 )))
             });
+        let external_viewport = self.signals.unrelated_image.as_ref().map(|control| {
+            let target = control.borrow().target().expect(
+                "GPU bootstrap registers the fixed external target before initial publication",
+            );
+            fret_ui::element::ViewportSurfaceProps {
+                layout: fixed_height(40.0),
+                target_px_size: (64, 32),
+                ..fret_ui::element::ViewportSurfaceProps::new(target)
+            }
+        });
         Ok::<_, fret_ui::AuthoringError>(
             container().fill().background(surface).child(
                 column()
@@ -333,6 +344,7 @@ impl View for Workbench {
                     .optional_child(self.overlay_panel.clone())
                     .optional_child(self.global_panel.clone())
                     .optional_child(connected)
+                    .optional_child(external_viewport)
                     .child(rows),
             ),
         )

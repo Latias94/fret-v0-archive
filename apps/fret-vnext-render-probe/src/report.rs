@@ -11,12 +11,14 @@ mod overlay;
 mod renderer;
 mod typing;
 mod ui;
+mod unrelated_image;
 pub(crate) use global_change::GlobalSnapshot;
 pub(crate) use inputs::{FrameRole, INPUT_DEADLINE_US, InputKind, InputLedger, SamplePhase};
 pub(crate) use overlay::{OverlayDismissal, OverlaySnapshot};
 pub(crate) use renderer::RendererWork;
 pub(crate) use typing::TypingSnapshot;
 pub(crate) use ui::UiWork;
+pub(crate) use unrelated_image::ImageSnapshot;
 
 pub(crate) fn micros(value: Duration) -> u64 {
     u64::try_from(value.as_micros()).unwrap_or(u64::MAX)
@@ -185,6 +187,10 @@ pub(crate) struct FrameSample {
     pub overlay_observed: Option<OverlaySnapshot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub global_observed: Option<GlobalSnapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_observed: Option<ImageSnapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_upload_cpu_us: Option<u64>,
     pub gpu_completion_observed_us: Option<u64>,
     pub input_to_present_return_us: Option<u64>,
     pub input_to_gpu_completion_observed_us: Option<u64>,
@@ -227,6 +233,8 @@ impl FrameSample {
             typing_observed: None,
             overlay_observed: None,
             global_observed: None,
+            image_observed: None,
+            image_upload_cpu_us: None,
             gpu_completion_observed_us: None,
             input_to_present_return_us: None,
             input_to_gpu_completion_observed_us: None,
@@ -342,6 +350,14 @@ impl ProbeState {
             {
                 self.failure
                     .get_or_insert_with(|| format!("global frame validation failed: {error:#}"));
+                return Err(error);
+            }
+            if let Err(error) =
+                self.inputs
+                    .validate_image(id, frame.frame_id, frame.image_observed.as_ref())
+            {
+                self.failure
+                    .get_or_insert_with(|| format!("image frame validation failed: {error:#}"));
                 return Err(error);
             }
             self.inputs.completed(

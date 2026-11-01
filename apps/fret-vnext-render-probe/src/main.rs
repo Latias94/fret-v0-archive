@@ -17,6 +17,8 @@ mod resource_retirement_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod typing;
 #[cfg(not(target_arch = "wasm32"))]
+mod unrelated_image;
+#[cfg(not(target_arch = "wasm32"))]
 mod workload;
 
 #[cfg(all(feature = "heap-profile", not(target_arch = "wasm32")))]
@@ -39,6 +41,7 @@ enum Scenario {
     TypingIme,
     NestedOverlay,
     GlobalChange,
+    UnrelatedImage,
 }
 
 /// Internal vNext host/GPU evidence; not a public application starter.
@@ -113,6 +116,11 @@ fn main() -> anyhow::Result<()> {
         args.scenario != Scenario::GlobalChange
             || (args.frames.is_multiple_of(4) && args.warmup.is_multiple_of(4)),
         "global-change requires frames and warmup to be multiples of four"
+    );
+    anyhow::ensure!(
+        args.scenario != Scenario::UnrelatedImage
+            || (args.frames.is_multiple_of(2) && args.warmup.is_multiple_of(2)),
+        "unrelated-image requires frames and warmup to be multiples of two"
     );
     anyhow::ensure!(
         (1..=300).contains(&args.timeout_secs),

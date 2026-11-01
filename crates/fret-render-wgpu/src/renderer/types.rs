@@ -869,6 +869,10 @@ pub struct RenderPerfSnapshot {
     pub path_intermediate_resolved_bytes_estimate: u64,
     /// Best-effort estimate for the retained CustomEffectV3 pyramid scratch texture.
     pub custom_effect_v3_pyramid_scratch_bytes_estimate: u64,
+    /// Current GPU image registry generation sampled from the resource owner.
+    pub gpu_image_registry_generation: u64,
+    /// Current GPU render-target registry generation sampled from the resource owner.
+    pub gpu_render_target_registry_generation: u64,
     // GPU registry live resource estimates (best-effort).
     //
     // These are diagnostics-only estimates derived from descriptors the runner provides for

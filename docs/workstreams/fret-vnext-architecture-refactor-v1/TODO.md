@@ -97,6 +97,15 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   Native CLI schema 8 surface export, full workload/scales, release costs and complete memory remain
   open; original boundary-oracle failure is preserved. Source review and sealed evidence are tracked
   in the progress note rather than inferred from runtime checks.
+- [x] U26: connect the [unrelated-image workload](U26_PROGRESS_2026-11-01_UNRELATED_IMAGE.md),
+  with real owned image replacements, fixed viewport, actual owner registry generations, exact
+  frame/upload accounting, full unchanged UI pixels and separate registered-ID/source witnesses.
+  Eleven required hardware cases, 270 renderer tests, consumers 117 each, strict lint/format and
+  bounded independent review pass. Original compile failure remains. This exposes an open cost
+  gap: image-only generation changes reencode the entire scene; an unchanged control encodes zero
+  ops, but both still request 48,848 geometry-write bytes at the fixed 32-row correctness scale.
+  No cache behavior was changed to hide that observation. Native schema 9 surface export,
+  virtualization/recovery, release comparisons and complete allocation/copy/live sets stay open.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics. [Owner costs](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) cover inclusive UI phases, full-root subsets, actual frame records, and named renderer upload streams; complete visit/byte/live-set coverage remains open.
   [Borrowed tree-operation counters](U26_PROGRESS_2026-10-29_NODE_WORK.md) add actual layout/measure/prepaint/paint calls; this still does not count every inventory field or byte.
   [Short-circuit inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) cover four named predicate scans; earlier/nested fields and directory work remain outside those counts.

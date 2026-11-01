@@ -479,6 +479,7 @@ fn native_manifest_global_change_cycles_update_theme_and_responsive_row_pixels()
         OffscreenBackend {
             inner,
             observed: Rc::clone(&observed),
+            unrelated_image: None,
             _renderer_drop_observation: RendererDropObservation(Rc::clone(&observed)),
         },
     )

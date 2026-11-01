@@ -3,7 +3,9 @@ use std::time::Instant;
 use anyhow::{Result, ensure};
 use serde::Serialize;
 
-use super::{GlobalSnapshot, OverlaySnapshot, ScrollSnapshot, TypingSnapshot, micros};
+use super::{
+    GlobalSnapshot, ImageSnapshot, OverlaySnapshot, ScrollSnapshot, TypingSnapshot, micros,
+};
 
 pub(crate) const INPUT_DEADLINE_US: u64 = 8_333;
 
@@ -57,6 +59,14 @@ pub(crate) enum InputKind {
         expected: GlobalSnapshot,
         metrics_before: Option<u64>,
         expected_size: (u32, u32),
+    },
+    UnrelatedImage {
+        step: &'static str,
+        sequence: u64,
+        expected_size: (u32, u32),
+        expected_source_bytes: u64,
+        expected_upload_bytes: u64,
+        diagnostics: bool,
     },
     Resize {
         metrics_before: u64,
@@ -338,6 +348,54 @@ impl InputLedger {
         ensure!(
             observed == expected,
             "global input {id} step {step} frame {frame_id} semantic mismatch: expected={expected:?}, observed={observed:?}"
+        );
+        Ok(())
+    }
+
+    pub fn validate_image(
+        &self,
+        id: u64,
+        frame_id: u64,
+        observed: Option<&ImageSnapshot>,
+    ) -> Result<()> {
+        let input = self
+            .records
+            .get(usize::try_from(id)?.wrapping_sub(1))
+            .ok_or_else(|| anyhow::anyhow!("unknown input id {id}"))?;
+        let InputKind::UnrelatedImage {
+            step,
+            sequence,
+            expected_size,
+            expected_source_bytes,
+            expected_upload_bytes,
+            diagnostics,
+        } = &input.trigger
+        else {
+            return Ok(());
+        };
+        ensure!(
+            matches!(input.outcome, InputOutcome::AwaitingCompletion { frame_id: expected } if expected == frame_id),
+            "image input {id} step {step} observation does not match its presented frame {frame_id}"
+        );
+        let observed = observed.ok_or_else(|| {
+            anyhow::anyhow!(
+                "image input {id} step {step} frame {frame_id} has no synchronous redraw observation"
+            )
+        })?;
+        let generations_match = if *diagnostics {
+            observed.image_generation_delta == Some(*sequence)
+                && observed.target_generation_delta == Some(0)
+        } else {
+            observed.image_generation_delta.is_none() && observed.target_generation_delta.is_none()
+        };
+        ensure!(
+            observed.input_id == id
+                && observed.sequence == *sequence
+                && observed.image_size == *expected_size
+                && observed.source_bytes == *expected_source_bytes
+                && observed.upload_bytes == *expected_upload_bytes
+                && generations_match,
+            "image input {id} step {step} frame {frame_id} semantic mismatch: sequence={sequence}, expected_size={expected_size:?}, expected_source_bytes={expected_source_bytes}, expected_upload_bytes={expected_upload_bytes}, diagnostics={diagnostics}, observed={observed:?}"
         );
         Ok(())
     }

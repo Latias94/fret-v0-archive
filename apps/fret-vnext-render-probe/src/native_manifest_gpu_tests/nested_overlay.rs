@@ -408,6 +408,7 @@ fn native_manifest_nested_overlay_cycles_preserve_focus_barriers_and_ordered_pix
         OffscreenBackend {
             inner,
             observed: Rc::clone(&observed),
+            unrelated_image: None,
             _renderer_drop_observation: RendererDropObservation(Rc::clone(&observed)),
         },
     )

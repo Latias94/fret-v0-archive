@@ -183,6 +183,19 @@ stamping do not replace actual geometric/pixel evidence or a native OS-surface r
 source adds scalar report and optional Entity storage, requiring a fresh frozen cost tuple for
 all scenario comparisons. Existing content versions do not identify the changed executable.
 
+The [unrelated-image workload](../U26_PROGRESS_2026-11-01_UNRELATED_IMAGE.md) introduces workload
+8 / schema 9 for that scenario only. One owned image alternates actual 128x32 green/64x32 red
+replacements while a separate fixed viewport remains unchanged. Two requests form one cycle;
+the existing 120 warmup/600 measured minima already form whole cycles and all pairing/budget rules
+remain. Actual owner registry generations are diagnostic scalar observations, separate from
+accepted sequence and explicit aligned upload bytes. Diagnostic-off timing builds omit generation
+observations rather than synthesizing them. Test-only source copies, the unchanged presentation
+control and standalone registered-view projections remain separate from native logical requests.
+The observed global-image-key encoding misses and whole-geometry uploads remain open cost gaps.
+Current correctness receipts do not supply a native schema 9 OS-surface run, release timing/copy/
+live-set admission or the remaining workload matrix. Added diagnostic/optional-owner storage
+requires a fresh frozen source/executable tuple even for existing scenario versions.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

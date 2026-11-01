@@ -1,0 +1,13 @@
+{
+  "created_utc": "2026-11-01T03:58:55.615084+00:00",
+  "archive": "raw-validation.zip",
+  "entries": 262,
+  "bytes": 1019905,
+  "sha256": "f1e60628ee2efbcba99caf2327e82d27caf0e13de1ae677151d52bcd7cc4fcfa",
+  "verification": "ZIP CRC and every manifest content entry bytes/SHA-256 match",
+  "original_command_outcomes": 34,
+  "review": "all16source deltas plus9supportsections;25paths,20named of836plus5base-identicaloutside",
+  "observed_cost_gaps": "image-generation-only global-key full reencoding; full geometry writes even on unchanged control",
+  "scope": "bounded image/viewport/registry correctness; no nativeCLI9surface, releasecost/fullmemory/U26-U29 admission",
+  "post_package_checks": "separate besideZIP; pre-identity receipt body archived, identity metadata excluded to avoid self-reference"
+}

@@ -12,6 +12,7 @@ cargo run -j 1 -p fret-vnext-render-probe -- --scenario scroll-results --rows 10
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario typing-ime --warmup 8 --frames 8 --output /tmp/fret-typing-ime.json
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario nested-overlay --warmup 16 --frames 16 --output /tmp/fret-nested-overlay.json
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario global-change --warmup 4 --frames 4 --output /tmp/fret-global-change.json
+cargo run -j 1 -p fret-vnext-render-probe -- --scenario unrelated-image --diagnostics --warmup 2 --frames 4 --output /tmp/fret-unrelated-image.json
 cargo run -j 1 -p fret-vnext-render-probe --features heap-profile -- --heap-profile /tmp/fret-heap.json --output /tmp/fret-gpu-profiled.json
 cargo nextest run -j 1 -p fret-vnext-render-probe
 cargo nextest run -j 1 -p fret-vnext-render-probe --features heap-profile
@@ -144,6 +145,38 @@ records the prospective contract and current acceptance. Same-Theme resize, font
 and fixed palette checks require actual GPU evidence; source/synthetic ledger proofs alone do
 not supply it. No native surface, physical input/scanout, full workload, release timing or memory
 admission follows from the scenario or a changed metrics number.
+
+`unrelated-image` uses workload version 8 / receipt schema 9. The backend owns one unrelated
+registered image and a separate fixed 64x32 quadrant target displayed by the Workbench. Two
+requests replace the same ImageId with 128x32 green and 64x32 red textures. Actual aligned source
+and write payloads are 16,384/8,192 bytes. Both warmup and measured counts must be multiples of
+two. The example is a smoke invocation, not a frozen cost campaign.
+
+The real upload/update runs before inner UI rendering and belongs to the native render/redraw
+interval; `image_upload_cpu_us` separately records that operation. A pending request carrier
+rejects another pending operation and moves one payload into the backend. Each RenderFrame freezes
+the accepted input ID, sequence, actual image dimensions and upload bytes. Matching completion
+must validate those exact values before completing the logical request. With diagnostics, current
+owner registry generations require image delta N and fixed-target delta zero relative to startup.
+Diagnostics-off receipts leave both generation observations absent. This distinction is separate
+from process-global, best-effort renderer upload counters.
+
+The required hardware UI case checks every Workbench pixel against setup, stable viewport
+quadrants, no additional View authoring and actual registry deltas across four replacements.
+Seven UI completion/readbacks include one final unchanged presentation control; seven separate
+source-texture copies verify every byte without another Renderer call. A separate five-projection
+test samples the actual registered ImageId after every replacement, proving registry view selection
+without disturbing the UI/cache campaign. Final release unregisters both resources and requires
+zero registered images/targets and text blobs before acknowledgment and explicit exit.
+
+The current fixed 32-row observation retains a cost gap: image-generation-only whole-encoding
+misses reencode 33 quads/66 texts/one viewport despite unchanged pixels. The unchanged control hits
+the whole cache and encodes no ops, but both paths still request 48,848 geometry-buffer write
+bytes. These uncensored test-profile observations are neither a zero-cost/locality result nor a
+release timing or complete memory verdict. The fixed target is probe-produced on the same Device,
+not a proof of external zero-copy ingestion. The
+[workstream receipt](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_UNRELATED_IMAGE.md)
+preserves exact evidence, failures, source review and remaining native/matrix/cost obligations.
 
 Serial steady requests send real portable `PointerEvent::Wheel` events at logical (20,120)
 through the existing native lifecycle ingress. Alternating delta Y -64/+64 expects offset Y

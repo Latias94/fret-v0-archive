@@ -242,6 +242,32 @@ where
             SamplePhase::Measured
         };
         match self.scenario {
+            Scenario::UnrelatedImage => {
+                let request = crate::unrelated_image::request(sequence)?;
+                let control = Rc::clone(
+                    self.signals
+                        .unrelated_image
+                        .as_ref()
+                        .context("image scenario has no command carrier")?,
+                );
+                let diagnostics = control.borrow().diagnostics;
+                let bytes = u64::try_from(request.bytes.len())?;
+                let input_id = self.request_input(
+                    phase,
+                    InputKind::UnrelatedImage {
+                        step: request.step,
+                        sequence,
+                        expected_size: request.size,
+                        expected_source_bytes: bytes,
+                        expected_upload_bytes: bytes,
+                        diagnostics,
+                    },
+                    None,
+                    [],
+                )?;
+                control.borrow_mut().queue(input_id, sequence, request)?;
+                Ok(input_id)
+            }
             Scenario::GlobalChange => {
                 let request = crate::global_change::request(sequence)?;
                 match request.input {
@@ -737,6 +763,11 @@ pub(crate) fn run(args: Args) -> Result<()> {
     let heap_before_runtime = heap_snapshot(heap_profile_active);
     let state = Rc::new(RefCell::new(ProbeState::default()));
     let signals = Rc::new(WorkloadSignals {
+        unrelated_image: (args.scenario == Scenario::UnrelatedImage).then(|| {
+            Rc::new(RefCell::new(crate::unrelated_image::Control::new(
+                args.diagnostics,
+            )))
+        }),
         global_change: (args.scenario == Scenario::GlobalChange).then(Rc::default),
         connected_text: args.scenario == Scenario::TypingIme,
         nested_overlay: (args.scenario == Scenario::NestedOverlay).then(Rc::default),
@@ -779,6 +810,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
             completions: sender,
             diagnostics: args.diagnostics,
             bundled_fonts: args.bundled_fonts,
+            unrelated_image: signals.unrelated_image.clone(),
         };
         let mut lifecycle = ApplicationLifecycleBootstrap::new(NativeLifecyclePort::new());
         if args.scenario == Scenario::GlobalChange {
@@ -888,6 +920,14 @@ pub(crate) fn run(args: Args) -> Result<()> {
         });
     }
     let event_result = event_result.and_then(|result| result.map_err(anyhow::Error::from));
+    if let Some(control) = &signals.unrelated_image
+        && !control.borrow().released
+    {
+        state
+            .borrow_mut()
+            .failure
+            .get_or_insert_with(|| "unrelated image resources were not explicitly released".into());
+    }
     if args.diagnostics {
         let mut state = state.borrow_mut();
         if state
@@ -933,8 +973,8 @@ pub(crate) fn run(args: Args) -> Result<()> {
         "heap profiling was active; timing observations include profiler overhead"
     };
     let mut receipt = json!({
-        "schema_version": match args.scenario { Scenario::GlobalChange => 8, Scenario::NestedOverlay => 7, Scenario::TypingIme => 6, Scenario::ScrollResults => 5, _ => 4 }, "kind": "vnext-real-gpu-probe", "success": success,
-        "workload_version": match args.scenario { Scenario::GlobalChange => 7, Scenario::NestedOverlay => 6, Scenario::TypingIme => 5, Scenario::ScrollResults => 4, _ => 3 },
+        "schema_version": match args.scenario { Scenario::UnrelatedImage => 9, Scenario::GlobalChange => 8, Scenario::NestedOverlay => 7, Scenario::TypingIme => 6, Scenario::ScrollResults => 5, _ => 4 }, "kind": "vnext-real-gpu-probe", "success": success,
+        "workload_version": match args.scenario { Scenario::UnrelatedImage => 8, Scenario::GlobalChange => 7, Scenario::NestedOverlay => 6, Scenario::TypingIme => 5, Scenario::ScrollResults => 4, _ => 3 },
         "frame_input": "complete UI-owned Window manifest; assembly is separate from paint and included in native render-phase CPU time",
         "scope": "U26 integration receipt; not a frozen baseline or U29 performance verdict",
         "adapter": state.adapter, "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
@@ -1034,6 +1074,19 @@ pub(crate) fn run(args: Args) -> Result<()> {
             "oracle": "exact frozen Theme snapshot on matching GPU completion; resize stamp requires expected physical size and strictly newer metrics",
             "limitations": "portable controls and native size requests; no physical input, scanout, cost/memory or general Theme/resize admission",
             "final_state": signals.global_change.as_ref().expect("global observations").snapshot(),
+        });
+    }
+    if let Some(control) = &signals.unrelated_image {
+        let control = control.borrow();
+        receipt["unrelated_image"] = json!({
+            "requests_per_cycle": crate::unrelated_image::CYCLE_REQUESTS,
+            "sequence": ["replace_green_128x32", "replace_red_64x32"],
+            "ownership": "concrete backend owns registered image and fixed external viewport; ordinary Workbench never references the changing image",
+            "sampling_boundary": "actual accepted upload and registry snapshot frozen inside the exact renderer frame, before present; matching GPU completion validates it",
+            "upload_accounting": "aligned source/write payload bytes are explicit per replacement; upload CPU is separately observed and included in native render/redraw interval; renderer global counters retain best-effort attribution",
+            "generation_accounting": "diagnostics export actual owner generations relative initial frame; diagnostic-off receipts omit those observations",
+            "limitations": "portable admitted resource request; direct source texture readback exists only in the separate hardware test, not native timing; no cache/locality/cost or full memory admission",
+            "last_applied": control.latest, "resources_released": control.released,
         });
     }
     let mut stdout = std::io::stdout().lock();

@@ -139,6 +139,16 @@ quads, with no tolerance increase. Both consumers and strict lint/format/layerin
 This is a source/offscreen correctness slice; native schema 8 OS-surface export, complete matrix,
 release timing and complete memory remain open.
 
+The [unrelated-image slice](U26_PROGRESS_2026-11-01_UNRELATED_IMAGE.md) adds real replacement
+uploads and actual registry-generation telemetry while a fixed viewport and complete UI remain
+unchanged. Separate source-copy and registered-ID projections, release zero and the final
+unchanged presentation control pass required hardware. Eleven hardware cases, 270 renderer tests,
+both consumers and strict lint/format pass, with bounded source review. The cost observation is
+explicitly incomplete: image-generation-only whole-scene misses reencode all ordinary content,
+and even the unchanged control still uploads full geometry. No cache/locality optimization or
+budget acceptance is claimed. Native surface export, complete scaling/workload/recovery and
+release timing/memory gates remain open.
+
 ## M2 - Reusable publication and ordinary rendering (pending)
 
 Units: U27, U28, U18a; U18b completes with M4 before final deletion.

@@ -50,6 +50,8 @@ impl Renderer {
             return None;
         }
 
+        let (gpu_render_target_registry_generation, gpu_image_registry_generation) =
+            self.gpu_resources.generations();
         let registry_est = self.gpu_resources.diagnostics_estimated_bytes();
         let path_intermediate_msaa_bytes_estimate =
             self.path_state.intermediate_msaa_bytes_estimate();
@@ -181,6 +183,8 @@ impl Renderer {
             path_intermediate_msaa_bytes_estimate,
             path_intermediate_resolved_bytes_estimate,
             custom_effect_v3_pyramid_scratch_bytes_estimate,
+            gpu_image_registry_generation,
+            gpu_render_target_registry_generation,
             gpu_images_live: registry_est.images_live,
             gpu_images_bytes_estimate: registry_est.images_bytes_estimate,
             gpu_images_max_bytes_estimate: registry_est.images_max_bytes_estimate,
