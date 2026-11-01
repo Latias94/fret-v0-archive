@@ -309,3 +309,12 @@ Units: U9b/U20/U23, U24b, U17.
 Exit requires the old generation and direct-apply hooks to be absent, final native/web package and workload gates to pass, and coherent registry V1 to be independently consumed.
 V1 includes supervised restart/full reload and excludes in-process patching.
 U25/U10b/U11b are deferred follow-on work and do not block this milestone.
+
+The [versioned native lifecycle integration](U26_PROGRESS_2026-11-01_NATIVE_LIFECYCLE.md)
+adds workload10/schema11/script1 through the existing owner: dynamic B after A completion, two
+transfer cycles, B close, surviving A and retained same-lifecycle loss handoff. The complete CPU37
+journey, five new dynamic host cases, full owners1,332/consumers131 per configuration,15 existing
+required-hardware cases, strict lint and CLI build/admission checks pass. The published-before-Accepted
+recovery race has an actual retained RED/GREEN. Native OS execution remains unadmitted under two
+locked-console preflights; complete costs/memory/five release pairs and U29 stay open. These results
+do not reclassify older offscreen transfer/device receipts as native surface execution.

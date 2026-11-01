@@ -1,7 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-#[cfg(test)]
 pub(crate) mod window_transfer;
 
 use fret_core::{Color, Px};

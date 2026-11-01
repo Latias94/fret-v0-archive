@@ -103,6 +103,28 @@ where
     failure: Option<NativeLifecycleTargetFailure<S>>,
 }
 
+impl<S: RenderBackendBootstrap> NativeInitialMember<S> {
+    fn new(initial: NativeLifecycleInitialWindow) -> Self {
+        Self {
+            initial,
+            binding: None,
+            metrics: None,
+            pending: None,
+            installed: None,
+            window: None,
+            accepted: false,
+            text_input: NativeTextInputState::default(),
+            pointer_input: NativePointerInputState::default(),
+            ime: NativeImeState::default(),
+            rebind: None,
+            close_requested: false,
+            close_started: false,
+            cleanup: MemberCleanup::Unstarted,
+            failure: None,
+        }
+    }
+}
+
 impl<S: RenderBackendBootstrap> Drop for NativeInitialMember<S> {
     fn drop(&mut self) {
         // This is only the abandoned-owner fallback. Handler Drop first transfers these exact
@@ -124,6 +146,7 @@ pub struct NativeLifecycleApplicationOwner<S: RenderBackendBootstrap> {
     lifecycle: ApplicationLifecycle<NativeLifecyclePort<S::Backend>>,
     backend_bootstrap: S,
     members: Vec<NativeInitialMember<S>>,
+    initial_member_count: usize,
     pending_targets: NativePendingTargetCleanup<S::Backend>,
     requests_issued: bool,
     committed: bool,
@@ -358,29 +381,15 @@ where
             }
         };
         let startup = NativeInitialWindowStartup::new(continuation);
+        let initial_member_count = initial_windows.len();
         let owner = NativeLifecycleApplicationOwner {
             lifecycle,
             backend_bootstrap,
             members: initial_windows
                 .into_iter()
-                .map(|initial| NativeInitialMember {
-                    initial,
-                    binding: None,
-                    metrics: None,
-                    pending: None,
-                    installed: None,
-                    window: None,
-                    accepted: false,
-                    text_input: NativeTextInputState::default(),
-                    pointer_input: NativePointerInputState::default(),
-                    ime: NativeImeState::default(),
-                    rebind: None,
-                    close_requested: false,
-                    close_started: false,
-                    cleanup: MemberCleanup::Unstarted,
-                    failure: None,
-                })
+                .map(NativeInitialMember::new)
                 .collect(),
+            initial_member_count,
             pending_targets,
             requests_issued: false,
             committed: false,
@@ -400,6 +409,133 @@ where
             .iter()
             .find(|member| member.initial.platform_window() == platform_window)
             .and_then(|member| member.window)
+    }
+
+    /// Queue a new native target after the complete initial family has committed.
+    /// The same owner bootstraps and installs it; concrete roots stay with composition.
+    #[doc(hidden)]
+    pub fn queue_window_open(
+        &mut self,
+        initial: NativeLifecycleInitialWindow,
+    ) -> Result<(), Box<(NativeInitialWindowFailure, NativeLifecycleInitialWindow)>> {
+        if !self.committed || self.stopping || self.recovery_requested() {
+            return Err(Box::new((
+                NativeInitialWindowFailure::LifecycleUnavailable,
+                initial,
+            )));
+        }
+        if self.members.len() >= 8
+            || self
+                .members
+                .iter()
+                .any(|member| member.initial.platform_window() == initial.platform_window())
+        {
+            return Err(Box::new((
+                NativeInitialWindowFailure::InvalidFamily,
+                initial,
+            )));
+        }
+        if self
+            .lifecycle
+            .with_window_target_install(initial.platform_window(), |_| ())
+            .is_err()
+        {
+            return Err(Box::new((
+                NativeInitialWindowFailure::LifecycleUnavailable,
+                initial,
+            )));
+        }
+        self.members.push(NativeInitialMember::new(initial));
+        Ok(())
+    }
+
+    /// Publish one exact newly installed target using a lexical concrete-root continuation.
+    /// Pending bootstrap leaves the continuation untouched. Its complete typed result returns
+    /// to composition, while native acceptance still requires the original installed receipt.
+    #[doc(hidden)]
+    pub fn publish_queued_window<U, G>(
+        &mut self,
+        binding: NativeWindowBinding,
+        continuation: &mut Option<G>,
+    ) -> Result<Option<NativeInitialWindowPublication<U>>, NativeInitialWindowFailure>
+    where
+        G: FnOnce(
+            &mut ApplicationLifecycle<NativeLifecyclePort<S::Backend>>,
+            &NativeInitialWindowTarget,
+        ) -> NativeInitialWindowPublication<U>,
+    {
+        if !self.committed || self.stopping || self.recovery_requested() {
+            return Err(NativeInitialWindowFailure::LifecycleUnavailable);
+        }
+        let index = self
+            .member_index(binding)
+            .ok_or(NativeInitialWindowFailure::TargetInstall)?;
+        let member = &self.members[index];
+        if index < self.initial_member_count
+            || member.accepted
+            || member.window.is_some()
+            || member.close_requested
+            || member.failure.is_some()
+            || member.cleanup != MemberCleanup::Active
+        {
+            return Err(NativeInitialWindowFailure::PublicationProtocol);
+        }
+        if member.installed.is_none() {
+            return Ok(None);
+        }
+        if member
+            .installed
+            .as_ref()
+            .is_none_or(|installed| installed.binding() != binding)
+        {
+            self.fail(NativeInitialWindowFailure::TargetInstall, true);
+            return Err(NativeInitialWindowFailure::TargetInstall);
+        }
+        let metrics = member
+            .metrics
+            .ok_or(NativeInitialWindowFailure::InvalidMetrics)?;
+        let target = NativeInitialWindowTarget {
+            binding,
+            metrics,
+            bounds: logical_bounds(metrics).ok_or(NativeInitialWindowFailure::InvalidMetrics)?,
+        };
+        let publish = continuation
+            .take()
+            .ok_or(NativeInitialWindowFailure::PublicationProtocol)?;
+        let publication = catch_unwind(AssertUnwindSafe(|| publish(&mut self.lifecycle, &target)));
+        let publication = match publication {
+            Ok(publication) => publication,
+            Err(panic) => {
+                mem::forget(panic);
+                self.reconcile_member(index);
+                self.retain_publication_targets();
+                self.fail(NativeInitialWindowFailure::PublicationPanicked, true);
+                return Err(NativeInitialWindowFailure::PublicationPanicked);
+            }
+        };
+        let absent = self.reconcile_member(index);
+        match &publication.disposition {
+            NativeInitialWindowPublicationDisposition::Committed { windows }
+                if windows.len() == 1
+                    && self.members[index].window == Some(windows[0])
+                    && windows[0].platform_window() == binding.application() => {}
+            NativeInitialWindowPublicationDisposition::Rejected if absent => {
+                self.fail(NativeInitialWindowFailure::PublicationProtocol, false);
+            }
+            _ => {
+                self.retain_publication_targets();
+                self.fail(NativeInitialWindowFailure::PublicationProtocol, true);
+            }
+        }
+        Ok(Some(publication))
+    }
+
+    #[doc(hidden)]
+    pub fn pending_window_input_count(&self, binding: NativeWindowBinding) -> Option<usize> {
+        let index = self.member_index(binding)?;
+        self.members[index]
+            .window
+            .map(|window| self.frame_driver.pending_input_count(window))
     }
 
     pub fn startup_custody(&self) -> NativeInitialWindowStartup<S, F, T> {
@@ -539,7 +675,7 @@ where
     }
 
     fn begin_member(&mut self, binding: NativeWindowBinding) -> Option<usize> {
-        if self.committed || (!self.stopping && self.recovery_requested()) {
+        if !self.stopping && self.recovery_requested() {
             return None;
         }
         if self.stopping && !self.requests_issued {
@@ -857,20 +993,21 @@ where
     fn reconcile_publication(&mut self) -> bool {
         let mut absent = true;
         for index in 0..self.members.len() {
-            let platform = self.members[index].initial.platform_window();
-            let window = self.lifecycle.window_for_platform(platform);
-            self.members[index].window = window;
-            // Unlike window_for_platform(None), admission through this existing capability
-            // certifies that neither a Window nor a quarantined target exists in the lifecycle.
-            // Recovery, retirement, and other uncertain states must not masquerade as absence.
-            let certified_absent = window.is_none()
-                && self
-                    .lifecycle
-                    .with_window_target_install(platform, |_| ())
-                    .is_ok();
-            absent &= certified_absent;
+            absent &= self.reconcile_member(index);
         }
         absent
+    }
+
+    fn reconcile_member(&mut self, index: usize) -> bool {
+        let platform = self.members[index].initial.platform_window();
+        let window = self.lifecycle.window_for_platform(platform);
+        self.members[index].window = window;
+        // Recovery-fenced absence cannot authenticate a target as released.
+        window.is_none()
+            && self
+                .lifecycle
+                .with_window_target_install(platform, |_| ())
+                .is_ok()
     }
 
     fn retain_publication_targets(&mut self) {
@@ -1151,7 +1288,7 @@ where
                 NativeEventLoopDirective::EXIT,
             );
         };
-        if !self.committed || self.stopping {
+        if !self.committed || self.stopping || !self.members[index].accepted {
             self.fail(
                 NativeInitialWindowFailure::WindowClosedBeforePublication,
                 false,
@@ -1250,7 +1387,7 @@ where
     ) -> NativeInitialWindowPublication<T>,
 {
     fn take_window_open_requests(&mut self) -> Vec<NativeWindowOpenRequest> {
-        if self.requests_issued || self.stopping {
+        if self.stopping {
             return Vec::new();
         }
         self.requests_issued = true;
@@ -1292,13 +1429,19 @@ where
         let Some(index) = self.member_index(binding) else {
             return self.invalid_install();
         };
+        if self.recovery_requested() && !self.stopping {
+            // A sibling can report loss after publication but before this receipt is consumed.
+            // Preserve that first reason and every original target instead of opening a Window.
+            self.retain_publication_targets();
+            self.fail(NativeInitialWindowFailure::LifecycleUnavailable, false);
+        }
         if self.stopping {
             return self.failed_install_outcome(index);
         }
         if self.members[index].accepted {
             return self.invalid_install();
         }
-        if self.committed {
+        if self.committed && self.members[index].window.is_some() {
             let Some(installed) = self.members[index].installed.take() else {
                 return self.invalid_install();
             };

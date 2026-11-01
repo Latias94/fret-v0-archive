@@ -147,6 +147,13 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   Complete owners1,327, UIdefault1,809/diagnostics1,818, both consumers122 each, required hardware15,
   strict plain/heap-diagnostics lint and format pass. Native OS/handler/supervisor, complete memory,
   release costs/five pairs and U26-U29 remain open; raw sealing is tracked in the progress note.
+- [x] U26: implement the [versioned native lifecycle script](U26_PROGRESS_2026-11-01_NATIVE_LIFECYCLE.md).
+  The same owner queues B after A completion, preserves typed G/receipts and returns the original
+  lifecycle for recovery. Complete CPU37/A19B18, five new dynamic host cases, owners1,332, consumers131
+  per configuration, required offscreen15 and strict lint PASS; F4 actual RED/GREEN is retained.
+- [ ] U26: execute that schema11/workload10/script1 CLI on a drawable native desktop. Both read-only
+  preflights report locked; CPU/opaque and existing offscreen GPU cases do not admit OS surfaces.
+  Complete mounted scales, owner/copy/live-set and release pairs remain open.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics. [Owner costs](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) cover inclusive UI phases, full-root subsets, actual frame records, and named renderer upload streams; complete visit/byte/live-set coverage remains open.
   [Borrowed tree-operation counters](U26_PROGRESS_2026-10-29_NODE_WORK.md) add actual layout/measure/prepaint/paint calls; this still does not count every inventory field or byte.
   [Short-circuit inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) cover four named predicate scans; earlier/nested fields and directory work remain outside those counts.

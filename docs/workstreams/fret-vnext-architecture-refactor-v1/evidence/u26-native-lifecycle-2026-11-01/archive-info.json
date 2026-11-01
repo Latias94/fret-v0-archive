@@ -1,0 +1,11 @@
+{
+  "verified_utc": "2026-11-01T10:03:37.093931+00:00",
+  "archive": "raw-validation.zip",
+  "entries": 498,
+  "bytes": 2268353,
+  "sha256": "fba34b9b040fce236fb4d62527c18cb549ca4f92fc68bd66f847117b69712760",
+  "zip_crc": "PASS",
+  "every_content_entry_bytes_sha256": "PASS",
+  "recorded_validation_commands": 71,
+  "final_candidate": "v8-bounds"
+}

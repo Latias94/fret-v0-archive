@@ -9,6 +9,9 @@ mod ime_feedback;
 #[path = "lifecycle_application/native_pointer.rs"]
 mod native_pointer;
 
+#[path = "lifecycle_application/dynamic_windows.rs"]
+mod dynamic_windows;
+
 use std::cell::Cell;
 use std::future::{Future, Ready, ready};
 use std::pin::Pin;

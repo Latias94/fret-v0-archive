@@ -5,6 +5,14 @@ mod font_environment;
 #[cfg(not(target_arch = "wasm32"))]
 mod global_change;
 #[cfg(not(target_arch = "wasm32"))]
+mod lifecycle_backend;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod lifecycle_core_tests;
+#[cfg(not(target_arch = "wasm32"))]
+mod lifecycle_native;
+#[cfg(not(target_arch = "wasm32"))]
+mod lifecycle_script;
+#[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod native_manifest_gpu_tests;
@@ -45,6 +53,7 @@ enum Scenario {
     GlobalChange,
     UnrelatedImage,
     VirtualResults,
+    Lifecycle,
 }
 
 /// Internal vNext host/GPU evidence; not a public application starter.
@@ -58,7 +67,7 @@ struct Args {
     frames: u32,
     #[arg(long, default_value_t = 2)]
     warmup: u32,
-    /// Steady workload; startup, child creation, resize and close run in every scenario.
+    /// Workload; lifecycle runs a separate destructive two-Window script.
     #[arg(long, value_enum, default_value_t = Scenario::LocalEdit)]
     scenario: Scenario,
     /// Collect native phase and renderer counters; leave off for timing-only comparisons.
@@ -95,6 +104,23 @@ fn main() -> anyhow::Result<()> {
     validate_heap_profile_request(args.heap_profile.as_deref())?;
     #[cfg(not(target_arch = "wasm32"))]
     font_environment::validate_request(args.bundled_fonts, args.diagnostics)?;
+    if args.scenario == Scenario::Lifecycle {
+        anyhow::ensure!(
+            args.warmup == 0 && args.frames == 16,
+            "lifecycle is one destructive script: requires --warmup 0 --frames 16"
+        );
+        anyhow::ensure!(args.bundled_fonts, "lifecycle requires --bundled-fonts");
+        anyhow::ensure!(
+            args.heap_profile.is_none(),
+            "lifecycle has no admitted heap-profile boundary; use an unprofiled diagnostic run"
+        );
+        anyhow::ensure!(
+            (1..=300).contains(&args.timeout_secs),
+            "timeout must be 1..=300 seconds"
+        );
+        #[cfg(not(target_arch = "wasm32"))]
+        return lifecycle_native::run(args);
+    }
     anyhow::ensure!((1..=10_000).contains(&args.rows), "rows must be 1..=10000");
     anyhow::ensure!(
         args.scenario != Scenario::VirtualResults || matches!(args.rows, 100 | 1000 | 10000),

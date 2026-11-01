@@ -373,6 +373,16 @@ Failure before invocation returns the uncalled continuation instead. Installed t
 exact release or quarantine even when publication rejects cleanly. This capability alone does
 not establish complete native final-exit, execution-port, or supervised-recovery integration.
 
+After the entire initial family commits, the same hidden owner may queue additional native
+Window descriptions. The lifetime family remains bounded to eight distinct platform IDs, including
+closed entries; stopping/recovery and duplicate IDs reject the original request intact. This does
+not reopen the initial all-targets barrier. Each new target uses the existing bootstrap, pending
+registry and authentic installed receipt. A lexical one-shot concrete-root continuation stays with
+composition while bootstrap is pending and returns its complete typed result directly to that caller;
+it cannot replace the initial startup result or be stored as a host callback. Only the exact runtime
+Window and its original receipt admit the new member for ordinary dispatch. Closing an installed
+but unaccepted member follows existing startup-failure cleanup, with no invented release proof.
+
 The host authenticates publication disposition against the same lifecycle's actual poststate;
 callback projection, a recovery-fenced missing lookup, or absence from quarantine cannot certify
 target release. A consuming handler transfers the same lifecycle and its pending bootstrap/error

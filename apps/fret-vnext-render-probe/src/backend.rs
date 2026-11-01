@@ -61,7 +61,7 @@ impl RenderBackendBootstrap for ObservedBootstrap {
     }
 }
 
-async fn observe_bootstrap_completion(
+pub(crate) async fn observe_bootstrap_completion(
     future: <WgpuBackendBootstrap as RenderBackendBootstrap>::Future,
     state: Rc<RefCell<ProbeState>>,
     completions: Sender<GpuCompletion>,
@@ -110,6 +110,7 @@ async fn observe_bootstrap_completion(
         completions,
         capture_font_resolution: bundled_fonts && diagnostics,
         unrelated_image,
+        require_shared_surface_compatibility: false,
     })
 }
 
@@ -119,6 +120,14 @@ pub(crate) struct ObservedBackend {
     completions: Sender<GpuCompletion>,
     capture_font_resolution: bool,
     unrelated_image: Option<GpuFixture>,
+    require_shared_surface_compatibility: bool,
+}
+
+impl ObservedBackend {
+    pub(crate) fn require_shared_surface_compatibility(mut self) -> Self {
+        self.require_shared_surface_compatibility = true;
+        self
+    }
 }
 
 pub(crate) struct ObservedFrame {
@@ -261,6 +270,21 @@ unsafe impl RenderBackend for ObservedBackend {
     }
 
     fn classify_error(&self, error: &Self::Error) -> BackendFailure {
+        // A later lifecycle target must use the original shared adapter/device. Failure to
+        // configure its fresh surface cannot be repaired by silently selecting another device.
+        if self.require_shared_surface_compatibility
+            && matches!(
+                error,
+                WgpuBackendError::Render(
+                    fret_render_wgpu::RenderError::SurfaceNoFormats
+                        | fret_render_wgpu::RenderError::SurfaceNoPresentModes
+                        | fret_render_wgpu::RenderError::SurfaceNoAlphaModes
+                        | fret_render_wgpu::RenderError::SurfaceConfigureFailed { .. }
+                )
+            )
+        {
+            return BackendFailure::Fatal;
+        }
         self.inner.classify_error(error)
     }
 

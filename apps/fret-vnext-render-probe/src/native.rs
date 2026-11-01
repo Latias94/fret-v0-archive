@@ -447,6 +447,7 @@ where
                     })],
                 )
             }
+            Scenario::Lifecycle => anyhow::bail!("lifecycle uses its complete native script"),
             Scenario::PointerOnly => self.request_input(
                 phase,
                 InputKind::PointerMotion,

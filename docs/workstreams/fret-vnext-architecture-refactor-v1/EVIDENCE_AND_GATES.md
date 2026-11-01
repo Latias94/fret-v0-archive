@@ -1470,3 +1470,12 @@ authority precedes expiry, pending starts reuse their original deadline, and tim
 prepared/surface/target custody without acknowledgement. Final renderer/host all-target tests pass 149/149; default probe passes 16, and two
 explicit required-hardware Apple M4/Metal offscreen cases pass. Strict owner/consumer lint,
 format and repository gates pass with their separate raw receipts. This does not close wall-clock/wake/final-exit/supervisor or U26-U29 gates.
+
+The [versioned native lifecycle integration](U26_PROGRESS_2026-11-01_NATIVE_LIFECYCLE.md)
+adds workload10/schema11/script1 through the existing owner: dynamic B after A completion, two
+transfer cycles, B close, surviving A and retained same-lifecycle loss handoff. The complete CPU37
+journey, five new dynamic host cases, full owners1,332/consumers131 per configuration,15 existing
+required-hardware cases, strict lint and CLI build/admission checks pass. The published-before-Accepted
+recovery race has an actual retained RED/GREEN. Native OS execution remains unadmitted under two
+locked-console preflights; complete costs/memory/five release pairs and U29 stay open. These results
+do not reclassify older offscreen transfer/device receipts as native surface execution.

@@ -43,8 +43,8 @@ virtualized logical data. Extra OS redraws remain in the receipt. The first `--w
 requests precede `--frames` measured requests. Each request waits for its corresponding presented
 frame's GPU completion, so each completed warmup request also has a rendered frame. The default
 `local-edit` scenario changes the child Entity. `unchanged-present` explicitly requests presentation
-without a state mutation; `pointer-only` queues a fixed movement over the static rows. Every scenario
-retains startup, child creation, resize and close. These two additional scenarios verify no child
+without a state mutation; `pointer-only` queues a fixed movement over the static rows. Every steady scenario
+retains startup, child creation, resize and close; the separate `lifecycle` script is described below. These two additional scenarios verify no child
 revision changes; injected-lifecycle tests also preserve root/child authoring counts.
 
 The existing four scenarios use workload version 3 and receipt schema 4. Version 3 submits the
@@ -215,10 +215,45 @@ reference submissions/readbacks and every readback copy are separately counted. 
 bytes, real count/scope glyphs, the preserved Entity identity, actual handler-scope reads and final
 zero-resource/drop/exit boundaries are checked. References freeze both the native default clear
 and ordinary Text's FixedFromStyle policy; the original incomplete-reference failures remain.
-This is a cfg(test) fixture, not a new CLI scenario, schema version or native OS-surface receipt.
+This original required-hardware test remains a cfg(test) offscreen correctness fixture. The later
+`lifecycle` CLI below reuses its ordinary authoring fixture but has its own version and receipt.
 See the [transfer receipt](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_WINDOW_TRANSFER.md)
 for exact scope, source review and costs. Surface rebind, actual device loss/restart, native CLI
 integration, complete memory and release costs remain separate gates.
+
+`--scenario lifecycle --warmup 0 --frames 16 --bundled-fonts` selects a separate, destructive
+bounded script: workload 10 / receipt schema 11 / script 1. It reuses the existing native owner,
+lifecycle, observed backend and ordinary two-Window transfer fixture. It requires
+`FRET_TEXT_SYSTEM_FONTS=0`; `--rows` is recorded but does not scale this fixed fixture, and a
+`--heap-profile` request is rejected before creating output. A feature-enabled binary remains
+ineligible for timing comparisons even without an active profiler. Example (requires a drawable
+native desktop; this is not evidence of execution):
+
+```text
+FRET_TEXT_SYSTEM_FONTS=0 FRET_TEXT_FONT_TRACE_ALL=1 CARGO_BUILD_JOBS=1 cargo run -p fret-vnext-render-probe --locked --offline -- --scenario lifecycle --warmup 0 --frames 16 --bundled-fonts --diagnostics --output /tmp/fret-lifecycle.json
+```
+
+A completes its first/setup GPU frames before B's OS creation request. B uses the first
+surface-compatible context's original Device/Queue and loss latch, with an independent Renderer
+and a fresh surface. Four startup/setup frames, sixteen actions driving the input Window then its
+sibling, and A's interaction after B's acknowledged close/destruction require 37 script frames.
+Every extra OS redraw remains recorded separately. Completed script frames must actually contain
+the fixed 320x240 logical fixture at their observed physical size and scale. Each pair validates the two corresponding
+requested frames' frozen observations, preserving the Entity identity from A setup; later redraws
+cannot repair their state. Startup/publication, setup, close and recovery boundaries are recorded
+separately from frame work. Initial CPU publication precedes redraw timing; those boundaries are
+inclusive script durations, not isolated publication CPU costs or steady latency samples.
+
+After all submitted work completes, the script intentionally destroys the actual shared Device,
+boundedly observes `Destroyed`, queues two A input packets and requests redraw. Known loss must
+retain both packets and produce zero ordinary frames. Consuming event-loop Drop returns the same
+native owner through its original startup custody. The same lifecycle must yield the typed retained
+process-boundary handoff with its original Dispatch failure. No replacement Device, supervisor
+child or physical-driver reset is claimed. The
+[lifecycle receipt](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_NATIVE_LIFECYCLE.md)
+separates CPU mock execution, existing offscreen GPU regressions and still-required native surface
+execution. Complete ownership/copy/live-set accounting, exact mounted-element scales and five
+release comparison pairs remain open.
 
 Serial steady requests send real portable `PointerEvent::Wheel` events at logical (20,120)
 through the existing native lifecycle ingress. Alternating delta Y -64/+64 expects offset Y

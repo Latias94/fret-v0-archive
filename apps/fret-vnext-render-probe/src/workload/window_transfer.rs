@@ -1,11 +1,10 @@
-//! Shared ordinary-View fixture for the two-Window lifecycle journey, not a native CLI receipt.
+//! Shared ordinary-View fixture for the two-Window lifecycle script and correctness tests.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use fret_core::{
     AppWindowId, Color, Event, MouseButton, Point, PointerEvent, PointerId, PointerType, Px, Rect,
-    Size,
 };
 use fret_host_winit::NativeLifecyclePort;
 use fret_render::RenderBackend;
@@ -14,8 +13,8 @@ use fret_runtime::entity::EntityId;
 use fret_runtime::lifecycle::{
     ApplicationLifecycle, LifecycleInitialApplicationResources, LifecycleInitialWindowRequest,
     LifecycleInitialWindowResourceRootAdapter, LifecycleInitialWindowResources,
-    LifecycleInitialWindowStaticOpenOutcome, LifecycleInitialWindowValue, LifecyclePortError,
-    LifecycleWindowId, LifecycleWindowRequest,
+    LifecycleInitialWindowStaticBatchOpenOutcome, LifecycleInitialWindowValue, LifecyclePortError,
+    LifecycleWindowRequest,
 };
 use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeKey};
 use fret_ui::element::{InsetStyle, LayoutStyle, Length, PositionStyle, SizeStyle};
@@ -41,7 +40,7 @@ pub(crate) struct ScopeStamp {
     pub value: u64,
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub(crate) struct Snapshot {
     pub initialized: bool,
     pub movable_present: bool,
@@ -217,7 +216,7 @@ impl Drop for Movable {
     }
 }
 
-struct Root {
+pub(crate) struct Root {
     side: usize,
     local: Option<Entity<Local>>,
     signals: Rc<Signals>,
@@ -334,17 +333,20 @@ impl View for Root {
     }
 }
 
-type Request = LifecycleInitialWindowRequest<
+pub(crate) type Request = LifecycleInitialWindowRequest<
     LifecycleInitialWindowValue<Root>,
     LifecycleInitialWindowResourceRootAdapter<Root>,
 >;
 
-pub(crate) fn open<B: RenderBackend>(
+pub(crate) type Startup = LifecycleInitialWindowStaticBatchOpenOutcome<Request, LifecyclePortError>;
+
+pub(crate) fn publish<B: RenderBackend>(
     lifecycle: &mut ApplicationLifecycle<NativeLifecyclePort<B>>,
     id: AppWindowId,
     side: usize,
     signals: Rc<Signals>,
-) -> LifecycleWindowId
+    bounds: Rect,
+) -> Startup
 where
     B::Error: std::fmt::Debug,
 {
@@ -373,7 +375,7 @@ where
             resources,
         ),
     );
-    let outcome = lifecycle.open_initial_window_static_batch(request, |cx| {
+    lifecycle.open_initial_window_static_batch(request, |cx| {
         let window = cx.window(0).expect("one staged transfer Window");
         let root = cx
             .take_static_roots::<Request>()
@@ -385,16 +387,35 @@ where
             LifecycleInitialWindowResourceRootAdapter<Root>,
         > = InitialWindowUiBatchMember::new(
             window.platform_window(),
-            Rect::new(Point::default(), Size::new(Px(320.0), Px(240.0))),
+            bounds,
             "transfer-root",
             root,
         );
         port.ui_mut()
             .publish_initial_window_static_batch(authorization, member, false)
             .into_lifecycle_outcome(|_| LifecyclePortError::new(0x26_7103))
-    });
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn open<B: RenderBackend>(
+    lifecycle: &mut ApplicationLifecycle<NativeLifecyclePort<B>>,
+    id: AppWindowId,
+    side: usize,
+    signals: Rc<Signals>,
+) -> fret_runtime::lifecycle::LifecycleWindowId
+where
+    B::Error: std::fmt::Debug,
+{
+    let outcome = publish(
+        lifecycle,
+        id,
+        side,
+        signals,
+        Rect::new(Point::default(), fret_core::Size::new(Px(320.0), Px(240.0))),
+    );
     match outcome {
-        LifecycleInitialWindowStaticOpenOutcome::Committed { windows } => {
+        fret_runtime::lifecycle::LifecycleInitialWindowStaticOpenOutcome::Committed { windows } => {
             assert_eq!(windows.len(), 1);
             windows[0]
         }
