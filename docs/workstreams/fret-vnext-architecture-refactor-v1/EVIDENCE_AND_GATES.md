@@ -322,6 +322,15 @@ UI passes 1,807 default/1,816 diagnostics; consumers 109 each, strict lint/forma
 pass. Own-base policy passes; inherited policy fails. Extra font costs remain part of the new tuple,
 and historical six-face receipts are not matching controls.
 
+The subsequent [exact field reference](U26_PROGRESS_2026-11-01_TYPING_GEOMETRY.md) strengthens
+that same eight-request fixture: every interior field pixel matches independent literal SceneOp
+composition at the same coordinates, and isolated wrong-glyph, moved-caret and widened-selection
+references are rejected. Eleven reference GPU readbacks are separate from 21 native lifecycle
+presentations. Seven hardware cases, both complete consumers and strict lint/format pass. Initial
+compile failure and rounded-layout reference failures remain retained. Bounded v5 source review
+finds no confirmed P0-P2 while preserving common-mode metric/placement/renderer limits.
+No OS text-client/candidate, native surface or cost passage follows.
+
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four

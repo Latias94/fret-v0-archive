@@ -114,7 +114,11 @@ coverage genuinely fails; the corrected eight-face profile and seven hardware fo
 pass, preserving the reference-crop failure and its fixture-only correction. Complete UI passes
 1,807 default/1,816 diagnostics, consumers 109 each, and strict lint/format/layering/topology pass.
 Own-base policy passes while inherited policy fails. Exact marked glyph/caret/selection pixels, live OS,
-native surface and complete costs remain open.
+native surface and complete costs remain open. A later [exact field reference](U26_PROGRESS_2026-11-01_TYPING_GEOMETRY.md)
+uses independent literal SceneOps to cover marked glyphs, underline, selection and caret across
+all sixteen corresponding input frames, with three isolated negative controls. Affected runtime,
+lint/format, required-hardware checks and bounded independent source review pass. Full native
+presentation/input, workload and costs remain open.
 
 ## M2 - Reusable publication and ordinary rendering (pending)
 

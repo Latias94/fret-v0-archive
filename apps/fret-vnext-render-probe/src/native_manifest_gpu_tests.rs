@@ -32,10 +32,14 @@ use fret_ui::publication::InitialWindowUiBatchMember;
 use fret_ui::{ActivateOutcome, IntoElement, ParentElement, View, ViewCx};
 use slotmap::KeyData;
 
+#[path = "native_manifest_gpu_tests/text_reference.rs"]
+mod text_reference;
+
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SIZE: (u32, u32) = (320, 240);
 
 struct PixelFrame {
+    sequence: u64,
     coordinates: SurfaceCoordinates,
     metrics: SurfaceMetrics,
     rgba: Vec<u8>,
@@ -83,6 +87,7 @@ struct OffscreenBackend {
 }
 
 struct PreparedOffscreenFrame {
+    sequence: u64,
     commands: wgpu::CommandBuffer,
     validation: wgpu::ErrorScopeGuard,
     coordinates: SurfaceCoordinates,
@@ -90,6 +95,69 @@ struct PreparedOffscreenFrame {
     chunk_count: usize,
     text_ops: usize,
     text_blob_ids: HashSet<TextBlobId>,
+}
+
+fn submit_readback(
+    context: &WgpuContext,
+    surface: &wgpu::Texture,
+    commands: wgpu::CommandBuffer,
+    validation: wgpu::ErrorScopeGuard,
+) -> Vec<u8> {
+    context.queue.submit([commands]);
+    let (width, height) = (surface.width(), surface.height());
+    let stride = (width * 4).div_ceil(256) * 256;
+    let readback = context.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("U18a authored native pixels"),
+        size: u64::from(stride) * u64::from(height),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = context.device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        surface.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &readback,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(stride),
+                rows_per_image: Some(height),
+            },
+        },
+        surface.size(),
+    );
+    context.queue.submit([encoder.finish()]);
+    let (completed_tx, completed_rx) = mpsc::channel();
+    context
+        .queue
+        .on_submitted_work_done(move || completed_tx.send(()).expect("completion receiver"));
+    let slice = readback.slice(..);
+    let (mapped_tx, mapped_rx) = mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |result| {
+        mapped_tx.send(result).expect("map receiver")
+    });
+    context
+        .device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("offscreen GPU completion/readback must succeed");
+    completed_rx
+        .recv()
+        .expect("submitted work must complete before the presentation hook returns");
+    mapped_rx
+        .recv()
+        .expect("map callback")
+        .expect("readback mapping");
+    let mapped = slice.get_mapped_range();
+    let rgba: Vec<u8> = mapped
+        .chunks_exact(stride as usize)
+        .flat_map(|row| row[..width as usize * 4].iter().copied())
+        .collect();
+    drop(mapped);
+    readback.unmap();
+    assert!(
+        pollster::block_on(validation.pop()).is_none(),
+        "GPU validation must succeed"
+    );
+    rgba
 }
 
 fn texture(device: &wgpu::Device, metrics: SurfaceMetrics) -> wgpu::Texture {
@@ -250,6 +318,7 @@ unsafe impl RenderBackend for OffscreenBackend {
         observed.render_calls += 1;
         observed.live_text_blobs = live_text_blobs;
         Ok(PreparedOffscreenFrame {
+            sequence: frame.frame_id().get(),
             commands,
             validation,
             coordinates: frame.coordinates(),
@@ -265,63 +334,14 @@ unsafe impl RenderBackend for OffscreenBackend {
         surface: &mut Self::Surface,
         prepared: Self::PreparedFrame,
     ) -> Result<(), Self::Error> {
-        let context = self.inner.context();
-        let surface = surface.as_ref().expect("live offscreen target");
-        context.queue.submit([prepared.commands]);
-        let (width, height) = prepared.metrics.physical_size();
-        let stride = (width * 4).div_ceil(256) * 256;
-        let readback = context.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("U18a authored native pixels"),
-            size: u64::from(stride) * u64::from(height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = context.device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            surface.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(stride),
-                    rows_per_image: Some(height),
-                },
-            },
-            surface.size(),
-        );
-        context.queue.submit([encoder.finish()]);
-        let (completed_tx, completed_rx) = mpsc::channel();
-        context
-            .queue
-            .on_submitted_work_done(move || completed_tx.send(()).expect("completion receiver"));
-        let slice = readback.slice(..);
-        let (mapped_tx, mapped_rx) = mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |result| {
-            mapped_tx.send(result).expect("map receiver")
-        });
-        context
-            .device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .expect("offscreen GPU completion/readback must succeed");
-        completed_rx
-            .recv()
-            .expect("submitted work must complete before the presentation hook returns");
-        mapped_rx
-            .recv()
-            .expect("map callback")
-            .expect("readback mapping");
-        let mapped = slice.get_mapped_range();
-        let rgba = mapped
-            .chunks_exact(stride as usize)
-            .flat_map(|row| row[..width as usize * 4].iter().copied())
-            .collect();
-        drop(mapped);
-        readback.unmap();
-        assert!(
-            pollster::block_on(prepared.validation.pop()).is_none(),
-            "GPU validation must succeed"
+        let rgba = submit_readback(
+            self.inner.context(),
+            surface.as_ref().expect("live offscreen target"),
+            prepared.commands,
+            prepared.validation,
         );
         self.observed.borrow_mut().frames.push(PixelFrame {
+            sequence: prepared.sequence,
             coordinates: prepared.coordinates,
             metrics: prepared.metrics,
             rgba,
@@ -1247,6 +1267,11 @@ fn run_connected_text_pixels(typing_cycles: bool) {
         std::array::from_fn(|_| Rc::new(RefCell::new(Observations::default())));
     let ids = [27u64, 28].map(|raw| AppWindowId::from(KeyData::from_ffi((1 << 32) | raw)));
     let first = required_hardware_context();
+    let literal_fields = if typing_cycles {
+        text_reference::frames(&first, SIZE)
+    } else {
+        Vec::new()
+    };
     let second = WgpuContext {
         instance: first.instance.clone(),
         adapter: first.adapter.clone(),
@@ -1447,6 +1472,43 @@ fn run_connected_text_pixels(typing_cycles: bool) {
             assert_mirror(MIRROR_ROWS[index]);
             let o = observations[0].borrow();
             let current = o.frames.last().unwrap();
+            assert_eq!(
+                current.sequence,
+                sequence + 4,
+                "the pixels belong to this exact input turn"
+            );
+            let differences = |expected_frame: &[u8]| {
+                let mut count = 0;
+                // The complete interior includes background, selection, glyphs, underline and
+                // caret. Reference pixels use the same coordinates and rasterization phase.
+                for y in 86..114 {
+                    for x in 8..312 {
+                        let actual = pixel(current, x, y);
+                        let offset = ((y * SIZE.0 + x) * 4) as usize;
+                        let expected: [u8; 4] =
+                            expected_frame[offset..offset + 4].try_into().unwrap();
+                        count += usize::from(actual != expected);
+                    }
+                }
+                count
+            };
+            assert_eq!(
+                differences(&literal_fields[index]),
+                0,
+                "literal field at request {sequence}"
+            );
+            if let Some((control, reason)) = match index {
+                0 => Some((9, "caret shifted by one pixel")),
+                1 => Some((10, "selection widened by three pixels")),
+                2 => Some((8, "wrong marked glyph at the same insertion point")),
+                _ => None,
+            } {
+                let mismatch_count = differences(&literal_fields[control]);
+                assert!(mismatch_count > 0, "the field oracle must reject {reason}");
+                eprintln!(
+                    "request {sequence}: rejected {reason}, {mismatch_count} pixel differences"
+                );
+            }
             let field = band(current, 80);
             let ink_rows = field
                 .chunks_exact(SIZE.0 as usize * 4)

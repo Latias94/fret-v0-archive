@@ -150,6 +150,14 @@ subsequent zero-missing font preparation and offscreen pixels do not admit nativ
 eight input requests, workload/schema and sampling/budgets are unchanged. Earlier default-subset
 receipts retain their original tuple and are not comparative controls for this font/source state.
 
+
+The later [exact field reference](../U26_PROGRESS_2026-11-01_TYPING_GEOMETRY.md) changes only
+test-side evidence: eleven independent literal SceneOp texture submissions compare exact field
+pixels and isolated negative controls. They are separate from the existing19 Workbench/two mirror
+lifecycle presentations and are excluded from timing claims. The actual Workbench, native frame
+driver, eight-request script, font tuple and report schema are unchanged. A source receipt still
+does not identify an executable or admit any native release/memory comparison.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

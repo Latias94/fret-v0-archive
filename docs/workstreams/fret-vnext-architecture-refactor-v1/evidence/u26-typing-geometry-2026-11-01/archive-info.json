@@ -1,0 +1,13 @@
+{
+  "verified_utc": "2026-11-01T01:59:50.101410+00:00",
+  "archive": "raw-validation.zip",
+  "entries": 183,
+  "bytes": 773767,
+  "sha256": "405dfcbefc395da5d8efce200ff1f3a016296412db007773d0215323fa07041b",
+  "raw_command_outcomes": 28,
+  "zip_crc_and_each_entry_bytes_sha256": "PASS",
+  "source_manifest": "candidate-inputs-v5.json",
+  "named_inputs": 820,
+  "changed_source_snapshots": 2,
+  "scope": "Namedlocalsource/build/assets+finalpreidentitydocs; receiptidentityexcludedtoavoidselfreference,packaging-onlygatesassidecars. Notfullbuild/binary/costattestation."
+}
