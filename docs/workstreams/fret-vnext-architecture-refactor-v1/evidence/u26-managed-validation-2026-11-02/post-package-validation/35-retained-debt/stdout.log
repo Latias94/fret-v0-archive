@@ -1,0 +1,1 @@
+[u9-retained-state-debt] ok: 9/9 LegacyTypedValue occurrences remain in runtime.rs and none occur in other fret-ui source files; this shrinking budget proves neither ownership nor code safety

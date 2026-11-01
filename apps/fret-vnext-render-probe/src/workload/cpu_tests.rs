@@ -39,7 +39,7 @@ mod window_transfer;
 // TestApp has no public paint boundary. Keep native publication, layout, and paint real;
 // only GPU submission is replaced, using the existing headless resource services.
 #[derive(Debug, Default)]
-struct HeadlessBackend {
+pub(crate) struct HeadlessBackend {
     services: NullRenderServices,
     backgrounds: Rc<RefCell<Vec<Vec<PaintBindingV1>>>>,
     buffers: Rc<Cell<Option<(u64, crate::scene_buffer_tests::BufferObservation)>>>,

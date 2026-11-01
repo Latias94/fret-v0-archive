@@ -58,6 +58,9 @@ mod initial_device_health;
 #[path = "native_manifest_gpu_tests/exact_mounted.rs"]
 mod exact_mounted;
 
+#[path = "native_manifest_gpu_tests/managed_validation.rs"]
+mod managed_validation;
+
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SIZE: (u32, u32) = (320, 240);
 

@@ -230,7 +230,10 @@
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u28-parley-cluster-count-2026-11-02/README.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U28_TEXT_CLUSTER_CAPACITY_V2_CONTRACT_2026-11-02.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U28_PROGRESS_2026-11-02_CLUSTER_CAPACITY_REJECTED.md",
-    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u28-cluster-capacity-v2-2026-11-02/README.md"
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u28-cluster-capacity-v2-2026-11-02/README.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_MANAGED_VALIDATION_CONTRACT_2026-11-02.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-02_MANAGED_VALIDATION.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-managed-validation-2026-11-02/README.md"
   ],
   "adr_refs": [
     "docs/adr/0334-public-authoring-and-element-lowering-v2.md",

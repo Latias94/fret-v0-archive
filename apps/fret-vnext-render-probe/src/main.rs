@@ -14,6 +14,8 @@ mod lifecycle_core_tests;
 mod lifecycle_native;
 #[cfg(not(target_arch = "wasm32"))]
 mod lifecycle_script;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod managed_validation_execution;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(all(test, not(target_arch = "wasm32")))]

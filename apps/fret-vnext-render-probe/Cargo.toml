@@ -38,4 +38,6 @@ winit.workspace = true
 dhat = { version = "=0.3.3", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+fret-executor = { path = "../../ecosystem/fret-executor", features = ["tokio"] }
 pollster.workspace = true
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread"] }

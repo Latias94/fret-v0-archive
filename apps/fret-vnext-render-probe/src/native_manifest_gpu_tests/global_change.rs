@@ -171,7 +171,7 @@ fn region_has_ink(rgba: &[u8], size: (u32, u32), bounds: [u32; 4]) -> bool {
     })
 }
 
-fn assert_solid(frame: &PixelFrame, x: u32, y: u32, srgb: u32) {
+pub(super) fn assert_solid(frame: &PixelFrame, x: u32, y: u32, srgb: u32) {
     // The linear 8-bit intermediate is quantized before the explicit final sRGB transfer.
     let linear = Color::from_srgb_hex_rgb(srgb);
     let quantized = Color {

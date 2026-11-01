@@ -391,4 +391,7 @@ impl View for Workbench {
 }
 
 #[cfg(test)]
-mod cpu_tests;
+pub(crate) mod cpu_tests;
+
+#[cfg(test)]
+pub(crate) mod managed_validation;

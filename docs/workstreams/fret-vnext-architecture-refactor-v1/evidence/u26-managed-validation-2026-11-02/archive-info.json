@@ -1,0 +1,14 @@
+{
+  "sealed_utc": "2026-11-01T22:34:52.387162+00:00",
+  "archive": "raw-validation.zip",
+  "entries": 209,
+  "content_entries": 208,
+  "archive_bytes": 828401,
+  "content_bytes": 5131018,
+  "sha256": "e08dae31c09faa8b2a378883d4ef7337c07aebeab7d772273feadbf3d61ca4d6",
+  "crc_and_manifest_verified": true,
+  "source_base": "366f1309a1ce6d8d1c8cadd791ed3fea782dab26",
+  "executed_commands": 34,
+  "raw_source": "/tmp/fret-u26-managed-validation-20261102",
+  "scope": "test-only real-worker/lifecycle/offscreen GPU fixture; native candidate unregistered; inherited surface gate FAIL14; no cost/complete-memory/U29 verdict"
+}
