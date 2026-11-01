@@ -6,6 +6,8 @@ Last updated: 2026-11-02
 
 The [connected managed-validation slice](U26_PROGRESS_2026-11-02_MANAGED_VALIDATION.md) adds real Tokio Tasks to the retained Workbench. Its final five focused controls, default/combined consumers (143/144), two required M4/Metal encoding routes and strict Clippy pass. Seven literal scenes independently verify result glyphs, panel revision and visible dense content. The original compile and dense-rerender failures, oracle review findings, App-domain child-close synchronization finding and strict-lint failure remain distinct. Window close, controls capture destruction, final exit and executor/dispatcher drainage have separate assertions. Native proxy/OS admission, complete costs/memory and U26-U29 remain open.
 
+The subsequent [opt-in native managed-validation route](U26_PROGRESS_2026-11-02_NATIVE_MANAGED_VALIDATION.md) uses the same View/Task/lifecycle owners and existing TokioSpawner, with a proxy-only decisive idle wait and separate terminal receipts. The source, native-free controls, build and affected lint are checked; original startup-cause and maintenance-redraw review findings are preserved and fixed. Fresh passive admission remains locked, so no native OS proxy/surface success is claimed.
+
 The [third S2 source-author attempt](evidence/u26-source-author-s2-2026-10-30-attempt3/README.md)
 passed an independent public TestApp replay of non-zero surviving state and Dialog behavior, but
 failed its original source-reading and report/finish requirements. Its 142-entry archive preserves

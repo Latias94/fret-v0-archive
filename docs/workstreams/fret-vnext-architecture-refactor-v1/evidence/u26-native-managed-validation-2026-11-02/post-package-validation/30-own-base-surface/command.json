@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "/opt/homebrew/bin/python3.14",
+    "tools/check_surface_policy.py",
+    "--compare-ref",
+    "811cf06f736ead78238d6e76b33c5f34fddbdf7e"
+  ],
+  "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u26-managed-validation",
+  "started_utc": "2026-11-01T22:57:53.221542+00:00",
+  "scope": "post-package documents/policy only; inherited gate retains original failure"
+}

@@ -529,3 +529,22 @@ The [allocation observation contract](../../docs/workstreams/fret-vnext-architec
 and [actual results](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-02_GPU_HEAP.md)
 retain requested/reallocated bytes, tracked-window live/profile-peak values and all diagnostic
 costs. They provide no native-surface, release-timing, RSS/GPU-memory, copy or exclusive-owner verdict.
+
+The default-off `managed-validation-native` feature adds the separate `--managed-validation`
+script. It requires `--bundled-fonts`, `FRET_TEXT_SYSTEM_FONTS=0` and the fixed font profile.
+Explicit `--scenario`, row/scale, frame/warmup, direct-reference and heap-profile selectors are
+rejected; this route always runs its own ten logical checkpoints beside 32 retained rows.
+The ordinary native/lifecycle handlers and their frozen protocols remain separate. Build-only
+verification is `cargo build -p fret-vnext-render-probe --features managed-validation-native`.
+
+The script uses actual Tokio Tasks for supersession, cancellation, one accepted `Valid 7` result
+and close with pending work. Its decisive result wait has no millisecond heartbeat: a native
+proxy callback must run the typed runtime completion and request the exact live binding's redraw.
+Window release, independent controls capture destruction, final exit, Tokio drain, script join and
+dispatcher/proxy cleanup are separate required facts in `native-managed-validation-v1` evidence.
+That receipt explicitly makes no native-pixel, performance or complete-memory claim.
+The [native contract](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_NATIVE_MANAGED_VALIDATION_CONTRACT_2026-11-02.md)
+and [progress note](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-02_NATIVE_MANAGED_VALIDATION.md)
+record source/fixture acceptance and the still-unverified OS route. A fresh passive unlocked,
+on-console admission check is required before running the OS script; current locked-console
+evidence does not admit a Window attempt.

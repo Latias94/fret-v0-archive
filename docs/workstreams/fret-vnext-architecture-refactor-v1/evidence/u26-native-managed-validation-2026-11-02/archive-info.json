@@ -1,0 +1,15 @@
+{
+  "sealed_utc": "2026-11-01T22:57:32.894434+00:00",
+  "archive": "raw-validation.zip",
+  "entries": 161,
+  "content_entries": 160,
+  "archive_bytes": 197010,
+  "content_bytes": 621677,
+  "sha256": "a448d2c89307fc61548801e9c20c000376a71d4e996bbdca570e5caa208be95b",
+  "crc_and_manifest_verified": true,
+  "source_base": "811cf06f736ead78238d6e76b33c5f34fddbdf7e",
+  "executed_commands": 29,
+  "raw_source": "/tmp/fret-u26-native-managed-validation-20261102",
+  "scope": "source/native-free controls/build/lint and bounded review PASS; inherited surface FAIL14; OS route not executed; no native-pixel/cost/full-memory/U29 verdict",
+  "executable_embedded": false
+}

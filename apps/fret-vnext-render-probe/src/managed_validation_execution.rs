@@ -1,4 +1,4 @@
-//! Test-fixture scheduling only; no OS proxy or managed-spawner ownership.
+//! Probe-owned main/deadline scheduling; managed-spawner and native proxy ownership stay separate.
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};

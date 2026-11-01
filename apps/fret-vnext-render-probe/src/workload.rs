@@ -393,5 +393,5 @@ impl View for Workbench {
 #[cfg(test)]
 pub(crate) mod cpu_tests;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "managed-validation-native"))]
 pub(crate) mod managed_validation;

@@ -13,6 +13,7 @@ default = []
 heap-profile = ["dep:dhat"]
 scene-storage-diagnostics = ["fret-core/scene-storage-diagnostics"]
 scene-encoding-reference = ["fret-render-wgpu/scene-encoding-reference"]
+managed-validation-native = ["dep:fret-executor", "dep:tokio"]
 
 [dependencies]
 anyhow.workspace = true
@@ -23,6 +24,7 @@ serde_json.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 fret-assets = { path = "../../crates/fret-assets" }
 fret-core = { path = "../../crates/fret-core" }
+fret-executor = { path = "../../ecosystem/fret-executor", features = ["tokio"], optional = true }
 fret-fonts = { path = "../../crates/fret-fonts" }
 fret-fonts-cjk = { path = "../../crates/fret-fonts-cjk" }
 fret-fonts-emoji = { path = "../../crates/fret-fonts-emoji" }
@@ -33,6 +35,7 @@ fret-runtime = { path = "../../crates/fret-runtime" }
 fret-ui = { path = "../../crates/fret-ui" }
 fret-ui-primitives = { path = "../../ecosystem/fret-ui-primitives" }
 slotmap.workspace = true
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread"], optional = true }
 wgpu.workspace = true
 winit.workspace = true
 dhat = { version = "=0.3.3", optional = true }

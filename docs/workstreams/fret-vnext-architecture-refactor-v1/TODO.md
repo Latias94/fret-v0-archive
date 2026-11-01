@@ -26,10 +26,11 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   the original compile and dense-rerender failures; await the App-domain controls Task separately
   after Window close, then require final exit and the executor drain. Native idle proxy delivery,
   OS surface admission, full costs and U29 remain separate.
-- [ ] U26: integrate the opt-in native managed-validation route with real execution ports,
-  exact live-binding redraw, idle proxy delivery and independent clean finalization. The
-  unregistered candidate and source design are not native execution evidence; admit an OS run
-  only after fresh passive unlocked/on-console checks and affected feature validation.
+- [ ] U26: execute the [opt-in native managed-validation route](U26_PROGRESS_2026-11-02_NATIVE_MANAGED_VALIDATION.md)
+  with real execution ports, exact live-binding redraw, idle proxy delivery and independent clean
+  finalization. Source integration, native-free controls/build/lint and bounded review pass; fresh
+  passive admission remains locked, so OS proxy/surface execution is unverified. Admit an OS run
+  only after fresh passive unlocked/on-console checks; frozen old native protocols remain separate.
 - [x] U28: execute the [same-dependency cluster-capacity v2 comparison](U28_PROGRESS_2026-11-02_CLUSTER_CAPACITY_REJECTED.md).
   All twelve actual-GPU journeys and prescribed candidate checks pass, but three global-peak
   observations fail the frozen no-increase condition. Reject and remove only the hint, retaining

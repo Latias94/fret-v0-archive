@@ -14,8 +14,13 @@ mod lifecycle_core_tests;
 mod lifecycle_native;
 #[cfg(not(target_arch = "wasm32"))]
 mod lifecycle_script;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(
+    any(test, feature = "managed-validation-native"),
+    not(target_arch = "wasm32")
+))]
 mod managed_validation_execution;
+#[cfg(all(feature = "managed-validation-native", not(target_arch = "wasm32")))]
+mod managed_validation_native;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -85,6 +90,21 @@ struct Args {
     /// Workload; lifecycle runs a separate destructive two-Window script.
     #[arg(long, value_enum, default_value_t = Scenario::LocalEdit)]
     scenario: Scenario,
+    /// Run the fixed ten-checkpoint native Task script; requires managed-validation-native.
+    #[arg(
+        long,
+        requires = "bundled_fonts",
+        conflicts_with_all = [
+            "scenario",
+            "rows",
+            "mounted_elements",
+            "frames",
+            "warmup",
+            "direct_compact_reference",
+            "heap_profile"
+        ]
+    )]
+    managed_validation: bool,
     /// Use the opt-in direct compact reference for an exact-mounted static workload.
     #[arg(long)]
     direct_compact_reference: bool,
@@ -114,6 +134,18 @@ fn validate_heap_profile_request(heap_profile: Option<&std::path::Path>) -> anyh
             "--heap-profile requires the native `heap-profile` feature; rebuild with `--features heap-profile`"
         );
     }
+    Ok(())
+}
+
+fn validate_managed_validation_request(requested: bool) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !requested
+            || cfg!(all(
+                feature = "managed-validation-native",
+                not(target_arch = "wasm32")
+            )),
+        "--managed-validation requires the native managed-validation-native feature"
+    );
     Ok(())
 }
 
@@ -148,6 +180,11 @@ fn validate_direct_compact_reference_request(args: &Args) -> anyhow::Result<()> 
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+    validate_managed_validation_request(args.managed_validation)?;
+    #[cfg(all(feature = "managed-validation-native", not(target_arch = "wasm32")))]
+    if args.managed_validation {
+        return managed_validation_native::run(args);
+    }
     validate_direct_compact_reference_request(&args)?;
     validate_heap_profile_request(args.heap_profile.as_deref())?;
     #[cfg(not(target_arch = "wasm32"))]
@@ -241,6 +278,39 @@ fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn managed_validation_route_accepts_defaults_and_requires_fixed_fonts() {
+        assert!(Args::try_parse_from(["probe", "--managed-validation"]).is_err());
+        let args = Args::try_parse_from(["probe", "--managed-validation", "--bundled-fonts"])
+            .expect("unprovided old defaults must not conflict with the fixed script");
+        assert!(args.managed_validation);
+        assert_eq!(
+            validate_managed_validation_request(true).is_ok(),
+            cfg!(all(
+                feature = "managed-validation-native",
+                not(target_arch = "wasm32")
+            ))
+        );
+        assert!(validate_managed_validation_request(false).is_ok());
+    }
+
+    #[test]
+    fn managed_validation_route_rejects_explicit_old_workload_and_cost_selectors() {
+        for old in [
+            &["--scenario", "local-edit"][..],
+            &["--rows", "100"],
+            &["--mounted-elements", "100"],
+            &["--frames", "8"],
+            &["--warmup", "2"],
+            &["--direct-compact-reference"],
+            &["--heap-profile", "unused-validation-profile.json"],
+        ] {
+            let mut argv = vec!["probe", "--managed-validation", "--bundled-fonts"];
+            argv.extend_from_slice(old);
+            assert!(Args::try_parse_from(argv).is_err(), "old selector: {old:?}");
+        }
+    }
 
     #[cfg(not(all(feature = "heap-profile", not(target_arch = "wasm32"))))]
     #[test]

@@ -1,4 +1,4 @@
-//! Internal connected workload using an Entity-owned Task and fixture-controlled progress gates.
+//! Internal connected workload using an Entity-owned Task and script-controlled progress gates.
 //! Observations contain no Entity, Task, result callback, or authoritative authoring state.
 
 use std::cell::Cell;

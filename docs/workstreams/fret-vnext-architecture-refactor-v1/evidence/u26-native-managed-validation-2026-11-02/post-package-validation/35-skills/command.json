@@ -1,0 +1,13 @@
+{
+  "argv": [
+    "/opt/homebrew/bin/python3.14",
+    ".agents/skills/fret_skills.py",
+    "validate",
+    "--strict",
+    "--check-anchors",
+    "--check-symbols"
+  ],
+  "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u26-managed-validation",
+  "started_utc": "2026-11-01T22:58:08.946902+00:00",
+  "scope": "post-package documents/policy only; inherited gate retains original failure"
+}
