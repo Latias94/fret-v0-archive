@@ -1,0 +1,11 @@
+{
+  "created_utc": "2026-11-01T02:53:31.814539+00:00",
+  "archive": "raw-validation.zip",
+  "entries": 311,
+  "bytes": 1321579,
+  "sha256": "ab5c62ad9044a4d2df5800efc16a66a09fc954c9048726b5e97b15e039c6bca1",
+  "verification": "ZIP CRC and every manifest entry bytes/SHA-256 match",
+  "original_command_outcomes": 35,
+  "scope": "functional/offscreen acceptance and bounded independent source reviews; own-base surface PASS/inherited14-category FAIL; no native CLI7 surface, releasecost/fullmemory/U26-U29 admission",
+  "post_package_checks": "kept separately beside archive; final README/archive-info metadata do not recursively enter their own archive"
+}

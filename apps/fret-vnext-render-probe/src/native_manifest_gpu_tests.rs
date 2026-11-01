@@ -35,6 +35,9 @@ use slotmap::KeyData;
 #[path = "native_manifest_gpu_tests/text_reference.rs"]
 mod text_reference;
 
+#[path = "native_manifest_gpu_tests/nested_overlay.rs"]
+mod nested_overlay;
+
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SIZE: (u32, u32) = (320, 240);
 
@@ -961,6 +964,7 @@ fn native_manifest_scroll_results_wheel_clips_and_restores_real_offscreen_pixels
                 rows: 32,
                 signals: Rc::clone(&signals),
                 panel: None,
+                overlay_panel: None,
                 scene_revision: 0,
                 draft: String::new(),
             },
@@ -1313,6 +1317,7 @@ fn run_connected_text_pixels(typing_cycles: bool) {
             rows: 3,
             signals: Rc::clone(&signals),
             panel: None,
+            overlay_panel: None,
             scene_revision: 0,
             draft: String::new(),
         },

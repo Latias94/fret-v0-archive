@@ -263,6 +263,18 @@ where
                     request.events,
                 )
             }
+            Scenario::NestedOverlay => {
+                let request = crate::overlay::request(sequence)?;
+                self.request_input(
+                    phase,
+                    InputKind::NestedOverlay {
+                        step: request.step,
+                        expected: request.expected,
+                    },
+                    None,
+                    request.events,
+                )
+            }
             Scenario::ScrollResults => {
                 let handle = self
                     .signals
@@ -536,9 +548,18 @@ where
                 mirror: self.signals.mirror_observed.borrow().clone(),
                 edits: self.signals.text_edits.get(),
             });
+            let overlay_observed = self
+                .signals
+                .nested_overlay
+                .as_ref()
+                .map(|observed| *observed.borrow());
             let after = self.state.borrow().frames.len();
             let unambiguous_observation = after == before + 1;
-            if (scroll_observed.is_some() || typing_observed.is_some()) && after > before + 1 {
+            if (scroll_observed.is_some()
+                || typing_observed.is_some()
+                || overlay_observed.is_some())
+                && after > before + 1
+            {
                 self.state.borrow_mut().failure.get_or_insert_with(|| {
                     "one redraw produced multiple frames; semantic observations cannot identify each frame".to_string()
                 });
@@ -555,6 +576,7 @@ where
                 if unambiguous_observation {
                     frame.scroll_observed = scroll_observed;
                     frame.typing_observed = typing_observed.clone();
+                    frame.overlay_observed = overlay_observed;
                 }
                 frame.native_phases_us = timings.map(Into::into);
                 frame.ui_work = ui_costs
@@ -645,6 +667,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
     let state = Rc::new(RefCell::new(ProbeState::default()));
     let signals = Rc::new(WorkloadSignals {
         connected_text: args.scenario == Scenario::TypingIme,
+        nested_overlay: (args.scenario == Scenario::NestedOverlay).then(Rc::default),
         results_scroll: (args.scenario == Scenario::ScrollResults)
             .then(fret_ui::ScrollHandle::default),
         results_viewport_height: if args.scenario == Scenario::ScrollResults {
@@ -667,6 +690,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
             rows: args.rows,
             signals: Rc::clone(&signals),
             panel: None,
+            overlay_panel: None,
             scene_revision: 0,
             draft: String::new(),
         };
@@ -821,8 +845,8 @@ pub(crate) fn run(args: Args) -> Result<()> {
         "heap profiling was active; timing observations include profiler overhead"
     };
     let mut receipt = json!({
-        "schema_version": match args.scenario { Scenario::TypingIme => 6, Scenario::ScrollResults => 5, _ => 4 }, "kind": "vnext-real-gpu-probe", "success": success,
-        "workload_version": match args.scenario { Scenario::TypingIme => 5, Scenario::ScrollResults => 4, _ => 3 },
+        "schema_version": match args.scenario { Scenario::NestedOverlay => 7, Scenario::TypingIme => 6, Scenario::ScrollResults => 5, _ => 4 }, "kind": "vnext-real-gpu-probe", "success": success,
+        "workload_version": match args.scenario { Scenario::NestedOverlay => 6, Scenario::TypingIme => 5, Scenario::ScrollResults => 4, _ => 3 },
         "frame_input": "complete UI-owned Window manifest; assembly is separate from paint and included in native render-phase CPU time",
         "scope": "U26 integration receipt; not a frozen baseline or U29 performance verdict",
         "adapter": state.adapter, "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
@@ -853,6 +877,8 @@ pub(crate) fn run(args: Args) -> Result<()> {
         },
         "input_source": if args.scenario == Scenario::TypingIme {
             "scripted portable pointer/text/selection/key/IME values and explicit redraw/resize requests; no physical input or live OS input-method timing"
+        } else if args.scenario == Scenario::NestedOverlay {
+            "scripted portable pointer and keyboard values and explicit redraw/resize requests; no physical input timing"
         } else {
             "scripted portable pointer events and explicit redraw/resize requests; no physical input timing"
         },
@@ -896,6 +922,16 @@ pub(crate) fn run(args: Args) -> Result<()> {
             "final_draft": signals.draft_observed.borrow().as_str(),
             "final_mirror": signals.mirror_observed.borrow().as_str(),
             "accepted_edits": signals.text_edits.get(),
+        });
+    }
+    if args.scenario == Scenario::NestedOverlay {
+        receipt["nested_overlay"] = json!({
+            "requests_per_cycle": crate::overlay::CYCLE_REQUESTS,
+            "ownership": "NestedPanel owns both Dialog states and counters; observations never author the View",
+            "sampling_boundary": "state frozen immediately after delegated RedrawRequested returns; only its single presented frame receives the snapshot",
+            "oracle": "exact open/action/dismiss/close state and reasons validated on the corresponding presented frame at matching GPU completion; subsequent Enter activation checks autofocus/restoration",
+            "limitations": "fixed portable inputs; no native OS input, direct focus observation, arbitrary geometry or release performance admission",
+            "final_state": *signals.nested_overlay.as_ref().expect("opt-in overlay observation").borrow(),
         });
     }
     let mut stdout = std::io::stdout().lock();

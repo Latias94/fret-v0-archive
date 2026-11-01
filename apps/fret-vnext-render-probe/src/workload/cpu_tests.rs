@@ -24,6 +24,9 @@ use fret_ui::publication::{InitialWindowUiBatchMember, WindowUiFrameCosts};
 use super::*;
 use crate::report::{HeapDelta, HeapSnapshot, UiWork};
 
+#[path = "cpu_tests/nested_overlay.rs"]
+mod nested_overlay;
+
 // TestApp has no public paint boundary. Keep native publication, layout, and paint real;
 // only GPU submission is replaced, using the existing headless resource services.
 #[derive(Debug, Default)]
@@ -261,6 +264,7 @@ fn run_workload_cycle_with_owner_measurements(
                 rows: requested_rows,
                 signals: Rc::clone(&signals),
                 panel: None,
+                overlay_panel: None,
                 scene_revision: 0,
                 draft: String::new(),
             },
@@ -770,6 +774,7 @@ fn connected_text_native_lifecycle_preserves_reverse_selection_and_active_preedi
                 rows: 3,
                 signals: Rc::clone(&signals),
                 panel: None,
+                overlay_panel: None,
                 scene_revision: 0,
                 draft: String::new(),
             },

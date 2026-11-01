@@ -240,6 +240,12 @@ by stable semantics identity. The platform screen-reader virtual cursor is not r
 re-announcement. A structural rebuild does not cross active IME preedit: it waits for an explicit
 host commit/cancel outcome or takes the bounded restart-only path.
 
+A publication-owned modal outside-dismiss request preserves its current source focus until
+replacement publication captures the closing overlay and its trigger. Clearing focus at pointer
+dispatch would erase that restoration evidence and incorrectly select the parent default. A
+rejected typed dismissal likewise preserves the current product's focus. This does not change
+the independently controlled outside-focus default of legacy layer-interaction hooks.
+
 The publication-owned ordinary-Scroll transfer contract is deliberately publication-local. Lowering classifies
 each binding as one publication-owned ordinary `Scroll` owner, an external ordinary `Scroll` owner,
 a `VirtualList` owner, or an accessory. Exactly one publication-owned owner plus any number of

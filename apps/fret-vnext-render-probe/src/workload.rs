@@ -10,6 +10,8 @@ use fret_ui::element::{FlexItemStyle, LayoutStyle, Length, Overflow, ScrollAxis,
 use fret_ui::{ActivateOutcome, IntoElement, ParentElement, ScrollHandle, View, ViewCx};
 use fret_ui_primitives::{column, container, pressable, row, scroll, text, text_input};
 
+mod nested_overlay;
+
 const CONNECTED_PANEL_EXTENSION: ExtensionId = ExtensionId::from_u128(0x26_7e17_0001);
 const CONNECTED_PANEL_REVISION: Resource<u64> = Resource::transient(
     ResourceId::from_u128(0x26_7e17_0002),
@@ -61,6 +63,7 @@ pub(crate) struct Workbench {
     pub rows: usize,
     pub signals: Rc<WorkloadSignals>,
     pub panel: Option<Entity<LocalPanel>>,
+    pub overlay_panel: Option<Entity<nested_overlay::Panel>>,
     pub scene_revision: u64,
     pub draft: String,
 }
@@ -77,6 +80,7 @@ pub(crate) struct LocalPanel {
 
 #[derive(Default)]
 pub(crate) struct WorkloadSignals {
+    pub nested_overlay: Option<Rc<RefCell<crate::report::OverlaySnapshot>>>,
     pub connected_text: bool,
     pub text_edits: Cell<u64>,
     // Observations never feed values back into authoring; Workbench::draft is authoritative.
@@ -147,7 +151,7 @@ impl View for Workbench {
             .set(self.signals.root_renders.get() + 1);
         let setup = pressable()
             .layout(fixed_height(40.0))
-            .test_id(if self.panel.is_some() {
+            .test_id(if self.panel.is_some() || self.overlay_panel.is_some() {
                 "probe.all-dirty"
             } else {
                 "probe.create-panel"
@@ -160,19 +164,38 @@ impl View for Workbench {
                     })
                     .map_err(fret_ui::ActionFailure::from_entity_error)?;
                     view.scene_revision = revision;
+                } else if let Some(panel) = &view.overlay_panel {
+                    let revision = view.scene_revision + 1;
+                    cx.update(panel, |panel, _| panel.scene_revision = revision)
+                        .map_err(fret_ui::ActionFailure::from_entity_error)?;
+                    view.scene_revision = revision;
                 } else {
-                    let panel = LocalPanel {
-                        updates: 0,
-                        observed: Rc::clone(&view.signals.local_updates),
-                        renders: Rc::clone(&view.signals.local_renders),
-                        scene_revision: view.scene_revision,
-                        scene_observed: Rc::clone(&view.signals.scene_updates),
-                        connected_text: view.signals.connected_text,
-                        independent_observed: Rc::clone(&view.signals.independent_panel_revision),
-                    };
-                    view.panel = Some(cx.try_new_entity(panel).map_err(|failure| {
-                        fret_ui::ActionFailure::from_entity_error(failure.into_parts().0)
-                    })?);
+                    if let Some(observed) = &view.signals.nested_overlay {
+                        let panel = nested_overlay::Panel::new(
+                            Rc::clone(observed),
+                            Rc::clone(&view.signals.local_renders),
+                            view.scene_revision,
+                            Rc::clone(&view.signals.scene_updates),
+                        );
+                        view.overlay_panel = Some(cx.try_new_entity(panel).map_err(|failure| {
+                            fret_ui::ActionFailure::from_entity_error(failure.into_parts().0)
+                        })?);
+                    } else {
+                        let panel = LocalPanel {
+                            updates: 0,
+                            observed: Rc::clone(&view.signals.local_updates),
+                            renders: Rc::clone(&view.signals.local_renders),
+                            scene_revision: view.scene_revision,
+                            scene_observed: Rc::clone(&view.signals.scene_updates),
+                            connected_text: view.signals.connected_text,
+                            independent_observed: Rc::clone(
+                                &view.signals.independent_panel_revision,
+                            ),
+                        };
+                        view.panel = Some(cx.try_new_entity(panel).map_err(|failure| {
+                            fret_ui::ActionFailure::from_entity_error(failure.into_parts().0)
+                        })?);
+                    }
                     view.signals.panel_created.set(true);
                 }
                 Ok(ActivateOutcome::none())
@@ -259,6 +282,7 @@ impl View for Workbench {
                     .fill()
                     .child(setup)
                     .optional_child(self.panel.clone())
+                    .optional_child(self.overlay_panel.clone())
                     .optional_child(connected)
                     .child(rows),
             )

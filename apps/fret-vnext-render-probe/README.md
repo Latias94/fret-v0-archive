@@ -10,6 +10,7 @@ cargo run -j 1 -p fret-vnext-render-probe -- --scenario pointer-only --output /t
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario all-dirty --output /tmp/fret-all-dirty.json
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario scroll-results --rows 100 --output /tmp/fret-scroll-results.json
 cargo run -j 1 -p fret-vnext-render-probe -- --scenario typing-ime --warmup 8 --frames 8 --output /tmp/fret-typing-ime.json
+cargo run -j 1 -p fret-vnext-render-probe -- --scenario nested-overlay --warmup 16 --frames 16 --output /tmp/fret-nested-overlay.json
 cargo run -j 1 -p fret-vnext-render-probe --features heap-profile -- --heap-profile /tmp/fret-heap.json --output /tmp/fret-gpu-profiled.json
 cargo nextest run -j 1 -p fret-vnext-render-probe
 cargo nextest run -j 1 -p fret-vnext-render-probe --features heap-profile
@@ -93,6 +94,33 @@ Snapshot allocation and validation contribute probe overhead, and older receipts
 same-source timing controls after this shared reporting change. Other scenarios retain their
 versions and scripted behavior. Neither this scenario nor an injected correctness test admits
 native surface presentation, a frozen release baseline or complete U26 memory/workload gates.
+
+`nested-overlay` uses workload version 6 / receipt schema 7. A separate child View owns two
+controlled neutral Dialogs. Its sixteen-request cycle opens the parent, activates its autofocus
+action with Enter, opens the child and activates its action, then tests Escape/outside-press
+restoration at both levels and child control-close restoration through subsequent Enter reopens.
+The cycle ends with an explicit parent close. Outside presses
+land over lower actionable controls; their counters and scene revision must stay unchanged.
+Both `--warmup` and `--frames` must be multiples of sixteen. The default warmup/frame counts are
+intentionally rejected; the example above is a smoke invocation, not an admitted cost campaign.
+
+Each request records its step and independent expected open/action/dismiss/close state plus
+dismissal reasons. Only that redraw's single presented frame receives `overlay_observed`; its
+matching GPU completion must validate the frozen snapshot before completing the logical request.
+Wrong/missing state fails even if a later frame becomes correct. Observations never author the
+View. Existing scenarios retain their versions and default behavior, but the additional scalar
+storage and changed source require new frozen timing/memory controls.
+
+The injected lifecycle test runs two cycles. The ignored required-hardware test independently
+checks 32 absolute states, six literal action-label glyph references, overlapping content and
+backdrop-only pixels, exact closed-frame restoration below the controls, actual frame identity
+and zero-text-blob close/exit. Six renderer reference submissions are separate from 34 authored
+lifecycle presentations. The shared renderer/fonts can produce common errors; this is a fixed
+320x240/1x differential reference, not an external golden. Portable Down/Up packets, behavioral
+focus and synchronous offscreen readback do not prove OS input/focus, native presentation,
+Tab traversal, in-flight retirement, release costs or complete memory/workload admission.
+The [workstream receipt](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_NESTED_OVERLAY.md)
+records original failures, the typed outside-dismiss focus repair and final acceptance status.
 
 Serial steady requests send real portable `PointerEvent::Wheel` events at logical (20,120)
 through the existing native lifecycle ingress. Alternating delta Y -64/+64 expects offset Y

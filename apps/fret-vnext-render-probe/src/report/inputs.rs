@@ -3,7 +3,7 @@ use std::time::Instant;
 use anyhow::{Result, ensure};
 use serde::Serialize;
 
-use super::{ScrollSnapshot, TypingSnapshot, micros};
+use super::{OverlaySnapshot, ScrollSnapshot, TypingSnapshot, micros};
 
 pub(crate) const INPUT_DEADLINE_US: u64 = 8_333;
 
@@ -47,6 +47,10 @@ pub(crate) enum InputKind {
     TypingIme {
         step: &'static str,
         expected: TypingSnapshot,
+    },
+    NestedOverlay {
+        step: &'static str,
+        expected: OverlaySnapshot,
     },
     Resize {
         metrics_before: u64,
@@ -260,6 +264,35 @@ impl InputLedger {
         ensure!(
             observed == expected,
             "typing input {id} step {step} frame {frame_id} semantic mismatch: expected={expected:?}, observed={observed:?}"
+        );
+        Ok(())
+    }
+
+    pub fn validate_overlay(
+        &self,
+        id: u64,
+        frame_id: u64,
+        observed: Option<&OverlaySnapshot>,
+    ) -> Result<()> {
+        let input = self
+            .records
+            .get(usize::try_from(id)?.wrapping_sub(1))
+            .ok_or_else(|| anyhow::anyhow!("unknown input id {id}"))?;
+        let InputKind::NestedOverlay { step, expected } = &input.trigger else {
+            return Ok(());
+        };
+        ensure!(
+            matches!(input.outcome, InputOutcome::AwaitingCompletion { frame_id: expected } if expected == frame_id),
+            "overlay input {id} step {step} observation does not match its presented frame {frame_id}"
+        );
+        let observed = observed.ok_or_else(|| {
+            anyhow::anyhow!(
+                "overlay input {id} step {step} frame {frame_id} has no synchronous redraw observation"
+            )
+        })?;
+        ensure!(
+            observed == expected,
+            "overlay input {id} step {step} frame {frame_id} semantic mismatch: expected={expected:?}, observed={observed:?}"
         );
         Ok(())
     }

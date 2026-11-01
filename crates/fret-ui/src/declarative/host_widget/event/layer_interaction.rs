@@ -31,9 +31,10 @@ pub(super) fn handle_layer_interaction_root_observer(
                     crate::authoring::OverlayDismissReason::OutsidePress,
                     None,
                 );
+                // Publication needs the closing modal's source focus to restore its trigger.
+                cx.prevent_default(fret_runtime::DefaultAction::ClearFocusOnOutsidePress);
                 if let Err(error) = result {
                     cx.phase.reject_dispatch(error);
-                    cx.prevent_default(fret_runtime::DefaultAction::ClearFocusOnOutsidePress);
                 }
                 cx.invalidate_self(Invalidation::Paint);
                 cx.request_redraw();

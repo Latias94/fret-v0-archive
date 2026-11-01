@@ -79,6 +79,15 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   rejects isolated glyph/caret/selection errors. Seven hardware cases, both consumer profiles,
   strict lint/format/layering/topology and bounded source review pass. Actual native input,
   candidate UI, native presentation and full costs stay open.
+- [x] U26: connect the [nested-overlay workload](U26_PROGRESS_2026-11-01_NESTED_OVERLAY.md),
+  with an independent child View, fixed sixteen-request cycles, corresponding-frame state/reason
+  validation and real Enter restoration/barrier outcomes. Original failures expose and repair
+  typed outside-dismissal focus loss; a first branch wrapper's ordinary LocalPanel root regression
+  remains archived and the final separate-View candidate preserves the old assertions. Default
+  owner/host/primitives 2,005, diagnostics UI 1,816, consumers 112 each and eight required Metal
+  font/pixel cases pass, as do strict lint/format/layering/topology and bounded source reviews.
+  Own-base surface passes; inherited workstream surface remains FAIL. No native CLI schema 7
+  OS-surface export, physical focus/input, release-cost or full-workload admission is claimed.
 - [ ] U26: instrument publication preparation, validation, layout/prepaint, scene assembly, encoding, upload, and submission work using existing diagnostics. [Owner costs](U26_PROGRESS_2026-10-29_OWNER_COSTS.md) cover inclusive UI phases, full-root subsets, actual frame records, and named renderer upload streams; complete visit/byte/live-set coverage remains open.
   [Borrowed tree-operation counters](U26_PROGRESS_2026-10-29_NODE_WORK.md) add actual layout/measure/prepaint/paint calls; this still does not count every inventory field or byte.
   [Short-circuit inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) cover four named predicate scans; earlier/nested fields and directory work remain outside those counts.

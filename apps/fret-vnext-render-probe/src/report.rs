@@ -6,10 +6,12 @@ use fret_render_wgpu::RenderPerfSnapshot;
 use serde::Serialize;
 
 mod inputs;
+mod overlay;
 mod renderer;
 mod typing;
 mod ui;
 pub(crate) use inputs::{FrameRole, INPUT_DEADLINE_US, InputKind, InputLedger, SamplePhase};
+pub(crate) use overlay::{OverlayDismissal, OverlaySnapshot};
 pub(crate) use renderer::RendererWork;
 pub(crate) use typing::TypingSnapshot;
 pub(crate) use ui::UiWork;
@@ -177,6 +179,8 @@ pub(crate) struct FrameSample {
     pub scroll_observed: Option<ScrollSnapshot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub typing_observed: Option<TypingSnapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overlay_observed: Option<OverlaySnapshot>,
     pub gpu_completion_observed_us: Option<u64>,
     pub input_to_present_return_us: Option<u64>,
     pub input_to_gpu_completion_observed_us: Option<u64>,
@@ -217,6 +221,7 @@ impl FrameSample {
             scene_revision: 0,
             scroll_observed: None,
             typing_observed: None,
+            overlay_observed: None,
             gpu_completion_observed_us: None,
             input_to_present_return_us: None,
             input_to_gpu_completion_observed_us: None,
@@ -318,6 +323,14 @@ impl ProbeState {
                     .get_or_insert_with(|| format!("typing frame validation failed: {error:#}"));
                 return Err(error);
             }
+            if let Err(error) =
+                self.inputs
+                    .validate_overlay(id, frame.frame_id, frame.overlay_observed.as_ref())
+            {
+                self.failure
+                    .get_or_insert_with(|| format!("overlay frame validation failed: {error:#}"));
+                return Err(error);
+            }
             self.inputs.completed(
                 id,
                 frame.frame_id,
@@ -371,6 +384,21 @@ mod tests {
             viewport_size: (960.0, 440.0),
             content_size: (960.0, 704.0),
             max_offset: (0.0, 264.0),
+        }
+    }
+
+    fn overlay_after_cycle() -> OverlaySnapshot {
+        OverlaySnapshot {
+            parent_open: false,
+            child_open: false,
+            parent_actions: 1,
+            child_actions: 1,
+            parent_dismissals: 2,
+            child_dismissals: 3,
+            parent_closes: 1,
+            child_closes: 1,
+            parent_last_dismissal: Some(OverlayDismissal::OutsidePress),
+            child_last_dismissal: Some(OverlayDismissal::Escape),
         }
     }
 
@@ -695,6 +723,181 @@ mod tests {
     }
 
     #[test]
+    fn overlay_request_completes_only_its_presented_frame_with_frozen_semantics() {
+        let mut state = ProbeState {
+            phase: SamplePhase::Measured,
+            ..Default::default()
+        };
+        let expected = overlay_after_cycle();
+        let id = state
+            .inputs
+            .begin(
+                SamplePhase::Measured,
+                InputKind::NestedOverlay {
+                    step: "close_parent_control",
+                    expected,
+                },
+                None,
+                Instant::now(),
+            )
+            .unwrap();
+        assert!(
+            state
+                .inputs
+                .validate_overlay(id, 11, Some(&expected))
+                .is_err()
+        );
+        let mut frame = FrameSample::new(11, SurfaceMetrics::initial(320, 240), 0, None);
+        state.stamp_frame(&mut frame);
+        frame.input_to_present_return_us = Some(3);
+        frame.overlay_observed = Some(expected);
+        state.record_presented(frame);
+        assert!(!state.inputs.is_complete(id));
+        assert!(
+            state
+                .inputs
+                .validate_overlay(id, 12, Some(&expected))
+                .is_err()
+        );
+        assert!(state.accept_completion(completion(12)).is_err());
+
+        let mut later = FrameSample::new(12, SurfaceMetrics::initial(320, 240), 0, None);
+        state.stamp_frame(&mut later);
+        later.overlay_observed = Some(OverlaySnapshot {
+            parent_open: true,
+            ..expected
+        });
+        state.record_presented(later);
+        assert_eq!(state.frames[1].role, FrameRole::ExtraRedraw);
+        assert!(state.frames[1].input_id.is_none());
+        state.accept_completion(completion(12)).unwrap();
+        assert!(!state.inputs.is_complete(id));
+        assert!(!state.all_frames_complete());
+        state.accept_completion(completion(11)).unwrap();
+        assert!(state.inputs.is_complete(id));
+        assert!(state.all_frames_complete());
+        assert!(state.failure.is_none());
+        assert!(
+            state
+                .inputs
+                .validate_overlay(id, 11, Some(&expected))
+                .is_err()
+        );
+        assert!(state.frames[0].gpu_completion_observed_us.is_some());
+        assert!(
+            state.frames[0]
+                .input_to_gpu_completion_observed_us
+                .is_some()
+        );
+        let exported = serde_json::to_value(&state.frames[0]).unwrap();
+        assert_eq!(exported["input_id"], id);
+        assert_eq!(
+            exported["overlay_observed"],
+            serde_json::to_value(expected).unwrap()
+        );
+        assert_eq!(
+            exported["overlay_observed"]["parent_last_dismissal"],
+            "outside_press"
+        );
+        assert_eq!(
+            exported["overlay_observed"]["child_last_dismissal"],
+            "escape"
+        );
+        let inputs = serde_json::to_value(&state.inputs.records).unwrap();
+        assert_eq!(inputs[0]["trigger"]["kind"], "nested_overlay");
+        assert_eq!(inputs[0]["trigger"]["step"], "close_parent_control");
+        assert_eq!(
+            inputs[0]["trigger"]["expected"],
+            exported["overlay_observed"]
+        );
+        assert_eq!(inputs[0]["outcome"]["status"], "completed");
+        assert_eq!(inputs[0]["outcome"]["frame_id"], 11);
+    }
+
+    #[test]
+    fn later_correct_overlay_redraw_cannot_repair_an_older_wrong_or_missing_snapshot() {
+        let correct = overlay_after_cycle();
+        for wrong in [
+            None,
+            Some(OverlaySnapshot {
+                child_open: true,
+                ..correct
+            }),
+            Some(OverlaySnapshot {
+                parent_actions: 2,
+                ..correct
+            }),
+            Some(OverlaySnapshot {
+                child_last_dismissal: Some(OverlayDismissal::OutsidePress),
+                ..correct
+            }),
+        ] {
+            let mut state = ProbeState {
+                phase: SamplePhase::Measured,
+                releases_acknowledged: 1,
+                ..Default::default()
+            };
+            let id = state
+                .inputs
+                .begin(
+                    SamplePhase::Measured,
+                    InputKind::NestedOverlay {
+                        step: "close_parent_control",
+                        expected: correct,
+                    },
+                    None,
+                    Instant::now(),
+                )
+                .unwrap();
+            let mut first = FrameSample::new(1, SurfaceMetrics::initial(320, 240), 0, None);
+            state.stamp_frame(&mut first);
+            first.input_to_present_return_us = Some(3);
+            first.overlay_observed = wrong;
+            state.record_presented(first);
+            assert!(state.accept_completion(completion(1)).is_err());
+            let failure = state.failure.clone();
+            assert!(
+                failure
+                    .as_deref()
+                    .unwrap()
+                    .starts_with("overlay frame validation failed:")
+            );
+            assert!(!state.inputs.is_complete(id));
+            assert_eq!(state.frames[0].gpu_completion_observed_us, Some(7));
+            assert_eq!(state.pending_completions, 0);
+            assert!(state.all_frames_complete());
+            let counts = state.inputs.counts(Some(SamplePhase::Measured));
+            assert_eq!((counts.completed, counts.awaiting_completion), (0, 1));
+
+            let mut later = FrameSample::new(2, SurfaceMetrics::initial(320, 240), 0, None);
+            state.stamp_frame(&mut later);
+            later.overlay_observed = Some(correct);
+            state.record_presented(later);
+            assert_eq!(state.frames[1].role, FrameRole::ExtraRedraw);
+            assert!(state.frames[1].input_id.is_none());
+            state.accept_completion(completion(2)).unwrap();
+            assert!(
+                state
+                    .inputs
+                    .validate_overlay(id, 2, Some(&correct))
+                    .is_err()
+            );
+            assert!(state.accept_completion(completion(1)).is_err());
+            assert_eq!(state.frames[0].overlay_observed, wrong);
+            assert_eq!(state.failure, failure);
+            assert!(!state.inputs.is_complete(id));
+            assert!(state.all_frames_complete());
+            assert!(!state.complete_close(false, 0).unwrap());
+            state.inputs.finalize_unfinished(false);
+            let counts = state.inputs.counts(Some(SamplePhase::Measured));
+            assert_eq!(
+                (counts.admitted, counts.completed, counts.dropped),
+                (1, 0, 1)
+            );
+        }
+    }
+
+    #[test]
     fn text_focus_setup_completes_without_a_typing_snapshot() {
         let mut state = ProbeState {
             phase: SamplePhase::Setup,
@@ -709,6 +912,7 @@ mod tests {
                 Instant::now(),
             )
             .unwrap();
+        assert!(state.inputs.validate_overlay(id, 99, None).is_ok());
         let mut frame = FrameSample::new(1, SurfaceMetrics::initial(960, 640), 0, None);
         state.stamp_frame(&mut frame);
         frame.input_to_present_return_us = Some(3);
@@ -764,6 +968,7 @@ mod tests {
         assert_eq!(exported["phase"], "startup");
         assert_eq!(exported["role"], "startup");
         assert!(exported.get("typing_observed").is_none());
+        assert!(exported.get("overlay_observed").is_none());
     }
 
     #[test]

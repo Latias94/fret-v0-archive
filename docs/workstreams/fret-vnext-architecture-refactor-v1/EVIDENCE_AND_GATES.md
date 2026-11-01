@@ -331,6 +331,18 @@ compile failure and rounded-layout reference failures remain retained. Bounded v
 finds no confirmed P0-P2 while preserving common-mode metric/placement/renderer limits.
 No OS text-client/candidate, native surface or cost passage follows.
 
+The [nested-overlay receipt](U26_PROGRESS_2026-11-01_NESTED_OVERLAY.md) freezes workload 6 /
+schema 7 and two sixteen-request cycles through real Workbench controls. Owner focus-regression
+RED/GREEN and final complete acceptance pass while preserving original import/input/geometry and
+ordinary-root regression failures. The hardware fixture binds request N to actual frame N+2,
+uses 32 independent literal state rows, six separate literal glyph submissions and 34 authored
+completion/readbacks, ordered content/backdrop samples and byte-exact lower-scene restoration.
+Final target retirement reaches zero text blobs before acknowledgment and explicit exit. Eight
+required hardware cases, default/diagnostics owners, both consumers and strict lint pass; bounded
+source reviews find no confirmed P0-P2. Own-base policy passes, inherited 14-category policy fails.
+Source/synthetic ledger association is separate from the offscreen behavior proof; no native CLI
+schema 7 OS-surface receipt, physical input/focus, in-flight release or complete costs are admitted.
+
 The [borrowed node-work slice](U26_PROGRESS_2026-10-29_NODE_WORK.md) counts actual tree-operation
 invocations through temporary phase borrows; complete inventory visits, copies and live sets remain open.
 The [retained-inventory observations](U26_PROGRESS_2026-10-29_INVENTORY_VISITS.md) instrument four

@@ -7,6 +7,8 @@ mod native;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod native_manifest_gpu_tests;
 #[cfg(not(target_arch = "wasm32"))]
+mod overlay;
+#[cfg(not(target_arch = "wasm32"))]
 mod report;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod resource_retirement_tests;
@@ -33,6 +35,7 @@ enum Scenario {
     AllDirty,
     ScrollResults,
     TypingIme,
+    NestedOverlay,
 }
 
 /// Internal vNext host/GPU evidence; not a public application starter.
@@ -97,6 +100,11 @@ fn main() -> anyhow::Result<()> {
         args.scenario != Scenario::TypingIme
             || (args.frames.is_multiple_of(8) && args.warmup.is_multiple_of(8)),
         "typing-ime requires frames and warmup to be multiples of eight"
+    );
+    anyhow::ensure!(
+        args.scenario != Scenario::NestedOverlay
+            || (args.frames.is_multiple_of(16) && args.warmup.is_multiple_of(16)),
+        "nested-overlay requires frames and warmup to be multiples of sixteen"
     );
     anyhow::ensure!(
         (1..=300).contains(&args.timeout_secs),

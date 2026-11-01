@@ -381,6 +381,7 @@ mod native_lifecycle_resources {
                     rows: 3,
                     signals: Rc::clone(&signals),
                     panel: None,
+                    overlay_panel: None,
                     scene_revision: 0,
                     draft: String::new(),
                 },

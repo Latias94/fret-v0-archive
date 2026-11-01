@@ -158,6 +158,20 @@ lifecycle presentations and are excluded from timing claims. The actual Workbenc
 driver, eight-request script, font tuple and report schema are unchanged. A source receipt still
 does not identify an executable or admit any native release/memory comparison.
 
+The [connected nested-overlay workload](../U26_PROGRESS_2026-11-01_NESTED_OVERLAY.md) introduces
+workload version 6 / schema 7 only for `nested-overlay`. Its sixteen-request cycle opens/nests
+Dialogs through Workbench controls, activates autofocus/restored targets with complete Enter
+packets, dismisses topmost layers with Escape/outside presses, and explicitly closes both levels.
+An outside press over a lower control must not activate it. Each synchronous native redraw freezes
+open/action/dismiss/close state and reasons only for its single presented frame; validation occurs
+at that exact frame's GPU completion. Warmup and measured counts must each be multiples of sixteen.
+Any admitted campaign must therefore meet the existing minima with whole cycles (at least 128
+warmup and 608 measured requests), preserving all sampling, pairing and deadline obligations.
+The new scenario, typed focus fix and added scalar observations require a new frozen source/build
+tuple; historical scenario versions describe their own receipts, not a reusable timing control.
+Offscreen correctness and injected lifecycle results cannot substitute for native surface export,
+complete workload/scales, allocation/copy/live-set admission or a U29 disposition.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

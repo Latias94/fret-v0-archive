@@ -120,6 +120,16 @@ all sixteen corresponding input frames, with three isolated negative controls. A
 lint/format, required-hardware checks and bounded independent source review pass. Full native
 presentation/input, workload and costs remain open.
 
+The [connected nested-overlay slice](U26_PROGRESS_2026-11-01_NESTED_OVERLAY.md) adds a real
+child-owned sixteen-request workload with matched-frame state/reason validation. Two cycles
+exercise parent/child autofocus, Escape/outside restoration and blocked lower controls, child
+control-close restoration and final parent close. A genuine outside-dismissal focus defect and
+an initial wrapper-induced LocalPanel root regression retain failed evidence; the final owner
+fix and separate-View path pass 2,005 default owner/host/primitives, 1,816 diagnostics UI, 112
+consumers per configuration and eight required Metal font/pixel cases. Strict lint/format,
+layering/topology and bounded source reviews pass. Independent glyph references share renderer
+limits; native schema 7 surface export, full workload/scales and release costs remain open.
+
 ## M2 - Reusable publication and ordinary rendering (pending)
 
 Units: U27, U28, U18a; U18b completes with M4 before final deletion.

@@ -547,6 +547,15 @@ fn outside_press_is_topmost_only_and_the_modal_barrier_blocks_underlay_activatio
     assert_eq!(harness.underlay_activations.get(), 0);
 
     publish(&mut windows, &mut app, window, bounds, &harness);
+    assert_eq!(
+        windows
+            .current_snapshot(&app, window)
+            .unwrap()
+            .unwrap()
+            .focused_test_id(),
+        Some("dialog.child.trigger"),
+        "outside dismissal must retain the source focus until trigger restoration",
+    );
     click_outside(&mut windows, &mut app, window, bounds, &mut services);
     assert_eq!(harness.parent_dismissals.get(), 1);
     assert_eq!(
@@ -554,6 +563,15 @@ fn outside_press_is_topmost_only_and_the_modal_barrier_blocks_underlay_activatio
         Some(DialogDismissReason::OutsidePress)
     );
     assert_eq!(harness.underlay_activations.get(), 0);
+    publish(&mut windows, &mut app, window, bounds, &harness);
+    assert_eq!(
+        windows
+            .current_snapshot(&app, window)
+            .unwrap()
+            .unwrap()
+            .focused_test_id(),
+        Some("dialog.parent.trigger"),
+    );
     windows.shutdown(&mut app, &mut FakeUiServices).unwrap();
 }
 
