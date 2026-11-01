@@ -131,6 +131,34 @@ impl Renderer {
             return (encoding, true);
         }
 
+        self.encode_complete_scene_for_frame(
+            frame_index,
+            scene,
+            scale_factor,
+            viewport_size,
+            format_is_srgb,
+            &mut encoding,
+            perf_enabled,
+            trace_enabled,
+            frame_perf,
+        );
+
+        self.scene_encoding_state.note_miss(key);
+        (encoding, false)
+    }
+
+    pub(super) fn encode_complete_scene_for_frame(
+        &mut self,
+        frame_index: u64,
+        scene: &Scene,
+        scale_factor: f32,
+        viewport_size: (u32, u32),
+        format_is_srgb: bool,
+        encoding: &mut SceneEncoding,
+        perf_enabled: bool,
+        trace_enabled: bool,
+        frame_perf: &mut RenderPerfStats,
+    ) {
         let encode_family_profile_enabled = perf_enabled
             && std::env::var_os("FRET_DIAG_RENDERER_ENCODE_FAMILY_PROFILE")
                 .is_some_and(|value| !value.is_empty());
@@ -144,7 +172,7 @@ impl Renderer {
                     scale_factor,
                     viewport_size,
                     format_is_srgb,
-                    &mut encoding,
+                    encoding,
                     perf_enabled,
                     encode_family_profile_enabled,
                     frame_perf,
@@ -154,9 +182,10 @@ impl Renderer {
         if let Some(encode_elapsed) = encode_elapsed {
             frame_perf.encode_scene += encode_elapsed;
         }
-
-        self.scene_encoding_state.note_miss(key);
-        (encoding, false)
+        #[cfg(feature = "scene-encoding-reference")]
+        if perf_enabled {
+            frame_perf.scene_encoding_full_encode_calls += 1;
+        }
     }
 }
 

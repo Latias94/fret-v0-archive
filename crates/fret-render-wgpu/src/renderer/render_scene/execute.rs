@@ -70,10 +70,12 @@ impl Renderer {
             }
         }
 
+        let payload_route_supported = source_selection.chunk_support().is_supported();
+        #[cfg(feature = "scene-encoding-reference")]
+        let payload_route_supported =
+            payload_route_supported && !self.direct_compact_reference_enabled();
         let compact_scene = match source {
-            RenderSceneSource::ChunkManifest { manifest, .. }
-                if !source_selection.chunk_support().is_supported() =>
-            {
+            RenderSceneSource::ChunkManifest { manifest, .. } if !payload_route_supported => {
                 Some(assemble_closed_manifest(self, manifest))
             }
             _ => None,
@@ -124,88 +126,132 @@ impl Renderer {
                 scene_resource_fingerprint: 0,
             },
         };
-        let scene_chunk_encoding_context =
-            self.build_scene_chunk_encoding_context(format, viewport_size, scale_factor);
-        // Compact encoding owns this frame's streams; do not build speculative entry payloads.
-        let payload_manifest = if compact_scene.is_some() {
-            None
-        } else {
-            assembly_manifest
-        };
-        self.record_scene_chunk_encoding_key_cache_for_frame(
-            payload_manifest,
-            scene_chunk_encoding_context,
-            scale_factor,
-            perf_enabled,
-            &mut frame_perf,
-        );
-
-        let (key, encoding, cache_hit) = match source {
-            RenderSceneSource::ChunkManifest { manifest, .. } if compact_scene.is_none() => {
-                let ChunkLaunchSupport::Supported { stream_class } =
-                    source_selection.chunk_support()
-                else {
-                    panic!(
-                        "authoritative scene chunk manifest selected without launch support: {:?}",
-                        source_selection.chunk_support()
-                    );
-                };
-                let key = self.build_scene_encoding_cache_key_for_scene_chunks(
-                    format,
-                    viewport_size,
-                    scale_factor,
-                    manifest,
-                    text_frame_resources.scene_resource_fingerprint,
-                );
-                if let Some((encoding, cache_hit)) = self
-                    .acquire_scene_encoding_from_chunk_payloads_for_frame(
-                        key,
-                        manifest,
-                        scene_chunk_encoding_context,
-                        stream_class,
-                        perf_enabled,
-                        trace_enabled,
-                        &render_scene_span,
-                        &mut frame_perf,
-                    )
-                {
-                    (key, encoding, cache_hit)
-                } else {
-                    panic!("authoritative resource-free quad scene chunks could not be assembled");
-                }
-            }
-            _ => {
-                let scene = encoding_scene.expect("complete encoding requires a resolved scene");
-                let key = match source {
-                    RenderSceneSource::FlatCompat { .. } => self.build_scene_encoding_cache_key(
-                        format,
-                        viewport_size,
-                        scale_factor,
-                        scene,
-                        text_frame_resources.scene_resource_fingerprint,
-                    ),
-                    RenderSceneSource::ChunkManifest { manifest, .. } => self
-                        .build_scene_encoding_cache_key_for_scene_chunks(
-                            format,
-                            viewport_size,
-                            scale_factor,
-                            manifest,
-                            text_frame_resources.scene_resource_fingerprint,
-                        ),
-                };
-                let (encoding, cache_hit) = self.acquire_scene_encoding_for_frame(
-                    key,
+        let (encoding, cached_frame) = match () {
+            #[cfg(feature = "scene-encoding-reference")]
+            () if self.direct_compact_reference_enabled() => {
+                let scene = encoding_scene.expect("direct encoding requires a resolved scene");
+                let mut encoding = self.scene_encoding_state.take_direct_frame_scratch();
+                self.encode_complete_scene_for_frame(
                     frame_index,
                     scene,
                     scale_factor,
                     viewport_size,
                     format.is_srgb(),
+                    &mut encoding,
                     perf_enabled,
                     trace_enabled,
-                    &render_scene_span,
                     &mut frame_perf,
                 );
-                (key, encoding, cache_hit)
+                if perf_enabled {
+                    frame_perf.scene_encoding_direct_frames += 1;
+                }
+                (encoding, None)
+            }
+            () => {
+                let scene_chunk_encoding_context =
+                    self.build_scene_chunk_encoding_context(format, viewport_size, scale_factor);
+                #[cfg(feature = "scene-encoding-reference")]
+                if perf_enabled {
+                    frame_perf.scene_encoding_context_builds += 1;
+                }
+                // Compact encoding owns this frame's streams; do not build speculative entry payloads.
+                let payload_manifest = if compact_scene.is_some() {
+                    None
+                } else {
+                    assembly_manifest
+                };
+                self.record_scene_chunk_encoding_key_cache_for_frame(
+                    payload_manifest,
+                    scene_chunk_encoding_context,
+                    scale_factor,
+                    perf_enabled,
+                    &mut frame_perf,
+                );
+
+                let (key, encoding, cache_hit) = match source {
+                    RenderSceneSource::ChunkManifest { manifest, .. }
+                        if compact_scene.is_none() =>
+                    {
+                        let ChunkLaunchSupport::Supported { stream_class } =
+                            source_selection.chunk_support()
+                        else {
+                            panic!(
+                                "authoritative scene chunk manifest selected without launch support: {:?}",
+                                source_selection.chunk_support()
+                            );
+                        };
+                        let key = self.build_scene_encoding_cache_key_for_scene_chunks(
+                            format,
+                            viewport_size,
+                            scale_factor,
+                            manifest,
+                            text_frame_resources.scene_resource_fingerprint,
+                        );
+                        #[cfg(feature = "scene-encoding-reference")]
+                        if perf_enabled {
+                            frame_perf.scene_encoding_key_builds += 1;
+                        }
+                        if let Some((encoding, cache_hit)) = self
+                            .acquire_scene_encoding_from_chunk_payloads_for_frame(
+                                key,
+                                manifest,
+                                scene_chunk_encoding_context,
+                                stream_class,
+                                perf_enabled,
+                                trace_enabled,
+                                &render_scene_span,
+                                &mut frame_perf,
+                            )
+                        {
+                            (key, encoding, cache_hit)
+                        } else {
+                            panic!(
+                                "authoritative resource-free quad scene chunks could not be assembled"
+                            );
+                        }
+                    }
+                    _ => {
+                        let scene =
+                            encoding_scene.expect("complete encoding requires a resolved scene");
+                        let key = match source {
+                            RenderSceneSource::FlatCompat { .. } => self
+                                .build_scene_encoding_cache_key(
+                                    format,
+                                    viewport_size,
+                                    scale_factor,
+                                    scene,
+                                    text_frame_resources.scene_resource_fingerprint,
+                                ),
+                            RenderSceneSource::ChunkManifest { manifest, .. } => self
+                                .build_scene_encoding_cache_key_for_scene_chunks(
+                                    format,
+                                    viewport_size,
+                                    scale_factor,
+                                    manifest,
+                                    text_frame_resources.scene_resource_fingerprint,
+                                ),
+                        };
+                        #[cfg(feature = "scene-encoding-reference")]
+                        if perf_enabled {
+                            frame_perf.scene_encoding_key_builds += 1;
+                        }
+                        let (encoding, cache_hit) = self.acquire_scene_encoding_for_frame(
+                            key,
+                            frame_index,
+                            scene,
+                            scale_factor,
+                            viewport_size,
+                            format.is_srgb(),
+                            perf_enabled,
+                            trace_enabled,
+                            &render_scene_span,
+                            &mut frame_perf,
+                        );
+                        (key, encoding, cache_hit)
+                    }
+                };
+
+                (encoding, Some((key, cache_hit)))
             }
         };
 
@@ -284,12 +330,18 @@ impl Renderer {
             &encoding.effect_markers,
             &mut frame_perf,
         );
-        let payload_alignment = self.record_scene_chunk_payload_plan_alignment_for_frame(
-            &plan,
-            &encoding,
-            perf_enabled,
-            &mut frame_perf,
-        );
+        let payload_alignment = match () {
+            #[cfg(feature = "scene-encoding-reference")]
+            () if self.direct_compact_reference_enabled() => {
+                super::super::scene_chunk_encoding_cache::SceneChunkPayloadPlanAlignment::default()
+            }
+            () => self.record_scene_chunk_payload_plan_alignment_for_frame(
+                &plan,
+                &encoding,
+                perf_enabled,
+                &mut frame_perf,
+            ),
+        };
 
         let (upload_resources, upload_elapsed) = fret_perf::measure_span(
             perf_enabled,
@@ -374,15 +426,28 @@ impl Renderer {
             &mut frame_perf,
         );
 
-        if perf_enabled {
-            self.finalize_frame_perf_after_dispatch(&mut frame_perf);
-        }
-
         self.frame_scratch_state
             .store_plan_quad_bases(quad_vertex_bases);
 
-        self.scene_encoding_state
-            .store_after_frame(key, cache_hit, encoding);
+        match cached_frame {
+            Some((key, cache_hit)) => {
+                self.scene_encoding_state
+                    .store_after_frame(key, cache_hit, encoding);
+                #[cfg(feature = "scene-encoding-reference")]
+                if perf_enabled {
+                    frame_perf.scene_encoding_reusable_stores += 1;
+                }
+            }
+            #[cfg(feature = "scene-encoding-reference")]
+            None => self
+                .scene_encoding_state
+                .recycle_direct_frame_scratch(encoding),
+            #[cfg(not(feature = "scene-encoding-reference"))]
+            None => unreachable!("only the reference feature can select unkeyed scratch"),
+        }
+        if perf_enabled {
+            self.finalize_frame_perf_after_dispatch(&mut frame_perf);
+        }
         cmd
     }
 

@@ -17,8 +17,15 @@ physical memory, macOS 27.0, Metal, and an external 1920 × 1080 display at 120 
 the rendered surface's physical size, scale factor, and metrics revision separately from display
 resolution. The display refresh rate is not a physical presentation timestamp.
 Integration source `e7b7224e4f` is the starting point, not the final instrumentation baseline.
-On macOS, use the same temporary `caffeinate -d -u` child-process assertion on both sides. Record
-drawable/occlusion failures as failures; display wake never waives an actual completed-frame check.
+Historical preparation clause, superseded prospectively on 2026-11-02: use the same temporary
+`caffeinate -d -u` child-process assertion on both sides. Earlier raw runs retain their original
+environment and outcomes; they are not relabeled by this amendment.
+
+Future native admission uses only a fresh passive unlocked/on-console preflight, as frozen in the
+[direct reference contract](../U28_DIRECT_COMPACT_REFERENCE_CONTRACT_2026-11-02.md).
+Do not wake, unlock, run caffeinate, or otherwise intervene in the session. Stop admission when
+the required environment is lost and preserve the attempt. Record drawable/occlusion failures
+as failures. Neither a preflight nor a display state waives actual completed-frame checks.
 
 Before the first admitted run, record all of:
 

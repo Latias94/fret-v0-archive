@@ -397,6 +397,7 @@ fn native_manifest_nested_overlay_cycles_preserve_focus_barriers_and_ordered_pix
     let context = required_hardware_context();
     let literals = literal_action_bands(&context);
     let mut inner = WgpuBackend::from_context(context);
+    configure_manifest_fixture_renderer(inner.renderer_mut());
     crate::font_environment::configure(inner.renderer_mut()).expect("fixed bundled overlay fonts");
     inner.renderer_mut().set_perf_enabled(true);
     let id = AppWindowId::from(KeyData::from_ffi((1 << 32) | 29));

@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 fn backend(context: &WgpuContext, observed: &Rc<RefCell<Observations>>) -> OffscreenBackend {
     let mut inner = WgpuBackend::from_context(context.clone());
+    configure_manifest_fixture_renderer(inner.renderer_mut());
     crate::font_environment::configure(inner.renderer_mut())
         .expect("bundled lost-device fixture fonts");
     inner.renderer_mut().set_perf_enabled(true);

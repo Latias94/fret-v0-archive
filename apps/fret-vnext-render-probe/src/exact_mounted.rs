@@ -10,6 +10,7 @@ use fret_ui::GlobalElementId;
 use fret_ui::publication::WindowUiPublicationElements;
 use serde::Serialize;
 
+#[cfg(test)]
 pub(crate) const SCHEMA_VERSION: u32 = 13;
 pub(crate) const WORKLOAD_VERSION: u32 = 11;
 

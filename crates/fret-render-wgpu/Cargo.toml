@@ -12,6 +12,8 @@ description = "WGPU backend implementation for Fret rendering."
 
 [features]
 default = []
+# Internal fixed-profile reference for measured scene-encoding comparisons.
+scene-encoding-reference = []
 # Enables wasm-only WebGPU/Tint guardrail tests. Keep this off by default so wasm test runners that
 # don't provide browser WebGPU (e.g. node-based CI) can still run non-WebGPU wasm gates.
 wasm-webgpu-tests = []

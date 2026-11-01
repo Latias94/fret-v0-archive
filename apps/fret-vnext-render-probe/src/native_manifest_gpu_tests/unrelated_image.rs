@@ -107,6 +107,7 @@ fn native_manifest_unrelated_image_updates_preserve_workbench_and_fixed_viewport
         ..Default::default()
     });
     let mut inner = WgpuBackend::from_context(required_hardware_context());
+    configure_manifest_fixture_renderer(inner.renderer_mut());
     crate::font_environment::configure(inner.renderer_mut()).expect("fixed bundled image fonts");
     inner.renderer_mut().set_perf_enabled(true);
     let fixture = GpuFixture::new(&mut inner, Rc::clone(&control))
@@ -547,6 +548,7 @@ fn unrelated_image_registered_id_samples_each_actual_replacement_view() {
         DrawOrder, SceneChunkManifest, SceneChunkManifestEntry, SceneRecording, UvRect,
     };
     let mut inner = WgpuBackend::from_context(required_hardware_context());
+    configure_manifest_fixture_renderer(inner.renderer_mut());
     inner.renderer_mut().set_perf_enabled(true);
     let control = Rc::new(RefCell::new(Control::new(true)));
     let mut fixture =
@@ -615,6 +617,7 @@ fn unrelated_image_registered_id_samples_each_actual_replacement_view() {
             .renderer_mut()
             .take_last_frame_perf_snapshot()
             .expect("registered-view owner diagnostics");
+        assert_manifest_fixture_encoding_route(inner.renderer(), &perf);
         assert!(perf.image_draw_calls > 0);
         assert_eq!(perf.render_scene_source_chunk_manifest_frames, 1);
         let observed = fixture.observe(Some(&perf)).unwrap();

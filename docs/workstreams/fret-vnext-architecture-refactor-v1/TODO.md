@@ -229,6 +229,11 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   Actual core RED/GREEN, sixteen M4/Metal oracles and three isolated full-cycle cost gates pass;
   retained capacities/spare and unchanged entry strides are explicit. Complete affected suites
   and strict lint pass; the broader U28 gate remains open. No native/release/full-memory verdict.
+- [x] U28: implement the [fixed direct compact reference](U28_PROGRESS_2026-11-02_DIRECT_REFERENCE.md)
+  as a default-off, fresh-only mode in the existing renderer. Real warm RED/GREEN, actual full
+  encoding/uploads, mixed pixels, resource rejection and private scratch reuse pass in bounded
+  development/release controls; native/release paired comparison and production selection remain
+  open. Keep all original compile/lint failures and schema/source families.
 - [ ] U28: enable any non-adjacent scheduling only after pixel equivalence and net-cost evidence.
 - [ ] U18a: integrate the complete shared scene/resource contract through actual native frames for U29; U18b separately closes browser integration and final legacy input deletion before U23/U24b.
   The [shared-device authored follow-up](U18A_PROGRESS_2026-10-31_SHARED_DEVICE.md) passes real M4/Metal collision/close-isolation pixels with one Device/Queue and independent renderers, including new identical B output after A renderer destruction. Both hardware modes, default/heap probe, strict lint and exact-artifact custody pass. Shared atlas, in-flight/device recovery/producer lifetime, OS presentation and complete memory/cost gates remain open.

@@ -841,6 +841,7 @@ fn run(scale: Scale, logical_rows: usize, context: &WgpuContext, references: &[V
         ..Default::default()
     });
     let mut inner = WgpuBackend::from_context(context.clone());
+    configure_manifest_fixture_renderer(inner.renderer_mut());
     let fonts =
         crate::font_environment::configure(inner.renderer_mut()).expect("fixed Workbench fonts");
     inner.renderer_mut().set_perf_enabled(true);

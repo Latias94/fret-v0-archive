@@ -46,6 +46,11 @@ impl DiagnosticsState {
         self.render_scene_frame_index
     }
 
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(super) fn render_scene_frame_index(&self) -> u64 {
+        self.render_scene_frame_index
+    }
+
     pub(super) fn note_render_target_metadata_degradation_color_encoding_dropped(&mut self) {
         if self.perf_enabled {
             self.perf_pending_render_target_metadata_degradations_color_encoding_dropped = self

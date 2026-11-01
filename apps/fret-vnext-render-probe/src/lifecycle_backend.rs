@@ -101,9 +101,16 @@ impl RenderBackendBootstrap for LifecycleBootstrap {
         let completions = self.completions.clone();
         let diagnostics = self.diagnostics;
         Ok(Box::pin(async move {
-            let observed =
-                observe_bootstrap_completion(future, state, completions, diagnostics, true, None)
-                    .await?;
+            let observed = observe_bootstrap_completion(
+                future,
+                state,
+                completions,
+                diagnostics,
+                true,
+                false,
+                None,
+            )
+            .await?;
             Ok(if index == 1 {
                 observed.require_shared_surface_compatibility()
             } else {

@@ -261,9 +261,34 @@ impl FrameSample {
     }
 }
 
+/// Selected wgpu values, without retaining the Surface or cloning its configuration buffers.
+#[cfg(feature = "scene-encoding-reference")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SurfaceConfigurationObservation {
+    pub format: wgpu::TextureFormat,
+    pub present_mode: wgpu::PresentMode,
+    pub alpha_mode: wgpu::CompositeAlphaMode,
+    pub desired_maximum_frame_latency: u32,
+}
+
+#[cfg(feature = "scene-encoding-reference")]
+impl From<&wgpu::SurfaceConfiguration> for SurfaceConfigurationObservation {
+    fn from(config: &wgpu::SurfaceConfiguration) -> Self {
+        Self {
+            format: config.format,
+            present_mode: config.present_mode,
+            alpha_mode: config.alpha_mode,
+            desired_maximum_frame_latency: config.desired_maximum_frame_latency,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct ProbeState {
     pub adapter: Option<String>,
+    pub direct_compact_reference_applied: Option<bool>,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub surface_configuration: Option<SurfaceConfigurationObservation>,
     pub font_environment: Option<crate::font_environment::FontEnvironment>,
     pub font_resolution: Option<serde_json::Value>,
     pub device: Option<wgpu::Device>,
@@ -274,6 +299,7 @@ pub(crate) struct ProbeState {
     pub frames: Vec<FrameSample>,
     pub heap_redraws: Vec<RedrawHeapSample>,
     pending_completions: usize,
+    peak_pending_completions: usize,
     pub phase: SamplePhase,
     pub inputs: InputLedger,
     pub failure: Option<String>,
@@ -282,6 +308,32 @@ pub(crate) struct ProbeState {
 }
 
 impl ProbeState {
+    #[cfg(feature = "scene-encoding-reference")]
+    pub fn observe_surface_configuration(&mut self, config: &wgpu::SurfaceConfiguration) {
+        let observed = SurfaceConfigurationObservation::from(config);
+        match self.surface_configuration {
+            Some(expected) if observed != expected => {
+                self.failure.get_or_insert_with(|| {
+                    format!(
+                        "selected surface configuration changed after a successful metric update: expected={expected:?}, observed={observed:?}"
+                    )
+                });
+            }
+            None => self.surface_configuration = Some(observed),
+            Some(_) => {}
+        }
+    }
+
+    /// Successful presents awaiting host-accepted callbacks, including delivery/event-loop lag.
+    /// Excludes unrelated uploads and failed presents; this is not physical GPU queue depth.
+    pub fn host_observed_outstanding_upper_bound(&self) -> usize {
+        self.pending_completions
+    }
+
+    pub fn peak_host_observed_outstanding_upper_bound(&self) -> usize {
+        self.peak_pending_completions
+    }
+
     pub fn stamp_frame(&self, sample: &mut FrameSample) {
         sample.phase = self.phase;
         if let Some(input) = self
@@ -308,6 +360,7 @@ impl ProbeState {
         }
         self.frames.push(sample);
         self.pending_completions += 1;
+        self.peak_pending_completions = self.peak_pending_completions.max(self.pending_completions);
     }
 
     pub fn accept_completion(&mut self, completion: GpuCompletion) -> anyhow::Result<()> {
@@ -1116,6 +1169,8 @@ mod tests {
     fn unknown_and_duplicate_completions_cannot_finish_another_frame() {
         let mut state = ProbeState::default();
         assert!(!state.all_frames_complete());
+        assert_eq!(state.host_observed_outstanding_upper_bound(), 0);
+        assert_eq!(state.peak_host_observed_outstanding_upper_bound(), 0);
         state.record_presented(FrameSample::new(
             1,
             SurfaceMetrics::initial(960, 640),
@@ -1128,12 +1183,63 @@ mod tests {
             0,
             None,
         ));
+        assert_eq!(state.host_observed_outstanding_upper_bound(), 2);
+        assert_eq!(state.peak_host_observed_outstanding_upper_bound(), 2);
         assert!(state.accept_completion(completion(2)).is_err());
+        assert_eq!(state.host_observed_outstanding_upper_bound(), 2);
         state.accept_completion(completion(1)).unwrap();
         assert!(state.accept_completion(completion(1)).is_err());
+        assert_eq!(state.host_observed_outstanding_upper_bound(), 1);
         assert!(!state.all_frames_complete());
         state.accept_completion(completion(3)).unwrap();
         assert!(state.all_frames_complete());
+        assert_eq!(state.host_observed_outstanding_upper_bound(), 0);
+        assert_eq!(state.peak_host_observed_outstanding_upper_bound(), 2);
+        state.record_presented(FrameSample::new(
+            4,
+            SurfaceMetrics::initial(960, 640),
+            0,
+            None,
+        ));
+        assert_eq!(state.host_observed_outstanding_upper_bound(), 1);
+        assert_eq!(state.peak_host_observed_outstanding_upper_bound(), 2);
+        state.accept_completion(completion(4)).unwrap();
+        assert!(state.all_frames_complete());
+        assert_eq!(state.host_observed_outstanding_upper_bound(), 0);
+    }
+
+    #[cfg(feature = "scene-encoding-reference")]
+    #[test]
+    fn surface_configuration_observation_accepts_resize_and_rejects_latency_drift() {
+        let mut state = ProbeState::default();
+        let mut config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format: wgpu::TextureFormat::Bgra8UnormSrgb,
+            width: 960,
+            height: 640,
+            present_mode: wgpu::PresentMode::Fifo,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: wgpu::CompositeAlphaMode::Opaque,
+            view_formats: Vec::new(),
+        };
+        state.observe_surface_configuration(&config);
+        let initial = state.surface_configuration;
+        assert!(initial.is_some());
+        config.width = 1000;
+        config.height = 700;
+        state.observe_surface_configuration(&config);
+        assert!(state.failure.is_none());
+        assert_eq!(state.surface_configuration, initial);
+        config.desired_maximum_frame_latency = 3;
+        state.observe_surface_configuration(&config);
+        assert!(
+            state
+                .failure
+                .as_deref()
+                .unwrap()
+                .contains("configuration changed")
+        );
+        assert_eq!(state.surface_configuration, initial);
     }
 
     #[test]

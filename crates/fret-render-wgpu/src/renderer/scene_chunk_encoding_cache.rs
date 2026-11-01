@@ -635,6 +635,10 @@ impl Renderer {
         );
         self.frame_assembler = frame_assembler;
         if perf_enabled {
+            #[cfg(feature = "scene-encoding-reference")]
+            {
+                frame_perf.scene_encoding_fragment_maintenance_calls += 1;
+            }
             frame_perf.scene_chunk_encoding_key_cache_entries = stats.entries;
             frame_perf.scene_chunk_encoding_key_cache_hits = stats.key_cache_hits;
             frame_perf.scene_chunk_encoding_key_cache_misses = stats.key_cache_misses;
@@ -660,6 +664,10 @@ impl Renderer {
             .frame_assembler
             .record_payload_plan_alignment(plan, flat_encoding);
         if perf_enabled {
+            #[cfg(feature = "scene-encoding-reference")]
+            {
+                frame_perf.scene_encoding_payload_alignment_calls += 1;
+            }
             let stats = alignment.stats;
             frame_perf.scene_chunk_encoding_payload_plan_candidate_segments =
                 stats.payload_plan_candidate_segments;

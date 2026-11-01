@@ -229,3 +229,120 @@ fn chunk_frame_cache_hit_precedes_assembly_and_failed_miss_preserves_cache() {
         warmed_streams
     );
 }
+
+#[cfg(feature = "scene-encoding-reference")]
+#[test]
+fn direct_compact_frames_recycle_unkeyed_encoding_storage() {
+    let backends = if cfg!(target_os = "macos") {
+        wgpu::Backends::METAL
+    } else {
+        wgpu::Backends::PRIMARY
+    };
+    let ctx = pollster::block_on(crate::WgpuContext::new_with_backends(backends))
+        .expect("required hardware context");
+    let adapter = ctx.adapter.get_info();
+    eprintln!("U28 direct scratch adapter: {adapter:?}");
+    assert!(matches!(
+        adapter.device_type,
+        wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::DiscreteGpu
+    ));
+    let validation = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut renderer = Renderer::new(&ctx.adapter, &ctx.device);
+    assert!(renderer.enable_direct_compact_reference());
+    renderer.set_perf_enabled(true);
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let viewport_size = (32, 32);
+    let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("direct scratch owner test"),
+        size: wgpu::Extent3d {
+            width: viewport_size.0,
+            height: viewport_size.1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = target.create_view(&Default::default());
+    let mut scene = Scene::default();
+    scene.push(SceneOp::Quad {
+        order: DrawOrder(0),
+        rect: Rect::new(Point::default(), Size::new(Px(10.0), Px(10.0))),
+        background: Color {
+            r: 0.25,
+            g: 0.5,
+            b: 0.75,
+            a: 1.0,
+        }
+        .into(),
+        border: fret_core::Edges::all(Px(0.0)),
+        border_paint: Color::TRANSPARENT.into(),
+        corner_radii: Corners::all(Px(0.0)),
+    });
+    let mut manifest = fret_core::SceneChunkManifest::default();
+    manifest.push(fret_core::SceneChunkManifestEntry::new(
+        fret_core::SceneChunk::from_scene(&scene),
+        Rect::new(Point::default(), Size::new(Px(10.0), Px(10.0))),
+        Point::new(Px(2.0), Px(3.0)),
+    ));
+    let mut previous_storage = None;
+    for _ in 0..3 {
+        let command = renderer.render_scene(
+            &ctx.device,
+            &ctx.queue,
+            RenderSceneParams {
+                format,
+                target_view: &view,
+                source: RenderSceneSourceSelection::chunk_manifest(&manifest, None),
+                clear: ClearColor::default(),
+                scale_factor: 1.0,
+                viewport_size,
+            },
+        );
+        ctx.queue.submit([command]);
+        ctx.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("complete direct scratch frame");
+        assert!(renderer.scene_encoding_state.cache_key().is_none());
+        assert!(renderer.scene_encoding_state.cache().instances.is_empty());
+        assert!(
+            renderer
+                .scene_encoding_state
+                .cache()
+                .ordered_draws
+                .is_empty()
+        );
+        let scratch = renderer.scene_encoding_state.direct_scratch();
+        assert_eq!(scratch.instances.len(), 1);
+        assert!(!scratch.uniforms.is_empty());
+        let storage = (
+            scratch.instances.as_ptr(),
+            scratch.instances.capacity(),
+            scratch.uniforms.as_ptr(),
+            scratch.uniforms.capacity(),
+        );
+        if let Some(previous) = previous_storage {
+            assert_eq!(
+                storage, previous,
+                "the actual encoded streams reuse their allocations"
+            );
+        }
+        previous_storage = Some(storage);
+        let perf = renderer
+            .take_last_frame_perf_snapshot()
+            .expect("frame work");
+        assert_eq!(perf.scene_encoding_direct_frames, 1);
+        assert_eq!(perf.scene_encoding_full_encode_calls, 1);
+        assert_eq!(perf.scene_encoding_key_builds, 0);
+        assert_eq!(perf.scene_encoding_reusable_stores, 0);
+    }
+    let total = renderer.take_perf_snapshot().expect("aggregate work");
+    assert_eq!(total.scene_encoding_direct_frames, 3);
+    assert_eq!(total.scene_encoding_full_encode_calls, 3);
+    assert_eq!(total.scene_encoding_cache_hits, 0);
+    assert_eq!(total.scene_encoding_reusable_stores, 0);
+    assert!(pollster::block_on(validation.pop()).is_none());
+}

@@ -356,3 +356,12 @@ Clone/fallback/panic controls and three complete scales pass; render live capaci
 at every immediate driver-return sample. Affected hardware/host/consumer and corrected strict
 checks pass, retaining the original lint failure and both source families. This does not complete
 deep/exclusive live roles, shared/GPU storage, copy/peak or native/release admission.
+
+The [fixed direct compact reference](U28_PROGRESS_2026-11-02_DIRECT_REFERENCE.md) now supplies a
+fresh-only default-off alternative in the same renderer, retaining complete admission/preparation
+and primitive execution while bypassing both scene-encoding caches, their maintenance and payload
+alignment. A real four-readback warm RED/GREEN, ten mixed cases per selection, sixteen workbench
+hardware cases per selection, actual boundary counters and private scratch reuse distinguish the
+route from a flag or forced miss. Affected owners, strict checks and bounded release controls
+pass; original macro/lint failures and source variants remain. Native functional replay, the
+frozen paired release campaign, full memory/copy budgets and production strategy choice are open.

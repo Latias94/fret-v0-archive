@@ -394,6 +394,16 @@ Fallback ordering stays available as a differential pixel oracle during migratio
 
 ### Measure total work before adding GPU residency
 
+The temporary default-off direct compact reference uses the same renderer and primitive encoder,
+with a fresh-only fixed configuration that bypasses fragment and whole-frame scene encoding
+caches, their maintenance, and payload alignment. It reuses unkeyed scratch and full uploads while
+retaining resource validation/preparation and resource caches. The bypass also applies to literal
+FlatCompat differential inputs so an oracle frame cannot populate scene caches; input labels and
+manifest authority remain unchanged. This does not admit that migration input as a final host
+policy. The [prospective U28 contract](../workstreams/fret-vnext-architecture-refactor-v1/U28_DIRECT_COMPACT_REFERENCE_CONTRACT_2026-11-02.md)
+defines the limited configuration, actual call-boundary observations, hardware oracles, and
+separate release-comparison gates. Adding the reference does not select a production strategy.
+
 CPU product reuse and GPU resource residency are separate decisions.
 The first implementation may upload complete compact instance streams on an actual rendered frame.
 Persistent geometry allocation, partial uploads, and more elaborate cache layers require evidence that their net CPU, GPU, memory, and maintenance costs improve the agreed workloads.

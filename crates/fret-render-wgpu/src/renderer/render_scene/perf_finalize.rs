@@ -17,6 +17,30 @@ impl Renderer {
         let perf = &mut self.diagnostics_state.perf;
 
         perf.frames = perf.frames.saturating_add(frame_perf.frames);
+        #[cfg(feature = "scene-encoding-reference")]
+        {
+            perf.scene_encoding_direct_frames = perf
+                .scene_encoding_direct_frames
+                .saturating_add(frame_perf.scene_encoding_direct_frames);
+            perf.scene_encoding_full_encode_calls = perf
+                .scene_encoding_full_encode_calls
+                .saturating_add(frame_perf.scene_encoding_full_encode_calls);
+            perf.scene_encoding_context_builds = perf
+                .scene_encoding_context_builds
+                .saturating_add(frame_perf.scene_encoding_context_builds);
+            perf.scene_encoding_key_builds = perf
+                .scene_encoding_key_builds
+                .saturating_add(frame_perf.scene_encoding_key_builds);
+            perf.scene_encoding_fragment_maintenance_calls = perf
+                .scene_encoding_fragment_maintenance_calls
+                .saturating_add(frame_perf.scene_encoding_fragment_maintenance_calls);
+            perf.scene_encoding_payload_alignment_calls = perf
+                .scene_encoding_payload_alignment_calls
+                .saturating_add(frame_perf.scene_encoding_payload_alignment_calls);
+            perf.scene_encoding_reusable_stores = perf
+                .scene_encoding_reusable_stores
+                .saturating_add(frame_perf.scene_encoding_reusable_stores);
+        }
         perf.encode_scene += frame_perf.encode_scene;
         perf.ensure_pipelines += frame_perf.ensure_pipelines;
         perf.plan_compile += frame_perf.plan_compile;
@@ -618,6 +642,22 @@ impl Renderer {
 
         self.diagnostics_state.last_frame_perf = Some(RenderPerfSnapshot {
             frames: frame_perf.frames,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_direct_frames: frame_perf.scene_encoding_direct_frames,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_full_encode_calls: frame_perf.scene_encoding_full_encode_calls,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_context_builds: frame_perf.scene_encoding_context_builds,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_key_builds: frame_perf.scene_encoding_key_builds,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_fragment_maintenance_calls: frame_perf
+                .scene_encoding_fragment_maintenance_calls,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_payload_alignment_calls: frame_perf
+                .scene_encoding_payload_alignment_calls,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_reusable_stores: frame_perf.scene_encoding_reusable_stores,
             encode_scene_us: frame_perf.encode_scene.as_micros() as u64,
             ensure_pipelines_us: frame_perf.ensure_pipelines.as_micros() as u64,
             plan_compile_us: frame_perf.plan_compile.as_micros() as u64,

@@ -75,6 +75,115 @@ fn bundled_renderer(context: &WgpuContext) -> Renderer {
     renderer
 }
 
+fn configure_fixture_renderer(renderer: &mut Renderer) {
+    static DIRECT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let direct = *DIRECT.get_or_init(
+        || match std::env::var("FRET_U28_DIRECT_COMPACT_REFERENCE") {
+            Ok(value) if value == "0" => false,
+            Ok(value) if value == "1" => true,
+            Err(std::env::VarError::NotPresent) => false,
+            value => panic!("FRET_U28_DIRECT_COMPACT_REFERENCE must be 0 or 1: {value:?}"),
+        },
+    );
+    #[cfg(feature = "scene-encoding-reference")]
+    {
+        assert!(!renderer.direct_compact_reference_enabled());
+        if direct {
+            assert!(renderer.enable_direct_compact_reference());
+        }
+        assert_eq!(renderer.direct_compact_reference_enabled(), direct);
+    }
+    #[cfg(not(feature = "scene-encoding-reference"))]
+    {
+        let _ = renderer;
+        assert!(
+            !direct,
+            "direct fixture mode requires scene-encoding-reference"
+        );
+    }
+    eprintln!("U28 manifest fixture direct compact reference: {direct}");
+}
+
+fn fixture_is_direct(renderer: &Renderer) -> bool {
+    #[cfg(feature = "scene-encoding-reference")]
+    {
+        renderer.direct_compact_reference_enabled()
+    }
+    #[cfg(not(feature = "scene-encoding-reference"))]
+    {
+        let _ = renderer;
+        false
+    }
+}
+
+fn assert_fixture_encoding_route(renderer: &Renderer, perf: &crate::RenderPerfSnapshot) {
+    #[cfg(feature = "scene-encoding-reference")]
+    {
+        let boundaries = [
+            perf.scene_encoding_direct_frames,
+            perf.scene_encoding_full_encode_calls,
+            perf.scene_encoding_context_builds,
+            perf.scene_encoding_key_builds,
+            perf.scene_encoding_fragment_maintenance_calls,
+            perf.scene_encoding_payload_alignment_calls,
+            perf.scene_encoding_reusable_stores,
+        ];
+        if fixture_is_direct(renderer) {
+            assert_eq!(boundaries, [1, 1, 0, 0, 0, 0, 0]);
+            assert_eq!(perf.scene_encoding_cache_hits, 0);
+            assert_eq!(perf.scene_encoding_cache_misses, 0);
+            assert_eq!(perf.scene_encoding_cache_last_miss_reasons, 0);
+            assert_eq!(perf.scene_chunk_encoding_key_cache_entries, 0);
+            assert_eq!(perf.scene_chunk_encoding_key_cache_hits, 0);
+            assert_eq!(perf.scene_chunk_encoding_key_cache_misses, 0);
+            assert_eq!(perf.scene_chunk_encoding_key_cache_stale_entries, 0);
+            assert_eq!(perf.scene_chunk_encoding_key_cache_context_fingerprint, 0);
+            assert_eq!(perf.scene_chunk_encoding_payload_cache_hits, 0);
+            assert_eq!(perf.scene_chunk_encoding_payload_cache_misses, 0);
+            assert_eq!(perf.scene_chunk_encoding_payload_chunks_encoded, 0);
+            assert_eq!(perf.scene_chunk_encoding_payload_entries_live, 0);
+            assert_eq!(perf.scene_chunk_encoding_payload_bytes_estimate, 0);
+            assert_eq!(perf.scene_chunk_encoding_payload_plan_candidate_segments, 0);
+            assert_eq!(
+                perf.scene_chunk_encoding_payload_reassembly_dry_run_candidates,
+                0
+            );
+            assert_eq!(perf.geometry_upload.resident_stream_candidates, 0);
+            assert_eq!(perf.geometry_upload.resident_stream_hits, 0);
+        } else {
+            assert_eq!(boundaries[0], 0);
+            assert_eq!(&boundaries[2..], &[1, 1, 1, 1, 1]);
+        }
+    }
+    #[cfg(not(feature = "scene-encoding-reference"))]
+    let _ = (renderer, perf);
+}
+
+fn assert_fixture_encoding_cache(
+    renderer: &Renderer,
+    perf: &crate::RenderPerfSnapshot,
+    current_hits: u64,
+    current_misses: u64,
+) {
+    assert_fixture_encoding_route(renderer, perf);
+    if !fixture_is_direct(renderer) {
+        assert_eq!(perf.scene_encoding_cache_hits, current_hits);
+        assert_eq!(perf.scene_encoding_cache_misses, current_misses);
+    }
+}
+
+fn assert_literal_encoding_route(renderer: &mut Renderer) {
+    let perf = renderer
+        .take_last_frame_perf_snapshot()
+        .expect("completed literal frame diagnostics");
+    assert_eq!(perf.render_scene_source_chunk_manifest_frames, 0);
+    assert_eq!(perf.render_scene_source_flat_compat_frames, 1);
+    assert_fixture_encoding_route(renderer, &perf);
+    if fixture_is_direct(renderer) {
+        assert!(perf.encode_scene_quad_ops > 0);
+    }
+}
+
 fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
     Rect::new(Point::new(Px(x), Px(y)), Size::new(Px(width), Px(height)))
 }
@@ -355,9 +464,212 @@ fn register_red_image(context: &WgpuContext, renderer: &mut Renderer) -> fret_co
 }
 
 #[test]
+fn u28_new_input_identical_admitted_quad_warms_current_and_reencodes_direct() {
+    let context = required_context();
+    let mut renderer = bundled_renderer(&context);
+    configure_fixture_renderer(&mut renderer);
+    let white = Color {
+        r: 1.0,
+        g: 1.0,
+        b: 1.0,
+        a: 1.0,
+    };
+    let mut manifest = SceneChunkManifest::default();
+    manifest.push(entry(&[quad(rect(0.0, 0.0, 12.0, 12.0), white)], 6.0, 7.0));
+    let mut snapshots = Vec::with_capacity(4);
+    let mut visible = None;
+    for _ in 0..4 {
+        let pixels = render_rgba(&context, &mut renderer, manifest_source(&manifest));
+        assert_eq!(pixel(&pixels, 10, 11), [255; 4]);
+        assert_eq!(pixel(&pixels, 1, 1), [0; 4]);
+        if let Some(first) = &visible {
+            assert_eq!(&pixels, first, "identical admitted manifest pixels");
+        } else {
+            visible = Some(pixels);
+        }
+        snapshots.push(
+            renderer
+                .take_last_frame_perf_snapshot()
+                .expect("actual frame work"),
+        );
+        #[cfg(feature = "scene-encoding-reference")]
+        {
+            let perf = snapshots.last().expect("actual admitted quad sample");
+            eprintln!(
+                "U28 admitted quad frame={} direct={} boundaries={:?} quad_writes={} quad_bytes={} whole_hit={} payload_hit={} resident_hit={}",
+                snapshots.len(),
+                fixture_is_direct(&renderer),
+                [
+                    perf.scene_encoding_direct_frames,
+                    perf.scene_encoding_full_encode_calls,
+                    perf.scene_encoding_context_builds,
+                    perf.scene_encoding_key_builds,
+                    perf.scene_encoding_fragment_maintenance_calls,
+                    perf.scene_encoding_payload_alignment_calls,
+                    perf.scene_encoding_reusable_stores,
+                ],
+                perf.geometry_upload.quad_instance_write_count,
+                perf.geometry_upload.quad_instance_bytes,
+                perf.scene_encoding_cache_hits,
+                perf.scene_chunk_encoding_payload_cache_hits,
+                perf.geometry_upload.resident_stream_hits,
+            );
+        }
+    }
+    // Read back all four real frames before the warm-cache assertion used for OLD RED.
+    if fixture_is_direct(&renderer) {
+        assert_eq!(
+            snapshots[1].scene_encoding_cache_hits, 0,
+            "the identical second direct frame must bypass the warmed whole-frame cache"
+        );
+        for perf in &snapshots {
+            assert_fixture_encoding_route(&renderer, perf);
+            assert_eq!(perf.encode_scene_quad_ops, 1);
+            assert_eq!(perf.geometry_upload.quad_instance_write_count, 1);
+            assert!(perf.geometry_upload.quad_instance_bytes > 0);
+            assert_eq!(
+                perf.geometry_upload.quad_instance_bytes,
+                snapshots[0].geometry_upload.quad_instance_bytes
+            );
+        }
+    } else {
+        assert_eq!(snapshots[0].scene_encoding_cache_misses, 1);
+        assert_eq!(snapshots[0].scene_chunk_encoding_payload_chunks_encoded, 1);
+        for perf in &snapshots[1..] {
+            assert_fixture_encoding_route(&renderer, perf);
+            assert_eq!(perf.scene_encoding_cache_hits, 1);
+            assert_eq!(perf.scene_encoding_cache_misses, 0);
+            assert_eq!(perf.scene_chunk_encoding_payload_cache_hits, 1);
+            assert_eq!(perf.scene_chunk_encoding_payload_chunks_encoded, 0);
+        }
+        assert_eq!(snapshots[3].geometry_upload.resident_stream_hits, 1);
+        assert_eq!(snapshots[3].geometry_upload.quad_instance_write_count, 0);
+        assert_eq!(snapshots[3].geometry_upload.quad_instance_bytes, 0);
+    }
+    for perf in &snapshots {
+        assert_eq!(perf.render_scene_source_chunk_manifest_frames, 1);
+        assert_eq!(perf.render_scene_source_flat_compat_frames, 0);
+        assert_eq!(perf.scene_chunk_input_fingerprint, manifest.fingerprint());
+        assert!(perf.quad_draw_calls > 0);
+    }
+}
+
+#[test]
+#[cfg(feature = "scene-encoding-reference")]
+fn u28_new_input_direct_reference_enable_is_fresh_once_and_attempt_latched() {
+    let context = required_context();
+    let white = Color {
+        r: 1.0,
+        g: 1.0,
+        b: 1.0,
+        a: 1.0,
+    };
+    let blue = Color {
+        r: 0.0,
+        g: 0.0,
+        b: 1.0,
+        a: 1.0,
+    };
+    let mut manifest = SceneChunkManifest::default();
+    manifest.push(entry(&[quad(rect(0.0, 0.0, 12.0, 12.0), white)], 6.0, 7.0));
+    let mut literal = Scene::default();
+    literal.push(quad(rect(30.0, 30.0, 12.0, 12.0), blue));
+
+    let mut direct = bundled_renderer(&context);
+    assert!(!direct.direct_compact_reference_enabled());
+    assert!(direct.enable_direct_compact_reference());
+    assert!(!direct.enable_direct_compact_reference());
+    assert!(direct.direct_compact_reference_enabled());
+    let mut direct_pixels = Vec::new();
+    for manifest_input in [true, false, false, true] {
+        let source = if manifest_input {
+            manifest_source(&manifest)
+        } else {
+            RenderFrameSource::FlatCompat { scene: &literal }
+        };
+        let pixels = render_rgba(&context, &mut direct, source);
+        assert_eq!(
+            pixel(&pixels, 10, 11),
+            if manifest_input { [255; 4] } else { [0; 4] }
+        );
+        assert_eq!(
+            pixel(&pixels, 32, 33),
+            if manifest_input {
+                [0; 4]
+            } else {
+                [0, 0, 255, 255]
+            }
+        );
+        let perf = direct
+            .take_last_frame_perf_snapshot()
+            .expect("direct attempt work");
+        assert_fixture_encoding_route(&direct, &perf);
+        assert_eq!(perf.encode_scene_quad_ops, 1);
+        assert_eq!(perf.geometry_upload.quad_instance_write_count, 1);
+        assert!(perf.geometry_upload.quad_instance_bytes > 0);
+        assert_eq!(
+            perf.render_scene_source_chunk_manifest_frames,
+            u64::from(manifest_input)
+        );
+        assert_eq!(
+            perf.render_scene_source_flat_compat_frames,
+            u64::from(!manifest_input)
+        );
+        assert!(!direct.enable_direct_compact_reference());
+        assert!(direct.direct_compact_reference_enabled());
+        direct_pixels.push(pixels);
+    }
+    assert_eq!(
+        direct_pixels[0], direct_pixels[3],
+        "flat contents cannot survive the return to a manifest"
+    );
+    assert_eq!(
+        direct_pixels[1], direct_pixels[2],
+        "literal reencoding preserves every pixel"
+    );
+
+    for source in [
+        manifest_source(&manifest),
+        RenderFrameSource::FlatCompat { scene: &literal },
+    ] {
+        let mut current = bundled_renderer(&context);
+        let first = render_rgba(&context, &mut current, source);
+        current.set_perf_enabled(false);
+        assert!(!current.enable_direct_compact_reference());
+        current.set_perf_enabled(true);
+        assert!(!current.enable_direct_compact_reference());
+        assert!(!current.direct_compact_reference_enabled());
+        let warm = render_rgba(&context, &mut current, source);
+        assert_eq!(warm, first);
+        let perf = current
+            .take_last_frame_perf_snapshot()
+            .expect("late-enable current work");
+        assert_fixture_encoding_cache(&current, &perf, 1, 0);
+    }
+
+    let mut rejected = bundled_renderer(&context);
+    rejected.set_svg_perf_enabled(true);
+    let mut invalid = SceneChunkManifest::default();
+    invalid.push(entry(&[SceneOp::PopOpacity], 0.0, 0.0));
+    assert_rejected_before_preparation(&context, &mut rejected, &invalid, "failed first attempt");
+    assert!(!rejected.enable_direct_compact_reference());
+    rejected.set_perf_enabled(false);
+    rejected.set_perf_enabled(true);
+    assert!(!rejected.enable_direct_compact_reference());
+    assert!(!rejected.direct_compact_reference_enabled());
+    let pixels = render_rgba(&context, &mut rejected, manifest_source(&manifest));
+    assert_eq!(pixel(&pixels, 10, 11), [255; 4]);
+    let perf = rejected
+        .take_last_frame_perf_snapshot()
+        .expect("current work after rejected attempt");
+    assert_fixture_encoding_cache(&rejected, &perf, 0, 1);
+}
+
+#[test]
 fn u28_new_input_closed_mixed_pixels_match_ordered_scene() {
     let context = required_context();
     let mut renderer = bundled_renderer(&context);
+    configure_fixture_renderer(&mut renderer);
     let image = register_red_image(&context, &mut renderer);
     let svg = renderer.register_svg(GREEN_SVG);
     let (blob, _) = renderer.prepare(
@@ -442,7 +754,7 @@ fn u28_new_input_closed_mixed_pixels_match_ordered_scene() {
     assert_eq!(cold.scene_chunk_input_fingerprint, manifest.fingerprint());
     assert_eq!(cold.scene_chunk_encoding_payload_chunks_encoded, 0);
     assert_eq!(cold.scene_chunk_encoding_payload_entries_live, 0);
-    assert_eq!(cold.scene_encoding_cache_misses, 1);
+    assert_fixture_encoding_cache(&renderer, &cold, 0, 1);
     assert!(cold.prepare_text_scene_text_blobs > 0);
     assert!(cold.text_scene_resource_glyphs > 0);
     assert_eq!(cold.text_scene_resource_missing_glyph_resources, 0);
@@ -453,7 +765,7 @@ fn u28_new_input_closed_mixed_pixels_match_ordered_scene() {
     let warm_perf = renderer
         .take_last_frame_perf_snapshot()
         .expect("warm diagnostics");
-    assert_eq!(warm_perf.scene_encoding_cache_hits, 1);
+    assert_fixture_encoding_cache(&renderer, &warm_perf, 1, 0);
     assert_eq!(warm_perf.scene_chunk_encoding_payload_chunks_encoded, 0);
 
     // Independently author absolute coordinates, without replaying chunks or their transforms.
@@ -482,6 +794,7 @@ fn u28_new_input_closed_mixed_pixels_match_ordered_scene() {
         &mut renderer,
         RenderFrameSource::FlatCompat { scene: &reference },
     );
+    assert_literal_encoding_route(&mut renderer);
     assert_eq!(
         actual, expected,
         "manifest order/origins must match authored flat pixels"
@@ -528,6 +841,7 @@ fn u28_new_input_closed_mixed_pixels_match_ordered_scene() {
 fn u28_new_input_effect_and_ordinary_clip_scopes_keep_independent_lifetimes() {
     let context = required_context();
     let mut renderer = bundled_renderer(&context);
+    configure_fixture_renderer(&mut renderer);
     let white = Color {
         r: 1.0,
         g: 1.0,
@@ -574,6 +888,12 @@ fn u28_new_input_effect_and_ordinary_clip_scopes_keep_independent_lifetimes() {
             let mut manifest = SceneChunkManifest::default();
             manifest.push(entry(&ops, 0.0, 0.0));
             let actual = render_rgba(&context, &mut renderer, manifest_source(&manifest));
+            let perf = renderer
+                .take_last_frame_perf_snapshot()
+                .expect("completed clip/effect manifest diagnostics");
+            assert_eq!(perf.render_scene_source_chunk_manifest_frames, 1);
+            assert_eq!(perf.render_scene_source_flat_compat_frames, 0);
+            assert_fixture_encoding_route(&renderer, &perf);
             let mut reference = Scene::default();
             for op in ops {
                 reference.push(op);
@@ -583,6 +903,7 @@ fn u28_new_input_effect_and_ordinary_clip_scopes_keep_independent_lifetimes() {
                 &mut renderer,
                 RenderFrameSource::FlatCompat { scene: &reference },
             );
+            assert_literal_encoding_route(&mut renderer);
             assert_eq!(actual, expected, "mode {mode:?}, rounded {rounded}");
             assert_eq!(pixel(&actual, 12, 12), [255; 4]);
             assert_eq!(pixel(&actual, 24, 12), [0, 0, 255, 255]);
@@ -599,6 +920,7 @@ fn u28_new_input_invalid_scope_empty_and_admitted_payload() {
         .device
         .push_error_scope(wgpu::ErrorFilter::Validation);
     let mut renderer = bundled_renderer(&context);
+    configure_fixture_renderer(&mut renderer);
     renderer.set_svg_perf_enabled(true);
     let image = register_red_image(&context, &mut renderer);
     let svg = renderer.register_svg(GREEN_SVG);
@@ -824,6 +1146,7 @@ fn u28_new_input_invalid_scope_empty_and_admitted_payload() {
         .expect("nested diagnostics");
     assert_eq!(perf.render_scene_source_chunk_manifest_frames, 1);
     assert_eq!(perf.render_scene_source_flat_compat_frames, 0);
+    assert_fixture_encoding_route(&renderer, &perf);
 
     let mut admitted = SceneChunkManifest::default();
     admitted.push(entry(&[quad(rect(0.0, 0.0, 12.0, 12.0), white)], 6.0, 7.0));
@@ -838,17 +1161,37 @@ fn u28_new_input_invalid_scope_empty_and_admitted_payload() {
     let perf = renderer
         .take_last_frame_perf_snapshot()
         .expect("payload diagnostics");
-    assert_eq!(perf.scene_chunk_encoding_payload_chunks_encoded, 1);
-    assert_eq!(perf.scene_chunk_encoding_payload_entries_live, 1);
+    assert_fixture_encoding_cache(&renderer, &perf, 0, 1);
+    if fixture_is_direct(&renderer) {
+        assert_eq!(perf.encode_scene_quad_ops, 1);
+        assert_eq!(perf.geometry_upload.quad_instance_write_count, 1);
+        assert!(perf.geometry_upload.quad_instance_bytes > 0);
+    } else {
+        assert_eq!(perf.scene_chunk_encoding_payload_chunks_encoded, 1);
+        assert_eq!(perf.scene_chunk_encoding_payload_entries_live, 1);
+    }
     assert_eq!(perf.render_scene_source_chunk_manifest_frames, 1);
     assert_eq!(perf.render_scene_source_flat_compat_frames, 0);
-    let warm = render_rgba(&context, &mut renderer, manifest_source(&admitted));
-    assert_eq!(warm, visible);
-    let perf = renderer
-        .take_last_frame_perf_snapshot()
-        .expect("warm payload diagnostics");
-    assert_eq!(perf.scene_encoding_cache_hits, 1);
-    assert_eq!(perf.scene_chunk_encoding_payload_cache_hits, 1);
+    for repeat in 1..4 {
+        let warm = render_rgba(&context, &mut renderer, manifest_source(&admitted));
+        assert_eq!(warm, visible);
+        let perf = renderer
+            .take_last_frame_perf_snapshot()
+            .expect("warm payload diagnostics");
+        assert_fixture_encoding_cache(&renderer, &perf, 1, 0);
+        if fixture_is_direct(&renderer) {
+            assert_eq!(perf.encode_scene_quad_ops, 1);
+            assert_eq!(perf.geometry_upload.quad_instance_write_count, 1);
+            assert!(perf.geometry_upload.quad_instance_bytes > 0);
+        } else {
+            assert_eq!(perf.scene_chunk_encoding_payload_cache_hits, 1);
+            if repeat == 3 {
+                assert_eq!(perf.geometry_upload.resident_stream_hits, 1);
+                assert_eq!(perf.geometry_upload.quad_instance_write_count, 0);
+                assert_eq!(perf.geometry_upload.quad_instance_bytes, 0);
+            }
+        }
+    }
 
     let empty = SceneChunkManifest::default();
     let cleared = render_rgba(&context, &mut renderer, manifest_source(&empty));
@@ -863,6 +1206,7 @@ fn u28_new_input_invalid_scope_empty_and_admitted_payload() {
     assert_eq!(perf.render_scene_source_flat_compat_frames, 0);
     assert_eq!(perf.render_scene_source_flat_compat_unsupported_frames, 0);
     assert_eq!(perf.scene_chunk_encoding_payload_entries_live, 0);
+    assert_fixture_encoding_route(&renderer, &perf);
     renderer.release(blob);
     assert!(renderer.unregister_svg(svg));
     assert!(renderer.unregister_image(image));
@@ -882,6 +1226,7 @@ fn u28_new_input_warm_revoked_resources_reject_before_preparation() {
         .device
         .push_error_scope(wgpu::ErrorFilter::Validation);
     let mut renderer = bundled_renderer(&context);
+    configure_fixture_renderer(&mut renderer);
     renderer.set_svg_perf_enabled(true);
     let svg = renderer.register_svg(GREEN_SVG);
     let (blob, _) = renderer.prepare(
@@ -966,13 +1311,16 @@ fn u28_new_input_warm_revoked_resources_reject_before_preparation() {
             "{kind}: live resource pixels"
         );
         assert_eq!(pixel(&cold, 2, 2), [0; 4]);
-        let _ = renderer.take_last_frame_perf_snapshot();
+        let perf = renderer
+            .take_last_frame_perf_snapshot()
+            .expect("live resource frame diagnostics");
+        assert_fixture_encoding_route(&renderer, &perf);
         let warm = render_rgba(&context, &mut renderer, manifest_source(&manifest));
         assert_eq!(warm, cold, "{kind}: warm resource pixels");
         let perf = renderer
             .take_last_frame_perf_snapshot()
             .expect("warm diagnostics");
-        assert_eq!(perf.scene_encoding_cache_hits, 1, "{kind}: warmed encoding");
+        assert_fixture_encoding_cache(&renderer, &perf, 1, 0);
 
         if kind == "viewport" {
             assert!(renderer.unregister_render_target(viewport));
@@ -1008,6 +1356,7 @@ fn u28_new_input_required_svg_preparation_failure_rejects_commands() {
         .device
         .push_error_scope(wgpu::ErrorFilter::Validation);
     let mut renderer = bundled_renderer(&context);
+    configure_fixture_renderer(&mut renderer);
     renderer.set_svg_perf_enabled(true);
     let svg = renderer.register_svg(b"not an SVG document");
     let white = Color {
@@ -1089,6 +1438,10 @@ fn u28_new_input_required_svg_preparation_failure_rejects_commands() {
         8.0,
     ));
     let pixels = render_rgba(&context, &mut renderer, manifest_source(&manifest));
+    let perf = renderer
+        .take_last_frame_perf_snapshot()
+        .expect("valid SVG frame diagnostics");
+    assert_fixture_encoding_route(&renderer, &perf);
     assert_eq!(
         pixel(&pixels, 12, 12),
         [255; 4],

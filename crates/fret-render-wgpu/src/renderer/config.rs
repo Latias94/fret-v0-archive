@@ -4,6 +4,26 @@ use crate::{SystemFontRescanResult, SystemFontRescanSeed};
 use std::sync::OnceLock;
 
 impl Renderer {
+    /// Selects the internal uncached reference before any render attempt.
+    /// Failed attempts also freeze selection; this mode cannot be disabled.
+    #[cfg(feature = "scene-encoding-reference")]
+    #[doc(hidden)]
+    pub fn enable_direct_compact_reference(&mut self) -> bool {
+        if self.diagnostics_state.render_scene_frame_index() != 0
+            || self.render_scene_config_state.direct_compact_reference
+        {
+            return false;
+        }
+        self.render_scene_config_state.direct_compact_reference = true;
+        true
+    }
+
+    #[cfg(feature = "scene-encoding-reference")]
+    #[doc(hidden)]
+    pub fn direct_compact_reference_enabled(&self) -> bool {
+        self.render_scene_config_state.direct_compact_reference
+    }
+
     fn invalidate_svg_text_bridge_environment(&mut self) {
         self.svg_raster_state.invalidate_text_bridge_environment();
     }
@@ -64,6 +84,21 @@ impl Renderer {
 
         let snap = RenderPerfSnapshot {
             frames: perf.frames,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_direct_frames: perf.scene_encoding_direct_frames,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_full_encode_calls: perf.scene_encoding_full_encode_calls,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_context_builds: perf.scene_encoding_context_builds,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_key_builds: perf.scene_encoding_key_builds,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_fragment_maintenance_calls: perf
+                .scene_encoding_fragment_maintenance_calls,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_payload_alignment_calls: perf.scene_encoding_payload_alignment_calls,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_reusable_stores: perf.scene_encoding_reusable_stores,
             encode_scene_us: perf.encode_scene.as_micros() as u64,
             ensure_pipelines_us: perf.ensure_pipelines.as_micros() as u64,
             plan_compile_us: perf.plan_compile.as_micros() as u64,

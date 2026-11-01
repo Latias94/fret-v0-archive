@@ -1,0 +1,17 @@
+{
+  "base": "34700529646ad90be7d5f8c7f53d11487286d900",
+  "archive": "raw-validation.zip",
+  "entries": 740,
+  "bytes": 2597713,
+  "sha256": "7bee87e590844f766f42efa38cf7fed142d19b525f61c4204b3072c556045079",
+  "original_terminal_commands": 40,
+  "exit_distribution": {
+    "0": 34,
+    "1": 1,
+    "100": 1,
+    "101": 4
+  },
+  "crc_and_content_hashes_checked": true,
+  "raw_sealed": true,
+  "scope": "Bounded same-renderer direct reference and correctness evidence; not native/release timing, complete memory or U26-U29 admission. Later package and Git checks remain separate."
+}

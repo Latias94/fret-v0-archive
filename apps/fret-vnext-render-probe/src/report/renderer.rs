@@ -10,6 +10,35 @@ use serde::Serialize;
 pub(crate) struct RendererWork {
     pub(crate) frames: u64,
 
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(crate) scene_encoding_direct_frames: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(crate) scene_encoding_full_encode_calls: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(crate) scene_encoding_context_builds: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(crate) scene_encoding_key_builds: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(crate) scene_encoding_fragment_maintenance_calls: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(crate) scene_encoding_payload_alignment_calls: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(crate) scene_encoding_reusable_stores: u64,
+
+    // Key hits and payload hits retain their distinct backend meanings.
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(crate) scene_chunk_encoding_key_cache_hits: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(crate) scene_chunk_encoding_key_cache_misses: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(crate) scene_chunk_encoding_payload_cache_hits: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(crate) scene_chunk_encoding_payload_cache_misses: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(crate) scene_chunk_encoding_payload_chunks_encoded: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(crate) scene_chunk_encoding_payload_entries_live: u64,
+
     pub(crate) encode_scene_us: u64,
     pub(crate) ensure_pipelines_us: u64,
     pub(crate) plan_compile_us: u64,
@@ -124,6 +153,36 @@ impl From<RenderPerfSnapshot> for RendererWork {
     fn from(perf: RenderPerfSnapshot) -> Self {
         Self {
             frames: perf.frames,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_direct_frames: perf.scene_encoding_direct_frames,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_full_encode_calls: perf.scene_encoding_full_encode_calls,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_context_builds: perf.scene_encoding_context_builds,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_key_builds: perf.scene_encoding_key_builds,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_fragment_maintenance_calls: perf
+                .scene_encoding_fragment_maintenance_calls,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_payload_alignment_calls: perf.scene_encoding_payload_alignment_calls,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_encoding_reusable_stores: perf.scene_encoding_reusable_stores,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_chunk_encoding_key_cache_hits: perf.scene_chunk_encoding_key_cache_hits,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_chunk_encoding_key_cache_misses: perf.scene_chunk_encoding_key_cache_misses,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_chunk_encoding_payload_cache_hits: perf.scene_chunk_encoding_payload_cache_hits,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_chunk_encoding_payload_cache_misses: perf
+                .scene_chunk_encoding_payload_cache_misses,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_chunk_encoding_payload_chunks_encoded: perf
+                .scene_chunk_encoding_payload_chunks_encoded,
+            #[cfg(feature = "scene-encoding-reference")]
+            scene_chunk_encoding_payload_entries_live: perf
+                .scene_chunk_encoding_payload_entries_live,
             encode_scene_us: perf.encode_scene_us,
             ensure_pipelines_us: perf.ensure_pipelines_us,
             plan_compile_us: perf.plan_compile_us,

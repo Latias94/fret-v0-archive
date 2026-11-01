@@ -496,3 +496,23 @@ Output uses create-new semantics.
 Raw root/child authoring counts expose complete-root fallbacks after local invalidation. They do
 not assert physical product reuse. The frozen U26 campaign, resource/pixel equivalence, cold-author
 trials, and U29 decision remain separate gates.
+
+The default-off `scene-encoding-reference` feature adds the internal
+`--direct-compact-reference` comparison flag. A true request requires one of `local-edit`,
+`unchanged-present`, `pointer-only`, or `all-dirty`, exact `--mounted-elements` 100/1000/10000,
+and `--bundled-fonts`. Unsupported requests fail before output reservation or Window creation,
+including in a build without the feature. Configure the fresh existing Renderer once; use the
+same feature-enabled executable for both current and direct comparisons. No per-frame mode
+switch, cache reset, alternate host, or production strategy choice is introduced.
+
+Direct re-encodes the validated complete manifest into the existing primitive streams and full
+uploader, retaining resource preparation/caches while bypassing both scene-encoding caches and
+payload alignment. Seven feature-gated renderer-work scalars observe actual route/call boundaries;
+requested/applied mode alone is not execution evidence. Exact native receipts use schema14 with
+unchanged workload11; CPU/GPU fixture ledgers retain their separate schema13. Selected surface
+format/present mode/alpha/desired latency come from actual configuration. Host outstanding current
+and peak count successful presents awaiting accepted completion callbacks, including event-loop
+lag; neither they nor desired latency establish physical GPU queue depth or an enforced bound.
+The [frozen contract](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U28_DIRECT_COMPACT_REFERENCE_CONTRACT_2026-11-02.md)
+and [bounded validation](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U28_PROGRESS_2026-11-02_DIRECT_REFERENCE.md)
+separate this reference from native replay, paired release timing and complete U26-U29 admission.

@@ -61,6 +61,80 @@ mod exact_mounted;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SIZE: (u32, u32) = (320, 240);
 
+fn configure_manifest_fixture_renderer(renderer: &mut fret_render_wgpu::Renderer) {
+    static DIRECT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let direct = *DIRECT.get_or_init(
+        || match std::env::var("FRET_U28_DIRECT_COMPACT_REFERENCE") {
+            Ok(value) if value == "0" => false,
+            Ok(value) if value == "1" => true,
+            Err(std::env::VarError::NotPresent) => false,
+            value => panic!("FRET_U28_DIRECT_COMPACT_REFERENCE must be 0 or 1: {value:?}"),
+        },
+    );
+    #[cfg(feature = "scene-encoding-reference")]
+    {
+        assert!(!renderer.direct_compact_reference_enabled());
+        if direct {
+            assert!(renderer.enable_direct_compact_reference());
+        }
+        assert_eq!(renderer.direct_compact_reference_enabled(), direct);
+    }
+    #[cfg(not(feature = "scene-encoding-reference"))]
+    {
+        let _ = renderer;
+        assert!(
+            !direct,
+            "direct fixture mode requires scene-encoding-reference"
+        );
+    }
+    eprintln!("U28 UI manifest fixture direct compact reference: {direct}");
+}
+
+fn assert_manifest_fixture_encoding_route(
+    renderer: &fret_render_wgpu::Renderer,
+    perf: &fret_render_wgpu::RenderPerfSnapshot,
+) {
+    #[cfg(feature = "scene-encoding-reference")]
+    {
+        let boundaries = [
+            perf.scene_encoding_direct_frames,
+            perf.scene_encoding_full_encode_calls,
+            perf.scene_encoding_context_builds,
+            perf.scene_encoding_key_builds,
+            perf.scene_encoding_fragment_maintenance_calls,
+            perf.scene_encoding_payload_alignment_calls,
+            perf.scene_encoding_reusable_stores,
+        ];
+        eprintln!("U28 actual UI manifest encoding boundaries: {boundaries:?}");
+        if renderer.direct_compact_reference_enabled() {
+            assert_eq!(boundaries, [1, 1, 0, 0, 0, 0, 0]);
+            assert_eq!(perf.scene_encoding_cache_hits, 0);
+            assert_eq!(perf.scene_encoding_cache_misses, 0);
+            assert_eq!(perf.scene_encoding_cache_last_miss_reasons, 0);
+            assert_eq!(perf.scene_chunk_encoding_key_cache_entries, 0);
+            assert_eq!(perf.scene_chunk_encoding_key_cache_hits, 0);
+            assert_eq!(perf.scene_chunk_encoding_key_cache_misses, 0);
+            assert_eq!(perf.scene_chunk_encoding_key_cache_context_fingerprint, 0);
+            assert_eq!(perf.scene_chunk_encoding_payload_cache_hits, 0);
+            assert_eq!(perf.scene_chunk_encoding_payload_cache_misses, 0);
+            assert_eq!(perf.scene_chunk_encoding_payload_chunks_encoded, 0);
+            assert_eq!(perf.scene_chunk_encoding_payload_entries_live, 0);
+            assert_eq!(perf.scene_chunk_encoding_payload_plan_candidate_segments, 0);
+            assert_eq!(
+                perf.scene_chunk_encoding_payload_reassembly_dry_run_candidates,
+                0
+            );
+            assert_eq!(perf.geometry_upload.resident_stream_candidates, 0);
+            assert_eq!(perf.geometry_upload.resident_stream_hits, 0);
+        } else {
+            assert_eq!(boundaries[0], 0);
+            assert_eq!(&boundaries[2..], &[1, 1, 1, 1, 1]);
+        }
+    }
+    #[cfg(not(feature = "scene-encoding-reference"))]
+    let _ = (renderer, perf);
+}
+
 struct PixelFrame {
     perf: fret_render_wgpu::RenderPerfSnapshot,
     image_observed: Option<crate::report::ImageSnapshot>,
@@ -345,6 +419,7 @@ unsafe impl RenderBackend for OffscreenBackend {
             .renderer_mut()
             .take_last_frame_perf_snapshot()
             .expect("required renderer work counters");
+        assert_manifest_fixture_encoding_route(self.inner.renderer(), &perf);
         assert_eq!(perf.render_scene_source_chunk_manifest_frames, 1);
         assert_eq!(perf.render_scene_source_flat_compat_frames, 0);
         assert!(perf.text_draw_calls > 0);
@@ -675,6 +750,7 @@ fn run_native_manifest_two_windows(shared_device: bool) {
     }
     let mut port = NativeLifecyclePort::new();
     for ((id, observed), mut inner) in ids.into_iter().zip(&observations).zip(backends) {
+        configure_manifest_fixture_renderer(inner.renderer_mut());
         crate::font_environment::configure(inner.renderer_mut()).expect("fixed bundled fonts");
         inner.renderer_mut().set_perf_enabled(true);
         port.register_opaque(
@@ -1009,6 +1085,7 @@ fn native_manifest_scroll_results_wheel_clips_and_restores_real_offscreen_pixels
     });
     let id = AppWindowId::from(KeyData::from_ffi((1 << 32) | 26));
     let mut inner = WgpuBackend::from_context(required_hardware_context());
+    configure_manifest_fixture_renderer(inner.renderer_mut());
     crate::font_environment::configure(inner.renderer_mut()).expect("fixed bundled fonts");
     inner.renderer_mut().set_perf_enabled(true);
     let mut port = NativeLifecyclePort::new();
@@ -1359,6 +1436,7 @@ fn run_connected_text_pixels(typing_cycles: bool) {
     let mut port = NativeLifecyclePort::new();
     for ((id, observed), context) in ids.into_iter().zip(&observations).zip([first, second]) {
         let mut inner = WgpuBackend::from_context(context);
+        configure_manifest_fixture_renderer(inner.renderer_mut());
         crate::font_environment::configure(inner.renderer_mut()).expect("fixed bundled fonts");
         inner.renderer_mut().set_perf_enabled(true);
         port.register_opaque(

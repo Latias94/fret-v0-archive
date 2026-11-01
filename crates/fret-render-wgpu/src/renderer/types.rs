@@ -733,6 +733,21 @@ mod tests {
 pub struct RenderPerfSnapshot {
     pub frames: u64,
 
+    #[cfg(feature = "scene-encoding-reference")]
+    pub scene_encoding_direct_frames: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub scene_encoding_full_encode_calls: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub scene_encoding_context_builds: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub scene_encoding_key_builds: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub scene_encoding_fragment_maintenance_calls: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub scene_encoding_payload_alignment_calls: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub scene_encoding_reusable_stores: u64,
+
     pub encode_scene_us: u64,
     pub ensure_pipelines_us: u64,
     pub plan_compile_us: u64,
@@ -1207,6 +1222,21 @@ pub(super) enum EncodeSceneTextPhase {
 #[derive(Debug, Default)]
 pub(super) struct RenderPerfStats {
     pub(super) frames: u64,
+
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(super) scene_encoding_direct_frames: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(super) scene_encoding_full_encode_calls: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(super) scene_encoding_context_builds: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(super) scene_encoding_key_builds: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(super) scene_encoding_fragment_maintenance_calls: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(super) scene_encoding_payload_alignment_calls: u64,
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(super) scene_encoding_reusable_stores: u64,
 
     pub(super) encode_scene: Duration,
     pub(super) ensure_pipelines: Duration,

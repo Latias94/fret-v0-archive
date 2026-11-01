@@ -5,6 +5,7 @@ use fret_core::scene::EffectStep;
 fn u28_new_input_nonempty_effect_pixels_match_ordered_scene() {
     let context = required_context();
     let mut renderer = bundled_renderer(&context);
+    configure_fixture_renderer(&mut renderer);
     renderer.set_intermediate_budget_bytes(u64::MAX);
     let (blob, _) = renderer.prepare(
         &TextInput::plain(
@@ -150,7 +151,7 @@ fn u28_new_input_nonempty_effect_pixels_match_ordered_scene() {
             manifest.fingerprint(),
             "{name}",
         );
-        assert_eq!(perf.scene_encoding_cache_misses, 1, "{name}");
+        assert_fixture_encoding_cache(&renderer, &perf, 0, 1);
         assert!(perf.text_draw_calls > 0, "{name}: mixed text must draw");
         assert_eq!(
             perf.text_scene_resource_missing_glyph_resources, 0,
@@ -161,7 +162,7 @@ fn u28_new_input_nonempty_effect_pixels_match_ordered_scene() {
         let perf = renderer
             .take_last_frame_perf_snapshot()
             .expect("warm effect diagnostics");
-        assert_eq!(perf.scene_encoding_cache_hits, 1, "{name}");
+        assert_fixture_encoding_cache(&renderer, &perf, 1, 0);
 
         // Author absolute positions independently of entry replay and its placement transform.
         let mut reference = Scene::default();
@@ -194,6 +195,7 @@ fn u28_new_input_nonempty_effect_pixels_match_ordered_scene() {
             &mut renderer,
             RenderFrameSource::FlatCompat { scene: &reference },
         );
+        assert_literal_encoding_route(&mut renderer);
         assert_eq!(actual, expected, "{name}: exact ordered flat reference");
         assert_eq!(pixel(&actual, 2, 2), [0; 4], "{name}: clear sentinel");
         assert_eq!(pixel(&actual, 80, 40), [0; 4], "{name}: outside content");
@@ -263,6 +265,7 @@ fn u28_new_input_nonempty_effect_pixels_match_ordered_scene() {
 fn u28_new_input_image_mask_switches_keep_mixed_draw_order() {
     let context = required_context();
     let mut renderer = bundled_renderer(&context);
+    configure_fixture_renderer(&mut renderer);
     // Complementary alpha images exercise actual resource/bind-group changes between scopes.
     let [(image_a, _uploaded_a), (image_b, _uploaded_b)] = [false, true].map(|left_opaque| {
         let mask = crate::SvgAlphaMask {
@@ -390,6 +393,7 @@ fn u28_new_input_image_mask_switches_keep_mixed_draw_order() {
     assert_eq!(perf.render_scene_source_flat_compat_unsupported_frames, 0);
     assert_eq!(perf.scene_chunk_input_chunks, 5);
     assert_eq!(perf.scene_chunk_input_fingerprint, manifest.fingerprint());
+    assert_fixture_encoding_route(&renderer, &perf);
     assert!(perf.text_draw_calls > 0);
     assert_eq!(perf.text_scene_resource_missing_glyph_resources, 0);
     let warm = render_rgba(&context, &mut renderer, manifest_source(&manifest));
@@ -397,7 +401,7 @@ fn u28_new_input_image_mask_switches_keep_mixed_draw_order() {
     let perf = renderer
         .take_last_frame_perf_snapshot()
         .expect("warm image mask diagnostics");
-    assert_eq!(perf.scene_encoding_cache_hits, 1);
+    assert_fixture_encoding_cache(&renderer, &perf, 1, 0);
 
     let mut reference = Scene::default();
     reference.push(quad(rect(8.0, 8.0, 64.0, 64.0), blue));
@@ -427,6 +431,7 @@ fn u28_new_input_image_mask_switches_keep_mixed_draw_order() {
         &mut renderer,
         RenderFrameSource::FlatCompat { scene: &reference },
     );
+    assert_literal_encoding_route(&mut renderer);
     assert_eq!(
         actual, expected,
         "mask switches must match the exact ordered flat scene",

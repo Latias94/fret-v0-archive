@@ -7,6 +7,7 @@ use fret_render::{
 fn u28_new_input_viewport_metadata_updates_reencode_warm_ordered_pixels() {
     let context = required_context();
     let mut renderer = bundled_renderer(&context);
+    configure_fixture_renderer(&mut renderer);
     let source_size = (8, 8);
     let source = context.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("U28 viewport straight-alpha quadrants"),
@@ -159,8 +160,7 @@ fn u28_new_input_viewport_metadata_updates_reencode_warm_ordered_pixels() {
         );
         assert_eq!(perf.scene_chunk_input_chunks, 3, "{name}");
         assert_eq!(perf.scene_chunk_input_fingerprint, fingerprint, "{name}");
-        assert_eq!(perf.scene_encoding_cache_hits, 0, "{name}");
-        assert_eq!(perf.scene_encoding_cache_misses, 1, "{name}: must reencode");
+        assert_fixture_encoding_cache(&renderer, &perf, 0, 1);
         assert_eq!(
             perf.scene_chunk_encoding_payload_chunks_encoded, 0,
             "{name}"
@@ -173,8 +173,8 @@ fn u28_new_input_viewport_metadata_updates_reencode_warm_ordered_pixels() {
             assert_eq!(
                 perf.scene_encoding_cache_miss_histogram
                     .render_targets_generation_changed,
-                1,
-                "{name}: target metadata must invalidate the cached encoding",
+                u64::from(!fixture_is_direct(&renderer)),
+                "{name}: current invalidates the encoding; direct bypasses its key",
             );
             assert_eq!(
                 perf.scene_encoding_cache_miss_histogram
@@ -217,8 +217,7 @@ fn u28_new_input_viewport_metadata_updates_reencode_warm_ordered_pixels() {
             .expect("warm viewport metadata diagnostics");
         assert_eq!(perf.render_scene_source_chunk_manifest_frames, 1, "{name}");
         assert_eq!(perf.render_scene_source_flat_compat_frames, 0, "{name}");
-        assert_eq!(perf.scene_encoding_cache_hits, 1, "{name}: warmed encoding");
-        assert_eq!(perf.scene_encoding_cache_misses, 0, "{name}");
+        assert_fixture_encoding_cache(&renderer, &perf, 1, 0);
         submitted.push(actual);
     }
     assert!(
@@ -243,6 +242,7 @@ fn u28_new_input_viewport_metadata_updates_reencode_warm_ordered_pixels() {
             &mut renderer,
             RenderFrameSource::FlatCompat { scene: &reference },
         );
+        assert_literal_encoding_route(&mut renderer);
         assert_eq!(*actual, expected, "{name}: exact ordered flat reference");
     }
     assert!(renderer.unregister_render_target(target));

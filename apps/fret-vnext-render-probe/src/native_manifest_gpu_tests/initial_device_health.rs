@@ -79,6 +79,7 @@ fn native_manifest_device_destroy_fences_pending_initial_publication_before_cpu_
     let mut port = NativeLifecyclePort::new();
     for (side, shared) in [&context, &sibling_context].into_iter().enumerate() {
         let mut inner = WgpuBackend::from_context(shared.clone());
+        configure_manifest_fixture_renderer(inner.renderer_mut());
         crate::font_environment::configure(inner.renderer_mut())
             .expect("fixed initial-health fixture fonts");
         inner.renderer_mut().set_perf_enabled(true);

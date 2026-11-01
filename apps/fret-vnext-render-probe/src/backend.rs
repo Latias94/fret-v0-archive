@@ -24,6 +24,7 @@ pub(crate) struct ObservedBootstrap {
     pub completions: Sender<GpuCompletion>,
     pub diagnostics: bool,
     pub bundled_fonts: bool,
+    pub direct_compact_reference: bool,
     pub unrelated_image: Option<Rc<RefCell<Control>>>,
 }
 
@@ -49,6 +50,7 @@ impl RenderBackendBootstrap for ObservedBootstrap {
         let completions = self.completions.clone();
         let diagnostics = self.diagnostics;
         let bundled_fonts = self.bundled_fonts;
+        let direct_compact_reference = self.direct_compact_reference;
         let unrelated_image = self.unrelated_image.clone();
         Ok(Box::pin(observe_bootstrap_completion(
             future,
@@ -56,6 +58,7 @@ impl RenderBackendBootstrap for ObservedBootstrap {
             completions,
             diagnostics,
             bundled_fonts,
+            direct_compact_reference,
             unrelated_image,
         )))
     }
@@ -67,6 +70,7 @@ pub(crate) async fn observe_bootstrap_completion(
     completions: Sender<GpuCompletion>,
     diagnostics: bool,
     bundled_fonts: bool,
+    direct_compact_reference: bool,
     unrelated_image: Option<Rc<RefCell<Control>>>,
 ) -> anyhow::Result<ObservedBackend> {
     let mut inner = future.await.inspect_err(|error| {
@@ -75,6 +79,27 @@ pub(crate) async fn observe_bootstrap_completion(
             .failure
             .get_or_insert_with(|| format!("wgpu bootstrap completion failed: {error:?}"));
     })?;
+    #[cfg(feature = "scene-encoding-reference")]
+    let selection_accepted =
+        !direct_compact_reference || inner.renderer_mut().enable_direct_compact_reference();
+    #[cfg(not(feature = "scene-encoding-reference"))]
+    let selection_accepted = !direct_compact_reference;
+    #[cfg(feature = "scene-encoding-reference")]
+    let applied = inner.renderer().direct_compact_reference_enabled();
+    #[cfg(not(feature = "scene-encoding-reference"))]
+    let applied = false;
+    state.borrow_mut().direct_compact_reference_applied = Some(applied);
+    if !selection_accepted || applied != direct_compact_reference {
+        let message = format!(
+            "fresh Renderer reference configuration failed: requested={direct_compact_reference}, applied={applied}, feature_compiled={}",
+            cfg!(feature = "scene-encoding-reference")
+        );
+        state
+            .borrow_mut()
+            .failure
+            .get_or_insert_with(|| message.clone());
+        anyhow::bail!(message);
+    }
     if bundled_fonts {
         let environment =
             font_environment::configure(inner.renderer_mut()).inspect_err(|error| {
@@ -160,7 +185,10 @@ unsafe impl RenderBackend for ObservedBackend {
         metrics: SurfaceMetrics,
     ) -> Result<Self::Surface, Self::Error> {
         let surface = self.inner.create_surface(target, metrics)?;
-        self.state.borrow_mut().surface_creations += 1;
+        let mut state = self.state.borrow_mut();
+        state.surface_creations += 1;
+        #[cfg(feature = "scene-encoding-reference")]
+        state.observe_surface_configuration(surface.configuration());
         Ok(surface)
     }
 
@@ -170,7 +198,10 @@ unsafe impl RenderBackend for ObservedBackend {
         update: SurfaceMetricsUpdate,
     ) -> Result<(), Self::Error> {
         self.inner.update_metrics(surface, update)?;
-        self.state.borrow_mut().metrics_updates += 1;
+        let mut state = self.state.borrow_mut();
+        state.metrics_updates += 1;
+        #[cfg(feature = "scene-encoding-reference")]
+        state.observe_surface_configuration(surface.configuration());
         Ok(())
     }
 
@@ -334,6 +365,7 @@ mod tests {
                 sender,
                 false,
                 false,
+                false,
                 None,
             ));
             let mut context = Context::from_waker(Waker::noop());
@@ -343,6 +375,7 @@ mod tests {
                     if matches!(error.downcast_ref::<RenderError>(), Some(RenderError::WgpuBootstrapInvariant))
             ));
             let state = state.borrow();
+            assert!(state.direct_compact_reference_applied.is_none());
             if let Some(existing) = existing {
                 assert_eq!(state.failure.as_deref(), Some(existing.as_str()));
             } else {

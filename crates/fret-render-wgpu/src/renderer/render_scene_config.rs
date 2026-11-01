@@ -2,6 +2,8 @@ use super::*;
 use std::sync::OnceLock;
 
 pub(super) struct RenderSceneConfigState {
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(super) direct_compact_reference: bool,
     render_plan_strict_output_clear: bool,
     path_msaa_samples: u32,
     debug_offscreen_blit_enabled: bool,
@@ -13,6 +15,8 @@ pub(super) struct RenderSceneConfigState {
 impl RenderSceneConfigState {
     pub(super) fn new() -> Self {
         Self {
+            #[cfg(feature = "scene-encoding-reference")]
+            direct_compact_reference: false,
             render_plan_strict_output_clear: std::env::var("FRET_RENDER_PLAN_STRICT_OUTPUT_CLEAR")
                 .is_ok_and(|v| v != "0"),
             path_msaa_samples: 4,

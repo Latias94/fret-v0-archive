@@ -12,6 +12,7 @@ description = "Internal actual-GPU probe for the vNext native lifecycle and fram
 default = []
 heap-profile = ["dep:dhat"]
 scene-storage-diagnostics = ["fret-core/scene-storage-diagnostics"]
+scene-encoding-reference = ["fret-render-wgpu/scene-encoding-reference"]
 
 [dependencies]
 anyhow.workspace = true

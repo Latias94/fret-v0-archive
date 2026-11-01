@@ -83,6 +83,9 @@ struct Args {
     /// Workload; lifecycle runs a separate destructive two-Window script.
     #[arg(long, value_enum, default_value_t = Scenario::LocalEdit)]
     scenario: Scenario,
+    /// Use the opt-in direct compact reference for an exact-mounted static workload.
+    #[arg(long)]
+    direct_compact_reference: bool,
     /// Collect native phase and renderer counters; leave off for timing-only comparisons.
     #[arg(long)]
     diagnostics: bool,
@@ -112,8 +115,38 @@ fn validate_heap_profile_request(heap_profile: Option<&std::path::Path>) -> anyh
     Ok(())
 }
 
+fn validate_direct_compact_reference_request(args: &Args) -> anyhow::Result<()> {
+    if !args.direct_compact_reference {
+        return Ok(());
+    }
+    anyhow::ensure!(
+        cfg!(feature = "scene-encoding-reference"),
+        "--direct-compact-reference requires the `scene-encoding-reference` feature"
+    );
+    anyhow::ensure!(
+        matches!(
+            args.scenario,
+            Scenario::LocalEdit
+                | Scenario::UnchangedPresent
+                | Scenario::PointerOnly
+                | Scenario::AllDirty
+        ),
+        "--direct-compact-reference supports only local-edit, unchanged-present, pointer-only or all-dirty"
+    );
+    anyhow::ensure!(
+        matches!(args.mounted_elements, Some(100 | 1000 | 10000)),
+        "--direct-compact-reference requires --mounted-elements 100, 1000 or 10000"
+    );
+    anyhow::ensure!(
+        args.bundled_fonts,
+        "--direct-compact-reference requires --bundled-fonts"
+    );
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+    validate_direct_compact_reference_request(&args)?;
     validate_heap_profile_request(args.heap_profile.as_deref())?;
     #[cfg(not(target_arch = "wasm32"))]
     font_environment::validate_request(args.bundled_fonts, args.diagnostics)?;
@@ -203,10 +236,11 @@ fn main() -> anyhow::Result<()> {
     anyhow::bail!("this internal probe requires a native host and an actual GPU");
 }
 
-#[cfg(all(test, not(all(feature = "heap-profile", not(target_arch = "wasm32")))))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(not(all(feature = "heap-profile", not(target_arch = "wasm32"))))]
     #[test]
     fn heap_profile_request_is_rejected_without_creating_the_requested_file() {
         use std::time::{SystemTime, UNIX_EPOCH};
@@ -223,5 +257,79 @@ mod tests {
         let error = validate_heap_profile_request(Some(&path)).unwrap_err();
         assert!(error.to_string().contains("--heap-profile"));
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn direct_reference_flag_is_always_parsed_and_defaults_to_current() {
+        let mut args = Args::try_parse_from(["probe"]).unwrap();
+        assert!(!args.direct_compact_reference);
+        args.scenario = Scenario::Lifecycle;
+        assert!(validate_direct_compact_reference_request(&args).is_ok());
+
+        let args = Args::try_parse_from(["probe", "--direct-compact-reference"]).unwrap();
+        assert!(args.direct_compact_reference);
+    }
+
+    #[cfg(not(feature = "scene-encoding-reference"))]
+    #[test]
+    fn direct_reference_request_is_rejected_without_the_feature() {
+        let args = Args::try_parse_from([
+            "probe",
+            "--direct-compact-reference",
+            "--mounted-elements",
+            "100",
+            "--bundled-fonts",
+        ])
+        .unwrap();
+        let error = validate_direct_compact_reference_request(&args).unwrap_err();
+        assert!(error.to_string().contains("scene-encoding-reference"));
+    }
+
+    #[cfg(feature = "scene-encoding-reference")]
+    #[test]
+    fn direct_reference_admission_requires_an_exact_static_bundled_workload() {
+        let mut args = Args::try_parse_from([
+            "probe",
+            "--direct-compact-reference",
+            "--mounted-elements",
+            "100",
+            "--bundled-fonts",
+        ])
+        .unwrap();
+        for scenario in [
+            Scenario::LocalEdit,
+            Scenario::UnchangedPresent,
+            Scenario::PointerOnly,
+            Scenario::AllDirty,
+        ] {
+            args.scenario = scenario;
+            for scale in [100, 1000, 10000] {
+                args.mounted_elements = Some(scale);
+                assert!(validate_direct_compact_reference_request(&args).is_ok());
+            }
+        }
+        for scenario in [
+            Scenario::ScrollResults,
+            Scenario::TypingIme,
+            Scenario::NestedOverlay,
+            Scenario::GlobalChange,
+            Scenario::UnrelatedImage,
+            Scenario::VirtualResults,
+            Scenario::Lifecycle,
+        ] {
+            args.scenario = scenario;
+            let error = validate_direct_compact_reference_request(&args).unwrap_err();
+            assert!(error.to_string().contains("supports only"));
+        }
+        args.scenario = Scenario::LocalEdit;
+        for scale in [None, Some(101)] {
+            args.mounted_elements = scale;
+            let error = validate_direct_compact_reference_request(&args).unwrap_err();
+            assert!(error.to_string().contains("--mounted-elements"));
+        }
+        args.mounted_elements = Some(100);
+        args.bundled_fonts = false;
+        let error = validate_direct_compact_reference_request(&args).unwrap_err();
+        assert!(error.to_string().contains("--bundled-fonts"));
     }
 }

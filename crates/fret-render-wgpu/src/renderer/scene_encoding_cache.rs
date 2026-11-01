@@ -25,6 +25,17 @@ pub(super) struct SceneEncodingState {
 }
 
 impl SceneEncodingState {
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(super) fn take_direct_frame_scratch(&mut self) -> SceneEncoding {
+        std::mem::take(&mut self.scratch)
+    }
+
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(super) fn recycle_direct_frame_scratch(&mut self, encoding: SceneEncoding) {
+        // The full encoder clears this unkeyed storage before its next use.
+        self.scratch = encoding;
+    }
+
     pub(super) fn build_key(inputs: SceneEncodingKeyInputs) -> SceneEncodingCacheKey {
         SceneEncodingCacheKey {
             format: inputs.format,
@@ -131,5 +142,10 @@ impl SceneEncodingState {
 
     pub(super) fn cache(&self) -> &SceneEncoding {
         &self.cache
+    }
+
+    #[cfg(feature = "scene-encoding-reference")]
+    pub(super) fn direct_scratch(&self) -> &SceneEncoding {
+        &self.scratch
     }
 }

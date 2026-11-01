@@ -96,6 +96,15 @@ pub struct WgpuSurface {
     state: SurfaceState<'static>,
 }
 
+#[cfg(feature = "scene-encoding-reference")]
+impl WgpuSurface {
+    /// Returns the actual wgpu configuration; desired latency is not a queue-depth proof.
+    #[doc(hidden)]
+    pub fn configuration(&self) -> &wgpu::SurfaceConfiguration {
+        &self.state.config
+    }
+}
+
 fn source_selection(source: RenderFrameSource<'_>) -> RenderSceneSourceSelection<'_> {
     match source {
         RenderFrameSource::FlatCompat { scene } => RenderSceneSourceSelection::flat_compat(scene),

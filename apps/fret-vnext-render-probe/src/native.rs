@@ -954,6 +954,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
             completions: sender,
             diagnostics: args.diagnostics,
             bundled_fonts: args.bundled_fonts,
+            direct_compact_reference: args.direct_compact_reference,
             unrelated_image: signals.unrelated_image.clone(),
         };
         let mut lifecycle = ApplicationLifecycleBootstrap::new(NativeLifecyclePort::new());
@@ -1110,9 +1111,12 @@ pub(crate) fn run(args: Args) -> Result<()> {
         && input_counts.admitted == input_counts.completed
         && warmup_counts.completed == args.warmup as usize
         && measured_counts.completed == args.frames as usize
+        && state.direct_compact_reference_applied == Some(args.direct_compact_reference)
         && (!heap_profile_active || heap_profile_written);
-    let heap_timing_baseline = if !cfg!(feature = "heap-profile") {
-        "heap feature absent; other protocol admission requirements still apply"
+    let heap_timing_baseline = if cfg!(feature = "scene-storage-diagnostics") {
+        "scene storage diagnostics compiled; excluded from unprofiled timing campaign"
+    } else if !cfg!(feature = "heap-profile") {
+        "probe heap/storage diagnostics features absent; other protocol admission requirements still apply"
     } else if !heap_profile_active {
         "profiler inactive but DHAT allocator compiled; excluded from unprofiled timing campaign"
     } else {
@@ -1124,8 +1128,11 @@ pub(crate) fn run(args: Args) -> Result<()> {
             .iter()
             .all(|frame| frame.exact_mounted.is_some());
     let success = success && exact_frames_complete;
+    #[cfg(feature = "scene-encoding-reference")]
+    let success = success && state.surface_configuration.is_some();
     let schema_version = if exact_scale.is_some() {
-        crate::exact_mounted::SCHEMA_VERSION
+        // CPU/GPU fixture ledgers keep their existing schema independently of this native receipt.
+        14
     } else {
         match args.scenario {
             Scenario::VirtualResults => 10,
@@ -1179,7 +1186,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
             "event_loop_returned_after": heap_after_event_loop,
             "redraws": state.heap_redraws,
             "timing_baseline": heap_timing_baseline,
-            "unprofiled_timing_build": !cfg!(feature = "heap-profile"),
+            "unprofiled_timing_build": !cfg!(feature = "heap-profile") && !cfg!(feature = "scene-storage-diagnostics"),
             "attribution": "process-wide Rust global-allocator observations; no exclusive owner attribution",
         },
         "input_source": if args.scenario == Scenario::TypingIme {
@@ -1207,6 +1214,46 @@ pub(crate) fn run(args: Args) -> Result<()> {
         "event_loop_error": event_result.err().map(|error| format!("{error:#}")),
         "frames": state.frames,
     });
+    receipt["cost_tuple"] = json!(
+        "new source/build/reference observations; authored workload versions are unchanged and historical evidence remains immutable"
+    );
+    receipt["scene_encoding_reference"] = json!({
+        "observation_version": 1,
+        "feature_compiled": cfg!(feature = "scene-encoding-reference"),
+        "requested": args.direct_compact_reference,
+        "applied": state.direct_compact_reference_applied,
+        "source_choice": state.direct_compact_reference_applied.map(|direct| if direct {
+            "direct_compact_reference"
+        } else {
+            "current"
+        }),
+    });
+    receipt["build_features"] = json!({
+        "heap_profile": cfg!(feature = "heap-profile"),
+        "scene_storage_diagnostics": cfg!(feature = "scene-storage-diagnostics"),
+        "scene_encoding_reference": cfg!(feature = "scene-encoding-reference"),
+        "scope": "probe compile-time flags; effective dependency feature unification and runtime trace/dump/profile state belong to the frozen build/run tuple",
+    });
+    receipt["host_observed_outstanding_upper_bound"] =
+        json!(state.host_observed_outstanding_upper_bound());
+    receipt["peak_host_observed_outstanding_upper_bound"] =
+        json!(state.peak_host_observed_outstanding_upper_bound());
+    receipt["host_outstanding_observation_scope"] = json!(
+        "successful presented frames awaiting host-accepted queue callbacks; includes callback/event-loop lag and excludes unrelated uploads and failed presents; not physical GPU queue depth or an enforced bound"
+    );
+    #[cfg(feature = "scene-encoding-reference")]
+    {
+        receipt["surface_configuration"] = state.surface_configuration.map_or(
+            serde_json::Value::Null,
+            |config| json!({
+                "format": format!("{:?}", config.format),
+                "present_mode": format!("{:?}", config.present_mode),
+                "alpha_mode": format!("{:?}", config.alpha_mode),
+                "desired_maximum_frame_latency": config.desired_maximum_frame_latency,
+                "scope": "actual configured wgpu values; desired latency is configuration, not a measured or enforced queue bound or scanout observation",
+            }),
+        );
+    }
     if exact_scale.is_some() {
         receipt["exact_mounted_scale"] = serde_json::to_value(exact_scale)?;
         receipt["exact_mounted_scope"] = json!(

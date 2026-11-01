@@ -437,6 +437,7 @@ fn shared_context(context: &WgpuContext) -> WgpuContext {
 fn backend(context: &WgpuContext, observed: &Rc<RefCell<Observations>>) -> OffscreenBackend {
     // Each call constructs a new renderer/text atlas over handles from the exact same Device.
     let mut inner = WgpuBackend::from_context(shared_context(context));
+    configure_manifest_fixture_renderer(inner.renderer_mut());
     assert_eq!(inner.context().device, context.device);
     assert_eq!(inner.context().queue, context.queue);
     let fonts = crate::font_environment::configure(inner.renderer_mut())
