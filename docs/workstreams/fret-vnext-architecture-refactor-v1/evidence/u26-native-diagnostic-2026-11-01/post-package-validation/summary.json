@@ -1,0 +1,409 @@
+{
+  "at_utc": "2026-11-01T16:08:40.288822+00:00",
+  "scope": "Source/doc gates after actual sealing and mechanical README identity fill, outside immutable ZIP. No native replay or Cargo measurement.",
+  "exit_zero_count": 9,
+  "inherited_policy_nonzero_count": 1,
+  "inherited_policy_categories": 14,
+  "archive_sha256_unchanged": "4008f8fd4e9d349a1193767dd4b3e5caea858caac938e455c3b7b99df7221d87",
+  "results": [
+    {
+      "label": "13-layering",
+      "command": {
+        "label": "13-layering",
+        "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+        "argv": [
+          "/opt/homebrew/bin/python3.14",
+          "tools/check_layering.py"
+        ],
+        "started_utc": "2026-11-01T16:06:41.474960+00:00",
+        "env_overrides": {
+          "CARGO_BUILD_JOBS": "1",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+        }
+      },
+      "result": {
+        "exit_code": 0,
+        "started_utc": "2026-11-01T16:06:41.474960+00:00",
+        "finished_utc": "2026-11-01T16:06:41.612120+00:00"
+      }
+    },
+    {
+      "label": "14-topology",
+      "command": {
+        "label": "14-topology",
+        "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+        "argv": [
+          "/opt/homebrew/bin/python3.14",
+          "tools/check_vnext_topology.py"
+        ],
+        "started_utc": "2026-11-01T16:06:41.612448+00:00",
+        "env_overrides": {
+          "CARGO_BUILD_JOBS": "1",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+        }
+      },
+      "result": {
+        "exit_code": 0,
+        "started_utc": "2026-11-01T16:06:41.612448+00:00",
+        "finished_utc": "2026-11-01T16:06:44.467061+00:00"
+      }
+    },
+    {
+      "label": "15-own-base-surface",
+      "command": {
+        "label": "15-own-base-surface",
+        "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+        "argv": [
+          "/opt/homebrew/bin/python3.14",
+          "tools/check_surface_policy.py",
+          "--compare-ref",
+          "19a2ee28a7c51c2b0232f89d61831564cf9e114a"
+        ],
+        "started_utc": "2026-11-01T16:06:44.467386+00:00",
+        "env_overrides": {
+          "CARGO_BUILD_JOBS": "1",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+        }
+      },
+      "result": {
+        "exit_code": 0,
+        "started_utc": "2026-11-01T16:06:44.467386+00:00",
+        "finished_utc": "2026-11-01T16:06:44.723863+00:00"
+      }
+    },
+    {
+      "label": "16-inherited-surface",
+      "command": {
+        "label": "16-inherited-surface",
+        "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+        "argv": [
+          "/opt/homebrew/bin/python3.14",
+          "tools/check_surface_policy.py",
+          "--compare-ref",
+          "7c9c5362d2e275badd59a57f64657204a60c0638"
+        ],
+        "started_utc": "2026-11-01T16:06:44.724195+00:00",
+        "env_overrides": {
+          "CARGO_BUILD_JOBS": "1",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+        }
+      },
+      "result": {
+        "exit_code": 1,
+        "started_utc": "2026-11-01T16:06:44.724195+00:00",
+        "finished_utc": "2026-11-01T16:07:02.355671+00:00"
+      }
+    },
+    {
+      "label": "17-retained-state-debt",
+      "command": {
+        "label": "17-retained-state-debt",
+        "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+        "argv": [
+          "/opt/homebrew/bin/python3.14",
+          "tools/check_u9_retained_state_debt.py"
+        ],
+        "started_utc": "2026-11-01T16:07:02.356111+00:00",
+        "env_overrides": {
+          "CARGO_BUILD_JOBS": "1",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+        }
+      },
+      "result": {
+        "exit_code": 0,
+        "started_utc": "2026-11-01T16:07:02.356111+00:00",
+        "finished_utc": "2026-11-01T16:07:02.393884+00:00"
+      }
+    },
+    {
+      "label": "18-adr-graph",
+      "command": {
+        "label": "18-adr-graph",
+        "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+        "argv": [
+          "/opt/homebrew/bin/python3.14",
+          "tools/check_adr_supersession.py"
+        ],
+        "started_utc": "2026-11-01T16:07:02.394186+00:00",
+        "env_overrides": {
+          "CARGO_BUILD_JOBS": "1",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+        }
+      },
+      "result": {
+        "exit_code": 0,
+        "started_utc": "2026-11-01T16:07:02.394186+00:00",
+        "finished_utc": "2026-11-01T16:07:02.444521+00:00"
+      }
+    },
+    {
+      "label": "19-workstream-state",
+      "command": {
+        "label": "19-workstream-state",
+        "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+        "argv": [
+          "/opt/homebrew/bin/python3.14",
+          "tools/check_workstream_state.py"
+        ],
+        "started_utc": "2026-11-01T16:07:02.444869+00:00",
+        "env_overrides": {
+          "CARGO_BUILD_JOBS": "1",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+        }
+      },
+      "result": {
+        "exit_code": 0,
+        "started_utc": "2026-11-01T16:07:02.444869+00:00",
+        "finished_utc": "2026-11-01T16:07:02.485847+00:00"
+      }
+    },
+    {
+      "label": "20-skills",
+      "command": {
+        "label": "20-skills",
+        "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+        "argv": [
+          "/opt/homebrew/bin/python3.14",
+          ".agents/skills/fret_skills.py",
+          "validate",
+          "--strict",
+          "--check-anchors",
+          "--check-symbols"
+        ],
+        "started_utc": "2026-11-01T16:07:02.486134+00:00",
+        "env_overrides": {
+          "CARGO_BUILD_JOBS": "1",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+        }
+      },
+      "result": {
+        "exit_code": 0,
+        "started_utc": "2026-11-01T16:07:02.486134+00:00",
+        "finished_utc": "2026-11-01T16:07:02.550805+00:00"
+      }
+    },
+    {
+      "label": "21-teaching",
+      "command": {
+        "label": "21-teaching",
+        "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+        "argv": [
+          "/opt/homebrew/bin/python3.14",
+          "tools/gate_default_teaching_surfaces.py"
+        ],
+        "started_utc": "2026-11-01T16:07:02.551115+00:00",
+        "env_overrides": {
+          "CARGO_BUILD_JOBS": "1",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+        }
+      },
+      "result": {
+        "exit_code": 0,
+        "started_utc": "2026-11-01T16:07:02.551115+00:00",
+        "finished_utc": "2026-11-01T16:07:02.631529+00:00"
+      }
+    },
+    {
+      "label": "22-whitespace",
+      "command": {
+        "label": "22-whitespace",
+        "cwd": "/Users/frankorz/codes/rust/fret/.worktrees/refactor/u15a-gallery-owner-imports",
+        "argv": [
+          "git",
+          "diff",
+          "--check"
+        ],
+        "started_utc": "2026-11-01T16:07:02.631840+00:00",
+        "env_overrides": {
+          "CARGO_BUILD_JOBS": "1",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/Users/frankorz/codes/rust/fret/target"
+        }
+      },
+      "result": {
+        "exit_code": 0,
+        "started_utc": "2026-11-01T16:07:02.631840+00:00",
+        "finished_utc": "2026-11-01T16:07:02.662844+00:00"
+      }
+    }
+  ],
+  "artifacts": {
+    "checks.json": {
+      "bytes": 2515,
+      "sha256": "ca61adb3a4df4e7e114db353717f19703f3fe20b9cf35153148321785caadbb1"
+    },
+    "run_checks.py": {
+      "bytes": 1525,
+      "sha256": "44a150b222a477ded1db317902f2ce0bc7fde77808368853ce4f9646b5d2055e"
+    },
+    "validation/13-layering/command.json": {
+      "bytes": 406,
+      "sha256": "cf8f718659dc987e0936d44d0150816a59cfed5baeca1f082de253993c51ad40"
+    },
+    "validation/13-layering/result.json": {
+      "bytes": 128,
+      "sha256": "d508eaf740ac4f4c328a03d253a10f83d7dddc6681a3f9ce89d0a124ca1fae2c"
+    },
+    "validation/13-layering/stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "validation/13-layering/stdout.log": {
+      "bytes": 72,
+      "sha256": "7b2406fac67e8c91b252d8f7b5e0b7978b2a497f3f65270783d0bb79fdf026f8"
+    },
+    "validation/14-topology/command.json": {
+      "bytes": 412,
+      "sha256": "eb81287655bff4fc9895ff8abc1eecd4310ee814ec1bde38ade03e7bb1056d0f"
+    },
+    "validation/14-topology/result.json": {
+      "bytes": 128,
+      "sha256": "c58b8e7fe919ccc77844dc0f1146eb52d32a3843a753de820277f5eec08217c9"
+    },
+    "validation/14-topology/stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "validation/14-topology/stdout.log": {
+      "bytes": 93,
+      "sha256": "7864fb0e0a353dd75e5f7418e54b4d82ae62c815bad0443f73de53d1db8a689f"
+    },
+    "validation/15-own-base-surface/command.json": {
+      "bytes": 489,
+      "sha256": "781ab134a75a472d1694f04b83381bad19a04da882913983e1bfc5815508a4af"
+    },
+    "validation/15-own-base-surface/result.json": {
+      "bytes": 128,
+      "sha256": "8437f3468cf1359abf2b5cd580cac43be3d456d2fc28422a125dde1f86d61d32"
+    },
+    "validation/15-own-base-surface/stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "validation/15-own-base-surface/stdout.log": {
+      "bytes": 45,
+      "sha256": "36747165adf6cafbd4dc38f685cdf6bf1fe079d7d1ac18a5cfcb7281e48d60cb"
+    },
+    "validation/16-inherited-surface/command.json": {
+      "bytes": 490,
+      "sha256": "9965c172695cac8b54275296c9aa2c01e4877424f7460743971a3617a2a96635"
+    },
+    "validation/16-inherited-surface/result.json": {
+      "bytes": 128,
+      "sha256": "f35ae15c3e55cf0445c41c59baa09ee51212c412af15812ef63b7da87399c697"
+    },
+    "validation/16-inherited-surface/stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "validation/16-inherited-surface/stdout.log": {
+      "bytes": 3944,
+      "sha256": "b4b14c508cabcfa6c2c219f1fb51117fdf0710818c1558e3037855c95ff2e0fd"
+    },
+    "validation/17-retained-state-debt/command.json": {
+      "bytes": 431,
+      "sha256": "30e5613aff11866bb9a0462214e5f43c85548eb5cb63cda46d981f2c844b085a"
+    },
+    "validation/17-retained-state-debt/result.json": {
+      "bytes": 128,
+      "sha256": "c1191736ac75def331c423444282ba43aed0d7b4c0e9d61b5bd85ab7b0ca9c1b"
+    },
+    "validation/17-retained-state-debt/stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "validation/17-retained-state-debt/stdout.log": {
+      "bytes": 192,
+      "sha256": "594e5a6f7cfc8d0a5b834b5833dad755d14c0ee0db9e99dee85e59b21e8741c1"
+    },
+    "validation/18-adr-graph/command.json": {
+      "bytes": 415,
+      "sha256": "4799f548f1c1a09a0462d4092e6971fd19557524a1d6f7ca5a2f37105b3bca43"
+    },
+    "validation/18-adr-graph/result.json": {
+      "bytes": 128,
+      "sha256": "1d52446ccdf242ca5e58ca424ea62d562a1eba6b6c025a42977b7f5c8eb9c931"
+    },
+    "validation/18-adr-graph/stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "validation/18-adr-graph/stdout.log": {
+      "bytes": 104,
+      "sha256": "e373f283e4e11bc5a82743ce3435a12c49883dc139971f601b2d1ac993d22b78"
+    },
+    "validation/19-workstream-state/command.json": {
+      "bytes": 422,
+      "sha256": "3e46ed783e943769b96c9f61ccc9a02b7a2f900bf0ec0d679f5d5cc4ff2f336e"
+    },
+    "validation/19-workstream-state/result.json": {
+      "bytes": 128,
+      "sha256": "49001e32bdf95470b4d75d919edf3f30cee9e722fd971cf8b66c4baf6bcccf5e"
+    },
+    "validation/19-workstream-state/stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "validation/19-workstream-state/stdout.log": {
+      "bytes": 37,
+      "sha256": "8a31dc1afe92cb31b98545d81b76a28b031c8a75e7d7435ab87b8ad818bdc006"
+    },
+    "validation/20-skills/command.json": {
+      "bytes": 488,
+      "sha256": "1dd202024b298adc18b07516677045c443059dfe6260671b74038cb73490967c"
+    },
+    "validation/20-skills/result.json": {
+      "bytes": 128,
+      "sha256": "8c3fb6b05f358aa68618a7ce6f5ba3a0b8c4ecff7980765a7216dba232f208f3"
+    },
+    "validation/20-skills/stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "validation/20-skills/stdout.log": {
+      "bytes": 26,
+      "sha256": "4140635ee7a59c0f1cc60919588b427ec321086777719ba990c9a40535027c09"
+    },
+    "validation/21-teaching/command.json": {
+      "bytes": 422,
+      "sha256": "538b33548947d1dd7a273aa38861d96918392e556e10719c538e9a60c85430ad"
+    },
+    "validation/21-teaching/result.json": {
+      "bytes": 128,
+      "sha256": "dcf75069bc576aa43bf9bc23f1e98bb2c8a95e7a1b7a543dc898d8fede379990"
+    },
+    "validation/21-teaching/stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "validation/21-teaching/stdout.log": {
+      "bytes": 314,
+      "sha256": "b1ee784370963bc7995bdad0920951e960609430632facaf9059e675186dfaf7"
+    },
+    "validation/22-whitespace/command.json": {
+      "bytes": 379,
+      "sha256": "82cbed86acd4a7f1d6ab47beee8cdd85bf183a33f10b90680ff47145f754dd44"
+    },
+    "validation/22-whitespace/result.json": {
+      "bytes": 128,
+      "sha256": "a478003df599d0d0c79a21730e56d323e583b297e60d99efa90d36da9769667e"
+    },
+    "validation/22-whitespace/stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "validation/22-whitespace/stdout.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

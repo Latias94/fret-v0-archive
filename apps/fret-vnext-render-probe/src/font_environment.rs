@@ -162,15 +162,23 @@ pub(crate) fn validate_resolution(resolution: &serde_json::Value) -> Result<()> 
     let runs = resolution["runs"]
         .as_array()
         .context("missing resolved-run trace")?;
+    let has_resolved_text = runs.iter().any(|run| {
+        run["text_len_bytes"].as_u64().is_some_and(|len| len > 0)
+            && run["families"]
+                .as_array()
+                .is_some_and(|families| !families.is_empty())
+    });
     ensure!(
-        resolution["missing_glyphs"] == 0 && !runs.is_empty(),
+        resolution["missing_glyphs"] == 0 && has_resolved_text,
         "bundled first-frame text has missing glyphs or no resolved-family trace"
     );
     ensure!(
         runs.iter().all(|run| {
             run["families"].as_array().is_some_and(|families| {
-                !families.is_empty()
-                    && families.iter().all(|family| {
+                if families.is_empty() {
+                    run["text_len_bytes"] == 0 && run["missing_glyphs"] == 0
+                } else {
+                    families.iter().all(|family| {
                         family["family"].as_str().is_some_and(|name| {
                             [
                                 fret_fonts::default_profile(),
@@ -181,6 +189,7 @@ pub(crate) fn validate_resolution(resolution: &serde_json::Value) -> Result<()> 
                             .any(|profile| profile.expected_family_names.contains(&name))
                         })
                     })
+                }
             })
         }),
         "bundled first-frame trace has an absent or unexpected resolved family"
@@ -192,6 +201,57 @@ pub(crate) fn validate_resolution(resolution: &serde_json::Value) -> Result<()> 
 mod tests {
     use super::*;
     use fret_core::{TextConstraints, TextInput, TextService, TextStyle};
+
+    #[test]
+    fn resolved_trace_accepts_empty_text_beside_resolved_nonempty_text() {
+        let resolution = serde_json::json!({
+            "missing_glyphs": 0,
+            "runs": [
+                {"text_len_bytes": 1, "missing_glyphs": 0, "families": [{"family": "Inter"}]},
+                {"text_len_bytes": 0, "missing_glyphs": 0, "families": []},
+            ],
+        });
+        validate_resolution(&resolution)
+            .expect("empty input and mirror runs have no glyph family to resolve");
+    }
+
+    #[test]
+    fn empty_text_exception_preserves_missing_and_unknown_family_rejection() {
+        let resolved = serde_json::json!({
+            "text_len_bytes": 1, "missing_glyphs": 0, "families": [{"family": "Inter"}],
+        });
+        for invalid in [
+            serde_json::json!({"text_len_bytes": 1, "missing_glyphs": 0, "families": []}),
+            serde_json::json!({"text_len_bytes": 0, "missing_glyphs": 1, "families": []}),
+            serde_json::json!({"missing_glyphs": 0, "families": []}),
+            serde_json::json!({"text_len_bytes": 0, "missing_glyphs": 0}),
+            serde_json::json!({"text_len_bytes": 1, "missing_glyphs": 0, "families": [{"family": "unexpected system font"}]}),
+        ] {
+            assert!(
+                validate_resolution(&serde_json::json!({
+                    "missing_glyphs": 0, "runs": [resolved, invalid],
+                }))
+                .is_err()
+            );
+        }
+        for runs in [
+            serde_json::json!([]),
+            serde_json::json!([{"text_len_bytes": 0, "missing_glyphs": 0, "families": []}]),
+        ] {
+            assert!(
+                validate_resolution(&serde_json::json!({
+                    "missing_glyphs": 0, "runs": runs,
+                }))
+                .is_err()
+            );
+        }
+        assert!(
+            validate_resolution(&serde_json::json!({
+                "missing_glyphs": 1, "runs": [resolved],
+            }))
+            .is_err()
+        );
+    }
 
     #[test]
     #[ignore = "requires fixed fonts and trace; required hardware typing/IME glyph coverage"]
@@ -207,6 +267,12 @@ mod tests {
             serde_json::to_string(&environment).unwrap()
         );
         renderer.begin_text_diagnostics_frame();
+        let (empty, metrics) = renderer.prepare(
+            &TextInput::plain("", TextStyle::default()),
+            TextConstraints::default(),
+        );
+        assert_eq!(metrics.size.width.0, 0.0);
+        renderer.release(empty);
         for text in ["a😀z", "a😀文z", "a😀文", "a😀文候", "a😀文!"] {
             let (blob, metrics) = renderer.prepare(
                 &TextInput::plain(text, TextStyle::default()),

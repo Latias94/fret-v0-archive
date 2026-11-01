@@ -1,0 +1,17 @@
+{
+  "at_utc": "2026-11-01T16:06:12.949430+00:00",
+  "archive": "raw-validation.zip",
+  "entries": 441,
+  "bytes": 1477677,
+  "sha256": "4008f8fd4e9d349a1193767dd4b3e5caea858caac938e455c3b7b99df7221d87",
+  "archive_manifest_sha256": "b9fb4394ef0f3702e7538966507da5b03c6301cf4a6fc76ea5028d5a10454f4a",
+  "crc_and_every_content_bytes_hash_checked": true,
+  "verification": "pack_evidence.py successful terminal with ZIP CRC and byte/hash reread of each content entry.",
+  "final_review_sha256": "14c5920d9eb799368113449edfff47923410a2028415a0d6c1f7bb32e4bcd266",
+  "source_review_sha256": "34927ae0358ba5eb4b493b6672fb54557ac97cf527068c18ca27cf69a78e6130",
+  "named_input_custody": "1156 current named inputs match font-v2; one Rust delta; original producer and pending Recorded source remain separate.",
+  "scope": "Frozen native diagnostic checkpoint; 13 original functional successes/1 original failure, unchanged late samples, fixed replay unexecuted and no performance/full U26-U29 acceptance.",
+  "post_package_summary": "post-package-validation/summary.json",
+  "post_package_summary_sha256": "1629550162dbefbd37bde5c72d6820375d5aeef525adc03b37480bed9ac3cd6b",
+  "post_package_source_gates": "9 PASS; inherited14categoriesFAIL remains"
+}

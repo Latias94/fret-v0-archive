@@ -243,6 +243,14 @@ keeps whole-cycle observer costs and the previous measurement tuples distinct. O
 versions retain their authored semantics; the nested observation version still changes their cost
 tuple, so earlier receipts are not current-source performance controls.
 
+The [native diagnostic admission](../../docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_NATIVE_DIAGNOSTIC.md)
+records actual visible-surface journeys for all three exact scales and the four static scenarios
+on one frozen development binary. The original dynamic campaign stops at a typing startup font-
+trace rejection after scroll succeeds. Its empty-text correction preserves unknown/missing-family
+rejection and requires positive resolved text; empty input/mirror runs legitimately have no glyph
+family. Source and hardware regressions pass, while fixed-source native replay remains unexecuted
+under its later locked-console preflight. Release artifacts alone do not establish performance.
+
 Example requires a drawable native desktop and is not execution evidence:
 
 ```text

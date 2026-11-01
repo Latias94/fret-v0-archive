@@ -1503,3 +1503,10 @@ entry stride and same-frame render metadata remain explicit; earlier failed or w
 are retained. Complete affected suites and strict lint pass for the selected bounded prototype;
 inherited policy debt, native/release/full-owner memory and U29 remain open. The relative per-buffer
 capacity bound does not amend the frozen live budgets.
+
+The [native diagnostic admission](U26_PROGRESS_2026-11-01_NATIVE_DIAGNOSTIC.md) records actual
+visible-surface static journeys at all three exact scales and an acknowledged scroll journey.
+Its original typing startup fails before input on empty font-trace rows; the bounded correction
+passes real regression RED/GREEN, required hardware and affected checks. Fixed-source native replay
+remains unexecuted after a locked preflight. All late samples and unexecuted dynamic rows remain;
+neither the short development series nor a built release artifact passes the release/memory/U29 gates.

@@ -257,6 +257,14 @@ selection gates are not this release campaign, exclusive memory/physical copies 
 budget below. Existing non-exact workload versions preserve authored semantics, but their new nested
 observation version still starts a different cost tuple. Earlier raw profiles remain historical.
 
+The later [actual native diagnostic matrix](../U26_PROGRESS_2026-11-01_NATIVE_DIAGNOSTIC.md) observes
+corresponding GPU callbacks, surface release and exact mounted censuses under an unprofiled
+development binary. Its two/four steady sampling and retained late observations do not satisfy
+the minima or absolute targets below. The original typing startup font-trace failure remains;
+legitimate empty text requires no resolved glyph family, while positive nonempty family evidence
+stays mandatory. The bounded validator correction starts a new source tuple. A built release
+artifact and prepared but unexecuted locked-console replay provide no release campaign verdict.
+
 ## Predetermined sampling and accounting
 
 - Each steady scenario has at least 120 warmup rendered frames, followed by at least 600 measured

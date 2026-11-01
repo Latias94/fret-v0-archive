@@ -154,6 +154,12 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 - [ ] U26: execute that schema11/workload10/script1 CLI on a drawable native desktop. Both read-only
   preflights report locked; CPU/opaque and existing offscreen GPU cases do not admit OS surfaces.
   Complete mounted scales, owner/copy/live-set and release pairs remain open.
+- [x] U26: record the [bounded actual native static admission](U26_PROGRESS_2026-11-01_NATIVE_DIAGNOSTIC.md).
+  Twelve exact-scale/static-scenario journeys and scroll complete native surfaces, corresponding
+  GPU callbacks and acknowledged close. All late requests remain diagnostic, not release passage.
+  Original typing startup fails on legitimate empty font-trace rows; the bounded correction passes
+  actual RED/GREEN and affected hardware/lint checks. Fixed-source native replay remains unexecuted
+  after a fresh locked preflight; the rest of the dynamic/recovery and full U26 gates stay open.
 - [ ] U26: validate [exact unchanged mounted-record scales](U26_PROGRESS_2026-11-01_EXACT_MOUNTED.md)
   through the same Workbench and complete startup/update/close/final-exit journeys. Actual whole
   N-member complement (including scaffold), dirty2 and totalN+2 pass full CPU/M4/Metal checks.
