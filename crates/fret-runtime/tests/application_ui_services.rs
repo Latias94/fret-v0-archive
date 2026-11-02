@@ -2,10 +2,12 @@ use std::any::TypeId;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use fret_core::{AppWindowId, FrameId, Point, PointerId};
+#[cfg(feature = "legacy-model")]
+use fret_runtime::ModelHost;
 use fret_runtime::census::EpochCensusError;
 use fret_runtime::{
     Application, ClipboardToken, CommandId, CommandMeta, DragKindId, Effect, ImageUploadToken,
-    ModelHost, ShareSheetToken, TickId, TimerToken,
+    ShareSheetToken, TickId, TimerToken,
 };
 use slotmap::KeyData;
 
@@ -44,7 +46,7 @@ fn portable_application_constructor_does_not_install_composition_defaults() {
 }
 
 #[test]
-fn concrete_application_owns_global_model_and_command_services() {
+fn concrete_application_owns_global_and_command_services() {
     let mut app = Application::new();
     let counter_type = TypeId::of::<Counter>();
 
@@ -63,12 +65,6 @@ fn concrete_application_owns_global_model_and_command_services() {
     assert_eq!(app.global::<Counter>(), Some(&Counter(3)));
     assert!(app.global_revision(counter_type).unwrap() > first_revision);
 
-    let model = app.models_mut().insert(1_u32);
-    model.update(&mut app, |value, _cx| *value += 1).unwrap();
-    assert_eq!(app.models().get_copied(&model), Some(2));
-    assert_eq!(app.take_changed_models(), vec![model.id()]);
-    assert!(app.take_changed_models().is_empty());
-
     let command = CommandId::from("app.runtime-service-test");
     app.register_command(command.clone(), CommandMeta::new("Runtime service test"));
     assert_eq!(
@@ -76,7 +72,17 @@ fn concrete_application_owns_global_model_and_command_services() {
         "Runtime service test"
     );
     assert_eq!(app.commands_mut().revision(), 1);
+}
 
+#[cfg(feature = "legacy-model")]
+#[test]
+fn concrete_application_owns_legacy_model_services() {
+    let mut app = Application::new();
+    let model = app.models_mut().insert(1_u32);
+    model.update(&mut app, |value, _cx| *value += 1).unwrap();
+    assert_eq!(app.models().get_copied(&model), Some(2));
+    assert_eq!(app.take_changed_models(), vec![model.id()]);
+    assert!(app.take_changed_models().is_empty());
     fn requires_model_host(_: &impl ModelHost) {}
     requires_model_host(&app);
 }
@@ -247,6 +253,7 @@ fn application_owns_tick_frame_tokens_and_drag_sessions() {
     assert!(app.drag(second_pointer).is_none());
 }
 
+#[cfg(feature = "legacy-model")]
 #[test]
 fn unowned_ui_epoch_blockers_prevent_a_false_zero_epoch_census() {
     let mut app = Application::new();
@@ -277,6 +284,30 @@ fn unowned_ui_epoch_blockers_prevent_a_false_zero_epoch_census() {
             ..
         })
     ));
+}
+
+#[cfg(feature = "legacy-model")]
+#[test]
+fn one_legacy_model_alone_blocks_epoch_zero_until_its_last_handle_drops() {
+    let mut app = Application::new();
+    let epoch = app.code_epoch();
+    let model = app.models_mut().insert(2_u32);
+    let census = app.ui_epoch_blocker_census();
+    assert_eq!(census.legacy_global_value_count(), 0);
+    assert_eq!(census.legacy_model_count(), 1);
+    assert_eq!(census.active_drag_payload_count(), 0);
+    assert!(matches!(
+        app.check_epoch_empty(epoch),
+        Err(EpochCensusError::UiEpochBlockersLive {
+            legacy_global_value_count: 0,
+            legacy_model_count: 1,
+            active_drag_payload_count: 0,
+            ..
+        })
+    ));
+    drop(model);
+    assert!(app.ui_epoch_blocker_census().is_empty());
+    app.check_epoch_empty(epoch).unwrap();
 }
 
 #[test]

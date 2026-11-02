@@ -13,7 +13,7 @@ publish = false
 
 [dependencies]
 fret-core = { version = "0.1.0", path = "../fret-core" }
-fret-runtime = { version = "0.1.0", path = "../fret-runtime" }
+fret-runtime = { version = "0.1.0", path = "../fret-runtime", features = ["legacy-model"] }
 slotmap.workspace = true
 serde.workspace = true
 serde_json.workspace = true

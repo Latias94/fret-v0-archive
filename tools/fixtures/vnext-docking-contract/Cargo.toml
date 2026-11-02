@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 fret-docking = { version = "0.1.0", path = "../../../ecosystem/fret-docking", default-features = false, features = ["extension-contract"] }
-fret-runtime = { version = "0.1.0", path = "../../../crates/fret-runtime" }
+fret-runtime = { version = "0.1.0", path = "../../../crates/fret-runtime", default-features = false }
 
 [[bin]]
 name = "contract"
@@ -17,3 +17,7 @@ path = "src/main.rs"
 [[bin]]
 name = "legacy_import"
 path = "cases/legacy_import.rs"
+
+[[bin]]
+name = "model_import"
+path = "cases/model_import.rs"

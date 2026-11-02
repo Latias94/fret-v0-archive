@@ -90,9 +90,18 @@ and serializable panel metadata; its current UI modules and extra dependencies r
 temporary `legacy-runtime`, deleted by U21. Defaults select neither, and the unused `ui` alias is
 removed. The standalone compiled normal/build graph and ordinary View observation are separate
 from archive-index resolution: disabled optional legacy dependencies still appear in package
-metadata. The runtime's remaining unconditional Model module is also a separate unresolved U15a
-no-Model boundary; a clean package dependency tree does not certify its absence. U24a must prove
+metadata. The runtime Model owner is a separate U15a source-compilation boundary; a clean package
+dependency tree alone does not certify its absence. U24a must prove
 the actual archives and independent journey before this profile becomes an admitted release root.
+
+During the unpublished source transition, runtime's default-off `legacy-model` selector gates
+only the existing Model module/exports, Application's legacy storage/accessors and Model-specific inbox
+method. Existing legacy owners select it explicitly; runtime-only and Extension-contract consumers
+do not. The ordinary `fret` facade exposes no selector or forwarding API for it. No store, runtime,
+type alias or replacement wrapper is introduced, and the no-Model contract is unchanged: independent
+compiled profiles must omit the module, not merely hide its imports. With the selector active,
+the original live Model count remains a real epoch blocker. U9b/U23 remove this migration selector
+and implementation before publication; it is not a supported release compatibility profile.
 
 | Responsibility | vNext owner |
 | --- | --- |

@@ -21,11 +21,21 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 ## Next executable slices
 
+- [x] U15a prerequisite: implement the [runtime Model source boundary](U15A_PROGRESS_2026-11-02_RUNTIME_MODEL_BOUNDARY.md).
+  Default-off and legacy-on runtime suites pass1078/1102; paired rustc dependency files exclude/include
+  all six existing Model files. Final import rejection and affected behavior pass2079/56/29;
+  twenty native CI packages compile, and own-base/repository gates pass. Pure-domain lint and
+  inherited surface FAIL14 reproduce the clean base; original failures remain sealed. Physical deletion remains
+  U9b/U23; archive resolution and full U15a/U24a remain open.
+- [ ] U24a prerequisite: execute Cargo1.92's native multi-package producer experiment for the
+  eighteen-package docking declaration closure. Retain verification, original archives and locks;
+  stop on a real producer failure. This grants no early journey or final cohort admission.
 - [x] U15a prerequisite: separate the [permanent docking descriptor profile](U15A_PROGRESS_2026-11-02_DOCKING_CONTRACT.md)
   from its explicit temporary legacy runtime. Contract owners, original docking/IMUI behavior,
   public TestApp observation and an independent compiled graph/negative import pass. Preserve the
   schema-test review correction and actual offline package FAIL on optional `fret-authoring`.
-  Runtime Model still compiles, optional archive resolution and complete U15a/U24a remain open.
+  That checkpoint's runtime compilation is superseded by the separate source boundary above;
+  optional archive resolution and complete U15a/U24a remain open.
 - [x] U24a prerequisite: implement the bounded [locked archive transport](U24A_PROGRESS_2026-11-02_REGISTRY_TRANSPORT.md)
   using one Cargo-verified support package, a checksum-verified third-party mirror and independent
   consumer locks. Actual consumption and five Cargo rejection cases pass under checkout/cache/network

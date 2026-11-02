@@ -35,7 +35,7 @@ fret-fonts-cjk = { version = "0.1.0", path = "../fret-fonts-cjk", optional = tru
 fret-fonts-emoji = { version = "0.1.0", path = "../fret-fonts-emoji", optional = true }
 fret-perf = { version = "0.1.0", path = "../fret-perf" }
 fret-render = { package = "fret-render-wgpu", version = "0.1.0", path = "../fret-render-wgpu" }
-fret-runtime = { version = "0.1.0", path = "../fret-runtime" }
+fret-runtime = { version = "0.1.0", path = "../fret-runtime", features = ["legacy-model"] }
 bytemuck.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

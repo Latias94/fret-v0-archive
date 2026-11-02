@@ -37,8 +37,14 @@ See `docs/architecture.md` and ADR 0335 for the current ownership policy.
 - `font_*`, `text_interaction_settings` — font catalog bootstrap/cache and text interaction defaults
 - `docking_settings`, `drag`, `interaction_diagnostics`, `time` — small supporting modules
 
-The `model` module is frozen 0.1 migration inventory. New state belongs in `Entity<T>` or scoped
-`Resource` ownership; vNext consumer migration deletes the public `Model<T>` doctrine.
+The `model` module is frozen 0.1 migration inventory behind the default-off `legacy-model`
+selector. Existing old consumers select it at their dependency edge. With it disabled, the module,
+Application's legacy model storage/accessors and Model-specific inbox method are absent from
+compilation (see [`ui_services.rs`](src/application/ui_services.rs)).
+Ordinary inbox redraw/effects remain available. With it enabled, the actual live Model count still
+blocks epoch-zero. New state belongs in `Entity<T>` or scoped `Resource` ownership; U9b/U23 delete
+the selector and old implementation before publication. This unpublished migration selector adds
+no ordinary facade feature or supported legacy release profile.
 
 If you need to add something new:
 

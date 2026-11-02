@@ -10,6 +10,11 @@ homepage.workspace = true
 documentation.workspace = true
 description = "Runtime abstractions and scheduling surfaces for host integration in Fret."
 
+[features]
+default = []
+# Unpublished migration owner; U9b/U23 delete this selector and the old Model implementation.
+legacy-model = []
+
 [dependencies]
 blake3.workspace = true
 fret-assets = { version = "0.1.0", path = "../fret-assets" }

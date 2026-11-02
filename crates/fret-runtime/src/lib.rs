@@ -8,7 +8,7 @@
 //! ## Where to start
 //!
 //! - Commands: [`CommandId`], [`CommandRegistry`], [`CommandMeta`]
-//! - Models/state: [`Model`], [`ModelStore`], [`ModelCx`]
+//! - Owned state and ambient resources: [`Entity`], [`Resource`]
 //! - Effects: [`Effect`]
 //! - Integrated application runtime: [`Application`]
 //! - Portability contracts: [`PlatformCapabilities`]
@@ -55,6 +55,8 @@ pub mod keymap;
 #[doc(hidden)]
 pub mod lifecycle;
 pub mod menu;
+#[cfg(feature = "legacy-model")]
+#[doc(hidden)]
 pub mod model;
 mod origin;
 pub mod origin_queue;
@@ -225,6 +227,8 @@ pub use menu::{
     MenuItemFileV1, MenuItemFileV2, MenuItemToggle, MenuItemToggleKind, MenuRole, MenuTarget,
     SystemMenuType,
 };
+#[cfg(feature = "legacy-model")]
+#[doc(hidden)]
 pub use model::{
     Model, ModelChangedDebugInfo, ModelCreatedDebugInfo, ModelCx, ModelHost, ModelId, ModelStore,
     ModelUpdateError, WeakModel,

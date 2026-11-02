@@ -11,6 +11,6 @@ documentation.workspace = true
 
 [dependencies]
 fret-core = { path = "../../crates/fret-core" }
-fret-runtime = { path = "../../crates/fret-runtime" }
+fret-runtime = { path = "../../crates/fret-runtime", features = ["legacy-model"] }
 fret-ui = { path = "../../crates/fret-ui" }
 fret-ui-kit = { path = "../fret-ui-kit" }

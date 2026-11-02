@@ -29,6 +29,7 @@ legacy-runtime = [
     "dep:fret-core",
     "dep:fret-dnd",
     "dep:fret-runtime",
+    "fret-runtime/legacy-model",
     "dep:fret-ui",
     "dep:fret-ui-headless",
     "dep:fret-window-style-profiles",

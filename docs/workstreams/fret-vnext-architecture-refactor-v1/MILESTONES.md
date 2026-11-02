@@ -286,11 +286,20 @@ Compact full-frame assembly/upload remains valid under ADR 0345 and the cost bud
 
 Units: U15a/U15b, U24a, U29.
 
+The [runtime source-boundary follow-on](U15A_PROGRESS_2026-11-02_RUNTIME_MODEL_BOUNDARY.md)
+now checks default compilation without the existing Model owner and explicit legacy compilation
+with its real census. Both runtime suites, paired compiler source-membership, final negative
+imports, affected behavior/selected lint, twenty native CI packages and own-base/repository gates
+pass. Pure-domain lint and inherited surface FAIL14 independently reproduce the clean base;
+original failures remain sealed. The next package step is Cargo's native multi-package producer
+experiment; the archive/index failure below and complete M3 acceptance remain separate.
+
 The [docking descriptor profile](U15A_PROGRESS_2026-11-02_DOCKING_CONTRACT.md) now separates
 code-free official metadata and synchronous public observation from the explicit old runtime.
 Independent compiled source/negative import, owner/public/legacy tests and strict lint pass.
-The real offline package attempt fails on inactive optional `fret-authoring`; runtime Model
-also remains compiled. These are unresolved owner/package gates, not M3 acceptance.
+The real offline package attempt fails on inactive optional `fret-authoring`; its original runtime
+Model compilation is separately addressed by the source-boundary follow-on above. The archive
+failure and broader owner/journey gates remain unresolved, not M3 acceptance.
 
 The [locked archive transport foundation](U24A_PROGRESS_2026-11-02_REGISTRY_TRANSPORT.md) now
 consumes one unmodified Cargo-verified support archive through an isolated local registry. Its

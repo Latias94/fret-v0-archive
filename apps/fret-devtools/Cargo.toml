@@ -21,7 +21,7 @@ uuid.workspace = true
 
 fret-first-open = { path = "../fret-first-open" }
 fret-core = { path = "../../crates/fret-core" }
-fret-runtime = { path = "../../crates/fret-runtime" }
+fret-runtime = { path = "../../crates/fret-runtime", features = ["legacy-model"] }
 fret-launch = { path = "../../crates/fret-launch" }
 fret-ui = { path = "../../crates/fret-ui" }
 fret-ui-kit = { path = "../../ecosystem/fret-ui-kit" }

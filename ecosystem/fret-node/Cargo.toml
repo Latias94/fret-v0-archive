@@ -16,7 +16,7 @@ jellyflow-runtime = { version = "0.1.0", path = "../jellyflow-runtime" }
 fret-canvas = { version = "0.1.0", path = "../fret-canvas", optional = true }
 fret-app = { version = "0.1.0", path = "../../crates/fret-app", optional = true }
 fret-core = { version = "0.1.0", path = "../../crates/fret-core" }
-fret-runtime = { version = "0.1.0", path = "../../crates/fret-runtime", optional = true }
+fret-runtime = { version = "0.1.0", path = "../../crates/fret-runtime", optional = true, features = ["legacy-model"] }
 fret-ui = { version = "0.1.0", path = "../../crates/fret-ui", optional = true }
 fret-ui-kit = { version = "0.1.0", path = "../fret-ui-kit", optional = true, default-features = false, features = ["dnd"] }
 serde.workspace = true

@@ -17,7 +17,7 @@ default-run = "imui_shadcn_adapter_demo"
 anyhow.workspace = true
 fret = { path = "../../ecosystem/fret", features = ["state", "state-mutation", "imui"] }
 fret-core = { path = "../../crates/fret-core" }
-fret-runtime = { path = "../../crates/fret-runtime" }
+fret-runtime = { path = "../../crates/fret-runtime", features = ["legacy-model"] }
 fret-ui = { path = "../../crates/fret-ui" }
 fret-ui-kit = { path = "../../ecosystem/fret-ui-kit", features = ["imui"] }
 fret-ui-shadcn = { path = "../../ecosystem/fret-ui-shadcn", features = ["app-integration"] }

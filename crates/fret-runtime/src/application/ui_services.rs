@@ -6,6 +6,7 @@ use fret_core::{AppWindowId, FrameId, Point, PointerId};
 
 use super::{Application, LegacyGlobalId, UiEpochBlockerCensus};
 use crate::drag::{DragKindId, DragSession, DragSessionId};
+#[cfg(feature = "legacy-model")]
 use crate::model::{ModelHost, ModelId, ModelStore};
 use crate::{
     ClipboardToken, CommandId, CommandMeta, CommandRegistry, Effect, ImageUploadToken,
@@ -18,6 +19,7 @@ use crate::{
 #[derive(Default)]
 pub(super) struct LegacyTypedState {
     globals: GlobalStore,
+    #[cfg(feature = "legacy-model")]
     models: ModelStore,
 }
 
@@ -430,18 +432,21 @@ impl Application {
     }
 
     /// Temporary Model compatibility for the U7-U8 migration.
+    #[cfg(feature = "legacy-model")]
     #[doc(hidden)]
     pub fn models(&self) -> &ModelStore {
         &self.legacy_typed_state.models
     }
 
     /// Temporary Model compatibility for the U7-U8 migration.
+    #[cfg(feature = "legacy-model")]
     #[doc(hidden)]
     pub fn models_mut(&mut self) -> &mut ModelStore {
         &mut self.legacy_typed_state.models
     }
 
     /// Temporary Model invalidation drain for the U7-U8 migration.
+    #[cfg(feature = "legacy-model")]
     #[doc(hidden)]
     pub fn take_changed_models(&mut self) -> Vec<ModelId> {
         self.legacy_typed_state.models.take_changed_models()
@@ -630,9 +635,13 @@ impl Application {
     /// to the complete handler/view owner in the canonical carrier ledger.
     #[doc(hidden)]
     pub fn ui_epoch_blocker_census(&self) -> UiEpochBlockerCensus {
+        #[cfg(feature = "legacy-model")]
+        let model_count = self.legacy_typed_state.models.legacy_entry_count();
+        #[cfg(not(feature = "legacy-model"))]
+        let model_count = 0;
         UiEpochBlockerCensus::new(
             self.legacy_typed_state.globals.typed_value_count(),
-            self.legacy_typed_state.models.legacy_entry_count(),
+            model_count,
             self.drag_registry.len(),
         )
     }
@@ -640,6 +649,7 @@ impl Application {
 
 // U8 removes the public Model authoring path. Until then this thin adapter lets existing Model
 // handles use the concrete Application-owned store without introducing another host abstraction.
+#[cfg(feature = "legacy-model")]
 impl ModelHost for Application {
     fn models(&self) -> &ModelStore {
         Application::models(self)
@@ -661,6 +671,7 @@ impl crate::InboxDrainHost for Application {
         Application::push_effect(self, effect);
     }
 
+    #[cfg(feature = "legacy-model")]
     fn models_mut(&mut self) -> &mut ModelStore {
         Application::models_mut(self)
     }
@@ -755,6 +766,7 @@ mod tests {
             let host: &mut dyn crate::InboxDrainHost = &mut app;
             host.request_redraw(window);
             host.push_effect(Effect::QuitApp);
+            #[cfg(feature = "legacy-model")]
             let _ = host.models_mut();
         }
 

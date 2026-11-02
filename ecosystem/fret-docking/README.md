@@ -7,8 +7,9 @@ Use `default-features = false, features = ["extension-contract"]` for
 existing Extension builder; providers contribute owned titles using provider-local keys. A View
 observes the point through its normal synchronous ExtensionPoint lowering. This profile compiles
 without docking UI, host or renderer dependencies. It does not provide panel content or a docking
-surface. The runtime dependency still contains its unconditional Model module, and optional legacy
-dependencies remain in archive metadata; U15a/U24a package and no-Model gates remain open.
+surface. Runtime's default-off legacy Model owner is not selected by this profile; the standalone
+gate checks both features and actual compiler import rejection. Optional legacy dependencies still
+remain in archive metadata, so U15a/U24a package and independent journey gates remain open.
 
 Retained old consumers explicitly select `legacy-runtime` (and `imui` where needed). U21 replaces
 that implementation and deletes the feature. Default features select neither profile; the unused

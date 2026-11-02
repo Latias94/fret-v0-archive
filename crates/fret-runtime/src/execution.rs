@@ -8,6 +8,7 @@ use fret_core::AppWindowId;
 
 use crate::ExecCapabilities;
 use crate::effect::Effect;
+#[cfg(feature = "legacy-model")]
 use crate::model::ModelStore;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -535,6 +536,7 @@ pub type DispatcherHandle = Arc<dyn Dispatcher>;
 pub trait InboxDrainHost {
     fn request_redraw(&mut self, window: AppWindowId);
     fn push_effect(&mut self, effect: Effect);
+    #[cfg(feature = "legacy-model")]
     fn models_mut(&mut self) -> &mut ModelStore;
 }
 
@@ -567,6 +569,7 @@ mod tests {
 
     #[derive(Default)]
     struct TestHost {
+        #[cfg(feature = "legacy-model")]
         models: ModelStore,
         redraws: Vec<AppWindowId>,
         effects: Vec<Effect>,
@@ -581,6 +584,7 @@ mod tests {
             self.effects.push(effect);
         }
 
+        #[cfg(feature = "legacy-model")]
         fn models_mut(&mut self) -> &mut ModelStore {
             &mut self.models
         }

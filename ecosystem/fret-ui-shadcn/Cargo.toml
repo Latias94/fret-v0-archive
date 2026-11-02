@@ -21,7 +21,7 @@ web-goldens = []
 
 [dependencies]
 fret-core = { version = "0.1.0", path = "../../crates/fret-core" }
-fret-runtime = { version = "0.1.0", path = "../../crates/fret-runtime" }
+fret-runtime = { version = "0.1.0", path = "../../crates/fret-runtime", features = ["legacy-model"] }
 fret-ui = { version = "0.1.0", path = "../../crates/fret-ui" }
 fret-ui-headless = { version = "0.1.0", path = "../fret-ui-headless" }
 fret-ui-kit = { version = "0.1.0", path = "../fret-ui-kit", features = ["icons", "dnd"] }

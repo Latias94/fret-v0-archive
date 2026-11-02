@@ -12,7 +12,7 @@ documentation.workspace = true
 [dependencies]
 fret-core = { path = "../../crates/fret-core" }
 fret-ui = { path = "../../crates/fret-ui" }
-fret-runtime = { path = "../../crates/fret-runtime" }
+fret-runtime = { path = "../../crates/fret-runtime", features = ["legacy-model"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

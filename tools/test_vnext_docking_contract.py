@@ -51,23 +51,31 @@ def main() -> int:
     docking = next(node for node in nodes if packages[node["id"]] == "fret-docking")
     if set(docking["features"]) != {"extension-contract"}:
         raise RuntimeError(f"unexpected docking feature unification: {docking['features']}")
+    runtime = next(node for node in nodes if packages[node["id"]] == "fret-runtime")
+    if "legacy-model" in runtime["features"]:
+        raise RuntimeError("contract consumer enabled the temporary Model owner")
     positive = cargo("run", "--bin", "contract")
     if positive.returncode:
         print(positive.stderr, file=sys.stderr)
         return positive.returncode
-    negative = cargo("check", "--bin", "legacy_import", "--message-format=json")
-    diagnostics = []
-    for line in negative.stdout.splitlines():
-        message = json.loads(line)
-        if message.get("reason") == "compiler-message":
-            diagnostic = message["message"]
-            if (diagnostic.get("code") or {}).get("code") == "E0432":
-                diagnostics.append(diagnostic["message"])
-    if negative.returncode == 0 or not any("fret_docking::DockSurface" in item for item in diagnostics):
-        print(negative.stdout, file=sys.stderr)
-        print(negative.stderr, file=sys.stderr)
-        raise RuntimeError("contract-only consumer did not reject the legacy DockSurface import")
-    print(f"UI-free contract: {len(resolved)} resolved packages; official provider executes; legacy import rejected (E0432)")
+    for binary, symbols in (
+        ("legacy_import", ("fret_docking::DockSurface",)),
+        ("model_import", ("fret_runtime::Model", "fret_runtime::WeakModel", "fret_runtime::model")),
+    ):
+        negative = cargo("check", "--bin", binary, "--message-format=json")
+        diagnostics = []
+        for line in negative.stdout.splitlines():
+            message = json.loads(line)
+            if message.get("reason") == "compiler-message":
+                diagnostic = message["message"]
+                if (diagnostic.get("code") or {}).get("code") == "E0432":
+                    diagnostics.append(diagnostic["message"])
+        missing = [symbol for symbol in symbols if not any(symbol in item for item in diagnostics)]
+        if negative.returncode == 0 or missing:
+            print(negative.stdout, file=sys.stderr)
+            print(negative.stderr, file=sys.stderr)
+            raise RuntimeError(f"contract-only consumer did not reject {symbols}")
+    print(f"UI-free contract: {len(resolved)} resolved packages; provider executes; DockSurface, Model and WeakModel imports rejected (E0432)")
     return 0
 
 

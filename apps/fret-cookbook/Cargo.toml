@@ -16,7 +16,7 @@ fret = { path = "../../ecosystem/fret", default-features = false, features = ["d
 fret-app = { path = "../../crates/fret-app" }
 fret-assets = { path = "../../crates/fret-assets", optional = true }
 fret-core = { path = "../../crates/fret-core" }
-fret-runtime = { path = "../../crates/fret-runtime" }
+fret-runtime = { path = "../../crates/fret-runtime", features = ["legacy-model"] }
 fret-ui = { path = "../../crates/fret-ui" }
 time.workspace = true
 tokio = { version = "1", optional = true, default-features = false, features = ["rt-multi-thread", "time"] }

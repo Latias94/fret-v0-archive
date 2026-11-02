@@ -46,7 +46,7 @@ fret-examples = { path = "../fret-examples" }
 fret-render = { package = "fret-render-wgpu", path = "../../crates/fret-render-wgpu" }
 fret-ui-gallery = { path = "../fret-ui-gallery", optional = true }
 fret-core = { path = "../../crates/fret-core", optional = true }
-fret-runtime = { path = "../../crates/fret-runtime", optional = true }
+fret-runtime = { path = "../../crates/fret-runtime", optional = true, features = ["legacy-model"] }
 fret-ui = { path = "../../crates/fret-ui", optional = true }
 fret-ui-kit = { path = "../../ecosystem/fret-ui-kit", optional = true }
 fret-ui-shadcn = { path = "../../ecosystem/fret-ui-shadcn", optional = true }

@@ -16,7 +16,7 @@ webview = ["dep:fret-webview"]
 [dependencies]
 fret-assets = { path = "../../crates/fret-assets" }
 fret-core = { path = "../../crates/fret-core" }
-fret-runtime = { path = "../../crates/fret-runtime" }
+fret-runtime = { path = "../../crates/fret-runtime", features = ["legacy-model"] }
 fret-ui = { path = "../../crates/fret-ui" }
 fret-ui-assets = { path = "../fret-ui-assets", features = ["ui", "image-decode"] }
 fret-ui-kit = { path = "../fret-ui-kit" }

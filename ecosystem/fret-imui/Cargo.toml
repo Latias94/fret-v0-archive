@@ -18,7 +18,7 @@ state = ["state-selector", "state-query"]
 
 [dependencies]
 fret-authoring = { path = "../fret-authoring" }
-fret-runtime = { path = "../../crates/fret-runtime" }
+fret-runtime = { path = "../../crates/fret-runtime", features = ["legacy-model"] }
 fret-ui = { path = "../../crates/fret-ui" }
 
 [dev-dependencies]

@@ -30,7 +30,7 @@ kurbo = ["dep:kurbo"]
 
 [dependencies]
 fret-core = { version = "0.1.0", path = "../../crates/fret-core" }
-fret-runtime = { version = "0.1.0", path = "../../crates/fret-runtime", optional = true }
+fret-runtime = { version = "0.1.0", path = "../../crates/fret-runtime", optional = true, features = ["legacy-model"] }
 fret-ui = { version = "0.1.0", path = "../../crates/fret-ui", optional = true }
 rstar = { workspace = true, optional = true }
 kurbo = { workspace = true, optional = true }

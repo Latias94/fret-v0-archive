@@ -4,13 +4,26 @@ Status: Active evidence
 
 Last updated: 2026-11-02
 
+The [runtime Model source-boundary slice](U15A_PROGRESS_2026-11-02_RUNTIME_MODEL_BOUNDARY.md)
+uses separate default-off and explicit legacy runtime suites plus the existing standalone docking
+compiler gate. Off/on results pass1078/1102, and actual rustc dependency files distinguish all six
+Model inputs while retaining Entity/Resource/Extension controls. The final independent graph
+rejects Model, WeakModel and the model module; affected UI/domain/executor suites pass2079/56/29.
+Source exclusion, public import rejection, real on-profile epoch blockers and archive/package
+availability are separate claims. Twenty native CI packages and selected affected strict lint
+pass; pure-domain lint and inherited surface FAIL14 reproduce the clean base. Final own-base and
+repository checks pass. Exact commands and source/configuration are in the slice's
+[sealed evidence](evidence/u15a-runtime-model-boundary-2026-11-02/README.md). No performance or
+native acceptance is inferred from these builds.
+
 The [docking descriptor/profile prerequisite](U15A_PROGRESS_2026-11-02_DOCKING_CONTRACT.md)
 uses `python3 tools/test_vnext_docking_contract.py`, also wired into the existing portable
 consumption gate after locked fixture fetch. Independent graph/positive execution/negative import,
 four corrected owners, two public observations, retained docking175, defaults-off facade88 and
 affected strict lint pass. The schema-review false positive remains historical. The real offline
-package command fails101 on optional `fret-authoring`; runtime's unconditional Model and optional
-archive metadata still block complete U15a/U24a acceptance. Neither checkers nor frozen surface
+package command fails101 on optional `fret-authoring`; the runtime source boundary above supersedes
+that checkpoint's unconditional Model compilation, while optional archive resolution and the
+complete facade/journey obligations still block U15a/U24a acceptance. Neither checkers nor frozen surface
 baselines are changed for this prerequisite.
 
 The [U24a locked archive transport foundation](U24A_PROGRESS_2026-11-02_REGISTRY_TRANSPORT.md)
