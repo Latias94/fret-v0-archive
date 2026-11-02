@@ -108,6 +108,8 @@
     }
   ],
   "evidence": [
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/U15B_PROGRESS_2026-11-02_NATIVE_CONSUMER_LINK.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u15b-native-consumer-link-2026-11-02/README.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U15B_PUBLIC_NATIVE_RUN_CONTRACT_2026-11-02.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U15B_PROGRESS_2026-11-02_PUBLIC_NATIVE_RUN.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u15b-public-native-run-2026-11-02/README.md",

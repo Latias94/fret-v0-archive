@@ -1,0 +1,246 @@
+{
+  "schema_version": 1,
+  "created_utc": "2026-11-02T06:27:41.459974+00:00",
+  "base_commit": "7d0040de742afd3c2a053f089d9e954765ccaadc",
+  "scope": "Independent public native counter code generation/linking and exact dev profile; no native OS/GPU run",
+  "raw_source": "/tmp/fret-u15b-public-native-run-postcommit-20261102",
+  "sealed": true,
+  "archive": {
+    "path": "raw-validation.zip",
+    "bytes": 149882,
+    "sha256": "704e79249b30e11d02eab652f5ba2f3a1fab9222b224e0f641c62de7020e821b",
+    "members": 46
+  },
+  "files": [
+    {
+      "path": "01-native-consumer-link.json",
+      "bytes": 688,
+      "sha256": "176f6fd12e96d0a8dc7ac397cc6badb13152841a54cd1c98dbbd055bacef1445"
+    },
+    {
+      "path": "01-native-consumer-link.stderr",
+      "bytes": 8331,
+      "sha256": "4c747c84a8316da897eb052e43ec964f959db3458f17e587ddafc2b7491458f2"
+    },
+    {
+      "path": "01-native-consumer-link.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "02-native-consumer-link.json",
+      "bytes": 686,
+      "sha256": "1560f1a479c8d5178d6081e0fbbacc1171b711a5132e9753da7d20ba14b00a34"
+    },
+    {
+      "path": "02-native-consumer-link.stderr",
+      "bytes": 4382,
+      "sha256": "1527af3e5a6c6de9d19f4b2b63e2a9d894c6c413e9b6833d323b9b575b96de8d"
+    },
+    {
+      "path": "02-native-consumer-link.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "03-native-consumer-profile-lint.json",
+      "bytes": 698,
+      "sha256": "80cb3c3fa27d9b50528f2b982865931de0b76a148c83e0ee6b5b0909d8c59b78"
+    },
+    {
+      "path": "03-native-consumer-profile-lint.stderr",
+      "bytes": 4382,
+      "sha256": "007424e6e5860fcaff8ef0806b7cc86eab41a32eac26ae3fd7aaedfc46c3f8fa"
+    },
+    {
+      "path": "03-native-consumer-profile-lint.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "04-native-consumer-profile-format.json",
+      "bytes": 623,
+      "sha256": "8a90e8ab25865b0263c389bee6c3777a8c8441bd3c632691030b5203d6c30877"
+    },
+    {
+      "path": "04-native-consumer-profile-format.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "04-native-consumer-profile-format.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "05-own-base.json",
+      "bytes": 625,
+      "sha256": "6c3701a60e8253861108f7d9c467c251ce52f992a6288027d997e92fd519a989"
+    },
+    {
+      "path": "05-own-base.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "05-own-base.stdout",
+      "bytes": 45,
+      "sha256": "36747165adf6cafbd4dc38f685cdf6bf1fe079d7d1ac18a5cfcb7281e48d60cb"
+    },
+    {
+      "path": "06-workstream.json",
+      "bytes": 562,
+      "sha256": "8fbc01429bc313da7c76ec2d8659c267ae1a2c0704fb7acffcb93986325a9d2a"
+    },
+    {
+      "path": "06-workstream.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "06-workstream.stdout",
+      "bytes": 37,
+      "sha256": "8a31dc1afe92cb31b98545d81b76a28b031c8a75e7d7435ab87b8ad818bdc006"
+    },
+    {
+      "path": "07-whitespace.json",
+      "bytes": 525,
+      "sha256": "21c20028a14afd84f3fd5578287c8809f4fb980d5890693ec6aa7ed3ea8b991b"
+    },
+    {
+      "path": "07-whitespace.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "07-whitespace.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "08-teaching.json",
+      "bytes": 567,
+      "sha256": "dd7201de88ea3610e893f04cb8b0ad939b7878d07d53c1fd4031b25b0c292221"
+    },
+    {
+      "path": "08-teaching.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "08-teaching.stdout",
+      "bytes": 314,
+      "sha256": "b1ee784370963bc7995bdad0920951e960609430632facaf9059e675186dfaf7"
+    },
+    {
+      "path": "SEALED",
+      "bytes": 118,
+      "sha256": "488252a14df69142b34b0a6278aa99350cc66304d24a1351c7759a091afbfa58"
+    },
+    {
+      "path": "command.py",
+      "bytes": 1041,
+      "sha256": "43b35ee7f3e6994d879acea51cd7c9f0e80a4f57ff8e94d002fabe74d6bdcbea"
+    },
+    {
+      "path": "console-preflight.json",
+      "bytes": 347,
+      "sha256": "5c5ecadfe95c9393875ae29c0655b27ded229f09666b931cf7dc009ad275514f"
+    },
+    {
+      "path": "failed-consumer-object-cleanup.json",
+      "bytes": 882,
+      "sha256": "23404b74f597048010e6d03e73221349b4ed7e6fe76afcfa520a1f6135920ff4"
+    },
+    {
+      "path": "final-source/docs/workstreams/fret-vnext-architecture-refactor-v1/EVIDENCE_AND_GATES.md",
+      "bytes": 280188,
+      "sha256": "d2cbe1639bbe4b0f517eedd46ff6fac49188e97f5c2096b177b8d2f0524eb128"
+    },
+    {
+      "path": "final-source/docs/workstreams/fret-vnext-architecture-refactor-v1/MILESTONES.md",
+      "bytes": 37134,
+      "sha256": "3b1d0f78e978ddab3d1306fe4f6450468130218daa28ecc58f7f9a5ba114d367"
+    },
+    {
+      "path": "final-source/docs/workstreams/fret-vnext-architecture-refactor-v1/TODO.md",
+      "bytes": 56568,
+      "sha256": "dbfe4e4763b52fa4c2181a2a1bff4f0be6dd3832a03a5e7691aa681d6c28eb23"
+    },
+    {
+      "path": "final-source/docs/workstreams/fret-vnext-architecture-refactor-v1/U15B_PROGRESS_2026-11-02_NATIVE_CONSUMER_LINK.md",
+      "bytes": 4361,
+      "sha256": "1c0e9c1d9026fb433547b2d9320ea9b50e640aa9b3db8bef1b37f601b963de1b"
+    },
+    {
+      "path": "final-source/docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json",
+      "bytes": 22645,
+      "sha256": "3d3afbd61697009155b3b3f8229404617409b3274252a299642c0b0afc14dd12"
+    },
+    {
+      "path": "final-source/docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u15b-native-consumer-link-2026-11-02/README.md",
+      "bytes": 1818,
+      "sha256": "3d2db45a29da6c6dab80525db84ecae195b8757a9d5c6f9b23fe0e645e5b7cb4"
+    },
+    {
+      "path": "final-source/tools/fixtures/vnext-native-spec-run/Cargo.toml",
+      "bytes": 540,
+      "sha256": "2d6626d2a0d2ad7414a1d8a031c6bca1dc51ad0363193ad93945bccfdfdcfe83"
+    },
+    {
+      "path": "final-source/tools/fixtures/vnext-native-spec-run/README.md",
+      "bytes": 1202,
+      "sha256": "4cfa7dcafe06f33e6ef7427e51451be44869a0caa25ba199905283599f107170"
+    },
+    {
+      "path": "final-source-manifest.json",
+      "bytes": 1577,
+      "sha256": "a16a291cb985226d01cbd0b839b117ba8895786db5f3e4334872f5f3e047b0d0"
+    },
+    {
+      "path": "final-tracked.diff",
+      "bytes": 6077,
+      "sha256": "41ddfca1262d3596eac5120e145572a5b160f5fe238071253a68b4aa356b7d6f"
+    },
+    {
+      "path": "frozen-binary-binding.json",
+      "bytes": 4818,
+      "sha256": "30c9dc09c6ea00a8681a4adf5c5d4b4138de981ba78fa1187e720f4832e2c92f"
+    },
+    {
+      "path": "generated-probe-debug-cache-cleanup.json",
+      "bytes": 2930,
+      "sha256": "a799602f6b00f2815468f4be502993321bee34a08a6948f8ffdfbff6cfe389d3"
+    },
+    {
+      "path": "intake-supervisor-boundary.json",
+      "bytes": 1211,
+      "sha256": "b5880ab28d1f70335edd6005e1b1f45c2499f0891251ef9f8c7f6286bb5fb98d"
+    },
+    {
+      "path": "own-prior-feature-cache-cleanup.json",
+      "bytes": 757,
+      "sha256": "3725d9d8003535ad01d3493c0c5858e1531563e77c5f5056f42b72f17c8d0988"
+    },
+    {
+      "path": "post-link-console-preflight.json",
+      "bytes": 278,
+      "sha256": "7180e13e92875354f0e0dd581ea537244073c4391fe8d793297d77b149806e39"
+    },
+    {
+      "path": "precise-owned-paths.json",
+      "bytes": 621,
+      "sha256": "79195f40d49d9074592b52f0d98dd787f9b6b3df9820987b9a5d9139bf927aad"
+    },
+    {
+      "path": "profile-source-evaluation.json",
+      "bytes": 803,
+      "sha256": "19986d3d32604550126bf9d269b6edbd76964bb24daba1d8b9b0577d3b3f783e"
+    },
+    {
+      "path": "profile-source.delta",
+      "bytes": 1554,
+      "sha256": "9a1cecfbe778519dea833b9eec8a0727f91b5b0d96fdce5a83b91a4ab0f9cd8e"
+    }
+  ]
+}

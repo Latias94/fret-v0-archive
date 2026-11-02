@@ -292,6 +292,9 @@ Tokio dispatcher. One through eight concrete root call sites compile from an ind
 fret-only source consumer. Complete148 default/workspace and thirteen final native CPU cases,
 strict lint and bounded source review pass. OS/GPU admission, full services/defaults, supervisor
 and packaged journeys still gate M3.
+The [independent counter executable](U15B_PROGRESS_2026-11-02_NATIVE_CONSUMER_LINK.md) now fully
+links under the explicit functional dev profile and passes strict lint/format. Its frozen binary
+has no OS/GPU execution: the fresh post-link console is locked, with no session intervention.
 
 The [shared actual Spec intake](U15B_PROGRESS_2026-11-02_SHARED_SPEC_STARTUP.md) is now the
 production TestApp path and enters the real native owner in CPU-only opaque-target evidence.

@@ -10,3 +10,17 @@ fret = { path = "../../../ecosystem/fret", default-features = false, features = 
 
 [workspace]
 resolver = "3"
+
+# Match the repository's functional dev profile without duplicating incremental caches.
+[profile.dev]
+opt-level = 1
+debug = 1
+codegen-units = 16
+incremental = false
+
+[profile.dev.build-override]
+codegen-units = 16
+
+[profile.dev.package.taffy]
+opt-level = 3
+codegen-units = 1

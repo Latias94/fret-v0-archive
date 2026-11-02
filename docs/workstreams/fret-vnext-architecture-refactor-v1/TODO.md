@@ -27,6 +27,9 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   workspace, final13 native oracles, probe60 and affected strict lint/source reviews pass;
   actual admitted OS/GPU, complete services/defaults, supervisor
   and packaged journeys remain separate gates. Do not infer U15b/U24a/U29 acceptance.
+  The [independent consumer now links](U15B_PROGRESS_2026-11-02_NATIVE_CONSUMER_LINK.md) under an
+  explicit repository-equivalent functional dev profile; its exact frozen executable still has
+  no native application run. The fresh post-link console is locked; no child/session intervention.
 - [x] U15b prerequisite: share the [actual typed Spec preparation](U15B_PROGRESS_2026-11-02_SHARED_SPEC_STARTUP.md)
   between production TestApp and native owner-composition evidence. Complete minimal92 and
   desktop-workspace135 pass; final four strengthened custody cases, strict lint and standalone

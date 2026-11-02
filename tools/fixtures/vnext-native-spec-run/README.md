@@ -3,6 +3,8 @@
 This independent workspace depends directly on `fret` alone, with the existing `desktop` feature.
 Its library compiles the single-root counter, all two-through-eight heterogeneous initial-Window
 families, and their typed public failure branches. Compiling these functions creates no OS Window.
+Its functional dev profile matches the repository's optimization/debug/codegen settings, with
+incremental compilation disabled so isolated consumer builds reuse the shared target efficiently.
 
 ```text
 cargo check --offline --locked --all-targets --manifest-path tools/fixtures/vnext-native-spec-run/Cargo.toml

@@ -4,6 +4,12 @@ Status: Active evidence
 
 Last updated: 2026-11-02
 
+The [independent public native executable](U15B_PROGRESS_2026-11-02_NATIVE_CONSUMER_LINK.md)
+now passes a complete offline locked build, all-target strict lint and format under an explicit
+repository-equivalent dev profile. The original disk-full build is retained. The exact37,940,224-byte
+frozen binary and22 primary source/configuration identities are separate from native execution;
+the post-link06:25UTC console is locked and no application child starts.
+
 The [public Spec native composition](U15B_PROGRESS_2026-11-02_PUBLIC_NATIVE_RUN.md) now uses
 that same startup and concrete atomic family in the existing desktop feature. The host owns
 the consuming loop and revocable notification; one production executor scheduler is shared with
