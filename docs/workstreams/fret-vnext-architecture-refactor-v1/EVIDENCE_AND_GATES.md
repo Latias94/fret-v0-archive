@@ -4,6 +4,13 @@ Status: Active evidence
 
 Last updated: 2026-11-02
 
+The [Cargo-native producer experiment](U24A_PROGRESS_2026-11-02_CARGO_MULTIPACKAGE.md) verifies
+all eighteen original archives with package verification enabled. Docking's own embedded lock
+selects thirteen Fret and seventy-six third-party packages; no lock union occurs. Both direct
+and single local-proxy HTTPS mirror attempts fail and retain partial outputs without a preparation
+receipt. No registry consumer runs. The early producer boundary is explicit in the plan/ADR0338;
+the final coherent support closure and all journey/root admissions remain unchanged.
+
 The [runtime Model source-boundary slice](U15A_PROGRESS_2026-11-02_RUNTIME_MODEL_BOUNDARY.md)
 uses separate default-off and explicit legacy runtime suites plus the existing standalone docking
 compiler gate. Off/on results pass1078/1102, and actual rustc dependency files distinguish all six

@@ -27,9 +27,13 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   twenty native CI packages compile, and own-base/repository gates pass. Pure-domain lint and
   inherited surface FAIL14 reproduce the clean base; original failures remain sealed. Physical deletion remains
   U9b/U23; archive resolution and full U15a/U24a remain open.
-- [ ] U24a prerequisite: execute Cargo1.92's native multi-package producer experiment for the
-  eighteen-package docking declaration closure. Retain verification, original archives and locks;
-  stop on a real producer failure. This grants no early journey or final cohort admission.
+- [x] U24a prerequisite: execute the [Cargo-native multi-package producer experiment](U24A_PROGRESS_2026-11-02_CARGO_MULTIPACKAGE.md).
+  All eighteen archives verify; docking's real embedded lock selects thirteen Fret and seventy-six
+  third-party inputs. Direct and single proxy mirror attempts fail TLS acquisition and retain
+  partial evidence; no consumer runs. This grants no early journey or final cohort admission.
+- [ ] U24a prerequisite: acquire a complete authenticated mirror for that original docking lock,
+  then execute isolated packaged descriptor-profile consumption. Preserve both network failures,
+  all original producer archives and the separate final V1 closure obligations.
 - [x] U15a prerequisite: separate the [permanent docking descriptor profile](U15A_PROGRESS_2026-11-02_DOCKING_CONTRACT.md)
   from its explicit temporary legacy runtime. Contract owners, original docking/IMUI behavior,
   public TestApp observation and an independent compiled graph/negative import pass. Preserve the

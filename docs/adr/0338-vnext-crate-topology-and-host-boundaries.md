@@ -479,6 +479,15 @@ do not select hosts; lower layers do not depend upward on `fret`.
 Ordinary profiles exclude Subsecond and diagnostics unless requested. Portable/headless profiles
 cannot acquire target/backend dependencies through defaults.
 
+U24a's pre-publication experiment distinguishes Cargo's producer archive/lock preparation from a
+journey's compiled normal/build profile. Explicit unchanged, current-version migration support
+archives may be preparation inputs, including inactive optional dependencies; all real edges and
+embedded locks remain intact. Every package required by the chosen archive/lock boundary needs
+its actual archive and index record in the designated experimental source. These inputs claim
+neither crates.io publication nor early-root/final-cohort admission. They cannot enter the UI-free
+Extension's forbidden compiled graph or weaken its separate no-Model-source obligation. This
+temporary preparation boundary does not relax U24b/U17's final support-closure rules below.
+
 The package-disposition ledger is the sole owner of candidate V1 release roots and their evidence
 state. An early root is admitted only after its packaged TestApp, native, Extension, or diagnostics
 journey exists. Later web, recipe, docking, workspace, editor, diagnostics, or workbench roots may

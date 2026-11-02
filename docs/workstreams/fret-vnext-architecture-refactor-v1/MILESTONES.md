@@ -286,6 +286,12 @@ Compact full-frame assembly/upload remains valid under ADR 0345 and the cost bud
 
 Units: U15a/U15b, U24a, U29.
 
+The [Cargo-native package experiment](U24A_PROGRESS_2026-11-02_CARGO_MULTIPACKAGE.md) verifies
+eighteen original producer archives, progressing beyond the earlier single-package resolution
+failure. Its selected docking lock contains thirteen Fret inputs, not the full producer set.
+Both HTTPS mirror acquisition attempts fail; no independent consumer runs. Early preparation
+inputs do not receive release admission or alter final V1 support-closure requirements.
+
 The [runtime source-boundary follow-on](U15A_PROGRESS_2026-11-02_RUNTIME_MODEL_BOUNDARY.md)
 now checks default compilation without the existing Model owner and explicit legacy compilation
 with its real census. Both runtime suites, paired compiler source-membership, final negative
