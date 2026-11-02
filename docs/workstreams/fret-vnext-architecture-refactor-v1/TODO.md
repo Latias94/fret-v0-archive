@@ -21,6 +21,10 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 ## Next executable slices
 
+- [x] U15a prerequisite: delete the [unused old child View bridge](U15A_PROGRESS_2026-11-02_UNUSED_CHILD_BRIDGE.md)
+  and both re-exports. Defaults-off facade88, two selected default root/cache regressions and
+  default all-target strict lint pass. Live root/theme/interop responsibilities and the complete
+  app/kit dependency cut remain open; no wrapper or consumer migration is added.
 - [x] U15a prerequisite: implement the [runtime Model source boundary](U15A_PROGRESS_2026-11-02_RUNTIME_MODEL_BOUNDARY.md).
   Default-off and legacy-on runtime suites pass1078/1102; paired rustc dependency files exclude/include
   all six existing Model files. Final import rejection and affected behavior pass2079/56/29;

@@ -286,6 +286,11 @@ Compact full-frame assembly/upload remains valid under ADR 0345 and the cost bud
 
 Units: U15a/U15b, U24a, U29.
 
+The [unused child View bridge deletion](U15A_PROGRESS_2026-11-02_UNUSED_CHILD_BRIDGE.md) removes
+one old state implementation without replacing it or moving consumers. Existing Entity and
+retained root/cache behavior, default lint and source-policy checks pass. Live facade dependencies
+and complete M3 acceptance remain open.
+
 The [Cargo-native package experiment](U24A_PROGRESS_2026-11-02_CARGO_MULTIPACKAGE.md) verifies
 eighteen original producer archives, progressing beyond the earlier single-package resolution
 failure. Its selected docking lock contains thirteen Fret inputs, not the full producer set.

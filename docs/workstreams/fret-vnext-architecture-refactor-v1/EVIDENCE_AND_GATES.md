@@ -4,6 +4,11 @@ Status: Active evidence
 
 Last updated: 2026-11-02
 
+The [unused old child View deletion](U15A_PROGRESS_2026-11-02_UNUSED_CHILD_BRIDGE.md) removes
+one uncalled state implementation and its two re-exports. Existing defaults-off facade88 and
+two selected default root/action-cache regressions pass; default all-target strict Clippy and
+format pass. It does not migrate consumers or cut the remaining live facade dependencies.
+
 The [Cargo-native producer experiment](U24A_PROGRESS_2026-11-02_CARGO_MULTIPACKAGE.md) verifies
 all eighteen original archives with package verification enabled. Docking's own embedded lock
 selects thirteen Fret and seventy-six third-party packages; no lock union occurs. Both direct

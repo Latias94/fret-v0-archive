@@ -9,7 +9,7 @@ pub use crate::view::View;
 /// Explicit helper types/traits for app helper signatures that intentionally name them.
 pub use crate::view::{
     AppLocalStateExt, AppLocalStateTxnExt, AppRenderActionsExt, AppRenderContext, AppRenderDataExt,
-    LocalState, LocalStateTxn, RenderContextAccess, TrackedStateExt, view_child, view_child_with,
+    LocalState, LocalStateTxn, RenderContextAccess, TrackedStateExt,
 };
 /// Explicit context-access capability for helper signatures that should not hard-code raw
 /// `ElementContext` ownership.

@@ -85,8 +85,7 @@ pub use raw::{
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 pub use runtime::view_record_engine_frame;
 pub use runtime::{
-    AppUiRenderRootState, ViewWindowState, render_root_with_app_ui, view_child, view_child_with,
-    view_init_window, view_view,
+    AppUiRenderRootState, ViewWindowState, render_root_with_app_ui, view_init_window, view_view,
 };
 pub use shell::AppUi;
 pub use state::AppUiState;
