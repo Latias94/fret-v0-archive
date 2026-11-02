@@ -21,6 +21,11 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 ## Next executable slices
 
+- [x] U24a prerequisite: prove the [packaged descriptor profile](U24A_PROGRESS_2026-11-02_PACKAGED_DESCRIPTOR.md)
+  through a complete authenticated89-entry mirror and an empty Cargo home under actual
+  checkout/cache/network denial. Positive execution, four E0432 rejections and actual Model-source
+  exclusion pass. The inert maintainer fixture does not admit a full third-party Extension
+  lifecycle, TestApp/native/cold-author journey or release root.
 - [x] U26 prerequisite: preserve the [native acquire cause and bounded observations](U26_PROGRESS_2026-11-02_NATIVE_ACQUIRE.md).
   Occluded/Validation stay distinct without altering recovery. Affected649, both strict lint
   profiles, build and completed source review pass; original actual failures remain separate.
@@ -39,9 +44,9 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   All eighteen archives verify; docking's real embedded lock selects thirteen Fret and seventy-six
   third-party inputs. Direct and single proxy mirror attempts fail TLS acquisition and retain
   partial evidence; no consumer runs. This grants no early journey or final cohort admission.
-- [ ] U24a prerequisite: acquire a complete authenticated mirror for that original docking lock,
-  then execute isolated packaged descriptor-profile consumption. Preserve both network failures,
-  all original producer archives and the separate final V1 closure obligations.
+- [x] U24a prerequisite: acquire a complete authenticated mirror for that original docking lock,
+  then execute isolated packaged descriptor-profile consumption as recorded above. Both network
+  failures, original producer archives and separate final V1 closure obligations remain intact.
 - [x] U15a prerequisite: separate the [permanent docking descriptor profile](U15A_PROGRESS_2026-11-02_DOCKING_CONTRACT.md)
   from its explicit temporary legacy runtime. Contract owners, original docking/IMUI behavior,
   public TestApp observation and an independent compiled graph/negative import pass. Preserve the

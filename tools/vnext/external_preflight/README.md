@@ -16,8 +16,10 @@ SemVer requirements, infer features or implement a Rust/API checker.
    archives need not have identical locks. Archive roots must match their normalized identity.
    A path/Git/non-crates.io source or a missing local package fails preparation.
 2. Prepare a new directory. All third-party archives must already be in the named crates.io
-   archive cache. The default producer-side index fetch uses public HTTPS, a 30-second per-file
-   timeout and no retries. It retains the complete original plain index documents. Replaying
+   archive cache. The default producer-side index fetch uses public HTTPS and a 30-second timeout
+   per attempt. Only connection/response timeouts retry, up to three attempts with 1s/2s backoff;
+   each retry is recorded on stderr. HTTP, certificate, index and checksum failures do not retry.
+   It retains the complete original plain index documents. Replaying
    those documents through `--replay-from <prepared-registry>` needs no network and verifies
    their hashes against that registry's original receipt. Retain that receipt as the input trust
    anchor; a caller-supplied snapshot and receipt cannot independently authenticate themselves.

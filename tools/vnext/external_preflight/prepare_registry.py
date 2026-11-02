@@ -11,7 +11,9 @@ import re
 import shutil
 import sys
 import tarfile
+import time
 import tomllib
+import urllib.error
 import urllib.request
 
 
@@ -35,6 +37,24 @@ def index_path(name: str) -> Path:
     if len(name) == 3:
         return Path("3") / name[0] / name
     return Path(name[:2]) / name[2:4] / name
+
+
+def read_index_document(request: urllib.request.Request) -> bytes:
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.read()
+        except (TimeoutError, urllib.error.URLError) as error:
+            reason = error.reason if isinstance(error, urllib.error.URLError) else error
+            if not isinstance(reason, TimeoutError) or attempt == 2:
+                raise
+            delay = 1 << attempt
+            print(
+                f"index timeout; attempt {attempt + 2}/3 after {delay}s: {request.full_url}",
+                file=sys.stderr,
+            )
+            time.sleep(delay)
+    raise AssertionError("bounded index fetch exhausted without returning or raising")
 
 
 def fret_entry(archive: Path) -> dict:
@@ -159,8 +179,7 @@ def prepare_registry(
                 if replay_from is None:
                     url = f"https://index.crates.io/{relative.as_posix()}"
                     request = urllib.request.Request(url, headers={"User-Agent": "fret-package-preflight"})
-                    with urllib.request.urlopen(request, timeout=30) as response:
-                        data = response.read()
+                    data = read_index_document(request)
                 else:
                     data = (replay_from / "provenance" / "crates-io-index" / relative).read_bytes()
                     if digest(data) != input_receipt["upstream_index_sha256"][relative.as_posix()]:

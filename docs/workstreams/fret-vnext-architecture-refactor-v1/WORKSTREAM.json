@@ -104,6 +104,8 @@
     }
   ],
   "evidence": [
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/U24A_PROGRESS_2026-11-02_PACKAGED_DESCRIPTOR.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u24a-packaged-descriptor-2026-11-02/README.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-native-acquire-diagnostic-2026-11-02/README.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-02_NATIVE_ACQUIRE.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U15A_PROGRESS_2026-11-02_UNUSED_CHILD_BRIDGE.md",

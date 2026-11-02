@@ -4,6 +4,13 @@ Status: Active evidence
 
 Last updated: 2026-11-02
 
+The [packaged descriptor control](U24A_PROGRESS_2026-11-02_PACKAGED_DESCRIPTOR.md) prepares89
+authenticated original archives and executes through a fresh49-dependency registry graph under
+actual checkout/cache/network denial. Four import rejections and actual six-file Model-source
+exclusion pass. The timeout-only download retry has three focused regressions and bounded source
+review; the successful actual fetch needs no retry. Both earlier failures remain immutable. This
+inert maintainer control is not full Extension lifecycle, TestApp/native/cold-author or root admission.
+
 The [native acquire diagnostic](U26_PROGRESS_2026-11-02_NATIVE_ACQUIRE.md) preserves the actual
 pre-OS font-guard failure, managed first-frame failure and fixed-campaign row1 failure separately.
 It splits Occluded/Validation causes and adds a bounded opt-in callback/render tail without changing

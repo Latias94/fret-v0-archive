@@ -1,0 +1,1758 @@
+{
+  "scope": "89authenticmirror+isolatedpackageddescriptorprofile49deps;timeout3regressions/reviews;nojourney/rootadmission",
+  "archive": "raw-validation.zip",
+  "archive_sha256": "e6765f8d9caf81fafa8474d6c8daa3a718c167183d36776646fcadd396269741",
+  "entries": 349,
+  "uncompressed_bytes": 22384751,
+  "excluded_top_level_directories": [
+    "consumer-cargo-home",
+    "consumer-target"
+  ],
+  "files": [
+    {
+      "path": "01-timeout-regressions.json",
+      "bytes": 534,
+      "sha256": "8e2368a6bf96564a98771563d816acca19109243200e208c6e640730016bdc6b"
+    },
+    {
+      "path": "01-timeout-regressions.stderr",
+      "bytes": 393,
+      "sha256": "4f1acbcd5f4e9260c379d22a53875b2acb9f6e802636d288aab2ec9fe973ebb4"
+    },
+    {
+      "path": "01-timeout-regressions.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "02-bounded-acquisition.json",
+      "bytes": 2509,
+      "sha256": "14e946858c9061d4fae464e34e3b2a97c423a86bb877934f0c97f28f3e84e35f"
+    },
+    {
+      "path": "02-bounded-acquisition.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "02-bounded-acquisition.stdout",
+      "bytes": 104,
+      "sha256": "ddac35cf7e1884fe25f329463bdfdc797ae04d0c9b250077f2bc965f8eb88abc"
+    },
+    {
+      "path": "03-checkout-denied.json",
+      "bytes": 836,
+      "sha256": "383d25433a6f20fa0be470e29ea76f44e354a1eae7fb58ec241b33122a1a9622"
+    },
+    {
+      "path": "03-checkout-denied.stderr",
+      "bytes": 73,
+      "sha256": "8efd5aabecde8cd36eb6e05b872949d3440d171807913f3b22ca0e10007556d4"
+    },
+    {
+      "path": "03-checkout-denied.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "04-old-cache-denied.json",
+      "bytes": 824,
+      "sha256": "85cf98228e4e4b81eff62be6c60cefbea70b077a0e2dde3f0c0b854c6aff1083"
+    },
+    {
+      "path": "04-old-cache-denied.stderr",
+      "bytes": 61,
+      "sha256": "7e435c76136b6cb0971f7fb3f5ca2db87685ea7c2ceadf52d8b190fa15f6470a"
+    },
+    {
+      "path": "04-old-cache-denied.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "05-network-denied.json",
+      "bytes": 908,
+      "sha256": "bddb6de44cc4fa62645d5fd5c153a804b5126dbff58547aaa6b8ac60941eab17"
+    },
+    {
+      "path": "05-network-denied.stderr",
+      "bytes": 637,
+      "sha256": "975554f2bc0af3c6199f8318a09390f55db807bb7428a0dc2df68494bb35a24d"
+    },
+    {
+      "path": "05-network-denied.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "06-packaged-metadata.json",
+      "bytes": 870,
+      "sha256": "fd3cf9d333a3a2710798d2c5c94f718ac500b7074d074dbd7d722356a7209667"
+    },
+    {
+      "path": "06-packaged-metadata.stderr",
+      "bytes": 5819,
+      "sha256": "348da058464426c3322294bf5dae44968ffadf9bfd0303fd421408792766aa3f"
+    },
+    {
+      "path": "06-packaged-metadata.stdout",
+      "bytes": 201667,
+      "sha256": "1fcd997fca9aef81157311fa7148d7e9f7ed7553f2204395eaa9508c87768ed1"
+    },
+    {
+      "path": "07-packaged-provider.json",
+      "bytes": 867,
+      "sha256": "f74fb90b32e689de1112ae99d31ae0015c7f53ef5302467c33af78cfed98f7bc"
+    },
+    {
+      "path": "07-packaged-provider.stderr",
+      "bytes": 1402,
+      "sha256": "f5004f834d7745e5e4f7ce6c1057e21221d1d7616b20ecbbb0f327dfdc22b9b7"
+    },
+    {
+      "path": "07-packaged-provider.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "08-packaged-docksurface-rejected.json",
+      "bytes": 905,
+      "sha256": "9e36f95ff80b446235c5699c27c59769179e8a444a89e605f68190396a1654a2"
+    },
+    {
+      "path": "08-packaged-docksurface-rejected.stderr",
+      "bytes": 1005,
+      "sha256": "65a6ed187ec6ccaffd2d01a184096cc8fdc36b67318a5418ca050c31e1aafd04"
+    },
+    {
+      "path": "08-packaged-docksurface-rejected.stdout",
+      "bytes": 44711,
+      "sha256": "1e3d26238344a1c27ed22daee57a3e60310b3bbd42da1f204ad2c09dbade3395"
+    },
+    {
+      "path": "09-packaged-model-rejected.json",
+      "bytes": 904,
+      "sha256": "29912d23dc24296ca605384b14130d419e8dfe0cddbe9bcf71ef91aff94a62e3"
+    },
+    {
+      "path": "09-packaged-model-rejected.stderr",
+      "bytes": 243,
+      "sha256": "d82b336260c73cb476ca7fbab5c7a427b5fea1c2a99d16299e10869e6ba793bd"
+    },
+    {
+      "path": "09-packaged-model-rejected.stdout",
+      "bytes": 48511,
+      "sha256": "c35909d541c20a6379abf46a81af70a4c6b3d985d444372137b63f52e82c758a"
+    },
+    {
+      "path": "10-own-base.json",
+      "bytes": 584,
+      "sha256": "3377e67d25fac9157f07ab310c0a7e81ed3d6a193704d2d7d53f331dba5105e8"
+    },
+    {
+      "path": "10-own-base.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "10-own-base.stdout",
+      "bytes": 45,
+      "sha256": "36747165adf6cafbd4dc38f685cdf6bf1fe079d7d1ac18a5cfcb7281e48d60cb"
+    },
+    {
+      "path": "11-adr.json",
+      "bytes": 512,
+      "sha256": "b155a18429f8d3af11596f1bc4672c0391d261fcd9c2aed57792adf599169959"
+    },
+    {
+      "path": "11-adr.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "11-adr.stdout",
+      "bytes": 104,
+      "sha256": "e373f283e4e11bc5a82743ce3435a12c49883dc139971f601b2d1ac993d22b78"
+    },
+    {
+      "path": "12-workstream.json",
+      "bytes": 519,
+      "sha256": "6b04aaa0a057e4d15841b80dab5205f1a9f6b5f25c0ae1bea82d78fb774f05d5"
+    },
+    {
+      "path": "12-workstream.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "12-workstream.stdout",
+      "bytes": 37,
+      "sha256": "8a31dc1afe92cb31b98545d81b76a28b031c8a75e7d7435ab87b8ad818bdc006"
+    },
+    {
+      "path": "13-teaching.json",
+      "bytes": 525,
+      "sha256": "c9ca2cd2455c5189bef9d1594372d1baa6f03f3ea7475f571bedd18ca378bfeb"
+    },
+    {
+      "path": "13-teaching.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "13-teaching.stdout",
+      "bytes": 314,
+      "sha256": "b1ee784370963bc7995bdad0920951e960609430632facaf9059e675186dfaf7"
+    },
+    {
+      "path": "14-whitespace.json",
+      "bytes": 482,
+      "sha256": "112b1c62abdad38342bcdcbe7c532ed206c9af5ad9567e1a842ffde0a156e492"
+    },
+    {
+      "path": "14-whitespace.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "14-whitespace.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "15-final-workstream.json",
+      "bytes": 525,
+      "sha256": "e900cb41cc479556b8dcee60def6d047b08ff3d57e16b76adc05d134e69ddb7b"
+    },
+    {
+      "path": "15-final-workstream.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "15-final-workstream.stdout",
+      "bytes": 37,
+      "sha256": "8a31dc1afe92cb31b98545d81b76a28b031c8a75e7d7435ab87b8ad818bdc006"
+    },
+    {
+      "path": "16-final-own-base.json",
+      "bytes": 590,
+      "sha256": "9642d8e3151a411f5bc58e62e455240c676d95fdfbd616d3c95fc72ee83da6c7"
+    },
+    {
+      "path": "16-final-own-base.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "16-final-own-base.stdout",
+      "bytes": 45,
+      "sha256": "36747165adf6cafbd4dc38f685cdf6bf1fe079d7d1ac18a5cfcb7281e48d60cb"
+    },
+    {
+      "path": "17-final-whitespace.json",
+      "bytes": 488,
+      "sha256": "fd6f172a55fd826ce0fbdbfc7ae9e86cd96d2a51c3728e0635619fc431fa3d27"
+    },
+    {
+      "path": "17-final-whitespace.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "17-final-whitespace.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "artifact-scope.json",
+      "bytes": 475,
+      "sha256": "2f669460ce254ed739c3770396edabc0ed401c6b181d15660bb8a8515aca0527"
+    },
+    {
+      "path": "before/tools/vnext/external_preflight/README.md",
+      "bytes": 5867,
+      "sha256": "97d26db8c10534f0f9acd090ebb680bdc07a3640d3fc5851548fa2d33bd2906a"
+    },
+    {
+      "path": "before/tools/vnext/external_preflight/prepare_registry.py",
+      "bytes": 11193,
+      "sha256": "98d773f5aede334698849247a7b6f6f38ead56cbbb3240784cfbff039777364a"
+    },
+    {
+      "path": "checks-11-14.json",
+      "bytes": 891,
+      "sha256": "892b347bc616209aed07fb1cbea2a38004df6917e26ec17873051906ab230859"
+    },
+    {
+      "path": "checks-15-17.json",
+      "bytes": 748,
+      "sha256": "7497c484240cb9af2fdd14fd1ee4238f91b10c5d5a981386672d4955bb3d02d9"
+    },
+    {
+      "path": "compiler-inputs-fret_runtime-38306c76e3abc96a.d",
+      "bytes": 90310,
+      "sha256": "ff6c0b028c4a6f6fb1524432082457ecfa467efbc03962c7840cd55a8c73565f"
+    },
+    {
+      "path": "config.json",
+      "bytes": 76,
+      "sha256": "5b943a2c6f7eb743f7308aba07bdbb47d9ae44aafecd832d7f15df186afbafb3"
+    },
+    {
+      "path": "consumer.sb",
+      "bytes": 168,
+      "sha256": "c1443490d1b63cc7c6202f22615414af28b8d5eb4e4b262760690220c7e5d1ec"
+    },
+    {
+      "path": "curl-capability.json",
+      "bytes": 642,
+      "sha256": "e911fb631f2d14d43afe7ce03a2bdb21e3ad7a8686c5cefd403c1883f29c4278"
+    },
+    {
+      "path": "docking-registry-timeout-retry/ar_archive_writer-0.5.1.crate",
+      "bytes": 85345,
+      "sha256": "7eb93bbb63b9c227414f6eb3a0adfddca591a8ce1e9b60661bb08969b87e340b"
+    },
+    {
+      "path": "docking-registry-timeout-retry/arrayref-0.3.9.crate",
+      "bytes": 9186,
+      "sha256": "76a2e8124351fda1ef8aaaa3bbd7ebbcb486bbcd4225aca0aa0d84bb2db8fecb"
+    },
+    {
+      "path": "docking-registry-timeout-retry/arrayvec-0.7.6.crate",
+      "bytes": 31237,
+      "sha256": "7c02d123df017efcdfbd739ef81735b36c5ba83ec3c59c80a9d7ecc718f92e50"
+    },
+    {
+      "path": "docking-registry-timeout-retry/bitflags-2.10.0.crate",
+      "bytes": 48427,
+      "sha256": "812e12b5285cc515a9c72a5c1d3b6d46a19dac5acfef5265968c166106e31dd3"
+    },
+    {
+      "path": "docking-registry-timeout-retry/blake3-1.8.3.crate",
+      "bytes": 207224,
+      "sha256": "2468ef7d57b3fb7e16b576e8377cdbde2320c60e1491e961d11da40fc4f02a2d"
+    },
+    {
+      "path": "docking-registry-timeout-retry/bumpalo-3.19.1.crate",
+      "bytes": 96477,
+      "sha256": "5dd9dc738b7a8311c7ade152424974d8115f2cdad61e8dab8dac9f2362298510"
+    },
+    {
+      "path": "docking-registry-timeout-retry/cc-1.2.55.crate",
+      "bytes": 93756,
+      "sha256": "47b26a0954ae34af09b50f0de26458fa95369a0d478d8236d3f93082b219bd29"
+    },
+    {
+      "path": "docking-registry-timeout-retry/cfg-if-1.0.4.crate",
+      "bytes": 9360,
+      "sha256": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
+    },
+    {
+      "path": "docking-registry-timeout-retry/constant_time_eq-0.4.2.crate",
+      "bytes": 25831,
+      "sha256": "3d52eff69cd5e647efe296129160853a42795992097e8af39800e1060caeea9b"
+    },
+    {
+      "path": "docking-registry-timeout-retry/cpufeatures-0.2.17.crate",
+      "bytes": 13466,
+      "sha256": "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280"
+    },
+    {
+      "path": "docking-registry-timeout-retry/deranged-0.5.6.crate",
+      "bytes": 26617,
+      "sha256": "cc3dc5ad92c2e2d1c193bbbbdf2ea477cb81331de4f3103f267ca18368b988c4"
+    },
+    {
+      "path": "docking-registry-timeout-retry/displaydoc-0.2.5.crate",
+      "bytes": 24219,
+      "sha256": "97369cbbc041bc366949bc74d34658d6cda5621039731c6310521892a3a20ae0"
+    },
+    {
+      "path": "docking-registry-timeout-retry/find-msvc-tools-0.1.9.crate",
+      "bytes": 31493,
+      "sha256": "5baebc0774151f905a1a2cc41989300b1e6fbb29aff0ceffa1064fdd3088d582"
+    },
+    {
+      "path": "docking-registry-timeout-retry/fret-assets-0.1.0.crate",
+      "bytes": 12118,
+      "sha256": "79f56313a7e68e57401113679745af0a14920d7a292a5f5546a0658f5a3c4d3d"
+    },
+    {
+      "path": "docking-registry-timeout-retry/fret-authoring-0.1.0.crate",
+      "bytes": 10355,
+      "sha256": "ff4c30561487ce812d0c2740a8132be81159bb9e3e7bbb33bd48de19519ad475"
+    },
+    {
+      "path": "docking-registry-timeout-retry/fret-core-0.1.0.crate",
+      "bytes": 119954,
+      "sha256": "5f0f932c7c86f4f6c5177bd586f092f83ffe51a029e8b35ab2bc52e03e210f00"
+    },
+    {
+      "path": "docking-registry-timeout-retry/fret-dnd-0.1.0.crate",
+      "bytes": 12695,
+      "sha256": "10d627a69502868e75a8c1771ab4a61bfbb7f0a5005a5707aee9db26da5551a2"
+    },
+    {
+      "path": "docking-registry-timeout-retry/fret-docking-0.1.0.crate",
+      "bytes": 142106,
+      "sha256": "2a13d1a6bf2f1a0091d555ce585dbf0a9a2e284026ca865c5872a5a2b87c1591"
+    },
+    {
+      "path": "docking-registry-timeout-retry/fret-fonts-0.1.0.crate",
+      "bytes": 767916,
+      "sha256": "be9bf78b9ff10d7327cf419724af45ba956c774cfdddc43068e5624bdff9341a"
+    },
+    {
+      "path": "docking-registry-timeout-retry/fret-i18n-0.1.0.crate",
+      "bytes": 5531,
+      "sha256": "fb107397fc066b0dd56609995a516e6b555c09abfc93a0ecb9d53279de879914"
+    },
+    {
+      "path": "docking-registry-timeout-retry/fret-perf-0.1.0.crate",
+      "bytes": 3262,
+      "sha256": "2218d70a1a92298ef6f5af7d7842d0e41599020f5cf37e026ebe2380845c13b0"
+    },
+    {
+      "path": "docking-registry-timeout-retry/fret-runtime-0.1.0.crate",
+      "bytes": 767544,
+      "sha256": "46216f26d689133e54d7636c13925c66dd49de6f82cea8a57ba3f14f0fc969e2"
+    },
+    {
+      "path": "docking-registry-timeout-retry/fret-text-nav-0.1.0.crate",
+      "bytes": 7089,
+      "sha256": "5af8ea628f48c47829fc47af31071cc820e155aaa662275078ce951aebe19626"
+    },
+    {
+      "path": "docking-registry-timeout-retry/fret-ui-0.1.0.crate",
+      "bytes": 1513573,
+      "sha256": "377f865bdbc8c35885f1d73f11cd426f5cce8aadb0ddaa93c919a1a8567e12c3"
+    },
+    {
+      "path": "docking-registry-timeout-retry/fret-ui-headless-0.1.0.crate",
+      "bytes": 292964,
+      "sha256": "e1d0f1160f13ccd14d367a50cfa654c41db51d212224b642bede52f31d315d7d"
+    },
+    {
+      "path": "docking-registry-timeout-retry/fret-window-style-profiles-0.1.0.crate",
+      "bytes": 6099,
+      "sha256": "1a7b6dd323d7ea4a4f4684f5ceadebb9ea0d8c1c5bf42b742e66642fcf79421b"
+    },
+    {
+      "path": "docking-registry-timeout-retry/grid-1.0.0.crate",
+      "bytes": 26710,
+      "sha256": "f9e2d4c0a8296178d8802098410ca05d86b17a10bb5ab559b3fb404c1f948220"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/2/cc",
+      "bytes": 875,
+      "sha256": "b7f2e024614ea3517596689ced31bc62509161ba63d89b3373346aa5d29649e1"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/3/p/psm",
+      "bytes": 419,
+      "sha256": "e91a5fb7a05d828a01a900b18e14cfa85dba9a0f21264a10b6fe8b64df8eaa64"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/3/s/syn",
+      "bytes": 2312,
+      "sha256": "157a86f90e33fe55858fda91bb424dff413da818466295a72edcfeaf6810b56f"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/ar/_a/ar_archive_writer",
+      "bytes": 703,
+      "sha256": "8d5e7d5ef20e63a32f15b1617f4e15fdfe70a0e7d249b97b052fd77b9e9f4e87"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/ar/ra/arrayref",
+      "bytes": 298,
+      "sha256": "51ba967c48e70778432814b0d5cf0cacdde3fbd995aafe9730cdb6b2238ccb0e"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/ar/ra/arrayvec",
+      "bytes": 925,
+      "sha256": "9da5b1324094f42b0bb4a538e6d88175a2c5367d4f67ce2450888840475a50c3"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/bi/tf/bitflags",
+      "bytes": 1612,
+      "sha256": "7195ad58011e467edb9d675851a3f8d84bfbee37730b7605227dff91fab26c91"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/bl/ak/blake3",
+      "bytes": 2844,
+      "sha256": "9f73ade14adfc52330bb8c0f14ac89e94c28e0245311fe055027ebfbb482ab2b"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/bu/mp/bumpalo",
+      "bytes": 1571,
+      "sha256": "9d93aeeb31600f93ae039c949eaae2843bda29c885f05e728da86d0be6edaba3"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/cf/g-/cfg-if",
+      "bytes": 380,
+      "sha256": "806a4d31eeafa8c154a2414bfa081d959b91a31882ab2b4db6fb6d1fa62646f2"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/co/ns/constant_time_eq",
+      "bytes": 549,
+      "sha256": "e9c84629d49ff12b7825e27f8930e481c19f137ec7d7034842a1f966b3a68303"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/cp/uf/cpufeatures",
+      "bytes": 856,
+      "sha256": "217002c2a916d5286088e8f89bf849a2aafa31c6924a0f5bc5f92eec8b39efe1"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/de/ra/deranged",
+      "bytes": 2052,
+      "sha256": "23670de6525ff8851246b07c135a4d77953ddd7a276287412f2b4f4cf1bd546e"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/di/sp/displaydoc",
+      "bytes": 1298,
+      "sha256": "fc1574d2dc1729e13471313e2056eb0b5f1c806a78770507a01e5c43742cc632"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/fi/nd/find-msvc-tools",
+      "bytes": 211,
+      "sha256": "b8759bbc968428aba9a6f293198dd88f4f36b8f98f7c2d324bdcee9f0d004fdb"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/fr/et/fret-assets",
+      "bytes": 808,
+      "sha256": "1054d84a3f21fa9165ec94d7aac1c022b24850571a1174612d4b032b93c1f1f7"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/fr/et/fret-authoring",
+      "bytes": 922,
+      "sha256": "024a1d423a2f8efc80d44937fb4bb2a71753c381a40019e93e388a8801c71851"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/fr/et/fret-core",
+      "bytes": 1180,
+      "sha256": "2363d2c937990fe9517576fb7f6a6fdaa2520119e8db46100ae9a0603ab10a8d"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/fr/et/fret-dnd",
+      "bytes": 503,
+      "sha256": "80680093fba42d95957f17aa2450066bde3db5c178ab7ff80c85c14359dbec1b"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/fr/et/fret-docking",
+      "bytes": 2198,
+      "sha256": "edeb69a73fc2f40ed1ffe1af7323e0e591342a8b789da4daad8e310170312aa8"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/fr/et/fret-fonts",
+      "bytes": 612,
+      "sha256": "046bbc27e90454034887969d0b7cacab69f99daa662d84240817760bc28a95fb"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/fr/et/fret-i18n",
+      "bytes": 356,
+      "sha256": "6a5360f290b1c034889798158b581d9a8a8c775c30b999e984c0741e4a927932"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/fr/et/fret-perf",
+      "bytes": 503,
+      "sha256": "b22868f4e0aeba01e62fb60ce5c477b6af50af000cb0496a50110c2c576fd37a"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/fr/et/fret-runtime",
+      "bytes": 1733,
+      "sha256": "ee6f67594be7f5ce42305789616b1e2bce7f2a7019a74a0193f36b62332de721"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/fr/et/fret-text-nav",
+      "bytes": 682,
+      "sha256": "ae39f6f56009727769cd5a8e53f05842e63c09128ab50c236e33845315d8d39c"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/fr/et/fret-ui",
+      "bytes": 2975,
+      "sha256": "5f6a2d476b3415da99f9de2cb527141c30cc6792ceaa5667ca335015eee4474a"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/fr/et/fret-ui-headless",
+      "bytes": 973,
+      "sha256": "25c6d79977e75aa4a498bcb57a7bde9f7f3790cdaf5409055a0848d55fabc50f"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/fr/et/fret-window-style-profiles",
+      "bytes": 376,
+      "sha256": "6637ef92c33b9b0f9896dc334e9883654865bfd88f80b446b25a266d94bdbd47"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/gr/id/grid",
+      "bytes": 751,
+      "sha256": "6cd9b91b12879d89c1ab0566fe35a9d4580b02280b6241dc7f304760ff2387d7"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/it/oa/itoa",
+      "bytes": 446,
+      "sha256": "92c203957e19432d2c88d0c50766e401a101f75f0c29d44fbb11af7c62f6e3a5"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/js/-s/js-sys",
+      "bytes": 494,
+      "sha256": "70d810509ddb5fa028934841098ba4669a7a20e4b737f569b8ab4278af7070f4"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/ke/yb/keyboard-types",
+      "bytes": 726,
+      "sha256": "d87749f1b5b732fda1b87c146cde1234f6f8885a874517d7f71d45eccee8b5bf"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/li/bc/libc",
+      "bytes": 486,
+      "sha256": "fab839fe6f02c34746587e63de5206f81ed3c96ef8a7553ed6c696aa785892f8"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/me/mc/memchr",
+      "bytes": 730,
+      "sha256": "b3ef1018c403e647e3520243223eb07a34f837d5bb883e9ccccc4449504959c3"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/nu/m-/num-conv",
+      "bytes": 206,
+      "sha256": "eb0a29ee02ea73734938618eff109297c80074060a9dd1942a04cf9d154a7a3d"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/ob/je/object",
+      "bytes": 2242,
+      "sha256": "202fecaf2b2306913711d3aab05ea9403168d53cb30da8da4e8fdbf0019ea1d1"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/on/ce/once_cell",
+      "bytes": 1107,
+      "sha256": "fa553ce2cbd0231f32a8391418a693b58c8bc9e3328c567cbc86f0a67a360630"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/pi/n-/pin-project-lite",
+      "bytes": 450,
+      "sha256": "da44fb3d82c552f35de1f20aa563e96b9d30779a60d995f43012ac2b8d835ef8"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/po/we/powerfmt",
+      "bytes": 437,
+      "sha256": "f09534b0506edcdc359218ffc925c6d334b18fc5ca0ea6a1cfe0e9b7b0a6c029"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/pr/oc/proc-macro-error-attr2",
+      "bytes": 449,
+      "sha256": "0d2cef051efa529427f4faa17b8f9295583b80ed24bb6d3a707ddda268bb9d66"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/pr/oc/proc-macro-error2",
+      "bytes": 1007,
+      "sha256": "c1c5d70399797aceea149153db65592370f8ff2d481df0b974cb5108f0a8f1e0"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/pr/oc/proc-macro2",
+      "bytes": 968,
+      "sha256": "7e1eefcce78929cae1b7dc8e6def1359a59bc38dc59f5558595a97a96ef6f65a"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/qu/ot/quote",
+      "bytes": 633,
+      "sha256": "ba5bef2914b0ddbb9e57bf09604f50a278a851acffd47eb0121d8a26f621ff14"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/ru/st/rustc-hash",
+      "bytes": 381,
+      "sha256": "63a77a4323f7995601ae145f455babe5fef6246fb70a506c40353311b32c6b01"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/ru/st/rustversion",
+      "bytes": 331,
+      "sha256": "6aa18af4df6930ac93c155c8f5e6e9444513d1d79c8040cd97b266efdb359ee5"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/se/rd/serde",
+      "bytes": 609,
+      "sha256": "ae5cf380e9728204a5cd568fec5710542f20a048dfc6f0fe995207a04a6c7661"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/se/rd/serde_core",
+      "bytes": 648,
+      "sha256": "f077cdd9c1f5ad0fc26d7b122d96b4b6d3b79f16ac00ee9b477b5f984dae7e71"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/se/rd/serde_derive",
+      "bytes": 798,
+      "sha256": "41af887644a535797455f0eb5e423c06b6f3acba998889e883af4bfe872ec154"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/se/rd/serde_json",
+      "bytes": 2210,
+      "sha256": "d4409578e1de4c91ee1313f21220d42ae05154a50f4f1423e94e5bed616182fe"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/sh/le/shlex",
+      "bytes": 229,
+      "sha256": "835473153453ebff9233f9dcfbc0bd047ddc11205b4875d38e5f45b7c2614c6b"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/sl/ot/slotmap",
+      "bytes": 1077,
+      "sha256": "24b0737dee1b09753275b53a283c8c7cabf98e64d761de6b89859add28808fbf"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/sm/al/smallvec",
+      "bytes": 1374,
+      "sha256": "ac884452e4bd5a6ca7a68eb7b14520e96de0452c687778de1c687fa381166402"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/sm/ol/smol_str",
+      "bytes": 840,
+      "sha256": "c0f1ec06f9a2e72c035f3838c84cccd6bc4f938579ae23c55b97b97c0e13fb79"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/st/ac/stacker",
+      "bytes": 1134,
+      "sha256": "941edad7cf62dd00f50c05a8f0de4efa29e6d950a95426d4260ad309ad0000f0"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/st/ac/stacksafe",
+      "bytes": 604,
+      "sha256": "ab2e36b7d55e0dfe7efe3314d79cdc5c148692ed4279e76edf5ea674078bea26"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/st/ac/stacksafe-macro",
+      "bytes": 567,
+      "sha256": "f54cc47b735e834d95c0ca83b040cba21d5abeeb5aab506f1204f82d983f79d0"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/ta/ff/taffy",
+      "bytes": 1352,
+      "sha256": "7fe24c14567a3579d014d3aedd7762e2e1b0f5c878abce69c97b7c2b183ecb53"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/th/is/thiserror",
+      "bytes": 838,
+      "sha256": "2893273f2dacf53885c8fea6fda23b8e64d2bf87e68df42260296132e252d909"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/th/is/thiserror-impl",
+      "bytes": 568,
+      "sha256": "6d99ae81d9f7c500851b8484623a4c187ed537d20aa020427dd40e426b229f35"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/ti/me/time",
+      "bytes": 4155,
+      "sha256": "ed8870d5062d168683fc4f465cacc47412415f506fea82048ec6650accc6788a"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/ti/me/time-core",
+      "bytes": 223,
+      "sha256": "e5b816374786a851632923694f49ff26b019b8ee07c8c03537bdd5878e1b9de5"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/ti/ny/tinystr",
+      "bytes": 1507,
+      "sha256": "3a48cfe486cb3c3bcaaa6e8d8069cbfe7def81a7eac5f5de0252691d1cd3d48b"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/tr/ac/tracing",
+      "bytes": 1668,
+      "sha256": "aa3de6a0a76ae5987703ba5fbfd89c2d876468eda8b11ebe70cbdf748a203d75"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/tr/ac/tracing-attributes",
+      "bytes": 1403,
+      "sha256": "44c4c6b00c1f400530907c0d415fe2d4e8961fdf715ba56c16d013418a82e948"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/tr/ac/tracing-core",
+      "bytes": 543,
+      "sha256": "0fe2ff563bbbace9af5c7ca17c928bc782743afb6dd7cfd22774b4926a40b978"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/un/ic/unic-langid",
+      "bytes": 698,
+      "sha256": "cb052dd88fcf4bd27eb6e052fb010149319a8df24311bdf97c226239bb70b0b1"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/un/ic/unic-langid-impl",
+      "bytes": 944,
+      "sha256": "a4a4bc5d0b37705e8791f9c2e6c47380fb8a686414e7d2696a6a7a5cbe316202"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/un/ic/unicode-ident",
+      "bytes": 911,
+      "sha256": "1dfe773b152b0fd53f7f0586e7bf9ded1bb2588b3137fd809275c34f051939d4"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/un/ic/unicode-segmentation",
+      "bytes": 438,
+      "sha256": "c2926d71ea7c5cd884c2fd7ce8f2829f7f2a4323e3bfa0ebb7875a5cb09599c6"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/ve/rs/version_check",
+      "bytes": 187,
+      "sha256": "026c6afbf849b283ad5bc7f6f2d296212492c0ec4515e725e8e593ccaed572ae"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/vi/rt/virtualizer",
+      "bytes": 559,
+      "sha256": "052929eccbe66b3c8ec7b8ffc580485c0dc0df0746463d08913df360f94af1bb"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/wa/sm/wasm-bindgen",
+      "bytes": 1740,
+      "sha256": "2bc10a93514ae539d950222062150e822e229e581fe4722f2858a2e23e781543"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/wa/sm/wasm-bindgen-macro",
+      "bytes": 643,
+      "sha256": "bec9bd09a48c1ce54034dae0b0481bf4464859d2b614e34b278ba76168295c4b"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/wa/sm/wasm-bindgen-macro-support",
+      "bytes": 903,
+      "sha256": "3b2183385114afdd0c5946f10cfa08f1b6e6968f989eef522c959858529dcac5"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/wa/sm/wasm-bindgen-shared",
+      "bytes": 364,
+      "sha256": "e9b2b6c0c3e76094f45b5b420b492c92910d37f1606bdfaabd1b83453e987f4e"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/we/b-/web-time",
+      "bytes": 2597,
+      "sha256": "fca86374c0a5bc36aa1eba75d302101b9d8c2918bd1252924593bb483653e0a6"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/wi/nd/windows-sys",
+      "bytes": 11660,
+      "sha256": "4580148f7b49d8b62fbe828875b39f4cc6ddc5b50fdb8ad98c15e0922d82858a"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/wi/nd/windows-targets",
+      "bytes": 1814,
+      "sha256": "ec7fa28806c0b96ba598c16a60c1ff593fc08492aecd99b0d05f521bdd3738eb"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/wi/nd/windows_aarch64_gnullvm",
+      "bytes": 220,
+      "sha256": "1994b67167cbb13d959e93ce5dec57274fe46ea6f992ee9c00bfbba8946d7b45"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/wi/nd/windows_aarch64_msvc",
+      "bytes": 217,
+      "sha256": "54783b018d7aaac52ce1f214164bb21d3b500e21ea074d3b15d7ab1d3905770f"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/wi/nd/windows_i686_gnu",
+      "bytes": 213,
+      "sha256": "67caf6afba4b59053b953bf857d1271e984c452179b2b769ccc5f361394db40a"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/wi/nd/windows_i686_gnullvm",
+      "bytes": 217,
+      "sha256": "0c4ffb8c64a845dc721704eabfbb6b91f4168987c617dbe8a483ae76de67b697"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/wi/nd/windows_i686_msvc",
+      "bytes": 214,
+      "sha256": "c4d77b9e081173414fc261060c21f304e95ac2fb7e3aec2fff9f255cd8047a9f"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/wi/nd/windows_x86_64_gnu",
+      "bytes": 215,
+      "sha256": "a979f228462d51d3577aa28a8470fdb0e258af56552b2278e68465d1f4ff61c4"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/wi/nd/windows_x86_64_gnullvm",
+      "bytes": 219,
+      "sha256": "1f947e703bd676d2a596923fb074e9eae85c31840860b59f6d59d893135b1a14"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/wi/nd/windows_x86_64_msvc",
+      "bytes": 216,
+      "sha256": "4942093a884184d5dd134b6190219fcfd15bf37b928a20bad42baf9ec33d5bc9"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/ze/ro/zerofrom",
+      "bytes": 413,
+      "sha256": "94c7b946f45e1cfa7f44cc899674ae403844c18936c332d6a357cefb862e5b97"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/ze/ro/zerovec",
+      "bytes": 1144,
+      "sha256": "fa262bfc36ad4b83523b00d146c1aae31ae4b297f311e412b6bc31b18f2d4e80"
+    },
+    {
+      "path": "docking-registry-timeout-retry/index/zm/ij/zmij",
+      "bytes": 1133,
+      "sha256": "1d182d6492a669f5a9cd9404a9f31ff727b6f5f7288231a9b1890ddc4d0ae621"
+    },
+    {
+      "path": "docking-registry-timeout-retry/itoa-1.0.17.crate",
+      "bytes": 15905,
+      "sha256": "92ecc6618181def0457392ccd0ee51198e065e016d1d527a7ac1b6dc7c1f09d2"
+    },
+    {
+      "path": "docking-registry-timeout-retry/js-sys-0.3.85.crate",
+      "bytes": 56436,
+      "sha256": "8c942ebf8e95485ca0d52d97da7c5a2c387d0e7f0ba4c35e93bfcaee045955b3"
+    },
+    {
+      "path": "docking-registry-timeout-retry/keyboard-types-0.8.3.crate",
+      "bytes": 97188,
+      "sha256": "0fbe853b403ae61a04233030ae8a79d94975281ed9770a1f9e246732b534b28d"
+    },
+    {
+      "path": "docking-registry-timeout-retry/libc-0.2.181.crate",
+      "bytes": 814378,
+      "sha256": "459427e2af2b9c839b132acb702a1c654d95e10f8c326bfc2ad11310e458b1c5"
+    },
+    {
+      "path": "docking-registry-timeout-retry/memchr-2.8.0.crate",
+      "bytes": 97780,
+      "sha256": "f8ca58f447f06ed17d5fc4043ce1b10dd205e060fb3ce5b979b8ed8e59ff3f79"
+    },
+    {
+      "path": "docking-registry-timeout-retry/num-conv-0.2.0.crate",
+      "bytes": 7034,
+      "sha256": "cf97ec579c3c42f953ef76dbf8d55ac91fb219dde70e49aa4a6b7d74e9919050"
+    },
+    {
+      "path": "docking-registry-timeout-retry/object-0.37.3.crate",
+      "bytes": 344032,
+      "sha256": "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe"
+    },
+    {
+      "path": "docking-registry-timeout-retry/once_cell-1.21.3.crate",
+      "bytes": 34534,
+      "sha256": "42f5e15c9953c5e4ccceeb2e7382a716482c34515315f7b03532b8b4e8393d2d"
+    },
+    {
+      "path": "docking-registry-timeout-retry/pin-project-lite-0.2.16.crate",
+      "bytes": 30504,
+      "sha256": "3b3cff922bd51709b605d9ead9aa71031d81447142d828eb4a6eba76fe619f9b"
+    },
+    {
+      "path": "docking-registry-timeout-retry/powerfmt-0.2.0.crate",
+      "bytes": 15165,
+      "sha256": "439ee305def115ba05938db6eb1644ff94165c5ab5e9420d1c1bcedbba909391"
+    },
+    {
+      "path": "docking-registry-timeout-retry/proc-macro-error-attr2-2.0.0.crate",
+      "bytes": 7745,
+      "sha256": "96de42df36bb9bba5542fe9f1a054b8cc87e172759a1868aa05c1f3acc89dfc5"
+    },
+    {
+      "path": "docking-registry-timeout-retry/proc-macro-error2-2.0.1.crate",
+      "bytes": 24807,
+      "sha256": "11ec05c52be0a07b08061f7dd003e7d7092e0472bc731b4af7bb1ef876109802"
+    },
+    {
+      "path": "docking-registry-timeout-retry/proc-macro2-1.0.106.crate",
+      "bytes": 59765,
+      "sha256": "8fd00f0bb2e90d81d1044c2b32617f68fcb9fa3bb7640c23e9c748e53fb30934"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/Cargo.lock",
+      "bytes": 20919,
+      "sha256": "547133b4e745209a96988fd6c5e148c4b6f1d053cf20d3e7692ec5849a54e10e"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/2/cc",
+      "bytes": 149330,
+      "sha256": "4dffd2330af4cf8ed698fa52b5ec411249a4ba187a7bcd6cb604758937fdb6eb"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/3/p/psm",
+      "bytes": 10207,
+      "sha256": "bdb338d570e52a200721e3e4547aa40162b5ef665f75fd3049e6b0fd84e1d1d5"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/3/s/syn",
+      "bytes": 657596,
+      "sha256": "bf3c3b2623e984ab1d93f0c88d35e2fb2d9e0579cd3eacecd992fcb29a487a51"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/ar/_a/ar_archive_writer",
+      "bytes": 11113,
+      "sha256": "ce31617ee1493a570549cbb4513e3c89950c1706b082fad01994111c8d3e4204"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/ar/ra/arrayref",
+      "bytes": 4446,
+      "sha256": "fb063aa463079903bb3475480b6fe7a23949bafa4927bdc8d6f9ed9b1ad3d966"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/ar/ra/arrayvec",
+      "bytes": 35036,
+      "sha256": "bb534491b780e64ba6452b8973564dc0767aca2f58e5d3e3d95fc2046962a333"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/bi/tf/bitflags",
+      "bytes": 63713,
+      "sha256": "d3aa8cbad37c9526e2cf25544efcb8ba215649143476a2dd732e413e570cd017"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/bl/ak/blake3",
+      "bytes": 92232,
+      "sha256": "4df2accdd0981cb5778530f041d31186c94e236dc59f8be5876251dcdf5af884"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/bu/mp/bumpalo",
+      "bytes": 39496,
+      "sha256": "b82adac95e488c63b1c0ce16fc2fd3daca477de1a84e3af93dc1560c0e5ce3de"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/cf/g-/cfg-if",
+      "bytes": 4972,
+      "sha256": "093922503d2239eb28afdcc1d3c334aac7abc9d9269f96907d5ff1144e841010"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/co/ns/constant_time_eq",
+      "bytes": 8861,
+      "sha256": "7711338417005180fefa758b81fb3432674f5bd6f72df714780cd772a0e37a66"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/cp/uf/cpufeatures",
+      "bytes": 17632,
+      "sha256": "f947bbced0242d2afec044c148bf0220e8c6cc4d1d454f35c3e7a32cbd215b8d"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/de/ra/deranged",
+      "bytes": 40335,
+      "sha256": "aa8be5ca64acb0b0f049ed7f773e50cb064686b632caf6722b9e2bdb0ad3655c"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/di/sp/displaydoc",
+      "bytes": 16556,
+      "sha256": "5b870968434348789c48263b41524586592ee0923b5efbaaf443db8ec66a3211"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/fi/nd/find-msvc-tools",
+      "bytes": 3394,
+      "sha256": "782f2bd425a45754a59a62100b354aa52ee3429cceb45132ae42de589c6997ab"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/gr/id/grid",
+      "bytes": 15661,
+      "sha256": "0c69675721ec0973fbae6217a63838da360fa32e7ca97acb3c2aba65c1e1f6d6"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/it/oa/itoa",
+      "bytes": 9473,
+      "sha256": "5e275f1d7a32dd49bc850af460efbf99064cd058f4566f5f86a969e2a535eece"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/js/-s/js-sys",
+      "bytes": 84542,
+      "sha256": "09c95756da2448228cd4bb3b0925bf31d91f2fa69a94ff7375cbd43518d35f7a"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/ke/yb/keyboard-types",
+      "bytes": 11000,
+      "sha256": "5dbe9467055dbf8a4f55a5ad4f280d5af70c3e6b15fb38e852b7d1daaf041396"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/li/bc/libc",
+      "bytes": 82389,
+      "sha256": "de437e8dbc298365b02d7ec43a8e8480094eecde6bd7d4ddbc52553d92ae571f"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/me/mc/memchr",
+      "bytes": 28423,
+      "sha256": "577209be17cbaaf1a862c0e01a84d515d91bcc229476fd34e67ffd44a5a84f27"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/nu/m-/num-conv",
+      "bytes": 824,
+      "sha256": "fbf9e6b3975428a96ea37452e7101241e285f62703975886b9d78b6f40f84595"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/ob/je/object",
+      "bytes": 125950,
+      "sha256": "54e7ee7f32972190f1980e6266bcec173bca6d51b173177b3bc02d51e925d632"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/on/ce/once_cell",
+      "bytes": 50882,
+      "sha256": "01e5bf656ebaac2c7502405054837f773f6ebaa24c3be59456bc5882940f0e90"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/pi/n-/pin-project-lite",
+      "bytes": 18270,
+      "sha256": "e20f708e7c6ae67a97b9dc9fa4147d84c6b03fa2c6f841848e75a770424d1b26"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/po/we/powerfmt",
+      "bytes": 2185,
+      "sha256": "6e544722119eb91475c3044fbda6588b29401eec454907ea79659ab1e55f9714"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/pr/oc/proc-macro-error-attr2",
+      "bytes": 904,
+      "sha256": "7746b2cfc4985d6eaf9e1155f4394150040d50b1da0a3673895a2cf60be05c2c"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/pr/oc/proc-macro-error2",
+      "bytes": 5405,
+      "sha256": "9c5a8f1e49a8daaa81c780ca789d8682a79a8a0fb5f3010a1dff5c35cce5a6f9"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/pr/oc/proc-macro2",
+      "bytes": 92618,
+      "sha256": "955448bc91f9c490e3bdc028f9d79a561b4f43142025ec46a99bdacaa140233c"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/qu/ot/quote",
+      "bytes": 42026,
+      "sha256": "4359f39471050245ed6788ac1d3ee77f398405fb410433a755435f5ec1adb745"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/ru/st/rustc-hash",
+      "bytes": 3012,
+      "sha256": "16991d141c50649ba11ce52163be60de83f094a5d660923e321480728f1a629f"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/ru/st/rustversion",
+      "bytes": 9808,
+      "sha256": "d6ea4dfdc92457fa63dd58a0cb66e2ee9246ec50f246782c1eb39007d4ed1f8d"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/se/rd/serde",
+      "bytes": 164874,
+      "sha256": "9eb6e78eab279f168b5787e4eb801765e1d5a2b40c50789e12166a616d73bbc5"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/se/rd/serde_core",
+      "bytes": 6480,
+      "sha256": "58280b0772569b5900e04a8672d3541e2340b31a54c348a269b1beee3552811a"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/se/rd/serde_derive",
+      "bytes": 196559,
+      "sha256": "9e45aa13a3855f66e4aad308ee5035a49e5690054189ce1216964d548f4d53de"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/se/rd/serde_json",
+      "bytes": 284026,
+      "sha256": "320ccb6ff902a966f5a6b47d8592d9778cd39ef225e5fbc300990f02db91995c"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/sh/le/shlex",
+      "bytes": 1839,
+      "sha256": "e8f4bfd70f87bb7a82a31fc1ab0e0d6fc6df32f6a5d208865197f317552b1639"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/sl/ot/slotmap",
+      "bytes": 18978,
+      "sha256": "7c51050c18f364c44ed7e7d2b3aea7760e4328ca7885da56f501f71a1295911f"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/sm/al/smallvec",
+      "bytes": 57774,
+      "sha256": "014c0d42581a0bbf9106f1f7099bc94b0f72dccfa42f4121684325e71d17ea02"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/sm/ol/smol_str",
+      "bytes": 27588,
+      "sha256": "b9c98f5baafb22deafdb05c63d5c00fb4a42e36b203003d24b2dd61001e5f3e0"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/st/ac/stacker",
+      "bytes": 21201,
+      "sha256": "f4e07d658e211e7c994b5d56b0ef955dbd13e7cc4d099f1ead2e643dd5f96991"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/st/ac/stacksafe",
+      "bytes": 6388,
+      "sha256": "2e84c4ca934f276aeacb976c0fee856f6d4de5331b74685302a350f4b4018261"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/st/ac/stacksafe-macro",
+      "bytes": 5145,
+      "sha256": "4411fcc2e14120aa8b8cbe46c35b5f5b74c79b35094b4a477f5606f0cc56c158"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/ta/ff/taffy",
+      "bytes": 104482,
+      "sha256": "6d038cbdeda709a27f6781ecec5012470a285274786f0d1ee483b755a9208682"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/th/is/thiserror",
+      "bytes": 73024,
+      "sha256": "320c3e915f0afe44092342b497ec2189a5c502fbc0e1bd816e8db3e8c6d82914"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/th/is/thiserror-impl",
+      "bytes": 50755,
+      "sha256": "a6346a79d7139dc845c4dc27d0374d35f82ef16b71a456412fdd2eaa137c7422"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/ti/me/time",
+      "bytes": 256670,
+      "sha256": "b574ab0ea1b19243597030482e4c8e61b25f92c2fcc8438be2c0ea5a34fc3f0c"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/ti/me/time-core",
+      "bytes": 2292,
+      "sha256": "469819f5aff17460119e3f772813282e6d3b4cac8b5051462c8b7908a287dd75"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/ti/ny/tinystr",
+      "bytes": 41282,
+      "sha256": "fec07172dfa6696a015990c5f451497dbb4900a1b8a34b5ae2ba1c112c6f3667"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/tr/ac/tracing",
+      "bytes": 73586,
+      "sha256": "cc3729d2157b49521b392d44449c33dbda73d4481335d95beb43187652f93302"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/tr/ac/tracing-attributes",
+      "bytes": 35722,
+      "sha256": "343b15e631de59e145bda3209cb86cf55ee2167327245df711e86028b195b55e"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/tr/ac/tracing-core",
+      "bytes": 16623,
+      "sha256": "fa141f94b31205f180344004d268bdf5800ba6b0708c5e5122b5416fb992466f"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/un/ic/unic-langid",
+      "bytes": 13024,
+      "sha256": "8f5d17558fa165e012dbcafe569db048700753553c645b17b53a7ed8e404085d"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/un/ic/unic-langid-impl",
+      "bytes": 16951,
+      "sha256": "88b49ab46f6d006e4aa48805a994bf594a730ac77cc983a110ac166942d7a7ff"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/un/ic/unicode-ident",
+      "bytes": 25546,
+      "sha256": "4c12cadce7c0428aeaac8dc8f2f607bdc523b42be795c7fda601dd42a0f4cbeb"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/un/ic/unicode-segmentation",
+      "bytes": 9815,
+      "sha256": "63387c40c689a9c12aa47b67e2909021190deada525e17b76194cc0e669f1bc2"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/ve/rs/version_check",
+      "bytes": 2244,
+      "sha256": "b5e6471ac234b3d292a466da5e856c09da2081bcee8f0f285202d5d54f3ce417"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/vi/rt/virtualizer",
+      "bytes": 2236,
+      "sha256": "ba7de3b1730096428803be6ca3a72168668613a72c03142eecd2d7cd15a2406a"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/wa/sm/wasm-bindgen",
+      "bytes": 183112,
+      "sha256": "c104340c8772c9bf647269902c45a1ab5a8f2457309b129a75e030bda092a799"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/wa/sm/wasm-bindgen-macro",
+      "bytes": 104371,
+      "sha256": "593c2e70c91c03e0877d404e2115ba309a55816d551fd27eeade977be97d533c"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/wa/sm/wasm-bindgen-macro-support",
+      "bytes": 104403,
+      "sha256": "72fbe74df359269f0e5b8122822c03df9c72db627ac2546c334bed6b9e6cb22b"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/wa/sm/wasm-bindgen-shared",
+      "bytes": 39412,
+      "sha256": "867e70c598c04fe82ea5b4f8b22d4ddaf13dbe0c82827d96b08eedf20ff5135e"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/we/b-/web-time",
+      "bytes": 18433,
+      "sha256": "89e1daf2d776c2b470f53f64171a1b72697bcd6261c5476c9405fc1f56065751"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/wi/nd/windows-sys",
+      "bytes": 491298,
+      "sha256": "2faa637e651ef2166c886b88a623f14a58013a749c0368303dbd2a6a7da62a87"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/wi/nd/windows-targets",
+      "bytes": 38792,
+      "sha256": "3452f88b45a81f84b4efc353fb54d389900835d13c994786444a4556578a1887"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/wi/nd/windows_aarch64_gnullvm",
+      "bytes": 4134,
+      "sha256": "bed91703cf6b0c84ef5f3c34145ac4e5b5b301cedb71d96e0ab380e67903a2a5"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/wi/nd/windows_aarch64_msvc",
+      "bytes": 7000,
+      "sha256": "9be6a4634a5404574dfd059e04c3d37250d8c5cbbbbdb3f0149f52e402a196f9"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/wi/nd/windows_i686_gnu",
+      "bytes": 7242,
+      "sha256": "3e11f0dd2bba89aeec7f4eeb60376fc44d4ed02ba643ee4bef85e13e3e309c29"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/wi/nd/windows_i686_gnullvm",
+      "bytes": 1084,
+      "sha256": "54b61ecdc75892e2ecb300af82416402ce983aa9ce45cfa32556dd90d4903e45"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/wi/nd/windows_i686_msvc",
+      "bytes": 7471,
+      "sha256": "ff10deca2efe3840a0b5ca398e8a6735d6d29b3964f5382c44516198dadf8172"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/wi/nd/windows_x86_64_gnu",
+      "bytes": 7316,
+      "sha256": "14e58eb975cd09b665d5e4e8296e3e8fbe649c8c5530d51c6ce6e211cfa613bd"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/wi/nd/windows_x86_64_gnullvm",
+      "bytes": 4114,
+      "sha256": "cb3ac6b86bc8e73c220ae3754a563f0b398e85e0410f6c1adb9d1fd8a3042822"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/wi/nd/windows_x86_64_msvc",
+      "bytes": 7547,
+      "sha256": "4ece67c0169b40a384e90ee21c630603f7a27d04aa840dc0f1a708eeb647a7ef"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/ze/ro/zerofrom",
+      "bytes": 3606,
+      "sha256": "89d06031266631b413be40e6768950acba7dc0b0f8c8c49f3ed1773598c5bf5b"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/ze/ro/zerovec",
+      "bytes": 79565,
+      "sha256": "e7ca39edb30c6f2c5f6dd968bef98dfaf6628c9e463736e1c9e0fdcafe052e65"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/crates-io-index/zm/ij/zmij",
+      "bytes": 35215,
+      "sha256": "bf81df6dbb5da354e0b03658806f2ab9e549f8ad331cf567de3ad7b06e048b0e"
+    },
+    {
+      "path": "docking-registry-timeout-retry/provenance/receipt.json",
+      "bytes": 36616,
+      "sha256": "1329517ee75b5112fa5fca88aa9e41485ca00418d6d274824c737d82bc62e520"
+    },
+    {
+      "path": "docking-registry-timeout-retry/psm-0.1.30.crate",
+      "bytes": 25061,
+      "sha256": "3852766467df634d74f0b2d7819bf8dc483a0eb2e3b0f50f756f9cfe8b0d18d8"
+    },
+    {
+      "path": "docking-registry-timeout-retry/quote-1.0.44.crate",
+      "bytes": 31629,
+      "sha256": "21b2ebcf727b7760c461f091f9f0f539b77b8e87f2fd88131e7f1b433b3cece4"
+    },
+    {
+      "path": "docking-registry-timeout-retry/rustc-hash-2.1.1.crate",
+      "bytes": 14154,
+      "sha256": "357703d41365b4b27c590e3ed91eabb1b663f07c4c084095e60cbed4362dff0d"
+    },
+    {
+      "path": "docking-registry-timeout-retry/rustversion-1.0.22.crate",
+      "bytes": 21096,
+      "sha256": "b39cdef0fa800fc44525c84ccb54a029961a8215f9619753635a9c0d2538d46d"
+    },
+    {
+      "path": "docking-registry-timeout-retry/serde-1.0.228.crate",
+      "bytes": 83652,
+      "sha256": "9a8e94ea7f378bd32cbbd37198a4a91436180c5bb472411e48b5ec2e2124ae9e"
+    },
+    {
+      "path": "docking-registry-timeout-retry/serde_core-1.0.228.crate",
+      "bytes": 63111,
+      "sha256": "41d385c7d4ca58e59fc732af25c3983b67ac852c1a25000afe1175de458b67ad"
+    },
+    {
+      "path": "docking-registry-timeout-retry/serde_derive-1.0.228.crate",
+      "bytes": 59605,
+      "sha256": "d540f220d3187173da220f885ab66608367b6574e925011a9353e4badda91d79"
+    },
+    {
+      "path": "docking-registry-timeout-retry/serde_json-1.0.149.crate",
+      "bytes": 155994,
+      "sha256": "83fc039473c5595ace860d8c4fafa220ff474b3fc6bfdb4293327f1a37e94d86"
+    },
+    {
+      "path": "docking-registry-timeout-retry/shlex-1.3.0.crate",
+      "bytes": 18713,
+      "sha256": "0fda2ff0d084019ba4d7c6f371c95d8fd75ce3524c3cb8fb653a3023f6323e64"
+    },
+    {
+      "path": "docking-registry-timeout-retry/slotmap-1.1.1.crate",
+      "bytes": 61862,
+      "sha256": "bdd58c3c93c3d278ca835519292445cb4b0d4dc59ccfdf7ceadaab3f8aeb4038"
+    },
+    {
+      "path": "docking-registry-timeout-retry/smallvec-1.15.1.crate",
+      "bytes": 38116,
+      "sha256": "67b1b7a3b5fe4f1376887184045fcf45c69e92af734b7aaddc05fb777b6fbd03"
+    },
+    {
+      "path": "docking-registry-timeout-retry/smol_str-0.2.2.crate",
+      "bytes": 15840,
+      "sha256": "dd538fb6910ac1099850255cf94a94df6551fbdd602454387d0adb2d1ca6dead"
+    },
+    {
+      "path": "docking-registry-timeout-retry/stacker-0.1.23.crate",
+      "bytes": 17813,
+      "sha256": "08d74a23609d509411d10e2176dc2a4346e3b4aea2e7b1869f19fdedbc71c013"
+    },
+    {
+      "path": "docking-registry-timeout-retry/stacksafe-1.0.0.crate",
+      "bytes": 8409,
+      "sha256": "e5481855df765c006135651b88e666edd4f08e176183052d2cb8628450873acb"
+    },
+    {
+      "path": "docking-registry-timeout-retry/stacksafe-macro-1.0.0.crate",
+      "bytes": 3006,
+      "sha256": "4825bd5b513e9bc047a10ffc1680d1203ef548bdccd633d633a15630f01d126f"
+    },
+    {
+      "path": "docking-registry-timeout-retry/syn-2.0.115.crate",
+      "bytes": 305611,
+      "sha256": "6e614ed320ac28113fa64972c4262d5dbc89deacdfd00c34a3e4cea073243c12"
+    },
+    {
+      "path": "docking-registry-timeout-retry/taffy-0.9.2.crate",
+      "bytes": 157538,
+      "sha256": "41ba83ebaf2954d31d05d67340fd46cebe99da2b7133b0dd68d70c65473a437b"
+    },
+    {
+      "path": "docking-registry-timeout-retry/thiserror-2.0.18.crate",
+      "bytes": 28875,
+      "sha256": "4288b5bcbc7920c07a1149a35cf9590a2aa808e0bc1eafaade0b80947865fbc4"
+    },
+    {
+      "path": "docking-registry-timeout-retry/thiserror-impl-2.0.18.crate",
+      "bytes": 21413,
+      "sha256": "ebc4ee7f67670e9b64d05fa4253e753e016c6c95ff35b89b7941d6b856dec1d5"
+    },
+    {
+      "path": "docking-registry-timeout-retry/time-0.3.47.crate",
+      "bytes": 225161,
+      "sha256": "743bd48c283afc0388f9b8827b976905fb217ad9e647fae3a379a9283c4def2c"
+    },
+    {
+      "path": "docking-registry-timeout-retry/time-core-0.1.8.crate",
+      "bytes": 9634,
+      "sha256": "7694e1cfe791f8d31026952abf09c69ca6f6fa4e1a1229e18988f06a04a12dca"
+    },
+    {
+      "path": "docking-registry-timeout-retry/tinystr-0.8.2.crate",
+      "bytes": 23942,
+      "sha256": "42d3e9c45c09de15d06dd8acf5f4e0e399e85927b7f00711024eb7ae10fa4869"
+    },
+    {
+      "path": "docking-registry-timeout-retry/tracing-0.1.44.crate",
+      "bytes": 463135,
+      "sha256": "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
+    },
+    {
+      "path": "docking-registry-timeout-retry/tracing-attributes-0.1.31.crate",
+      "bytes": 39733,
+      "sha256": "7490cfa5ec963746568740651ac6781f701c9c5ea257c58e057f3ba8cf69e8da"
+    },
+    {
+      "path": "docking-registry-timeout-retry/tracing-core-0.1.36.crate",
+      "bytes": 63967,
+      "sha256": "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
+    },
+    {
+      "path": "docking-registry-timeout-retry/unic-langid-0.9.6.crate",
+      "bytes": 9031,
+      "sha256": "a28ba52c9b05311f4f6e62d5d9d46f094bd6e84cb8df7b3ef952748d752a7d05"
+    },
+    {
+      "path": "docking-registry-timeout-retry/unic-langid-impl-0.9.6.crate",
+      "bytes": 90020,
+      "sha256": "dce1bf08044d4b7a94028c93786f8566047edc11110595914de93362559bc658"
+    },
+    {
+      "path": "docking-registry-timeout-retry/unicode-ident-1.0.23.crate",
+      "bytes": 49352,
+      "sha256": "537dd038a89878be9b64dd4bd1b260315c1bb94f4d784956b81e27a088d9a09e"
+    },
+    {
+      "path": "docking-registry-timeout-retry/unicode-segmentation-1.12.0.crate",
+      "bytes": 106323,
+      "sha256": "f6ccf251212114b54433ec949fd6a7841275f9ada20dddd2f29e9ceea4501493"
+    },
+    {
+      "path": "docking-registry-timeout-retry/version_check-0.9.5.crate",
+      "bytes": 15554,
+      "sha256": "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+    },
+    {
+      "path": "docking-registry-timeout-retry/virtualizer-0.4.0.crate",
+      "bytes": 36690,
+      "sha256": "f8501d92d3450b05bd851865f1959358ddf51cf12b686d465760229933de3ae3"
+    },
+    {
+      "path": "docking-registry-timeout-retry/wasm-bindgen-0.2.108.crate",
+      "bytes": 49120,
+      "sha256": "64024a30ec1e37399cf85a7ffefebdb72205ca1c972291c51512360d90bd8566"
+    },
+    {
+      "path": "docking-registry-timeout-retry/wasm-bindgen-macro-0.2.108.crate",
+      "bytes": 9283,
+      "sha256": "008b239d9c740232e71bd39e8ef6429d27097518b6b30bdf9086833bd5b6d608"
+    },
+    {
+      "path": "docking-registry-timeout-retry/wasm-bindgen-macro-support-0.2.108.crate",
+      "bytes": 49855,
+      "sha256": "5256bae2d58f54820e6490f9839c49780dff84c65aeab9e772f15d5f0e913a55"
+    },
+    {
+      "path": "docking-registry-timeout-retry/wasm-bindgen-shared-0.2.108.crate",
+      "bytes": 10121,
+      "sha256": "1f01b580c9ac74c8d8f0c0e4afb04eeef2acf145458e52c03845ee9cd23e3d12"
+    },
+    {
+      "path": "docking-registry-timeout-retry/web-time-1.1.0.crate",
+      "bytes": 18026,
+      "sha256": "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb"
+    },
+    {
+      "path": "docking-registry-timeout-retry/windows-sys-0.59.0.crate",
+      "bytes": 2387323,
+      "sha256": "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
+    },
+    {
+      "path": "docking-registry-timeout-retry/windows-targets-0.52.6.crate",
+      "bytes": 6403,
+      "sha256": "9b724f72796e036ab90c1021d4780d4d3d648aca59e491e6b98e725b84e99973"
+    },
+    {
+      "path": "docking-registry-timeout-retry/windows_aarch64_gnullvm-0.52.6.crate",
+      "bytes": 435718,
+      "sha256": "32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
+    },
+    {
+      "path": "docking-registry-timeout-retry/windows_aarch64_msvc-0.52.6.crate",
+      "bytes": 832615,
+      "sha256": "09ec2a7bb152e2252b53fa7803150007879548bc709c039df7627cabbd05d469"
+    },
+    {
+      "path": "docking-registry-timeout-retry/windows_i686_gnu-0.52.6.crate",
+      "bytes": 880402,
+      "sha256": "8e9b5ad5ab802e97eb8e295ac6720e509ee4c243f69d781394014ebfe8bbfa0b"
+    },
+    {
+      "path": "docking-registry-timeout-retry/windows_i686_gnullvm-0.52.6.crate",
+      "bytes": 475940,
+      "sha256": "0eee52d38c090b3caa76c563b86c3a4bd71ef1a819287c19d586d7334ae8ed66"
+    },
+    {
+      "path": "docking-registry-timeout-retry/windows_i686_msvc-0.52.6.crate",
+      "bytes": 901163,
+      "sha256": "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66"
+    },
+    {
+      "path": "docking-registry-timeout-retry/windows_x86_64_gnu-0.52.6.crate",
+      "bytes": 836363,
+      "sha256": "147a5c80aabfbf0c7d901cb5895d1de30ef2907eb21fbbab29ca94c5b08b1a78"
+    },
+    {
+      "path": "docking-registry-timeout-retry/windows_x86_64_gnullvm-0.52.6.crate",
+      "bytes": 435707,
+      "sha256": "24d5b23dc417412679681396f2b49f3de8c1473deb516bd34410872eff51ed0d"
+    },
+    {
+      "path": "docking-registry-timeout-retry/windows_x86_64_msvc-0.52.6.crate",
+      "bytes": 832564,
+      "sha256": "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
+    },
+    {
+      "path": "docking-registry-timeout-retry/zerofrom-0.1.6.crate",
+      "bytes": 5669,
+      "sha256": "50cc42e0333e05660c3587f3bf9d0478688e15d870fab3346451ce7f8c9fbea5"
+    },
+    {
+      "path": "docking-registry-timeout-retry/zerovec-0.11.5.crate",
+      "bytes": 119620,
+      "sha256": "6c28719294829477f525be0186d13efa9a3c602f7ec202ca9e353d310fb9a002"
+    },
+    {
+      "path": "docking-registry-timeout-retry/zmij-1.0.21.crate",
+      "bytes": 26665,
+      "sha256": "b8848ee67ecc8aedbaf3e4122217aff892639231befc6a1b58d29fff4c2cabaa"
+    },
+    {
+      "path": "final-diff.patch",
+      "bytes": 50390,
+      "sha256": "5dec9ab16e05a716d043162a85cd2cc625f1968378a3c923b9747eeefe9a08e2"
+    },
+    {
+      "path": "final-source/Cargo.lock",
+      "bytes": 259085,
+      "sha256": "f7bbcc2a5d7fb9504dac2d67394726432d7c5717ad272191e3375a90760a89e5"
+    },
+    {
+      "path": "final-source/Cargo.toml",
+      "bytes": 7378,
+      "sha256": "e5b6dd0f49cadf22f515c9e5acc57e2478a1d73dd42ff2dfa048efa204cc0fea"
+    },
+    {
+      "path": "final-source/docs/adr/IMPLEMENTATION_ALIGNMENT.md",
+      "bytes": 57076,
+      "sha256": "4b5824ca62d64d513b070992088f3b0e82b4c4d381da98475247026750df5206"
+    },
+    {
+      "path": "final-source/docs/workstreams/fret-vnext-architecture-refactor-v1/EVIDENCE_AND_GATES.md",
+      "bytes": 273703,
+      "sha256": "966395a2e4553f6f28388baf12080e6c34c3fbd147e7e9cf53a3c50616573d95"
+    },
+    {
+      "path": "final-source/docs/workstreams/fret-vnext-architecture-refactor-v1/MILESTONES.md",
+      "bytes": 34051,
+      "sha256": "27a4404ba7f0a3023d1d88361081bc5d100a9e9b76beceb3e99a94ca835af463"
+    },
+    {
+      "path": "final-source/docs/workstreams/fret-vnext-architecture-refactor-v1/TODO.md",
+      "bytes": 53569,
+      "sha256": "bb35ef58428dad320a1c0c159a6db176f2bb0aca2238541dd22b4d4d584ccfd1"
+    },
+    {
+      "path": "final-source/docs/workstreams/fret-vnext-architecture-refactor-v1/U24A_PROGRESS_2026-11-02_PACKAGED_DESCRIPTOR.md",
+      "bytes": 5869,
+      "sha256": "e89cc1a1209bf28baeacca8e9c454913f2fb5db7bc594137ef4094330c9e8d37"
+    },
+    {
+      "path": "final-source/docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json",
+      "bytes": 20724,
+      "sha256": "77f644b0913bc291fb104792efc21b5bc4faa05380a023828ae0cfb434cbb002"
+    },
+    {
+      "path": "final-source/docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u24a-packaged-descriptor-2026-11-02/README.md",
+      "bytes": 3785,
+      "sha256": "571d365eeda1971b94c13b01fe34a7a618045af8aaf409aecc587e84b435491e"
+    },
+    {
+      "path": "final-source/rust-toolchain.toml",
+      "bytes": 49,
+      "sha256": "9b2f1fb566d2d10e185a0fa911233f61cdebf2edd29ab6975a31ea65cc76b860"
+    },
+    {
+      "path": "final-source/tools/test_vnext_index_acquisition.py",
+      "bytes": 3088,
+      "sha256": "b404277b80dcd1973acbb900c4978a53b91e47e15d9b3a545b3bb79253269df3"
+    },
+    {
+      "path": "final-source/tools/vnext/external_preflight/README.md",
+      "bytes": 6041,
+      "sha256": "ab1422e8a11aa31b18dba4948c34f7b311c6f1e4b2d8d911666061aa2bf5d7ea"
+    },
+    {
+      "path": "final-source/tools/vnext/external_preflight/prepare_registry.py",
+      "bytes": 11929,
+      "sha256": "7eecf67ecd157b4459e9145fb5f06cd776b0229aae3a6d61d44a016f8333b43f"
+    },
+    {
+      "path": "focused-timeout-review.md",
+      "bytes": 3688,
+      "sha256": "33632e9fba33a0550c62ecf97b51bfafa5572e4c46dc32e83c1ba91a8373305f"
+    },
+    {
+      "path": "packaged-descriptor-consumer/.cargo/config.toml",
+      "bytes": 168,
+      "sha256": "a2093b40fd622e5a1ac02bfadc7acd74009d40d0045a1142270e3c3a8eb04e89"
+    },
+    {
+      "path": "packaged-descriptor-consumer/Cargo.lock",
+      "bytes": 11560,
+      "sha256": "146eea83902879c74159f330fb4d4e9b715a4b1cdecc81fb6a98d6f3f9f41858"
+    },
+    {
+      "path": "packaged-descriptor-consumer/Cargo.toml",
+      "bytes": 493,
+      "sha256": "00d0da86c837551b543bdd75233b61b7e9559bb5716d3081eb700f46fc40dd1c"
+    },
+    {
+      "path": "packaged-descriptor-consumer/cases/legacy_import.rs",
+      "bytes": 85,
+      "sha256": "fafb5eacd5394f6f068ddce18bd5afe0cf5f5e533e653d70c24ccf8864c4fa16"
+    },
+    {
+      "path": "packaged-descriptor-consumer/cases/model_import.rs",
+      "bytes": 185,
+      "sha256": "b107cc4c03f13de0757db2fc7c1db00a175c711f516002fccabc80f7349a3cb0"
+    },
+    {
+      "path": "packaged-descriptor-consumer/src/main.rs",
+      "bytes": 869,
+      "sha256": "dbd7dcd1e55ecc9f68e80bd9fcb33618e897637ef5b4bc022900b76b6c879a01"
+    },
+    {
+      "path": "packaged-evidence-review.md",
+      "bytes": 12628,
+      "sha256": "086ff2c91e1b85680cd6d037dbe4897ae3a8244b811b72282c6a7bcc5aa346e2"
+    },
+    {
+      "path": "packaged-profile-result.json",
+      "bytes": 938,
+      "sha256": "9cc628b245762d36d8c925bffe677bcc046ff70660cbb762dce1ff2b42700d17"
+    },
+    {
+      "path": "parent-source-and-review-boundaries.json",
+      "bytes": 2263,
+      "sha256": "a41ce7833a5e0a1b77b99ca8d9765a94e8125cf66626628c5dfb55d1bd402b4a"
+    },
+    {
+      "path": "pre-consumer-integrity.json",
+      "bytes": 320,
+      "sha256": "cf174abc83e20d70880e4211cbc35fc03ecb92c6582ad3788ff00ad1eb9cc09c"
+    },
+    {
+      "path": "prospective-consumer.json",
+      "bytes": 1547,
+      "sha256": "114942750fe128ff4f1d457817ee5aed4ee94a2beadfa75f607b658f78c1e3d5"
+    },
+    {
+      "path": "prospective-contract.json",
+      "bytes": 798,
+      "sha256": "116ff20f11899a60b5baece48afcb37f6bcc9ca87ae1104127656e2de887d865"
+    },
+    {
+      "path": "reviewed-helper-identity.json",
+      "bytes": 499,
+      "sha256": "092da88af9dbb7dc24bc8150a67046049a8c5a16c4942e6fc42e491c6bf06d43"
+    },
+    {
+      "path": "run_check.py",
+      "bytes": 1374,
+      "sha256": "06ed44b052074473ef9c0885379b246370df373390b8f972b46235631f3ee64e"
+    },
+    {
+      "path": "run_checks.py",
+      "bytes": 335,
+      "sha256": "10d24ed94d671016df08e5c3639e3a0e37bc5ea39b133ca47ae21059a0e7cdb0"
+    },
+    {
+      "path": "run_packaged_control.py",
+      "bytes": 7468,
+      "sha256": "a29c545a8c8c51ee9dc7440cbf900a1ced7e01bec722ad00c0d6caf2ec631c50"
+    },
+    {
+      "path": "socket-timeout-interpretation.json",
+      "bytes": 264,
+      "sha256": "9e9a23c17634cfb72af324d1e015cfee68611e601ab0d45f7328011cdca1b327"
+    },
+    {
+      "path": "source-identity.json",
+      "bytes": 3307,
+      "sha256": "2ce1241c50b1c3d75ac064d5f5d1ad62b6a6a67f1c5b62ba2f210d8618e1d14e"
+    }
+  ]
+}
