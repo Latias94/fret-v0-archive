@@ -1,9 +1,9 @@
 //! Adapter from the backend-neutral render contract to the existing wgpu renderer.
 
 use fret_render::{
-    BackendFailure, BorrowedSurfaceTarget, RenderBackend, RenderCapabilities, RenderFrame,
-    RenderFrameSource, SurfaceCoordinates, SurfaceMetrics, SurfaceMetricsUpdate,
-    SurfaceTargetError,
+    BackendFailure, BorrowedSurfaceTarget, RenderBackend, RenderCapabilities,
+    RenderErrorDisposition, RenderFrame, RenderFrameSource, SurfaceCoordinates, SurfaceMetrics,
+    SurfaceMetricsUpdate, SurfaceTargetError,
 };
 use raw_window_handle::{HandleError, HasDisplayHandle, HasWindowHandle};
 use std::collections::HashMap;
@@ -147,6 +147,21 @@ fn take_prebound_surface<S>(
     // create their own surface under the current target-thread borrow.
     *coordinates = None;
     Ok(surface)
+}
+
+fn render_error_disposition(
+    failure: BackendFailure,
+    error: &WgpuBackendError,
+) -> RenderErrorDisposition {
+    match (failure, error) {
+        (
+            BackendFailure::Transient,
+            WgpuBackendError::Render(RenderError::SurfaceAcquireFailed {
+                source: SurfaceAcquireError::Occluded,
+            }),
+        ) => RenderErrorDisposition::Occluded,
+        (failure, _) => RenderErrorDisposition::Failure(failure),
+    }
 }
 
 // SAFETY: WgpuSurface is destroyed before the coordinator releases its target lease, and the
@@ -321,6 +336,10 @@ unsafe impl RenderBackend for WgpuBackend {
         }
     }
 
+    fn classify_render_error(&self, error: &Self::Error) -> RenderErrorDisposition {
+        render_error_disposition(self.classify_error(error), error)
+    }
+
     fn begin_release(&mut self, _surface: &mut Self::Surface) -> Result<(), Self::Error> {
         Ok(())
     }
@@ -336,6 +355,10 @@ mod mixed_input_tests;
 #[cfg(test)]
 #[path = "contract_backend/prebound_tests.rs"]
 mod prebound_tests;
+
+#[cfg(test)]
+#[path = "contract_backend/render_error_tests.rs"]
+mod render_error_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "contract_backend/device_health_tests.rs"]

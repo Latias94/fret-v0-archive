@@ -1,9 +1,10 @@
 use fret_render::{
     BackendFailure, BorrowedSurfaceTarget, ClearColor, RenderBackend, RenderCapabilities,
-    RenderCoordinator, RenderFrame, RenderFrameId, RenderFrameSource, RenderServicePort,
-    SurfaceClockTick, SurfaceMetrics, SurfaceMetricsUpdate, SurfaceRecoveryAction,
-    SurfaceReleaseDeadline, SurfaceReleaseDisposition, SurfaceReleaseFailure,
-    SurfaceReleaseStartError, SurfaceReleaseStartRejection, SurfaceTargetError, SurfaceTargetOwner,
+    RenderCoordinator, RenderErrorDisposition, RenderFrame, RenderFrameId, RenderFrameSource,
+    RenderServicePort, SurfaceClockTick, SurfaceMetrics, SurfaceMetricsUpdate,
+    SurfaceRecoveryAction, SurfaceReleaseDeadline, SurfaceReleaseDisposition,
+    SurfaceReleaseFailure, SurfaceReleaseStartError, SurfaceReleaseStartRejection,
+    SurfaceTargetError, SurfaceTargetOwner,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -36,6 +37,9 @@ struct BackendProbes {
     retained_surfaces: Cell<u32>,
     health: Cell<BackendHealth>,
     health_checks: Cell<u32>,
+    error_classifications: Cell<u32>,
+    render_error_classifications: Cell<u32>,
+    classifier_panics: Cell<bool>,
     renders: Cell<u32>,
     service_accesses: Cell<u32>,
     surface_drops: Rc<Cell<u32>>,
@@ -153,6 +157,12 @@ unsafe impl RenderBackend for MockBackend {
     }
 
     fn classify_error(&self, error: &Self::Error) -> BackendFailure {
+        if let Some(probes) = &self.probes {
+            probes
+                .error_classifications
+                .set(probes.error_classifications.get() + 1);
+            assert!(!probes.classifier_panics.get(), "error classifier panicked");
+        }
         match *error {
             "fatal health failure" | "fatal create failure" => BackendFailure::Fatal,
             "transient health failure" | "transient create failure" => BackendFailure::Transient,

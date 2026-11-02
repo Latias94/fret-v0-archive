@@ -4,6 +4,20 @@ Status: Active evidence
 
 Last updated: 2026-11-02
 
+The [explicit Occluded owner](U26_PROGRESS_2026-11-02_OCCLUDED_OWNER.md) preserves render-only
+no-ticket/no-present deferral, exact bounded visibility permits and maintenance/close. Complete
+runtime/UI/render/native/probe3,619, defaults-off runtime1,079, native/default/browser strict lint,
+real Device-loss priority control and browser compilation pass. Completed source/delta reviews
+find no confirmed P1/P2; original compile/oracle/lint failures and inherited review limits remain.
+This implementation is not the source of the earlier frozen native success below.
+
+The [admitted frozen managed-native run](U26_PROGRESS_2026-11-02_NATIVE_MANAGED_RUN.md) passes
+all ten checkpoint/GPU-completed frames, real idle-proxy result delivery and distinct clean
+finalization receipts on M4/Metal. It uses committed8511/binary14038, predating the pending
+Occluded owner. Completed bounded receipt review finds zero confirmed P1/P2. No acquire error
+occurs, so old Other stays unknown; no pixels/cost/memory/package/U29 or old-campaign replacement
+claim follows.
+
 The [packaged descriptor control](U24A_PROGRESS_2026-11-02_PACKAGED_DESCRIPTOR.md) prepares89
 authenticated original archives and executes through a fresh49-dependency registry graph under
 actual checkout/cache/network denial. Four import rejections and actual six-file Model-source
@@ -15,8 +29,8 @@ The [native acquire diagnostic](U26_PROGRESS_2026-11-02_NATIVE_ACQUIRE.md) prese
 pre-OS font-guard failure, managed first-frame failure and fixed-campaign row1 failure separately.
 It splits Occluded/Validation causes and adds a bounded opt-in callback/render tail without changing
 owner failure semantics. Affected649 (23 manual skips), both strict lint profiles, build and focused
-source review pass. Its new diagnostic OS execution remains pending; old failed Other cannot be
-retroactively attributed to either raw cause.
+source review pass. Its later frozen native execution passes as recorded above; old failed Other
+cannot be retroactively attributed to either raw cause.
 
 The [unused old child View deletion](U15A_PROGRESS_2026-11-02_UNUSED_CHILD_BRIDGE.md) removes
 one uncalled state implementation and its two re-exports. Existing defaults-off facade88 and
@@ -27,7 +41,8 @@ The [Cargo-native producer experiment](U24A_PROGRESS_2026-11-02_CARGO_MULTIPACKA
 all eighteen original archives with package verification enabled. Docking's own embedded lock
 selects thirteen Fret and seventy-six third-party packages; no lock union occurs. Both direct
 and single local-proxy HTTPS mirror attempts fail and retain partial outputs without a preparation
-receipt. No registry consumer runs. The early producer boundary is explicit in the plan/ADR0338;
+receipt at that checkpoint; later authenticated acquisition/consumption is recorded above. The
+early producer boundary is explicit in the plan/ADR0338;
 the final coherent support closure and all journey/root admissions remain unchanged.
 
 The [runtime Model source-boundary slice](U15A_PROGRESS_2026-11-02_RUNTIME_MODEL_BOUNDARY.md)
@@ -63,7 +78,7 @@ complete U24a or U29 admission.
 
 The [connected managed-validation slice](U26_PROGRESS_2026-11-02_MANAGED_VALIDATION.md) adds real Tokio Tasks to the retained Workbench. Its final five focused controls, default/combined consumers (143/144), two required M4/Metal encoding routes and strict Clippy pass. Seven literal scenes independently verify result glyphs, panel revision and visible dense content. The original compile and dense-rerender failures, oracle review findings, App-domain child-close synchronization finding and strict-lint failure remain distinct. Window close, controls capture destruction, final exit and executor/dispatcher drainage have separate assertions. Native proxy/OS admission, complete costs/memory and U26-U29 remain open.
 
-The subsequent [opt-in native managed-validation route](U26_PROGRESS_2026-11-02_NATIVE_MANAGED_VALIDATION.md) uses the same View/Task/lifecycle owners and existing TokioSpawner, with a proxy-only decisive idle wait and separate terminal receipts. The source, native-free controls, build and affected lint are checked; original startup-cause and maintenance-redraw review findings are preserved and fixed. Later fresh passive admission permits actual M4/Metal surface creation, but managed and fixed-campaign first frames fail acquire. The [bounded acquire diagnostic](U26_PROGRESS_2026-11-02_NATIVE_ACQUIRE.md) preserves those failures and passes the source checks above; its new OS execution and complete idle-proxy/presentation journey remain pending.
+The subsequent [opt-in native managed-validation route](U26_PROGRESS_2026-11-02_NATIVE_MANAGED_VALIDATION.md) uses the same View/Task/lifecycle owners and existing TokioSpawner, with a proxy-only decisive idle wait and separate terminal receipts. The source, native-free controls, build and affected lint are checked; original startup-cause and maintenance-redraw review findings are preserved and fixed. Later fresh passive admission permits actual M4/Metal surface creation, but managed and fixed-campaign first frames fail acquire. The [bounded acquire diagnostic](U26_PROGRESS_2026-11-02_NATIVE_ACQUIRE.md) preserves those failures and passes the source checks above; the later frozen tuple completes the finite native route above; public packaged/native obligations remain open.
 
 The [third S2 source-author attempt](evidence/u26-source-author-s2-2026-10-30-attempt3/README.md)
 passed an independent public TestApp replay of non-zero surviving state and Dialog behavior, but

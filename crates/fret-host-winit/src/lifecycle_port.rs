@@ -981,6 +981,13 @@ impl<B: RenderBackend> ApplicationLifecycleFramePort for NativeLifecyclePort<B> 
         let ticket = match target.render.render(frame) {
             Ok(ticket) => ticket,
             Err(error) => {
+                if matches!(
+                    error,
+                    NativeRenderError::Render(RenderError::Occluded { .. })
+                ) {
+                    std::mem::forget(error);
+                    return Err(LifecyclePortError::render_occluded(PORT_RENDER_FRAME));
+                }
                 if native_render_error_requires_rebind(&error) {
                     std::mem::forget(error);
                     return Err(LifecyclePortError::rebind_required(PORT_RENDER_FRAME));

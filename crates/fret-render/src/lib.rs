@@ -19,8 +19,9 @@ pub use bootstrap::{
 pub use frame::{ClearColor, RenderFrame, RenderFrameId, RenderFrameSource};
 pub use presentation::{
     BackendFailure, BindError, BindingRejected, PresentationOutcome, PresentationTicket,
-    RenderBackend, RenderCapabilities, RenderCoordinator, RenderError, SurfaceReleaseFailure,
-    SurfaceReleaseStartError, SurfaceReleaseStartRejected, SurfaceReleaseStartRejection,
+    RenderBackend, RenderCapabilities, RenderCoordinator, RenderError, RenderErrorDisposition,
+    SurfaceReleaseFailure, SurfaceReleaseStartError, SurfaceReleaseStartRejected,
+    SurfaceReleaseStartRejection,
 };
 pub use services::{
     NullRenderServices, RenderFontAxisMetadata, RenderFontCatalogEntry, RenderFontService,

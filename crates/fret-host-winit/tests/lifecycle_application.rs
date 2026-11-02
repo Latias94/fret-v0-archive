@@ -12,6 +12,9 @@ mod native_pointer;
 #[path = "lifecycle_application/dynamic_windows.rs"]
 mod dynamic_windows;
 
+#[path = "lifecycle_application/occluded.rs"]
+mod occluded;
+
 use std::cell::Cell;
 use std::future::{Future, Ready, ready};
 use std::pin::Pin;
@@ -122,6 +125,7 @@ struct ObservedBootstrap {
 
 struct ObservedSignals {
     render_mode: Rc<Cell<FrameMode>>,
+    render_occluded: Rc<Cell<bool>>,
     render_calls: Rc<Cell<usize>>,
     present_calls: Rc<Cell<usize>>,
     metrics_calls: Rc<Cell<usize>>,
@@ -135,6 +139,7 @@ impl ObservedBootstrap {
 
     fn with_backend(backend: MockBackend) -> (Self, ObservedSignals) {
         let render_mode = Rc::clone(&backend.render_mode);
+        let render_occluded = Rc::clone(&backend.render_occluded);
         let render_calls = Rc::clone(&backend.render_calls);
         let present_calls = Rc::clone(&backend.present_calls);
         let metrics_calls = Rc::clone(&backend.metrics_calls);
@@ -145,6 +150,7 @@ impl ObservedBootstrap {
             },
             ObservedSignals {
                 render_mode,
+                render_occluded,
                 render_calls,
                 present_calls,
                 metrics_calls,

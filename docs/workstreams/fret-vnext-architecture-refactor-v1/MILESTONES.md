@@ -286,6 +286,16 @@ Compact full-frame assembly/upload remains valid under ADR 0345 and the cost bud
 
 Units: U15a/U15b, U24a, U29.
 
+The [explicit Occluded owner](U26_PROGRESS_2026-11-02_OCCLUDED_OWNER.md) now passes complete
+injection/behavior, native/browser lint and real Device-loss priority checks with bounded review.
+No ticket, success count or polling permit is invented while parked. OS execution of this newer
+source remains separate from the earlier admitted native tuple; complete M3 is still open.
+
+The [frozen managed-native success](U26_PROGRESS_2026-11-02_NATIVE_MANAGED_RUN.md) now proves
+one actual ten-checkpoint M4/Metal route with GPU completion, idle proxy and independent clean
+finalization. Its source8511 tuple predates the pending Occluded owner and identifies no old
+acquire failure. Packaged/public journeys, complete costs and M3/U29 acceptance remain open.
+
 The [packaged descriptor profile](U24A_PROGRESS_2026-11-02_PACKAGED_DESCRIPTOR.md) now consumes
 the original archives through a complete authenticated mirror under checkout/cache/network denial.
 The inert provider executes and compiler/feature/source exclusions pass. This clears the bounded
@@ -294,7 +304,8 @@ descriptor delivery prerequisite; full independent lifecycle and authoring journ
 The [actual native acquire checkpoint](U26_PROGRESS_2026-11-02_NATIVE_ACQUIRE.md) reaches native
 M4/Metal surface creation but fails before first presentation in both frozen routes. The separate
 cause/attempt diagnostic passes affected tests, both lint profiles, build and bounded review;
-its new OS execution is pending. Neither this diagnostic nor surface creation completes M3.
+the later frozen tuple passes the finite native route above. Neither the diagnostic nor this
+bounded native success completes M3.
 
 The [unused child View bridge deletion](U15A_PROGRESS_2026-11-02_UNUSED_CHILD_BRIDGE.md) removes
 one old state implementation without replacing it or moving consumers. Existing Entity and
@@ -304,7 +315,8 @@ and complete M3 acceptance remain open.
 The [Cargo-native package experiment](U24A_PROGRESS_2026-11-02_CARGO_MULTIPACKAGE.md) verifies
 eighteen original producer archives, progressing beyond the earlier single-package resolution
 failure. Its selected docking lock contains thirteen Fret inputs, not the full producer set.
-Both HTTPS mirror acquisition attempts fail; no independent consumer runs. Early preparation
+Both initial HTTPS mirror attempts fail; the later authenticated mirror and bounded consumer
+pass as recorded above. Early preparation
 inputs do not receive release admission or alter final V1 support-closure requirements.
 
 The [runtime source-boundary follow-on](U15A_PROGRESS_2026-11-02_RUNTIME_MODEL_BOUNDARY.md)
@@ -312,8 +324,8 @@ now checks default compilation without the existing Model owner and explicit leg
 with its real census. Both runtime suites, paired compiler source-membership, final negative
 imports, affected behavior/selected lint, twenty native CI packages and own-base/repository gates
 pass. Pure-domain lint and inherited surface FAIL14 independently reproduce the clean base;
-original failures remain sealed. The next package step is Cargo's native multi-package producer
-experiment; the archive/index failure below and complete M3 acceptance remain separate.
+original failures remain sealed. The later producer and packaged descriptor evidence above
+supersedes that checkpoint's next-step status; complete M3 acceptance remains separate.
 
 The [docking descriptor profile](U15A_PROGRESS_2026-11-02_DOCKING_CONTRACT.md) now separates
 code-free official metadata and synchronous public observation from the explicit old runtime.

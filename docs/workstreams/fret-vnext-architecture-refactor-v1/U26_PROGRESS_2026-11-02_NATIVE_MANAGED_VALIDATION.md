@@ -3,7 +3,8 @@
 Date: 2026-11-02. Source base: `811cf06f736ead78238d6e76b33c5f34fddbdf7e`.
 Status: source integration, affected native-free acceptance and bounded source review PASS.
 The [later actual executions](U26_PROGRESS_2026-11-02_NATIVE_ACQUIRE.md) fail before the first
-presented frame after native surface creation; complete native acceptance remains unverified.
+presented frame after native surface creation. A subsequent [frozen diagnostic run](U26_PROGRESS_2026-11-02_NATIVE_MANAGED_RUN.md)
+passes the finite managed route; broader public/package/native acceptance remains open.
 The inherited surface gate remains FAIL in 14 categories.
 U26-U29 remain open.
 

@@ -389,6 +389,15 @@ impl NativeEventLoopTransition {
 /// below and must not retain borrowed `WindowEvent` values.
 #[doc(hidden)]
 pub trait NativeEventLoopApplication {
+    /// Observe exact native visibility without dispatching author input during installation.
+    fn observe_window_occlusion(
+        &mut self,
+        _binding: NativeWindowBinding,
+        _occluded: bool,
+    ) -> NativeEventLoopDirective {
+        NativeEventLoopDirective::WAIT
+    }
+
     /// Drain dynamic Window requests produced by runtime effects since the previous host turn.
     fn take_window_open_requests(&mut self) -> Vec<NativeWindowOpenRequest> {
         Vec::new()
@@ -502,6 +511,7 @@ pub struct NativeEventLoopCore<A> {
     registry: NativeWindowRegistry,
     states: HashMap<WindowId, NativeWindowEventState>,
     install_identities: HashMap<WindowId, Rc<NativeWindowInstallIdentity>>,
+    install_occlusion: HashMap<WindowId, bool>,
     recovery_blocked_applications: HashSet<AppWindowId>,
 }
 
@@ -512,6 +522,7 @@ impl<A> NativeEventLoopCore<A> {
             registry: NativeWindowRegistry::default(),
             states: HashMap::new(),
             install_identities: HashMap::new(),
+            install_occlusion: HashMap::new(),
             recovery_blocked_applications: HashSet::new(),
         }
     }
@@ -562,6 +573,7 @@ impl<A> NativeEventLoopCore<A> {
             .map_err(NativeWindowRegistrationError::Registry)?;
         self.states
             .insert(native, NativeWindowEventState::Installing);
+        self.install_occlusion.remove(&native);
         self.install_identities
             .insert(native, Rc::new(NativeWindowInstallIdentity::new(binding)));
         Ok(binding)
@@ -657,6 +669,13 @@ impl<A> NativeEventLoopCore<A> {
             );
         }
 
+        if !matches!(
+            &outcome,
+            NativeWindowInstallOutcome::Pending { .. }
+                | NativeWindowInstallOutcome::Accepted { .. }
+        ) {
+            self.install_occlusion.remove(&binding.native());
+        }
         match outcome {
             NativeWindowInstallOutcome::Pending { directive } => {
                 NativeEventLoopTransition::for_binding(
@@ -677,6 +696,7 @@ impl<A> NativeEventLoopCore<A> {
                     .is_some_and(|expected| installed.matches(expected, binding));
                 self.install_identities.remove(&binding.native());
                 if !matches {
+                    self.install_occlusion.remove(&binding.native());
                     self.states
                         .insert(binding.native(), NativeWindowEventState::Closing);
                     return NativeEventLoopTransition::for_binding(
@@ -810,9 +830,44 @@ impl<A: NativeEventLoopApplication> NativeEventLoopCore<A> {
             );
         };
 
-        match event {
+        let observed = if state == NativeWindowEventState::Open
+            && !matches!(event, WindowEvent::CloseRequested | WindowEvent::Destroyed)
+        {
+            self.install_occlusion
+                .remove(&binding.native())
+                .map_or(NativeEventLoopDirective::WAIT, |occluded| {
+                    self.application.observe_window_occlusion(binding, occluded)
+                })
+        } else {
+            NativeEventLoopDirective::WAIT
+        };
+        let mut transition = match event {
             WindowEvent::Destroyed => self.handle_destroyed(binding, state),
             WindowEvent::CloseRequested => self.handle_close_requested(binding, state),
+            WindowEvent::Occluded(occluded) if state == NativeWindowEventState::Installing => {
+                self.install_occlusion.insert(binding.native(), *occluded);
+                NativeEventLoopTransition::for_binding(
+                    binding,
+                    NativeEventLoopDisposition::RejectedWindowState,
+                    NativeEventLoopDirective::WAIT,
+                    false,
+                    false,
+                )
+            }
+            WindowEvent::Occluded(occluded) if state == NativeWindowEventState::Open => {
+                let observed = self
+                    .application
+                    .observe_window_occlusion(binding, *occluded);
+                let directive =
+                    observed.merge(self.application.dispatch_window_event(binding, event));
+                NativeEventLoopTransition::for_binding(
+                    binding,
+                    NativeEventLoopDisposition::EventDispatched,
+                    directive,
+                    !occluded,
+                    false,
+                )
+            }
             WindowEvent::RedrawRequested if state == NativeWindowEventState::Open => {
                 let directive = self.application.drive_window_frame(binding);
                 NativeEventLoopTransition::for_binding(
@@ -840,7 +895,9 @@ impl<A: NativeEventLoopApplication> NativeEventLoopCore<A> {
                 false,
                 false,
             ),
-        }
+        };
+        transition.directive = transition.directive.merge(observed);
+        transition
     }
 
     fn handle_close_requested(
@@ -848,6 +905,7 @@ impl<A: NativeEventLoopApplication> NativeEventLoopCore<A> {
         binding: NativeWindowBinding,
         state: NativeWindowEventState,
     ) -> NativeEventLoopTransition {
+        self.install_occlusion.remove(&binding.native());
         let outcome = match state {
             NativeWindowEventState::Installing | NativeWindowEventState::Open => {
                 self.install_identities.remove(&binding.native());
@@ -916,6 +974,7 @@ impl<A: NativeEventLoopApplication> NativeEventLoopCore<A> {
         directive: NativeEventLoopDirective,
         recovery_required: bool,
     ) -> NativeEventLoopTransition {
+        self.install_occlusion.remove(&binding.native());
         self.states.insert(
             binding.native(),
             NativeWindowEventState::ReleasedAwaitingDestroyed,
@@ -949,6 +1008,7 @@ impl<A: NativeEventLoopApplication> NativeEventLoopCore<A> {
         }
         self.install_identities.remove(&binding.native());
         self.states.remove(&binding.native());
+        self.install_occlusion.remove(&binding.native());
         if self
             .registry
             .unbind(binding.native(), binding.generation())

@@ -1,10 +1,13 @@
-use fret_host_winit::{NativeFrameDriver, NativeFramePhase, NativeFramePort};
+use fret_host_winit::{
+    NativeFrameDriver, NativeFramePhase, NativeFramePort, NativeFrameRenderOutcome,
+};
 
 #[derive(Default)]
 struct Port {
     phases: Vec<NativeFramePhase>,
     runtime_turns: usize,
     fail_at: Option<NativeFramePhase>,
+    occluded: bool,
 }
 
 impl Port {
@@ -37,9 +40,13 @@ impl NativeFramePort for Port {
         Ok(true)
     }
 
-    fn render(&mut self) -> Result<bool, Self::Error> {
+    fn render(&mut self) -> Result<NativeFrameRenderOutcome, Self::Error> {
         self.record(NativeFramePhase::Render)?;
-        Ok(true)
+        Ok(if self.occluded {
+            NativeFrameRenderOutcome::Occluded
+        } else {
+            NativeFrameRenderOutcome::Prepared
+        })
     }
 
     fn present(&mut self) -> Result<bool, Self::Error> {
@@ -56,6 +63,42 @@ impl NativeFramePort for Port {
         self.record(NativeFramePhase::SafePoint)?;
         Ok(true)
     }
+}
+
+#[test]
+fn occluded_frame_skips_present_but_completes_maintenance_and_preserves_later_failures() {
+    let mut port = Port {
+        occluded: true,
+        ..Default::default()
+    };
+    let report = NativeFrameDriver::default()
+        .with_timings_enabled(true)
+        .drive(&mut port)
+        .expect("occluded turn still completes maintenance");
+    assert!(!report.render_progress());
+    assert!(!report.present_progress());
+    assert_eq!(
+        report.timings().unwrap().present(),
+        std::time::Duration::ZERO
+    );
+    assert!(report.completion_progress() && report.safe_point_progress());
+    assert!(!port.phases.contains(&NativeFramePhase::Present));
+    assert_eq!(
+        &port.phases[port.phases.len() - 2..],
+        &[NativeFramePhase::Completions, NativeFramePhase::SafePoint]
+    );
+
+    let mut failed = Port {
+        occluded: true,
+        fail_at: Some(NativeFramePhase::Completions),
+        ..Default::default()
+    };
+    let error = NativeFrameDriver::default()
+        .drive(&mut failed)
+        .expect_err("deferral cannot mask maintenance failure");
+    assert_eq!(error.phase(), NativeFramePhase::Completions);
+    assert!(!failed.phases.contains(&NativeFramePhase::Present));
+    assert!(!failed.phases.contains(&NativeFramePhase::SafePoint));
 }
 
 #[test]
@@ -186,8 +229,8 @@ impl NativeFramePort for FailingPort {
         Ok(false)
     }
 
-    fn render(&mut self) -> Result<bool, Self::Error> {
-        Ok(false)
+    fn render(&mut self) -> Result<NativeFrameRenderOutcome, Self::Error> {
+        Ok(NativeFrameRenderOutcome::Occluded)
     }
 
     fn present(&mut self) -> Result<bool, Self::Error> {

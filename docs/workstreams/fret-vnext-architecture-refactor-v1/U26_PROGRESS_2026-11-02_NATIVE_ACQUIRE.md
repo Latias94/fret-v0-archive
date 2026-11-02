@@ -6,6 +6,11 @@ source change passes 649 affected tests (23 manual skips), both strict lint prof
 build and completed focused source review with zero confirmed P1/P2. The new diagnostic OS
 execution is pending; native idle proxy, public startup/restart and U26-U29 remain open.
 
+The later [admitted frozen run](U26_PROGRESS_2026-11-02_NATIVE_MANAGED_RUN.md) supersedes the
+pending execution status of this source checkpoint: the diagnostic tuple passes its finite native
+route without an acquire error. Original failures below remain unchanged; their Other cause is
+unknown. A separate successor Occluded owner is not used by that successful binary.
+
 ## Original actual executions
 
 Fresh passive IOConsoleLocked/on-console checks admit each OS execution; no wake, unlock,

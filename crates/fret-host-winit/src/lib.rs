@@ -37,8 +37,8 @@ pub use event_loop::{
     NativeWindowSurfaceSizeRequestError, NativeWindowSurfaceSizeRequestOutcome,
 };
 pub use frame::{
-    NativeFrameDriver, NativeFrameError, NativeFramePhase, NativeFramePort, NativeFrameReport,
-    NativeFrameTimings,
+    NativeFrameDriver, NativeFrameError, NativeFramePhase, NativeFramePort,
+    NativeFrameRenderOutcome, NativeFrameReport, NativeFrameTimings,
 };
 pub use lifecycle_application::{
     NativeLifecycleApplication, NativeLifecycleApplicationInitRejected,

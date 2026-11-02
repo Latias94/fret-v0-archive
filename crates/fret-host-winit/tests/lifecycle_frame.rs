@@ -647,6 +647,73 @@ fn lifecycle_frame_render_failure_stops_before_present_and_requests_recovery() {
 }
 
 #[test]
+fn occluded_lifecycle_frame_parks_without_presentation_or_timer_reacquire_and_can_close() {
+    let backend = MockBackend::new(0);
+    backend.render_occluded.set(true);
+    let occluded = backend.render_occluded.clone();
+    let renders = backend.render_calls.clone();
+    let presents = backend.present_calls.clone();
+    let discards = backend.discard_calls.clone();
+    let (mut lifecycle, window) = open_lifecycle_with_backend(AppWindowId::default(), backend);
+    let publication = lifecycle.current_window_publication(window);
+    let mut frames = NativeLifecycleFrameDriver::default();
+    let first = frames
+        .drive_window(&mut lifecycle, window)
+        .expect("occlusion is not failure");
+    assert!(!first.report().render_progress() && !first.report().present_progress());
+    assert!(!first.needs_redraw() && !first.needs_poll());
+    assert_eq!(renders.get(), 1);
+    assert_eq!(presents.get(), 0);
+    assert_eq!(discards.get(), 0);
+    assert!(!lifecycle.recovery_requested());
+    assert_eq!(lifecycle.current_window_publication(window), publication);
+
+    occluded.set(false);
+    let second = frames
+        .drive_window(&mut lifecycle, window)
+        .expect("parked maintenance completes");
+    let third = frames
+        .drive_window(&mut lifecycle, window)
+        .expect("another host turn grants no visibility");
+    assert_eq!(second.frame_sequence(), third.frame_sequence());
+    assert_eq!(renders.get(), 1);
+    assert_eq!(presents.get(), 0);
+    assert!(!third.report().render_progress() && !third.report().present_progress());
+    assert!(!third.needs_redraw() && !third.needs_poll());
+    assert!(matches!(
+        lifecycle.close_window(window),
+        LifecycleWindowCloseOutcome::Closed { .. }
+    ));
+    let mut exit = lifecycle.begin_final_exit();
+    assert!(matches!(exit.poll(), LifecycleFinalExitOutcome::Exited));
+}
+
+#[test]
+fn fatal_backend_health_still_requests_recovery_while_drawable_is_parked() {
+    let backend = MockBackend::new(0);
+    backend.render_occluded.set(true);
+    let health = backend.health_mode.clone();
+    let renders = backend.render_calls.clone();
+    let presents = backend.present_calls.clone();
+    let (mut lifecycle, window) = open_lifecycle_with_backend(AppWindowId::default(), backend);
+    let mut frames = NativeLifecycleFrameDriver::default();
+    frames
+        .drive_window(&mut lifecycle, window)
+        .expect("initial explicit occlusion");
+    health.set(FrameMode::Fatal);
+    let error = frames
+        .drive_window(&mut lifecycle, window)
+        .expect_err("parking must not hide device health");
+    assert_eq!(
+        *error.source(),
+        NativeLifecycleFrameFailure::RecoveryRequired
+    );
+    assert!(lifecycle.recovery_requested());
+    assert_eq!(renders.get(), 1);
+    assert_eq!(presents.get(), 0);
+}
+
+#[test]
 fn lifecycle_frame_render_rebind_stops_before_present_without_runtime_recovery() {
     let platform_window = AppWindowId::default();
     let backend = MockBackend::new(0).with_render_mode(FrameMode::RebindRequired);

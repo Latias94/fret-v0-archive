@@ -4,8 +4,9 @@ use super::{WgpuBackend, WgpuBackendError};
 use crate::{RenderError, SurfaceAcquireError, WgpuContext};
 use fret_core::{AlphaMode, ImageColorInfo, ImageId, ImageUpdateDropReason, SvgId};
 use fret_render::{
-    BackendFailure, RenderBackend, RenderImageRegistration, RenderImageRegistrationError,
-    RenderImageUpdate, RenderImageUpdateOutcome, RenderRgba8ImageUpdate,
+    BackendFailure, RenderBackend, RenderErrorDisposition, RenderImageRegistration,
+    RenderImageRegistrationError, RenderImageUpdate, RenderImageUpdateOutcome,
+    RenderRgba8ImageUpdate,
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -139,6 +140,15 @@ fn assert_destroyed_and_cleanup_available(backend: &mut WgpuBackend, image: Imag
         )),
         BackendFailure::Fatal,
         "reported shared-device loss must outrank a surface-only rebind",
+    );
+    assert_eq!(
+        backend.classify_render_error(&WgpuBackendError::Render(
+            RenderError::SurfaceAcquireFailed {
+                source: SurfaceAcquireError::Occluded,
+            }
+        )),
+        RenderErrorDisposition::Failure(BackendFailure::Fatal),
+        "reported shared-device loss must outrank render-only occlusion",
     );
 
     assert_eq!(

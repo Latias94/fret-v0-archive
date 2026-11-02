@@ -1,4 +1,4 @@
-use fret_host_winit::{NativeFrameDriver, NativeFramePort};
+use fret_host_winit::{NativeFrameDriver, NativeFramePort, NativeFrameRenderOutcome};
 
 struct NonCooperativeRuntime {
     polls: usize,
@@ -20,8 +20,8 @@ impl NativeFramePort for NonCooperativeRuntime {
         Ok(false)
     }
 
-    fn render(&mut self) -> Result<bool, Self::Error> {
-        Ok(false)
+    fn render(&mut self) -> Result<NativeFrameRenderOutcome, Self::Error> {
+        Ok(NativeFrameRenderOutcome::Occluded)
     }
 
     fn present(&mut self) -> Result<bool, Self::Error> {

@@ -8,8 +8,8 @@ use std::time::Instant;
 
 use fret_render::{
     BackendFailure, BorrowedSurfaceTarget, RenderBackend, RenderBackendBootstrap,
-    RenderCapabilities, RenderFrame, RenderFrameSource, RenderServicePort, SurfaceMetrics,
-    SurfaceMetricsUpdate,
+    RenderCapabilities, RenderErrorDisposition, RenderFrame, RenderFrameSource, RenderServicePort,
+    SurfaceMetrics, SurfaceMetricsUpdate,
 };
 use fret_render_wgpu::{
     WgpuBackend, WgpuBackendBootstrap, WgpuBackendError, WgpuPreparedFrame, WgpuSurface,
@@ -237,10 +237,16 @@ unsafe impl RenderBackend for ObservedBackend {
             );
         }
         let inner = self.inner.render(surface, frame).inspect_err(|error| {
+            let occluded = matches!(
+                self.classify_render_error(error),
+                RenderErrorDisposition::Occluded
+            );
             let mut state = self.state.borrow_mut();
-            state
-                .failure
-                .get_or_insert_with(|| format!("wgpu render failed: {error:?}"));
+            if !occluded {
+                state
+                    .failure
+                    .get_or_insert_with(|| format!("wgpu render failed: {error:?}"));
+            }
             #[cfg(feature = "managed-validation-native")]
             if let Some(trace) = &mut state.native_acquire_trace {
                 trace.record(
@@ -347,6 +353,18 @@ unsafe impl RenderBackend for ObservedBackend {
             return BackendFailure::Fatal;
         }
         self.inner.classify_error(error)
+    }
+
+    fn classify_render_error(&self, error: &Self::Error) -> RenderErrorDisposition {
+        if matches!(
+            self.inner.classify_render_error(error),
+            RenderErrorDisposition::Occluded
+        ) && self.classify_error(error) == BackendFailure::Transient
+        {
+            RenderErrorDisposition::Occluded
+        } else {
+            RenderErrorDisposition::Failure(self.classify_error(error))
+        }
     }
 
     fn begin_release(&mut self, surface: &mut Self::Surface) -> Result<(), Self::Error> {

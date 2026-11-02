@@ -1,28 +1,39 @@
 use super::*;
 
-struct BoundFixture {
+#[path = "render_disposition.rs"]
+mod render_disposition;
+
+struct BoundFixture<B: RenderBackend = MockBackend> {
     owner: SurfaceTargetOwner,
-    coordinator: RenderCoordinator<MockBackend>,
+    coordinator: RenderCoordinator<B>,
     probes: Rc<BackendProbes>,
+    render_failure: Rc<Cell<Option<BackendFailure>>>,
     target_drops: Rc<Cell<u32>>,
 }
 
 impl BoundFixture {
     fn new(action: SurfaceRecoveryAction) -> Self {
+        Self::with_backend(action, |backend| backend)
+    }
+}
+
+impl<B: RenderBackend> BoundFixture<B> {
+    fn with_backend(action: SurfaceRecoveryAction, wrap: impl FnOnce(MockBackend) -> B) -> Self {
         let target_drops = Rc::new(Cell::new(0));
         let probes = Rc::new(BackendProbes::default());
+        let render_failure = Rc::new(Cell::new(None));
         let mut owner = SurfaceTargetOwner::new_opaque(
             DropProbe(Rc::clone(&target_drops)),
             SurfaceMetrics::initial(320, 200),
             action,
         );
         let lease = owner.lease().expect("owner-issued lease");
-        let mut coordinator = RenderCoordinator::new(MockBackend {
+        let mut coordinator = RenderCoordinator::new(wrap(MockBackend {
             release_polls: 0,
-            render_failure: Rc::new(Cell::new(None)),
+            render_failure: Rc::clone(&render_failure),
             services: fret_render::NullRenderServices,
             probes: Some(Rc::clone(&probes)),
-        });
+        }));
         owner
             .with_target_thread(|token| coordinator.bind(&token, lease))
             .expect("target thread")
@@ -31,6 +42,7 @@ impl BoundFixture {
             owner,
             coordinator,
             probes,
+            render_failure,
             target_drops,
         }
     }

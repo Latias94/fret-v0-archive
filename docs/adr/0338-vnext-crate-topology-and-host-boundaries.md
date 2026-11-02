@@ -319,6 +319,24 @@ ambiguous cleanup panic uses forward recovery without ordinary retry or a succes
 
 ### Device loss and rebind
 
+Exact drawable occlusion is a normal render-only deferral, not generic Transient failure. A
+backend's render-specific disposition defaults to its ordinary failure classification; wgpu may
+return Occluded only for its explicit acquire-Occluded result after existing health classification.
+Timeout, Validation, Other and ordinary Transient retain failure/recovery; rebind and reported
+device-loss priority remain unchanged. The deferred attempt owns no prepared frame, presentation
+ticket or Present activity and records no presentation success. Native skips Present while still
+servicing completions, the safe point and close; sticky recovery is never downgraded by the tag.
+
+The current native lifecycle frame owner parks acquisition after explicit Occluded. One real
+positive visibility observation permits one probe; timers, input, dirty UI and self-redraw do not
+create permits. Installing retains only the latest exact code-free visibility fact and hands it
+over at the first exact non-close/destroy Open event after authenticated acceptance, before
+dispatch or frame driving. The existing initial probe plus one saved real Installing
+false can make at most two attempts without another positive signal; exhaustion waits rather than
+polling acquisition. True revokes an unused observation. Closing, destruction and authorized
+binding replacement clear the exact state. This does not promise drawable liveness without a
+signal or prove the cause of historical collapsed errors; existing first-frame deadlines remain.
+
 Device or surface loss invalidates the binding generation, not necessarily the logical target. The
 renderer requests rebind of the same target, host target recreation, or quarantine/restart. Rebind
 uses a fresh target-thread borrow; old raw handles are never reused. GPU resource recovery is

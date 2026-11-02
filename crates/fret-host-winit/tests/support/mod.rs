@@ -8,8 +8,9 @@ use std::task::Poll;
 use std::task::{Context, RawWaker, RawWakerVTable, Waker};
 
 use fret_render::{
-    BackendFailure, BorrowedSurfaceTarget, RenderBackend, RenderCapabilities, RenderFrame,
-    RenderFrameId, RenderServicePort, SurfaceMetrics, SurfaceMetricsUpdate,
+    BackendFailure, BorrowedSurfaceTarget, RenderBackend, RenderCapabilities,
+    RenderErrorDisposition, RenderFrame, RenderFrameId, RenderServicePort, SurfaceMetrics,
+    SurfaceMetricsUpdate,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +38,7 @@ pub struct MockBackend {
     pub rebind_mode: Rc<Cell<Option<BindMode>>>,
     pub metrics_mode: FrameMode,
     pub render_mode: Rc<Cell<FrameMode>>,
+    pub render_occluded: Rc<Cell<bool>>,
     pub present_mode: FrameMode,
     pub health_mode: Rc<Cell<FrameMode>>,
     pub health_calls: Rc<Cell<usize>>,
@@ -71,6 +73,7 @@ impl MockBackend {
             rebind_mode: Rc::new(Cell::new(None)),
             metrics_mode: FrameMode::Accept,
             render_mode: Rc::new(Cell::new(FrameMode::Accept)),
+            render_occluded: Rc::new(Cell::new(false)),
             present_mode: FrameMode::Accept,
             health_mode: Rc::new(Cell::new(FrameMode::Accept)),
             health_calls: Rc::new(Cell::new(0)),
@@ -212,6 +215,9 @@ unsafe impl RenderBackend for MockBackend {
                 .set(Some(manifest.entries_capacity()));
             self.chunk_manifests.borrow_mut().push(manifest.clone());
         }
+        if self.render_occluded.get() {
+            return Err("mock render occluded");
+        }
         match self.render_mode.get() {
             FrameMode::Accept => Ok(frame.frame_id()),
             FrameMode::Reject => Err("mock render rejected"),
@@ -245,6 +251,14 @@ unsafe impl RenderBackend for MockBackend {
     fn discard(&mut self, _prepared: Self::PreparedFrame) {
         self.discard_calls
             .set(self.discard_calls.get().saturating_add(1));
+    }
+
+    fn classify_render_error(&self, error: &Self::Error) -> RenderErrorDisposition {
+        if *error == "mock render occluded" {
+            RenderErrorDisposition::Occluded
+        } else {
+            RenderErrorDisposition::Failure(self.classify_error(error))
+        }
     }
 
     fn classify_error(&self, error: &Self::Error) -> BackendFailure {

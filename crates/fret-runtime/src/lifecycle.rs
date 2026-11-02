@@ -94,11 +94,26 @@ pub struct LifecyclePortError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LifecyclePortErrorKind {
     Standard,
+    RenderOccluded,
     RebindRequired,
     Fatal,
 }
 
 impl LifecyclePortError {
+    /// Report an unavailable drawable without failure; recognized only by the render boundary.
+    #[doc(hidden)]
+    pub const fn render_occluded(code: u32) -> Self {
+        Self {
+            code,
+            kind: LifecyclePortErrorKind::RenderOccluded,
+        }
+    }
+
+    #[doc(hidden)]
+    pub const fn is_render_occluded(self) -> bool {
+        matches!(self.kind, LifecyclePortErrorKind::RenderOccluded)
+    }
+
     /// Creates a stable numeric port error. The port must keep the code meaningful and
     /// code-free; human-readable diagnostics belong in a separate, runtime-owned sidecar.
     #[doc(hidden)]
@@ -2547,6 +2562,7 @@ pub enum LifecycleWindowFrameOutcome {
 #[must_use = "a rendered Window frame must be presented or recovery must be handled"]
 pub enum LifecycleWindowRenderOutcome<T> {
     Rendered(T),
+    Occluded,
     Rejected,
     RebindRequired,
     RecoveryRequired,
@@ -8932,6 +8948,11 @@ impl<P: ApplicationLifecycleFramePort> ApplicationLifecycle<P> {
                 }
             }
             Ok(Err(error)) => {
+                if error.is_render_occluded()
+                    && app.runtime().current_first_restart_reason().is_none()
+                {
+                    return LifecycleWindowRenderOutcome::Occluded;
+                }
                 if error.is_rebind_required() {
                     return LifecycleWindowRenderOutcome::RebindRequired;
                 }
@@ -10728,6 +10749,7 @@ impl<P: ApplicationLifecyclePort> Drop for ApplicationLifecycle<P> {
 #[cfg(test)]
 mod tests {
     mod initial_health;
+    mod render_occluded;
 
     use std::cell::{Cell, RefCell};
     use std::pin::Pin;
@@ -10870,6 +10892,8 @@ mod tests {
 
     #[derive(Default)]
     struct FakePort {
+        render_error: Option<LifecyclePortError>,
+        restart_during_render: bool,
         initial_health_calls: usize,
         fail_initial_health_at: Option<(usize, LifecyclePortError)>,
         panic_initial_health_at: Option<usize>,

@@ -55,10 +55,17 @@ pub trait NativeFramePort {
     fn drain_input(&mut self) -> Result<bool, Self::Error>;
     fn poll_runtime(&mut self) -> Result<bool, Self::Error>;
     fn republish(&mut self) -> Result<bool, Self::Error>;
-    fn render(&mut self) -> Result<bool, Self::Error>;
+    fn render(&mut self) -> Result<NativeFrameRenderOutcome, Self::Error>;
     fn present(&mut self) -> Result<bool, Self::Error>;
     fn drain_completions(&mut self) -> Result<bool, Self::Error>;
     fn poll_safe_point(&mut self) -> Result<bool, Self::Error>;
+}
+
+/// Only a prepared frame permits the Present phase; occlusion still permits maintenance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeFrameRenderOutcome {
+    Prepared,
+    Occluded,
 }
 
 /// Host wall-clock durations for one complete frame, without runtime or renderer authority.
@@ -240,14 +247,19 @@ impl NativeFrameDriver {
             .republish()
             .map_err(|error| NativeFrameError::new(NativeFramePhase::Publication, error))?;
         let publication = finish_phase(&mut phase_started);
-        let render_progress = port
+        let rendered = port
             .render()
             .map_err(|error| NativeFrameError::new(NativeFramePhase::Render, error))?;
+        let render_progress = rendered == NativeFrameRenderOutcome::Prepared;
         let render = finish_phase(&mut phase_started);
-        let present_progress = port
-            .present()
-            .map_err(|error| NativeFrameError::new(NativeFramePhase::Present, error))?;
-        let present = finish_phase(&mut phase_started);
+        let (present_progress, present) = if render_progress {
+            let progress = port
+                .present()
+                .map_err(|error| NativeFrameError::new(NativeFramePhase::Present, error))?;
+            (progress, finish_phase(&mut phase_started))
+        } else {
+            (false, Duration::ZERO)
+        };
         let completion_progress = port
             .drain_completions()
             .map_err(|error| NativeFrameError::new(NativeFramePhase::Completions, error))?;
@@ -321,9 +333,9 @@ mod tests {
             Ok(true)
         }
 
-        fn render(&mut self) -> Result<bool, Self::Error> {
+        fn render(&mut self) -> Result<NativeFrameRenderOutcome, Self::Error> {
             self.phases.push(NativeFramePhase::Render);
-            Ok(true)
+            Ok(NativeFrameRenderOutcome::Prepared)
         }
 
         fn present(&mut self) -> Result<bool, Self::Error> {
@@ -388,8 +400,8 @@ mod tests {
                 Ok(false)
             }
 
-            fn render(&mut self) -> Result<bool, Self::Error> {
-                Ok(false)
+            fn render(&mut self) -> Result<NativeFrameRenderOutcome, Self::Error> {
+                Ok(NativeFrameRenderOutcome::Occluded)
             }
 
             fn present(&mut self) -> Result<bool, Self::Error> {

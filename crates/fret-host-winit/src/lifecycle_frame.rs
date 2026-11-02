@@ -24,8 +24,8 @@ use fret_runtime::restart::UiWindowExecutionPhase;
 use fret_ui::publication::WindowUiFrameCosts;
 
 use crate::frame::{
-    NativeFrameDriver, NativeFrameError, NativeFramePhase, NativeFramePort, NativeFrameReport,
-    NativeFrameTimings,
+    NativeFrameDriver, NativeFrameError, NativeFramePhase, NativeFramePort,
+    NativeFrameRenderOutcome, NativeFrameReport, NativeFrameTimings,
 };
 use crate::lifecycle_port::PORT_BACKEND_HEALTH;
 use crate::lifecycle_port::{NativeLifecyclePort, NativeWindowPresentation};
@@ -82,6 +82,7 @@ pub struct NativeLifecycleFrameDriver {
     completion_budget: usize,
     next_frame_sequence: Option<NonZeroU64>,
     pending_input: HashMap<LifecycleWindowId, VecDeque<Event>>,
+    drawable_gates: HashMap<LifecycleWindowId, DrawableGate>,
     rejected_completions: VecDeque<RejectedPlatformCompletion>,
     last_frame_timings: Option<NativeFrameTimings>,
     last_ui_frame_costs: Option<WindowUiFrameCosts>,
@@ -101,6 +102,7 @@ impl NativeLifecycleFrameDriver {
             completion_budget: 64,
             next_frame_sequence: NonZeroU64::new(1),
             pending_input: HashMap::new(),
+            drawable_gates: HashMap::new(),
             rejected_completions: VecDeque::new(),
             last_frame_timings: None,
             last_ui_frame_costs: None,
@@ -159,6 +161,7 @@ impl NativeLifecycleFrameDriver {
 
     /// Remove and return every still-pending input for one retired Window.
     pub fn take_window_input(&mut self, window: LifecycleWindowId) -> Vec<Event> {
+        self.drawable_gates.remove(&window);
         self.pending_input
             .remove(&window)
             .map_or_else(Vec::new, |events| events.into_iter().collect())
@@ -166,6 +169,18 @@ impl NativeLifecycleFrameDriver {
 
     pub(crate) fn discard_window_input(&mut self, window: LifecycleWindowId) {
         self.pending_input.remove(&window);
+        self.drawable_gates.remove(&window);
+    }
+
+    pub(crate) fn observe_window_occlusion(&mut self, window: LifecycleWindowId, occluded: bool) {
+        self.drawable_gates
+            .entry(window)
+            .or_default()
+            .visibility_permit = !occluded;
+    }
+
+    pub(crate) fn reset_window_drawable(&mut self, window: LifecycleWindowId) {
+        self.drawable_gates.remove(&window);
     }
 
     pub fn rejected_completion_count(&self) -> usize {
@@ -215,6 +230,7 @@ impl NativeLifecycleFrameDriver {
             pending_input: &mut self.pending_input,
             rejected_completions: &mut self.rejected_completions,
             presentation: None,
+            drawable_gate: self.drawable_gates.entry(window).or_default(),
             frame_attempted: false,
             runtime_needs_repoll: false,
             completion_remaining: 0,
@@ -257,10 +273,11 @@ impl NativeLifecycleFrameDriver {
         }
         let report = result?;
         self.last_frame_timings = report.timings();
-        let needs_redraw = turn
-            .pending_input
-            .get(&window)
-            .is_some_and(|events| !events.is_empty());
+        let needs_redraw = (turn.drawable_gate.parked && turn.drawable_gate.visibility_permit)
+            || turn
+                .pending_input
+                .get(&window)
+                .is_some_and(|events| !events.is_empty());
         let needs_poll = turn.runtime_needs_repoll || turn.completion_remaining != 0;
         if self.driver.timings_enabled() {
             self.last_ui_frame_costs = turn
@@ -282,6 +299,12 @@ impl NativeLifecycleFrameDriver {
     }
 }
 
+#[derive(Default)]
+struct DrawableGate {
+    parked: bool,
+    visibility_permit: bool,
+}
+
 struct NativeLifecycleFrameTurn<'a, B: RenderBackend> {
     lifecycle: &'a mut ApplicationLifecycle<NativeLifecyclePort<B>>,
     window: LifecycleWindowId,
@@ -291,6 +314,7 @@ struct NativeLifecycleFrameTurn<'a, B: RenderBackend> {
     pending_input: &'a mut HashMap<LifecycleWindowId, VecDeque<Event>>,
     rejected_completions: &'a mut VecDeque<RejectedPlatformCompletion>,
     presentation: Option<LifecycleWindowPresentation<NativeWindowPresentation>>,
+    drawable_gate: &'a mut DrawableGate,
     frame_attempted: bool,
     runtime_needs_repoll: bool,
     completion_remaining: usize,
@@ -439,15 +463,28 @@ impl<B: RenderBackend> NativeFramePort for NativeLifecycleFrameTurn<'_, B> {
         }
     }
 
-    fn render(&mut self) -> Result<bool, Self::Error> {
+    fn render(&mut self) -> Result<NativeFrameRenderOutcome, Self::Error> {
+        if self.drawable_gate.parked {
+            if !self.drawable_gate.visibility_permit {
+                self.check_normal_work(UiWindowExecutionPhase::Render)?;
+                return Ok(NativeFrameRenderOutcome::Occluded);
+            }
+            self.drawable_gate.visibility_permit = false;
+        }
         self.frame_attempted = true;
         match self
             .lifecycle
             .render_window_frame(self.window, self.frame_sequence)
         {
             LifecycleWindowRenderOutcome::Rendered(presentation) => {
+                self.drawable_gate.parked = false;
+                self.drawable_gate.visibility_permit = false;
                 self.presentation = Some(presentation);
-                Ok(true)
+                Ok(NativeFrameRenderOutcome::Prepared)
+            }
+            LifecycleWindowRenderOutcome::Occluded => {
+                self.drawable_gate.parked = true;
+                Ok(NativeFrameRenderOutcome::Occluded)
             }
             LifecycleWindowRenderOutcome::Rejected => {
                 Err(NativeLifecycleFrameFailure::WindowRejected)
@@ -565,7 +602,7 @@ impl<P: NativeFramePort> NativeFramePort for PhaseTrackingFramePort<'_, P> {
         self.inner.republish()
     }
 
-    fn render(&mut self) -> Result<bool, Self::Error> {
+    fn render(&mut self) -> Result<NativeFrameRenderOutcome, Self::Error> {
         self.phase.set(NativeFramePhase::Render);
         self.inner.render()
     }
@@ -625,8 +662,8 @@ mod tests {
             Ok(false)
         }
 
-        fn render(&mut self) -> Result<bool, Self::Error> {
-            Ok(true)
+        fn render(&mut self) -> Result<NativeFrameRenderOutcome, Self::Error> {
+            Ok(NativeFrameRenderOutcome::Prepared)
         }
 
         fn present(&mut self) -> Result<bool, Self::Error> {

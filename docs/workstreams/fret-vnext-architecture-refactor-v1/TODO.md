@@ -21,6 +21,13 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 ## Next executable slices
 
+- [x] U26 prerequisite: implement the [explicit occluded drawable owner](U26_PROGRESS_2026-11-02_OCCLUDED_OWNER.md).
+  Complete affected3,619, defaults-off runtime1,079, strict native/browser lint, real reported-loss
+  priority, browser compilation and bounded review pass. Original compile/oracle/lint failures,
+  exact visibility permits and error/target custody remain explicit; old Other is not attributed.
+- [ ] U26: execute one fresh-admitted frozen owner-native control against build31/source identities.
+  Preserve the original60/external90-second managed bounds and complete success predicate. The
+  earlier8511/14038 native PASS does not validate this newer owner or an actual Occluded acquisition.
 - [x] U24a prerequisite: prove the [packaged descriptor profile](U24A_PROGRESS_2026-11-02_PACKAGED_DESCRIPTOR.md)
   through a complete authenticated89-entry mirror and an empty Cargo home under actual
   checkout/cache/network denial. Positive execution, four E0432 rejections and actual Model-source
@@ -29,7 +36,8 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 - [x] U26 prerequisite: preserve the [native acquire cause and bounded observations](U26_PROGRESS_2026-11-02_NATIVE_ACQUIRE.md).
   Occluded/Validation stay distinct without altering recovery. Affected649, both strict lint
   profiles, build and completed source review pass; original actual failures remain separate.
-  A new diagnostic OS execution and the complete native managed journey are still required.
+  The later [frozen native run](U26_PROGRESS_2026-11-02_NATIVE_MANAGED_RUN.md) passes the finite
+  managed route; old Other remains unknown and the successor Occluded owner is a separate tuple.
 - [x] U15a prerequisite: delete the [unused old child View bridge](U15A_PROGRESS_2026-11-02_UNUSED_CHILD_BRIDGE.md)
   and both re-exports. Defaults-off facade88, two selected default root/cache regressions and
   default all-target strict lint pass. Live root/theme/interop responsibilities and the complete
@@ -64,12 +72,11 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   the original compile and dense-rerender failures; await the App-domain controls Task separately
   after Window close, then require final exit and the executor drain. Native idle proxy delivery,
   OS surface admission, full costs and U29 remain separate.
-- [ ] U26: execute the [opt-in native managed-validation route](U26_PROGRESS_2026-11-02_NATIVE_MANAGED_VALIDATION.md)
-  with real execution ports, exact live-binding redraw, idle proxy delivery and independent clean
-  finalization. Source integration and native-free checks pass. Later fresh passive admission
-  permits actual surface creation, but both managed and fixed-campaign first frames fail acquire;
-  see the [bounded cause diagnostic](U26_PROGRESS_2026-11-02_NATIVE_ACQUIRE.md). Retain the original
-  failures and prove the full idle journey separately; frozen old native protocols remain separate.
+- [x] U26: execute one admitted [frozen managed-native route](U26_PROGRESS_2026-11-02_NATIVE_MANAGED_RUN.md)
+  with real execution ports, ten GPU-completed checkpoint frames, decisive idle proxy result and
+  independent clean finalization. The source8511/binary14038 functional tuple passes; old first-frame
+  failures and the separate fixed campaign remain unchanged. The new Occluded owner, public packaged
+  startup/restart, full costs and complete U26-U29 are separate obligations.
 - [x] U28: execute the [same-dependency cluster-capacity v2 comparison](U28_PROGRESS_2026-11-02_CLUSTER_CAPACITY_REJECTED.md).
   All twelve actual-GPU journeys and prescribed candidate checks pass, but three global-peak
   observations fail the frozen no-increase condition. Reject and remove only the hint, retaining

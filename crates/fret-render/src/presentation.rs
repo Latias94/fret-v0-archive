@@ -35,6 +35,14 @@ pub enum BackendFailure {
     Fatal,
 }
 
+/// Render-only classification for failures and explicit drawable occlusion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderErrorDisposition {
+    Failure(BackendFailure),
+    /// No frame was prepared; the current binding remains available for retry or exact release.
+    Occluded,
+}
+
 /// The only backend implementation seam owned by this crate.
 ///
 /// # Safety
@@ -94,6 +102,14 @@ pub unsafe trait RenderBackend {
     fn discard(&mut self, prepared: Self::PreparedFrame);
 
     fn classify_error(&self, error: &Self::Error) -> BackendFailure;
+
+    /// Classify an error returned by `render`, preserving ordinary failure handling by default.
+    ///
+    /// `Occluded` certifies that no prepared frame or presentation custody was acquired and the
+    /// existing binding remains usable. Reported fatal failures must retain priority.
+    fn classify_render_error(&self, error: &Self::Error) -> RenderErrorDisposition {
+        RenderErrorDisposition::Failure(self.classify_error(error))
+    }
 
     fn begin_release(&mut self, surface: &mut Self::Surface) -> Result<(), Self::Error>;
 
@@ -170,6 +186,10 @@ pub enum RenderError<E: Debug> {
     MetricsMismatch,
     RebindRequired,
     Target(SurfaceTargetError),
+    /// The drawable is explicitly occluded; no presentation ticket or prepared frame exists.
+    Occluded {
+        error: E,
+    },
     Backend {
         failure: BackendFailure,
         error: E,
@@ -467,7 +487,7 @@ impl<B: RenderBackend> RenderCoordinator<B> {
                 self.pending_presentation = Some(PendingPresentation { identity, prepared });
                 Ok(PresentationTicket { identity })
             }
-            Ok(Err(error)) => Err(self.backend_error(error)),
+            Ok(Err(error)) => Err(self.backend_render_error(error)),
             Err(_) => Err(self.backend_panicked()),
         }
     }
@@ -765,6 +785,24 @@ impl<B: RenderBackend> RenderCoordinator<B> {
             Ok(failure) => failure,
             Err(_) => return self.backend_panicked(),
         };
+        self.backend_failure(failure, error)
+    }
+
+    fn backend_render_error(&mut self, error: B::Error) -> RenderError<B::Error> {
+        match catch_unwind(AssertUnwindSafe(|| {
+            self.backend.classify_render_error(&error)
+        })) {
+            Ok(RenderErrorDisposition::Failure(failure)) => self.backend_failure(failure, error),
+            Ok(RenderErrorDisposition::Occluded) => RenderError::Occluded { error },
+            Err(_) => self.backend_panicked(),
+        }
+    }
+
+    fn backend_failure(
+        &mut self,
+        failure: BackendFailure,
+        error: B::Error,
+    ) -> RenderError<B::Error> {
         match failure {
             BackendFailure::RebindRequired => {
                 if let Some(binding) = self.binding.as_mut() {

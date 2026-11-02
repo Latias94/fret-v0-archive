@@ -1288,6 +1288,7 @@ where
                 match translated {
                     Ok(Ok(_event)) => {
                         self.members[index].rebind = None;
+                        self.frame_driver.reset_window_drawable(window);
                         if !self.members[index].close_requested {
                             // Portable metrics already precede later input in arrival order.
                             self.redraw_requests.push(window.platform_window());
@@ -1426,6 +1427,27 @@ where
         &[NativeInitialWindowTarget],
     ) -> NativeInitialWindowPublication<T>,
 {
+    fn observe_window_occlusion(
+        &mut self,
+        binding: NativeWindowBinding,
+        occluded: bool,
+    ) -> NativeEventLoopDirective {
+        let Some(index) = self.member_index(binding) else {
+            return NativeEventLoopDirective::EXIT;
+        };
+        if self.stopping || self.members[index].close_requested {
+            return NativeEventLoopDirective::WAIT;
+        }
+        let Some(window) = self.members[index]
+            .window
+            .filter(|_| self.members[index].accepted)
+        else {
+            return NativeEventLoopDirective::EXIT;
+        };
+        self.frame_driver.observe_window_occlusion(window, occluded);
+        NativeEventLoopDirective::WAIT
+    }
+
     fn take_window_open_requests(&mut self) -> Vec<NativeWindowOpenRequest> {
         if self.stopping {
             return Vec::new();
@@ -1737,6 +1759,9 @@ where
         let Some(index) = self.member_index(binding) else {
             return NativeEventLoopDirective::EXIT;
         };
+        if let Some(window) = self.members[index].window {
+            self.frame_driver.discard_window_input(window);
+        }
         if disposition == NativeWindowDestroyedDisposition::BeforeRelease {
             self.fail(NativeInitialWindowFailure::TargetRelease, true);
             self.members[index].cleanup = MemberCleanup::Retained;
