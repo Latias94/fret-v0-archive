@@ -79,6 +79,11 @@ desktop = [
     "dep:wgpu",
     "fret-framework/native-wgpu",
     "fret-bootstrap/ui-app-driver",
+    "dep:fret-host-winit",
+    "dep:fret-render",
+    "dep:fret-render-wgpu",
+    "dep:fret-executor",
+    "dep:tokio",
 ]
 
 # Maintainer/dev convenience alias. Kept for discoverability, but first-party examples should use
@@ -176,6 +181,13 @@ slotmap.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 fret-host-winit = { version = "0.1.0", path = "../../crates/fret-host-winit" }
 fret-render = { version = "0.1.0", path = "../../crates/fret-render" }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+fret-host-winit = { version = "0.1.0", path = "../../crates/fret-host-winit", optional = true }
+fret-render = { version = "0.1.0", path = "../../crates/fret-render", optional = true }
+fret-render-wgpu = { version = "0.1.0", path = "../../crates/fret-render-wgpu", optional = true }
+fret-executor = { version = "0.1.0", path = "../fret-executor", optional = true, features = ["tokio"] }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread"], optional = true }
 
 [lints.clippy]
 arc_with_non_send_sync = "allow"

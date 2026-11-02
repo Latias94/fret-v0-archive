@@ -286,6 +286,13 @@ Compact full-frame assembly/upload remains valid under ADR 0345 and the cost bud
 
 Units: U15a/U15b, U24a, U29.
 
+The [public native Spec run](U15B_PROGRESS_2026-11-02_PUBLIC_NATIVE_RUN.md) is now composed
+from the actual shared preparation, existing native owner, wgpu bootstrap and one production
+Tokio dispatcher. One through eight concrete root call sites compile from an independent
+fret-only source consumer. Complete148 default/workspace and thirteen final native CPU cases,
+strict lint and bounded source review pass. OS/GPU admission, full services/defaults, supervisor
+and packaged journeys still gate M3.
+
 The [shared actual Spec intake](U15B_PROGRESS_2026-11-02_SHARED_SPEC_STARTUP.md) is now the
 production TestApp path and enters the real native owner in CPU-only opaque-target evidence.
 Complete92/135, final four custody cases, both strict lint profiles and the existing standalone

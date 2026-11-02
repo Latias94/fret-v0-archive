@@ -58,6 +58,14 @@ cargo check -p fret --no-default-features
 Passing these checks proves the bounded authoring surface compiles. It does not prove startup, host
 composition, packaging, or external adoption.
 
+The existing desktop feature also provides `application::Spec::run`, composed from the same Spec
+preparation as TestApp and the focused native lifecycle/renderer/executor owners. The independent
+[native Spec fixture](../../tools/fixtures/vnext-native-spec-run/README.md) compiles one through
+eight concrete initial roots and structured failure branches while depending only on `fret`.
+Its compiler, CPU-owner, admitted OS/GPU and packaged results remain separate evidence. Complete
+native defaults/services, supervised restart and the final desktop dependency cut remain open;
+this fixture is not the supported starter reserved for U22.
+
 Read the current contract state before relying on an API:
 
 - [vNext authoring contract](../../docs/adr/0334-public-authoring-and-element-lowering-v2.md)

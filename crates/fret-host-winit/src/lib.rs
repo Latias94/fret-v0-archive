@@ -13,6 +13,7 @@ mod lifecycle_application;
 mod lifecycle_frame;
 mod lifecycle_initial_window;
 pub mod lifecycle_port;
+mod native_event_loop;
 mod native_ime;
 mod native_pointer_input;
 mod native_text_input;
@@ -55,6 +56,7 @@ pub use lifecycle_initial_window::{
 };
 pub use lifecycle_port::NativePortTargetBindError;
 pub use lifecycle_port::{NativeLifecyclePort, NativePortRegistrationError, NativeWindowTarget};
+pub use native_event_loop::{NativeEventLoop, NativeEventLoopError, NativeEventLoopWake};
 pub use render_driver::{
     NativeRenderBootstrapFailure, NativeRenderBootstrapFailureKind,
     NativeRenderBootstrapStartFailure, NativeRenderDriver, NativeRenderError,

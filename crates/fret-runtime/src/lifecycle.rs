@@ -3702,6 +3702,18 @@ impl<P: ApplicationLifecyclePort> ApplicationLifecycle<P> {
             .poll_async_work()
     }
 
+    /// Earliest runtime-owned cleanup or Extension deadline for the host's wait decision.
+    ///
+    /// An empty dispatcher queue does not discharge these ledger obligations. The host schedules
+    /// a poll at this instant without changing the original operation's deadline.
+    #[doc(hidden)]
+    pub fn next_quiescence_deadline(&self) -> Option<Instant> {
+        self.app
+            .as_ref()
+            .expect("an active lifecycle retains its Application")
+            .next_quiescence_deadline()
+    }
+
     /// Begin one owner-adapter input batch without exposing or assigning the Application clock.
     ///
     /// The adapter calls this exactly once before draining a batch, not once per event or once
@@ -13376,15 +13388,18 @@ mod tests {
         assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
         let mut lifecycle = attach_bootstrap(bootstrap);
 
-        assert!(matches!(
-            lifecycle.uninstall_extension(MANAGED_EXTENSION),
+        let deadline = match lifecycle.uninstall_extension(MANAGED_EXTENSION) {
             LifecycleExtensionOperationOutcome::Pending {
                 kind: LifecycleExtensionOperationKind::Uninstall,
                 extension: MANAGED_EXTENSION,
-                next_deadline: Some(_),
+                next_deadline: Some(deadline),
                 ..
-            }
-        ));
+            } => deadline,
+            _ => panic!("the original uninstall must retain its finite scheduling obligation"),
+        };
+        assert_eq!(lifecycle.next_quiescence_deadline(), Some(deadline));
+        let _ = lifecycle.poll_async_work();
+        assert_eq!(lifecycle.next_quiescence_deadline(), Some(deadline));
         assert!(matches!(
             lifecycle.install_extension(managed_extension(SECOND_MANAGED_EXTENSION, None)),
             LifecycleExtensionOperationOutcome::Rejected {

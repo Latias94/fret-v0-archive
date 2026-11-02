@@ -4,6 +4,21 @@ Status: Active evidence
 
 Last updated: 2026-11-02
 
+The [public Spec native composition](U15B_PROGRESS_2026-11-02_PUBLIC_NATIVE_RUN.md) now uses
+that same startup and concrete atomic family in the existing desktop feature. The host owns
+the consuming loop and revocable notification; one production executor scheduler is shared with
+the probe. Complete executor33/host208/minimal92/desktop131/default-workspace148/runtime-off1079
+pass with zero skips; thirteen final native cases pass after boxed receipt storage, with113
+unrelated cases filtered out. Exact accepted bounds, typed clean rejection/Uncalled custody,
+explicit versus operational public results and retained execution/drain receipts are covered.
+Independent bounded source and final-delta review find no confirmed P1/P2. Actual OS/GPU admission,
+complete service/default supply and packaged/supervised journeys remain distinct scopes.
+
+```text
+cargo check --locked --offline --all-targets --manifest-path tools/fixtures/vnext-native-spec-run/Cargo.toml
+cargo nextest run --locked --offline -p fret --features workspace --lib -E 'test(application::native::)'
+```
+
 The [shared typed Spec startup](U15B_PROGRESS_2026-11-02_SHARED_SPEC_STARTUP.md) replaces the
 actual TestApp prefix and proves the same preparation through real native owner/opaque-target
 composition. Complete minimal92/default-workspace135 pass with zero skips. A final four-case

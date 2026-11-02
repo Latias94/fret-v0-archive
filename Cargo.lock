@@ -1865,6 +1865,7 @@ dependencies = [
  "fret-chart",
  "fret-core",
  "fret-docking",
+ "fret-executor",
  "fret-framework",
  "fret-host-winit",
  "fret-icons",
@@ -1873,6 +1874,7 @@ dependencies = [
  "fret-mutation",
  "fret-query",
  "fret-render",
+ "fret-render-wgpu",
  "fret-router",
  "fret-router-ui",
  "fret-runtime",
@@ -1888,6 +1890,7 @@ dependencies = [
  "slotmap",
  "thiserror 2.0.18",
  "time",
+ "tokio",
  "wgpu",
 ]
 

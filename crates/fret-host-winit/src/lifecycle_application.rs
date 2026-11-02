@@ -1835,8 +1835,21 @@ where
         for index in 0..self.members.len() {
             directive = directive.merge(self.poll_pending_rebind(index));
         }
-        if self.lifecycle.poll_async_work().needs_repoll() {
+        let work = self.lifecycle.poll_async_work();
+        if work.made_progress() {
+            let owner = self.owner.as_mut().expect("live native owner");
+            owner
+                .redraw_requests
+                .extend(owner.members.iter().filter_map(|member| {
+                    (member.accepted && !member.close_requested)
+                        .then_some(member.initial.platform_window())
+                }));
+        }
+        if work.needs_repoll() {
             directive = directive.merge(NativeEventLoopDirective::POLL);
+        }
+        if let Some(deadline) = self.lifecycle.next_quiescence_deadline() {
+            directive = directive.merge(NativeEventLoopDirective::wait_until(deadline));
         }
         directive
     }

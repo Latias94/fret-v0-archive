@@ -4,6 +4,12 @@
 //! churn in the core framework crates. The stable contract is the runner-provided
 //! `fret_runtime::Dispatcher` plus its owner-bound drivers (ADRs 0184 and 0336).
 
+#[cfg(feature = "tokio")]
+mod tokio_dispatcher;
+
+#[cfg(feature = "tokio")]
+pub use tokio_dispatcher::{TokioDispatcher, TokioMainDrain};
+
 use std::{
     collections::VecDeque,
     future::Future,

@@ -409,6 +409,27 @@ Failure before invocation returns the uncalled continuation instead. Installed t
 exact release or quarantine even when publication rejects cleanly. This capability alone does
 not establish complete native final-exit, execution-port, or supervised-recovery integration.
 
+The focused native composition exposes the same public `Spec::run` under the existing desktop
+feature. It consumes the actual shared Spec preparation and the initial-target seam above; it
+does not call the old aggregate View runner. The host owns EventLoop construction, the consuming
+Window owner, and revocable cross-thread notification. The existing executor owner supplies one
+bounded main/deadline Dispatcher shared with the native probe. Main work consumes the wake bit
+before polling runtime results, and the wait decision includes the existing runtime ledger's
+deadline as well as the main queue's deadline. Actual async progress requests admitted Window
+redraws. Renderer release remains poll-driven through terminal cleanup, even when runtime repoll
+information is idle.
+
+The last initial Window close latches explicit final exit before pending retirement can fail.
+Operational faults instead consume the same lifecycle's recovery coordinator and return its
+original native handoff. That handoff is not proof of a replacement child. Public failure results
+preserve the original Spec, concrete Window family or authenticated recovery positions. When
+native custody extraction or terminal execution drainage cannot finish, an opaque shutdown
+receipt retains the original connected native/final-exit/recovery owner and execution support;
+dropping this receipt cannot certify release or run unresolved destructors as rollback. Finite
+startup and cleanup limits are absolute and apply at returning poll boundaries. This composition
+does not by itself complete native service/default supply, actual OS/GPU or packaged journeys,
+supervisor execution, or deletion of the old default desktop dependency closure.
+
 After the entire initial family commits, the same hidden owner may queue additional native
 Window descriptions. The lifetime family remains bounded to eight distinct platform IDs, including
 closed entries; stopping/recovery and duplicate IDs reject the original request intact. This does

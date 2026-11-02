@@ -7,19 +7,20 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 use fret_core::AppWindowId;
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::error::RequestError;
-use winit::event::StartCause;
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
-use winit::window::{ImeRequest, ImeRequestError, Window};
+use winit::window::Window;
 
+/// Native request failure used by the framework-owned application callback.
+pub use winit::error::RequestError;
 /// Native event values accepted by this owner; ordinary authoring stays host-independent.
-pub use winit::event::WindowEvent;
-/// Target descriptors and identities already used by the native owner's public methods.
-pub use winit::window::{WindowAttributes, WindowId};
+pub use winit::event::{StartCause, WindowEvent};
+/// Native request values, target descriptors, and identities used by the owner's public methods.
+pub use winit::window::{ImeRequest, ImeRequestError, WindowAttributes, WindowId};
 
 use crate::window_install::{
     NativeOpaqueWindowTargetLease, NativeWindowInstallIdentity, NativeWindowInstalled,
@@ -49,6 +50,11 @@ impl NativeEventLoopDirective {
             control_flow,
             exit: false,
         }
+    }
+
+    /// Wait for native work or the given monotonic deadline, whichever arrives first.
+    pub const fn wait_until(deadline: Instant) -> Self {
+        Self::continue_with(ControlFlow::WaitUntil(deadline))
     }
 
     pub const fn control_flow(self) -> ControlFlow {

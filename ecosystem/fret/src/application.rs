@@ -26,6 +26,11 @@ use crate::{Extension, extension::StartupWindowOwner};
 
 pub(crate) mod startup;
 
+#[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
+mod native;
+#[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
+pub use native::{RunError, RunFailure, RunOutcome, RunRecovery, RunShutdown, RunShutdownOutcome};
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod native_startup_tests;
 
@@ -553,6 +558,9 @@ pub(crate) trait InitialWindowsAdapter {
 
     fn validate(&self) -> Result<Vec<WindowKey>, InitialWindowSpecError>;
 
+    #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
+    fn titles(&self) -> Vec<&str>;
+
     fn into_runtime_batch(
         self,
         bind: &mut dyn FnMut(usize, WindowKey, &str) -> InitialWindowBinding,
@@ -600,6 +608,11 @@ impl<V: View> InitialWindowsAdapter for Window<V> {
         let mut keys = Vec::with_capacity(<Self as InitialWindowsAdapter>::LEN);
         self.collect_keys(&mut keys);
         validate_initial_window_keys(keys)
+    }
+
+    #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
+    fn titles(&self) -> Vec<&str> {
+        vec![self.title_text()]
     }
 
     fn into_runtime_batch(
@@ -685,6 +698,12 @@ macro_rules! impl_initial_windows_adapter {
                 let mut keys = Vec::with_capacity(<Self as InitialWindowsAdapter>::LEN);
                 $(keys.push($value.key());)+
                 validate_initial_window_keys(keys)
+            }
+
+            #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
+            fn titles(&self) -> Vec<&str> {
+                let ($($value,)+) = self;
+                vec![$($value.title_text(),)+]
             }
 
             fn into_runtime_batch(

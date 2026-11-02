@@ -21,6 +21,12 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 ## Next executable slices
 
+- [ ] U15b: validate and admit the [public Spec native run](U15B_PROGRESS_2026-11-02_PUBLIC_NATIVE_RUN.md).
+  Actual shared startup, host-owned consuming event loop, one production Tokio dispatcher,
+  typed failure handback and non-relaunching explicit exit are implemented. Complete148 default/
+  workspace, final13 native oracles, probe60 and affected strict lint/source reviews pass;
+  actual admitted OS/GPU, complete services/defaults, supervisor
+  and packaged journeys remain separate gates. Do not infer U15b/U24a/U29 acceptance.
 - [x] U15b prerequisite: share the [actual typed Spec preparation](U15B_PROGRESS_2026-11-02_SHARED_SPEC_STARTUP.md)
   between production TestApp and native owner-composition evidence. Complete minimal92 and
   desktop-workspace135 pass; final four strengthened custody cases, strict lint and standalone
