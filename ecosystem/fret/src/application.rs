@@ -24,6 +24,11 @@ use fret_ui::publication::{
 
 use crate::{Extension, extension::StartupWindowOwner};
 
+pub(crate) mod startup;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod native_startup_tests;
+
 /// Build the sole public application specification.
 ///
 /// The root factory runs exactly once after the complete startup Extension batch is accepted and

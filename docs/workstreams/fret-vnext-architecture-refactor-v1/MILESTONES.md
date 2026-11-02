@@ -286,6 +286,12 @@ Compact full-frame assembly/upload remains valid under ADR 0345 and the cost bud
 
 Units: U15a/U15b, U24a, U29.
 
+The [shared actual Spec intake](U15B_PROGRESS_2026-11-02_SHARED_SPEC_STARTUP.md) is now the
+production TestApp path and enters the real native owner in CPU-only opaque-target evidence.
+Complete92/135, final four custody cases, both strict lint profiles and the existing standalone
+compiler harness pass. Exact Resource/panic/exit oracles close the review's two test gaps while
+preserving original failures. This does not supply public native run or admit M3/U29.
+
 The [minimal application dependency cut](U15A_PROGRESS_2026-11-02_APP_DEPENDENCY.md) removes
 one actual package from the independent defaults-off consumer. Exact lock pruning, public4,
 minimal88, workspace90, desktop-workspace131, default124 and four strict lint profiles pass.

@@ -25,8 +25,7 @@ use fret_runtime::execution::{
 };
 use fret_runtime::lifecycle::{
     ApplicationLifecycle, ApplicationLifecycleBootstrap, ApplicationLifecycleFinalExit,
-    ApplicationLifecycleInputPort, ApplicationLifecyclePort, LifecycleApplicationStartupError,
-    LifecycleApplicationStartupOutcome, LifecycleFinalExitOutcome,
+    ApplicationLifecycleInputPort, ApplicationLifecyclePort, LifecycleFinalExitOutcome,
     LifecycleInitialWindowStaticOpenOutcome, LifecyclePortError, LifecycleWindowEventOutcome,
     LifecycleWindowFrameOutcome, LifecycleWindowId, LifecycleWindowInvalidationBatch,
     LifecycleWindowPublication, LifecycleWindowRetirement, LifecycleWindowRetirementToken,
@@ -36,6 +35,7 @@ use fret_runtime::window_publication::WindowUiAuthority;
 use fret_runtime::{Application, AsyncWorkState, CommandId, Effect, Extension};
 use fret_ui::publication::{LifecycleWindowUiStore, PreparedLifecycleWindowUiRetirement};
 
+use crate::application::startup::{self, StartError};
 use crate::application::{
     InitialWindowBinding, InitialWindows, InitialWindowsAdapter, Spec, StartupCx, WindowKey,
 };
@@ -72,6 +72,31 @@ pub enum TestStartError {
         member: Option<usize>,
     },
     Protocol,
+}
+
+impl From<StartError> for TestStartError {
+    fn from(error: StartError) -> Self {
+        match error {
+            StartError::EmptyWindowKey { member } => Self::EmptyWindowKey { member },
+            StartError::DuplicateWindowKey {
+                key,
+                first_member,
+                duplicate_member,
+            } => Self::DuplicateWindowKey {
+                key,
+                first_member,
+                duplicate_member,
+            },
+            StartError::ExtensionRejected => Self::ExtensionRejected,
+            StartError::ExtensionRecoveryRequired => Self::ExtensionRecoveryRequired,
+            StartError::ApplicationResourceRejected => Self::ApplicationResourceRejected,
+            StartError::ApplicationResourceRecoveryRequired => {
+                Self::ApplicationResourceRecoveryRequired
+            }
+            StartError::UiAuthorityRejected => Self::UiAuthorityRejected,
+            StartError::RootFactoryPanicked => Self::RootFactoryPanicked,
+        }
+    }
 }
 
 /// Typed value/custody disposition for one failed [`TestApp::start`] attempt.
@@ -834,135 +859,52 @@ impl TestApp {
         W: InitialWindows
             + InitialWindowsAdapter<Windows = W, Recovery = <W as InitialWindows>::Recovery>,
     {
-        let (resources, extensions, factory) = spec.into_parts();
         let executor = TestExecutor::new();
         let (port, observations) = TestPort::new();
-        let mut bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
+        let bootstrap = ApplicationLifecycleBootstrap::new_with_execution_ports(
             port,
             executor.dispatcher(),
             executor.spawner(),
         );
-        match bootstrap.install_application_resources_and_extensions(resources, extensions) {
-            LifecycleApplicationStartupOutcome::Rejected {
-                resources,
-                extensions,
-                error,
-            } => {
-                let error = match error {
-                    LifecycleApplicationStartupError::Resource(_) => {
-                        TestStartError::ApplicationResourceRejected
-                    }
-                    LifecycleApplicationStartupError::Extension(_) => {
-                        TestStartError::ExtensionRejected
-                    }
-                    LifecycleApplicationStartupError::ResourcePanic => {
-                        TestStartError::ApplicationResourceRecoveryRequired
-                    }
-                    LifecycleApplicationStartupError::ExtensionPanic => {
-                        TestStartError::ExtensionRecoveryRequired
-                    }
-                };
-                let spec = Spec::from_parts(resources, extensions, factory);
-                let exit = TestExit::from_bootstrap(bootstrap, executor, Vec::new());
-                return Err(TestStartFailure::RejectedSpec {
-                    spec,
-                    error,
-                    exit: Box::new(exit),
-                });
-            }
-            LifecycleApplicationStartupOutcome::Installed { .. } => {}
-            LifecycleApplicationStartupOutcome::RecoveryRequired {
-                resources,
-                extensions,
-                error,
-            } => {
-                let mapped_error = match error {
-                    LifecycleApplicationStartupError::Resource(_)
-                    | LifecycleApplicationStartupError::ResourcePanic => {
-                        TestStartError::ApplicationResourceRecoveryRequired
-                    }
-                    LifecycleApplicationStartupError::Extension(_)
-                    | LifecycleApplicationStartupError::ExtensionPanic => {
-                        TestStartError::ExtensionRecoveryRequired
-                    }
-                };
-                let (spec, factory, extensions) = match resources {
-                    Some(resources) => (
-                        Some(Box::new(Spec::from_parts(resources, extensions, factory))),
-                        None,
-                        Vec::new(),
-                    ),
-                    None => (None, Some(factory), extensions),
-                };
-                let exit = TestExit::from_recovery_bootstrap(bootstrap, executor, Vec::new());
-                return Err(TestStartFailure::RecoveryRequired {
-                    spec,
-                    factory,
-                    extensions,
-                    windows: <W as InitialWindowsAdapter>::empty_recovery(),
-                    error: mapped_error,
-                    exit: Box::new(exit),
-                });
-            }
-        }
-
-        let mut lifecycle = match bootstrap.attach_ui() {
-            Ok(lifecycle) => lifecycle,
+        let startup::Prepared {
+            mut lifecycle,
+            windows,
+            keys,
+        } = match startup::prepare(spec, bootstrap) {
+            Ok(prepared) => prepared,
             Err(failure) => {
-                let (bootstrap, _) = failure.into_parts();
-                let exit = TestExit::from_bootstrap(bootstrap, executor, Vec::new());
-                return Err(TestStartFailure::RecoveryRequired {
-                    spec: None,
-                    factory: Some(factory),
-                    extensions: Vec::new(),
-                    windows: <W as InitialWindowsAdapter>::empty_recovery(),
-                    error: TestStartError::UiAuthorityRejected,
-                    exit: Box::new(exit),
-                });
-            }
-        };
-
-        let windows = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mut context = StartupCx::new();
-            factory(&mut context)
-        })) {
-            Ok(windows) => windows,
-            Err(payload) => {
-                mem::forget(payload);
-                let exit = TestExit::from_lifecycle(lifecycle, executor, Vec::new());
-                return Err(TestStartFailure::RecoveryRequired {
-                    spec: None,
-                    factory: None,
-                    extensions: Vec::new(),
-                    windows: <W as InitialWindowsAdapter>::empty_recovery(),
-                    error: TestStartError::RootFactoryPanicked,
-                    exit: Box::new(exit),
-                });
-            }
-        };
-
-        let keys = match windows.validate() {
-            Ok(keys) => keys,
-            Err(error) => {
-                let mapped = match error {
-                    crate::application::InitialWindowSpecError::EmptyKey { member } => {
-                        TestStartError::EmptyWindowKey { member }
+                return Err(match *failure {
+                    startup::Failure::RejectedSpec { spec, error, exit } => {
+                        TestStartFailure::RejectedSpec {
+                            spec,
+                            error: error.into(),
+                            exit: Box::new(TestExit::from_final_exit(exit, executor, Vec::new())),
+                        }
                     }
-                    crate::application::InitialWindowSpecError::DuplicateKey {
-                        key,
-                        first_member,
-                        duplicate_member,
-                    } => TestStartError::DuplicateWindowKey {
-                        key,
-                        first_member,
-                        duplicate_member,
+                    startup::Failure::RejectedWindows {
+                        windows,
+                        error,
+                        exit,
+                    } => TestStartFailure::RejectedWindows {
+                        windows,
+                        error: error.into(),
+                        exit: Box::new(TestExit::from_final_exit(exit, executor, Vec::new())),
                     },
-                };
-                let exit = TestExit::from_lifecycle(lifecycle, executor, Vec::new());
-                return Err(TestStartFailure::RejectedWindows {
-                    windows,
-                    error: mapped,
-                    exit: Box::new(exit),
+                    startup::Failure::RecoveryRequired {
+                        spec,
+                        factory,
+                        extensions,
+                        windows,
+                        error,
+                        exit,
+                    } => TestStartFailure::RecoveryRequired {
+                        spec,
+                        factory,
+                        extensions,
+                        windows,
+                        error: error.into(),
+                        exit: Box::new(TestExit::from_final_exit(exit, executor, Vec::new())),
+                    },
                 });
             }
         };
@@ -1313,26 +1255,6 @@ impl TestApp {
 }
 
 impl TestExit {
-    fn from_bootstrap(
-        bootstrap: ApplicationLifecycleBootstrap<TestPort>,
-        executor: TestExecutor,
-        windows: Vec<TestWindow>,
-    ) -> Self {
-        Self::from_final_exit(bootstrap.begin_cancelled_final_exit(), executor, windows)
-    }
-
-    fn from_recovery_bootstrap(
-        bootstrap: ApplicationLifecycleBootstrap<TestPort>,
-        executor: TestExecutor,
-        windows: Vec<TestWindow>,
-    ) -> Self {
-        let lifecycle = match bootstrap.begin_final_exit() {
-            Ok(lifecycle) => lifecycle,
-            Err(rejected) => rejected.into_bootstrap().begin_cancelled_final_exit(),
-        };
-        Self::from_final_exit(lifecycle, executor, windows)
-    }
-
     fn from_lifecycle(
         lifecycle: ApplicationLifecycle<TestPort>,
         executor: TestExecutor,

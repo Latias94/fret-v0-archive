@@ -12,9 +12,14 @@ use fret_core::AppWindowId;
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::error::RequestError;
-use winit::event::{StartCause, WindowEvent};
+use winit::event::StartCause;
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
-use winit::window::{ImeRequest, ImeRequestError, Window, WindowAttributes, WindowId};
+use winit::window::{ImeRequest, ImeRequestError, Window};
+
+/// Native event values accepted by this owner; ordinary authoring stays host-independent.
+pub use winit::event::WindowEvent;
+/// Target descriptors and identities already used by the native owner's public methods.
+pub use winit::window::{WindowAttributes, WindowId};
 
 use crate::window_install::{
     NativeOpaqueWindowTargetLease, NativeWindowInstallIdentity, NativeWindowInstalled,

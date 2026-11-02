@@ -21,6 +21,11 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 ## Next executable slices
 
+- [x] U15b prerequisite: share the [actual typed Spec preparation](U15B_PROGRESS_2026-11-02_SHARED_SPEC_STARTUP.md)
+  between production TestApp and native owner-composition evidence. Complete minimal92 and
+  desktop-workspace135 pass; final four strengthened custody cases, strict lint and standalone
+  compiler harness pass. Initial lock/Debug/lint failures and two review-driven oracle corrections
+  remain. Public Spec run/execution/default/recovery/supervisor and full U15b/U24a remain open.
 - [x] U15a prerequisite: remove the [minimal facade's old application dependency](U15A_PROGRESS_2026-11-02_APP_DEPENDENCY.md).
   Independent graph73 to72 removes only the old application package; Cargo owns the exact lock
   prune without upgrades. Public4/minimal88/headless-workspace90/desktop-workspace131/default124

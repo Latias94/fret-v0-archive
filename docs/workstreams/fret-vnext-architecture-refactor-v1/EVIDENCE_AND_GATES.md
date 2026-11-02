@@ -4,6 +4,23 @@ Status: Active evidence
 
 Last updated: 2026-11-02
 
+The [shared typed Spec startup](U15B_PROGRESS_2026-11-02_SHARED_SPEC_STARTUP.md) replaces the
+actual TestApp prefix and proves the same preparation through real native owner/opaque-target
+composition. Complete minimal92/default-workspace135 pass with zero skips. A final four-case
+rerun strengthens rejected Resource and original-exit/panic-payload custody;67 unrelated library
+cases are filtered out. Both strict lint profiles, full standalone public compiler harness and
+format pass. The normal standalone graph stays72 with no new host/render/winit dev edge.
+[Exact evidence](evidence/u15b-shared-spec-startup-2026-11-02/README.md) retains original lock,
+Debug/lint failures and review-driven oracle corrections. Public Spec run, OS/GPU supply,
+execution ports/defaults/supervisor and full U15b/U24a remain open.
+
+```text
+cargo nextest run --locked --offline -p fret --no-default-features --test-threads 2 --no-fail-fast
+cargo nextest run --locked --offline -p fret --features workspace --test-threads 2 --no-fail-fast
+cargo nextest run --locked --offline -p fret --no-default-features --lib --test-threads 2 -E 'test(native_startup_tests)' --no-fail-fast
+python3 tools/test_vnext_facade_authoring.py
+```
+
 The [minimal facade package cut](U15A_PROGRESS_2026-11-02_APP_DEPENDENCY.md) removes only
 the old application package from the standalone73-to72 selected normal/build graph. Cargo's
 source-only lock prune changes no surviving version/source/checksum; the original locked

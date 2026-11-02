@@ -173,6 +173,10 @@ wgpu = { workspace = true, optional = true }
 fret-docking = { version = "0.1.0", path = "../fret-docking", default-features = false, features = ["extension-contract"] }
 slotmap.workspace = true
 
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+fret-host-winit = { version = "0.1.0", path = "../../crates/fret-host-winit" }
+fret-render = { version = "0.1.0", path = "../../crates/fret-render" }
+
 [lints.clippy]
 arc_with_non_send_sync = "allow"
 collapsible_if = "allow"
