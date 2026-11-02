@@ -4,6 +4,27 @@ Status: Active evidence
 
 Last updated: 2026-11-02
 
+The [focused command-owner correction](U15A_PROGRESS_2026-11-02_COMMAND_OWNER.md) passes
+four downstream public behavior cases, defaults-off facade88 and complete cookbook38, all with
+zero skips. The full existing negative harness and exact raw E0432 reject the old Application
+installer. Four command/docking examples and one async example compile and pass strict lint.
+Initial own-base/cookbook failures, clean-base policy36/2 and independent reviews remain in the
+[source artifact](evidence/u15a-command-owner-2026-11-02/README.md). This source seam correction
+does not remove the remaining old app/kit package edges or admit U15a/U24a.
+
+Reproduce the focused public supply with:
+
+```text
+cargo nextest run --locked --offline --manifest-path tools/fixtures/vnext-facade-authoring/Cargo.toml --lib --test-threads 2
+cargo nextest run --locked --offline -p fret --no-default-features --test-threads 2
+python3 tools/test_vnext_facade_authoring.py
+cargo nextest run --locked --offline -p fret-cookbook --lib --test-threads 2 --no-fail-fast
+```
+
+The new-owner passive native preflights at03:34 and03:50 UTC are locked/no-child records, not
+executed native failures. All35 non-doc source/configuration inputs and the frozen a4fc binary
+match ca912. Its native execution remains open independently of the older8511/14038 success.
+
 The [explicit Occluded owner](U26_PROGRESS_2026-11-02_OCCLUDED_OWNER.md) preserves render-only
 no-ticket/no-present deferral, exact bounded visibility permits and maintenance/close. Complete
 runtime/UI/render/native/probe3,619, defaults-off runtime1,079, native/default/browser strict lint,

@@ -2,13 +2,12 @@ use std::sync::Arc;
 
 use fret::advanced::raw::UiTree;
 use fret::{advanced::prelude::*, component::prelude::*, integration::InstallIntoApp, shadcn};
-use fret_app::{CommandMeta, CommandScope};
 use fret_core::{Axis, Color, DockLayout, DockLayoutNode, DockLayoutWindow, DockOp, PanelKey, Px};
 use fret_docking::{
     DockHostOptions, DockPanel, DockPanelElementRegistry, DockSurface, DockSurfacePanelPlacement,
     DockSurfacePanelSnapshot, DockingPolicy,
 };
-use fret_runtime::{Application, CommandId};
+use fret_runtime::{Application, CommandId, CommandMeta, CommandScope};
 use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, SemanticsDecoration, SemanticsProps};
 use fret_ui_kit::prelude::{CachedSubtreeExt, CachedSubtreeProps};

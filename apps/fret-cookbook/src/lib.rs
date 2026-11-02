@@ -487,9 +487,12 @@ mod authoring_surface_policy_tests {
                 .contains(".locals_with((&self.st.task, &self.st.running, &self.st.status))")
         );
         assert!(ASYNC_INBOX_EXAMPLE.contains(".on::<act::Start>({"));
-        assert!(ASYNC_INBOX_EXAMPLE.contains("async_work::DispatchPriority::Normal"));
+        assert!(ASYNC_INBOX_EXAMPLE.contains("DispatchPriority::Normal"));
+        assert!(
+            ASYNC_INBOX_EXAMPLE.contains("use fret_runtime::{DispatchPriority, DispatcherHandle};")
+        );
+        assert!(!ASYNC_INBOX_EXAMPLE.contains("async_work::DispatchPriority"));
         assert!(!ASYNC_INBOX_EXAMPLE.contains("use fret_runtime::Model;"));
-        assert!(!ASYNC_INBOX_EXAMPLE.contains("use fret_runtime::{"));
         assert!(!ASYNC_INBOX_EXAMPLE.contains("use fret_ui::element::AnyElement;"));
         assert!(!ASYNC_INBOX_EXAMPLE.contains("cx.elements()"));
         assert!(!ASYNC_INBOX_EXAMPLE.contains("models::<act::Cancel>"));

@@ -3,12 +3,12 @@ use fret::app::prelude::*;
 use fret::children::UiElementSinkExt as _;
 use fret::semantics::SemanticsRole;
 use fret::style::Space;
-use fret_app::{
+use fret_core::{KeyCode, Modifiers};
+use fret_runtime::Application;
+use fret_runtime::{
     CommandMeta, CommandScope, DefaultKeybinding, InputContext, KeyChord, KeymapService, Platform,
     PlatformFilter, format_sequence,
 };
-use fret_core::{KeyCode, Modifiers};
-use fret_runtime::Application;
 use fret_ui::CommandAvailability;
 
 mod act {

@@ -19,6 +19,7 @@ FORBIDDEN_IMPORTS = (
     "fret::WeakEntity",
     "fret::WindowUiRuntime",
     "fret::authoring::ElementContext",
+    "fret::commands::install_command_default_keybindings_into_keymap",
     "fret::sources::SourceActivation",
     "fret::sources::Source",
     "fret::sources::SourceCodec",

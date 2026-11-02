@@ -4,7 +4,6 @@ use fret::app::{LocalState, LocalStateTxn};
 use fret::commands::{
     CommandAvailability, CommandId, CommandMeta, CommandScope, DefaultKeybinding, InputContext,
     KeyChord, KeyCode, KeymapService, Modifiers, Platform, PlatformFilter, format_sequence,
-    install_command_default_keybindings_into_keymap,
 };
 use fret::semantics::SemanticsDecoration;
 use fret::semantics::SemanticsRole;
@@ -127,7 +126,7 @@ fn install_commands(app: &mut Application) {
             ]),
     );
 
-    install_command_default_keybindings_into_keymap(app)
+    fret_app::install_command_default_keybindings_into_keymap(app)
         .expect("undo commands require the application keymap Resource");
 }
 

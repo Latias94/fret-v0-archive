@@ -13,7 +13,8 @@ use fret::{icons::IconId, style::Space};
 use fret_executor::{
     BackgroundTask, CancellationToken, Executors, Inbox, InboxConfig, InboxDrainer,
 };
-use fret_runtime::{Application, DispatchPriority, DispatcherHandle};
+use fret_runtime::Application;
+use fret_runtime::{DispatchPriority, DispatcherHandle};
 
 mod act {
     fret::actions!([

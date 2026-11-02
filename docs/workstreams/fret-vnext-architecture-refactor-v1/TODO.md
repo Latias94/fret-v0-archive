@@ -21,6 +21,10 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 ## Next executable slices
 
+- [x] U15a prerequisite: correct the [focused command owner](U15A_PROGRESS_2026-11-02_COMMAND_OWNER.md).
+  Public composition4, defaults-off facade88, complete cookbook38 and exact forbidden-import
+  rejection pass; five affected old examples compile with strict lint. Initial cookbook/own-base
+  failures remain. Actual app/kit Cargo edges and full U15a/native/package acceptance stay open.
 - [x] U26 prerequisite: implement the [explicit occluded drawable owner](U26_PROGRESS_2026-11-02_OCCLUDED_OWNER.md).
   Complete affected3,619, defaults-off runtime1,079, strict native/browser lint, real reported-loss
   priority, browser compilation and bounded review pass. Original compile/oracle/lint failures,
@@ -28,6 +32,7 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 - [ ] U26: execute one fresh-admitted frozen owner-native control against build31/source identities.
   Preserve the original60/external90-second managed bounds and complete success predicate. The
   earlier8511/14038 native PASS does not validate this newer owner or an actual Occluded acquisition.
+  Fresh03:34/03:50 UTC passive preflights remain locked; no new owner child is launched.
 - [x] U24a prerequisite: prove the [packaged descriptor profile](U24A_PROGRESS_2026-11-02_PACKAGED_DESCRIPTOR.md)
   through a complete authenticated89-entry mirror and an empty Cargo home under actual
   checkout/cache/network denial. Positive execution, four E0432 rejections and actual Model-source

@@ -4,7 +4,6 @@ use fret::children::UiElementSinkExt as _;
 use fret::commands::{
     CommandAvailability, CommandId, CommandMeta, CommandScope, DefaultKeybinding, InputContext,
     KeyChord, KeyCode, KeymapService, Modifiers, Platform, PlatformFilter, format_sequence,
-    install_command_default_keybindings_into_keymap,
 };
 use fret::semantics::SemanticsRole;
 use fret::style::Space;
@@ -61,7 +60,7 @@ fn install_commands(app: &mut Application) {
 
     // Ensure keybindings are installed after registering the command (the app may have already
     // installed defaults for previously-known commands during bootstrap).
-    install_command_default_keybindings_into_keymap(app)
+    fret_app::install_command_default_keybindings_into_keymap(app)
         .expect("command defaults require the application keymap Resource");
 }
 

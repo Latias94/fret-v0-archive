@@ -585,9 +585,8 @@ pub mod workspace;
 
 /// Explicit command and keybinding vocabulary for app code.
 ///
-/// Keep command registration, availability, key chords, and shortcut display on this named lane
-/// instead of importing `fret_app`, `fret_runtime`, `fret_core`, or `fret_ui` from cookbook/default
-/// app code.
+/// Command metadata, availability, key chords, and shortcut display use their Runtime/UI owners
+/// through this focused lane. Application resources configure keybindings before startup.
 ///
 /// Configure Tab navigation explicitly by providing the App-scoped [`commands::KEYMAP`] resource on the
 /// application spec. [`commands::KeymapService::default`] starts with an empty keymap; this example adds
@@ -631,14 +630,13 @@ pub mod workspace;
 /// [`Pressed`](crate::testing::TestPressOutcome::Pressed) outcome confirms event admission; check
 /// focus or published state to verify the binding's effect.
 pub mod commands {
-    pub use fret_app::{
-        CommandId, CommandMeta, CommandRegistry, CommandScope, DefaultKeybinding, InputContext,
-        KeyChord, KeymapService, Platform, PlatformFilter, format_sequence,
-        install_command_default_keybindings_into_keymap,
-    };
     pub use fret_core::{KeyCode, Modifiers};
     pub use fret_runtime::keymap::Binding;
     pub use fret_runtime::ui_resources::KEYMAP;
+    pub use fret_runtime::{
+        CommandId, CommandMeta, CommandRegistry, CommandScope, DefaultKeybinding, InputContext,
+        KeyChord, KeymapService, Platform, PlatformFilter, format_sequence,
+    };
     pub use fret_ui::CommandAvailability;
 }
 

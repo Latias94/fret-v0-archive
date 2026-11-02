@@ -286,6 +286,12 @@ Compact full-frame assembly/upload remains valid under ADR 0345 and the cost bud
 
 Units: U15a/U15b, U24a, U29.
 
+The [command-owner correction](U15A_PROGRESS_2026-11-02_COMMAND_OWNER.md) removes the old-app
+route for existing runtime data and the raw installer from the focused public module. Public4,
+facade88, cookbook38, forbidden import and five actual old-example compilation/lint gates pass.
+Source-policy drift is corrected without restoring a raw export; original failures remain. This
+is a source seam correction, not the remaining app/kit dependency cut or M3 admission.
+
 The [explicit Occluded owner](U26_PROGRESS_2026-11-02_OCCLUDED_OWNER.md) now passes complete
 injection/behavior, native/browser lint and real Device-loss priority checks with bounded review.
 No ticket, success count or polling permit is invented while parked. OS execution of this newer

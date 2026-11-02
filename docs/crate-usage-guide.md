@@ -31,6 +31,12 @@ props do not enter this receiving path. Portable input and required-hardware off
 are recorded in the [receiver receipt](workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-01_CONTROLLED_TEXT_RECEIVER.md);
 native OS text-client/IME, complete facade/onboarding and release-cost acceptance remain separate.
 
+The focused `fret::commands` module obtains existing command metadata and keymap values from
+`fret-runtime`. Configure explicit bindings through the App `KEYMAP` Resource on the application
+specification; it does not expose the old raw-Application default-keybinding installer. The
+[bounded owner correction](workstreams/fret-vnext-architecture-refactor-v1/U15A_PROGRESS_2026-11-02_COMMAND_OWNER.md)
+does not complete the remaining facade/package cut or introduce a supported starter.
+
 ## Stable Vocabulary
 
 Ordinary authoring is limited to:
