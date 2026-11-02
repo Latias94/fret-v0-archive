@@ -224,12 +224,42 @@ unsafe impl RenderBackend for ObservedBackend {
         } else {
             None
         };
+        #[cfg(feature = "managed-validation-native")]
+        if let Some(trace) = &mut self.state.borrow_mut().native_acquire_trace {
+            trace.backend_render_attempts = trace.backend_render_attempts.saturating_add(1);
+            trace.record(
+                "backend-render-enter",
+                serde_json::json!({
+                    "attempt": trace.backend_render_attempts,
+                    "frame_id": frame.frame_id().get(),
+                    "physical_size": frame.metrics().physical_size(),
+                }),
+            );
+        }
         let inner = self.inner.render(surface, frame).inspect_err(|error| {
-            self.state
-                .borrow_mut()
+            let mut state = self.state.borrow_mut();
+            state
                 .failure
                 .get_or_insert_with(|| format!("wgpu render failed: {error:?}"));
+            #[cfg(feature = "managed-validation-native")]
+            if let Some(trace) = &mut state.native_acquire_trace {
+                trace.record(
+                    "backend-render-error",
+                    serde_json::json!({
+                        "attempt": trace.backend_render_attempts, "error": format!("{error:?}"),
+                    }),
+                );
+            }
         })?;
+        #[cfg(feature = "managed-validation-native")]
+        if let Some(trace) = &mut self.state.borrow_mut().native_acquire_trace {
+            trace.record(
+                "backend-render-prepared",
+                serde_json::json!({
+                    "attempt": trace.backend_render_attempts, "frame_id": frame.frame_id().get(),
+                }),
+            );
+        }
         let render_cpu_us = micros(start.elapsed());
         if self.capture_font_resolution {
             let mut state = self.state.borrow_mut();

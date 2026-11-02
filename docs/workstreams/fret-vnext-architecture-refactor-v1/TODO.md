@@ -21,6 +21,10 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 ## Next executable slices
 
+- [x] U26 prerequisite: preserve the [native acquire cause and bounded observations](U26_PROGRESS_2026-11-02_NATIVE_ACQUIRE.md).
+  Occluded/Validation stay distinct without altering recovery. Affected649, both strict lint
+  profiles, build and completed source review pass; original actual failures remain separate.
+  A new diagnostic OS execution and the complete native managed journey are still required.
 - [x] U15a prerequisite: delete the [unused old child View bridge](U15A_PROGRESS_2026-11-02_UNUSED_CHILD_BRIDGE.md)
   and both re-exports. Defaults-off facade88, two selected default root/cache regressions and
   default all-target strict lint pass. Live root/theme/interop responsibilities and the complete
@@ -57,9 +61,10 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
   OS surface admission, full costs and U29 remain separate.
 - [ ] U26: execute the [opt-in native managed-validation route](U26_PROGRESS_2026-11-02_NATIVE_MANAGED_VALIDATION.md)
   with real execution ports, exact live-binding redraw, idle proxy delivery and independent clean
-  finalization. Source integration, native-free controls/build/lint and bounded review pass; fresh
-  passive admission remains locked, so OS proxy/surface execution is unverified. Admit an OS run
-  only after fresh passive unlocked/on-console checks; frozen old native protocols remain separate.
+  finalization. Source integration and native-free checks pass. Later fresh passive admission
+  permits actual surface creation, but both managed and fixed-campaign first frames fail acquire;
+  see the [bounded cause diagnostic](U26_PROGRESS_2026-11-02_NATIVE_ACQUIRE.md). Retain the original
+  failures and prove the full idle journey separately; frozen old native protocols remain separate.
 - [x] U28: execute the [same-dependency cluster-capacity v2 comparison](U28_PROGRESS_2026-11-02_CLUSTER_CAPACITY_REJECTED.md).
   All twelve actual-GPU journeys and prescribed candidate checks pass, but three global-peak
   observations fail the frozen no-increase condition. Reject and remove only the hint, retaining

@@ -1,8 +1,10 @@
 # U26: opt-in native managed validation
 
 Date: 2026-11-02. Source base: `811cf06f736ead78238d6e76b33c5f34fddbdf7e`.
-Status: source integration, affected native-free acceptance and bounded source review PASS;
-native OS execution is unverified. The inherited surface gate remains FAIL in 14 categories.
+Status: source integration, affected native-free acceptance and bounded source review PASS.
+The [later actual executions](U26_PROGRESS_2026-11-02_NATIVE_ACQUIRE.md) fail before the first
+presented frame after native surface creation; complete native acceptance remains unverified.
+The inherited surface gate remains FAIL in 14 categories.
 U26-U29 remain open.
 
 The [prospective native contract](U26_NATIVE_MANAGED_VALIDATION_CONTRACT_2026-11-02.md)
@@ -81,6 +83,7 @@ The build18 executable is copied to a separate temporary location with SHA-256
 `f189aeac7e6ed58a66de9d5444aac0d25c01f4b27356dd0446a77670fb2d4730`.
 Its prospective run protocol requires a new output directory and fresh passive admission, keeps
 the ten logical checkpoints separate from compositor redraws, and preserves the old fixed-native
-campaign as a different executable/protocol. The binary is built, not OS-executed. Its 58,013,880
+campaign as a different executable/protocol. At this checkpoint the binary is built, not
+OS-executed. Its 58,013,880
 bytes remain off-tree; the [raw receipt](evidence/u26-native-managed-validation-2026-11-02/README.md)
 archives identities, commands, review revisions and admission facts without embedding that binary.

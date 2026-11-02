@@ -160,9 +160,8 @@ impl<'window> SurfaceState<'window> {
             wgpu::CurrentSurfaceTexture::Success(frame)
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
             wgpu::CurrentSurfaceTexture::Timeout => return Err(SurfaceAcquireError::Timeout),
-            wgpu::CurrentSurfaceTexture::Occluded | wgpu::CurrentSurfaceTexture::Validation => {
-                return Err(SurfaceAcquireError::Other);
-            }
+            wgpu::CurrentSurfaceTexture::Occluded => return Err(SurfaceAcquireError::Occluded),
+            wgpu::CurrentSurfaceTexture::Validation => return Err(SurfaceAcquireError::Validation),
             wgpu::CurrentSurfaceTexture::Outdated => return Err(SurfaceAcquireError::Outdated),
             wgpu::CurrentSurfaceTexture::Lost => return Err(SurfaceAcquireError::Lost),
         };

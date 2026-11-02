@@ -447,6 +447,18 @@ where
             .context("no current validation binding")
     }
 
+    fn record_native_event(&self, event_loop: &dyn ActiveEventLoop, event: &'static str) {
+        let detail = json!({
+            "binding_registered": self.owner.binding_for_application(self.application).is_some(),
+            "native_windows": self.owner.window_count(),
+            "recovery_requested": self.owner.application().recovery_requested(),
+            "event_loop_exiting": event_loop.exiting(),
+        });
+        if let Some(trace) = &mut self.gpu.borrow_mut().native_acquire_trace {
+            trace.record(event, detail);
+        }
+    }
+
     fn redraw(&self) -> Result<()> {
         ensure!(
             !self.owner.application().recovery_requested(),
@@ -900,7 +912,9 @@ where
         if self.terminal(event_loop) {
             return;
         }
+        self.record_native_event(event_loop, "resumed-before-owner");
         self.owner.resumed(event_loop);
+        self.record_native_event(event_loop, "resumed-after-owner");
         self.finish(event_loop, None);
     }
 
@@ -908,7 +922,9 @@ where
         if self.terminal(event_loop) {
             return;
         }
+        self.record_native_event(event_loop, "can-create-surfaces-before-owner");
         self.owner.can_create_surfaces(event_loop);
+        self.record_native_event(event_loop, "can-create-surfaces-after-owner");
         self.finish(event_loop, None);
     }
 
@@ -959,6 +975,18 @@ where
         if self.terminal(event_loop) {
             return;
         }
+        let observed = match &event {
+            WindowEvent::RedrawRequested => Some("redraw"),
+            WindowEvent::Occluded(true) => Some("occluded"),
+            WindowEvent::Occluded(false) => Some("unoccluded"),
+            WindowEvent::Focused(true) => Some("focused"),
+            WindowEvent::Focused(false) => Some("unfocused"),
+            WindowEvent::SurfaceResized(_) => Some("surface-resized"),
+            _ => None,
+        };
+        if let Some(event) = observed {
+            self.record_native_event(event_loop, event);
+        }
         let redraw = matches!(event, WindowEvent::RedrawRequested);
         if matches!(self.phase, Phase::AwaitIdle | Phase::AwaitResult) && redraw {
             record_failure(
@@ -975,6 +1003,9 @@ where
         }
         let before = self.gpu.borrow().frames.len();
         self.owner.window_event(event_loop, native, event);
+        if observed.is_some() {
+            self.record_native_event(event_loop, "window-event-after-owner");
+        }
         if redraw {
             self.evidence.borrow_mut().native_redraws += 1;
             let after = self.gpu.borrow().frames.len();
@@ -1212,6 +1243,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
     let evidence = Rc::new(RefCell::new(Evidence::default()));
     let script = Rc::new(RefCell::new(ScriptRelease::default()));
     let gpu = Rc::new(RefCell::new(ProbeState::default()));
+    gpu.borrow_mut().native_acquire_trace = Some(Default::default());
     let signals = Rc::new(Signals::default());
     let workbench = Rc::new(WorkloadSignals::default());
     let application = AppWindowId::from(KeyData::from_ffi(0x26_a511));
@@ -1465,6 +1497,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
         "root_dropped":snapshot.root_dropped,"stale_callbacks":snapshot.stale_callbacks,
         "accepted_callbacks":snapshot.accepted_callbacks,"local_updates":workbench.local_updates.get(),
         "adapter":state.adapter,"frames":state.frames,"font_environment":state.font_environment,
+        "native_acquire_trace":state.native_acquire_trace,
         "font_resolution":state.font_resolution,"backend_failure":state.failure,
         "surface_creations":state.surface_creations,"release_acknowledgements":state.releases_acknowledged,
         "native_pixels_compared":false,"independent_pixels":"separate offscreen literal control",

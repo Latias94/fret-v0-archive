@@ -7,6 +7,12 @@ pub enum SurfaceAcquireError {
     #[error("wgpu surface acquire timed out")]
     Timeout,
 
+    #[error("wgpu surface is occluded")]
+    Occluded,
+
+    #[error("wgpu surface acquire failed validation")]
+    Validation,
+
     #[error("wgpu surface is outdated")]
     Outdated,
 

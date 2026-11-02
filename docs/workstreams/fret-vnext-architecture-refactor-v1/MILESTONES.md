@@ -286,6 +286,11 @@ Compact full-frame assembly/upload remains valid under ADR 0345 and the cost bud
 
 Units: U15a/U15b, U24a, U29.
 
+The [actual native acquire checkpoint](U26_PROGRESS_2026-11-02_NATIVE_ACQUIRE.md) reaches native
+M4/Metal surface creation but fails before first presentation in both frozen routes. The separate
+cause/attempt diagnostic passes affected tests, both lint profiles, build and bounded review;
+its new OS execution is pending. Neither this diagnostic nor surface creation completes M3.
+
 The [unused child View bridge deletion](U15A_PROGRESS_2026-11-02_UNUSED_CHILD_BRIDGE.md) removes
 one old state implementation without replacing it or moving consumers. Existing Entity and
 retained root/cache behavior, default lint and source-policy checks pass. Live facade dependencies

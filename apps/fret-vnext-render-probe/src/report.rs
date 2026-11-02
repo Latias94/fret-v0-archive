@@ -283,8 +283,31 @@ impl From<&wgpu::SurfaceConfiguration> for SurfaceConfigurationObservation {
     }
 }
 
+#[cfg(feature = "managed-validation-native")]
+#[derive(Default, Serialize)]
+pub(crate) struct NativeAcquireTrace {
+    pub backend_render_attempts: usize,
+    total_events: usize,
+    tail: std::collections::VecDeque<serde_json::Value>,
+}
+
+#[cfg(feature = "managed-validation-native")]
+impl NativeAcquireTrace {
+    pub(crate) fn record(&mut self, event: &'static str, detail: serde_json::Value) {
+        self.total_events = self.total_events.saturating_add(1);
+        if self.tail.len() == 64 {
+            self.tail.pop_front();
+        }
+        self.tail.push_back(serde_json::json!({
+            "sequence": self.total_events, "event": event, "detail": detail,
+        }));
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct ProbeState {
+    #[cfg(feature = "managed-validation-native")]
+    pub native_acquire_trace: Option<NativeAcquireTrace>,
     pub adapter: Option<String>,
     pub direct_compact_reference_applied: Option<bool>,
     #[cfg(feature = "scene-encoding-reference")]
