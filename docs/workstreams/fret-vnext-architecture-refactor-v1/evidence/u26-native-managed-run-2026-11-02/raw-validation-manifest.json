@@ -1,0 +1,139 @@
+{
+  "scope": "one frozen managednative functionalPASS source8511binary14038;notnewOccludedowner/performance/fullU26U29",
+  "archive": "raw-validation.zip",
+  "archive_sha256": "421e87c7b16a99436fa8991d81b3d42dd078dce1104f280fa0f98d2118168d4b",
+  "entries": 26,
+  "uncompressed_bytes": 529294,
+  "files": [
+    {
+      "path": "bounded-receipt-review.md",
+      "bytes": 13493,
+      "sha256": "92bbf95233f3c04cb4f7c59a210aac73eef719849c01c242085c6aab3e95df18"
+    },
+    {
+      "path": "console-after.json",
+      "bytes": 236,
+      "sha256": "1935df0974242f0d6fda10cba809e292d3d90ce12d93e4c0d6cfabfe7f3c738f"
+    },
+    {
+      "path": "console-preflight.json",
+      "bytes": 236,
+      "sha256": "8252d7836c98becad6f08cd12bdff2d2654989f193c37a1ddab8f2fe3901dfd6"
+    },
+    {
+      "path": "doc-identity.json",
+      "bytes": 793,
+      "sha256": "fa8f0b99772215c4e88054efbbcdf93a1226b540c5e09c7b5b6001c07de6ee29"
+    },
+    {
+      "path": "documentation-reader-initial-stop.json",
+      "bytes": 348,
+      "sha256": "504dd523bf3e5edb7b0e9dc3565b3e5ef164ff2b03277cff5f2e31b6deff63de"
+    },
+    {
+      "path": "documentation-whitespace.json",
+      "bytes": 658,
+      "sha256": "5ec7165a06af8205450d3b05bcc64b630599c6d3a32f6f33b48ee7099da368e9"
+    },
+    {
+      "path": "earlier-no-child-preflights/console-preflight.json",
+      "bytes": 277,
+      "sha256": "b19ec44277abe3068e7dd6f85094784dacf8f8230f7f44213afcc822e799442c"
+    },
+    {
+      "path": "earlier-no-child-preflights/passive-repeat-015749.json",
+      "bytes": 266,
+      "sha256": "382a30c329f3c682d047abc93878d33a2d7411e53048891430324914ca896165"
+    },
+    {
+      "path": "earlier-no-child-preflights/prospective-protocol.json",
+      "bytes": 3786,
+      "sha256": "0dc878a0936a8f0a4004bf43643c0812d2626796f630cbfec55a95aa62b521de"
+    },
+    {
+      "path": "executed-source/Cargo.lock",
+      "bytes": 259085,
+      "sha256": "f7bbcc2a5d7fb9504dac2d67394726432d7c5717ad272191e3375a90760a89e5"
+    },
+    {
+      "path": "executed-source/Cargo.toml",
+      "bytes": 7378,
+      "sha256": "e5b6dd0f49cadf22f515c9e5acc57e2478a1d73dd42ff2dfa048efa204cc0fea"
+    },
+    {
+      "path": "executed-source/apps/fret-vnext-render-probe/Cargo.toml",
+      "bytes": 1887,
+      "sha256": "659076ffc36cf5d515fdf2a443e482f4de15e936a70d919b48f317889b766c3f"
+    },
+    {
+      "path": "executed-source/apps/fret-vnext-render-probe/src/backend.rs",
+      "bytes": 16253,
+      "sha256": "2df68c3f18cb32edcc66deb6cbd7266ad1e3960aad8dad3f243be2ade89b37ba"
+    },
+    {
+      "path": "executed-source/apps/fret-vnext-render-probe/src/managed_validation_native.rs",
+      "bytes": 62605,
+      "sha256": "81b245a4f4f01efa763d433858430efc80e56a543156f1b4b621d3d96b9c4a7d"
+    },
+    {
+      "path": "executed-source/apps/fret-vnext-render-probe/src/report.rs",
+      "bytes": 50897,
+      "sha256": "575f04a88fd88eb6875ecd9fdb1b4443aaf5b219d04e52a765d2cd94fd0a6e5e"
+    },
+    {
+      "path": "executed-source/crates/fret-render-wgpu/src/error.rs",
+      "bytes": 2345,
+      "sha256": "2b45ea6bb52f1f9634afa61fac277904cef630bc62c7d5d34c547992b2fee508"
+    },
+    {
+      "path": "executed-source/crates/fret-render-wgpu/src/surface.rs",
+      "bytes": 6606,
+      "sha256": "1396e2905df22392b6c54201d53b674a7697620690ce7d9189531a89483a7b50"
+    },
+    {
+      "path": "executed-source/rust-toolchain.toml",
+      "bytes": 49,
+      "sha256": "9b2f1fb566d2d10e185a0fa911233f61cdebf2edd29ab6975a31ea65cc76b860"
+    },
+    {
+      "path": "execution.json",
+      "bytes": 575,
+      "sha256": "176757e8e190d12e926588cb6a48506ca75a2cdd1601df57e22bc05166346641"
+    },
+    {
+      "path": "final-doc/docs/workstreams/fret-vnext-architecture-refactor-v1/U26_PROGRESS_2026-11-02_NATIVE_MANAGED_RUN.md",
+      "bytes": 4599,
+      "sha256": "c483cefc5c8234c86bd7181c3f53785a24ea35c049bdb786ce355fcde48480f9"
+    },
+    {
+      "path": "final-doc/docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-native-managed-run-2026-11-02/README.md",
+      "bytes": 2733,
+      "sha256": "758d32e2c5be85c6b8cc2b2c657f5280b2a587ad9c3a4b9fcbecbad383a8f080"
+    },
+    {
+      "path": "parent-evaluation.json",
+      "bytes": 828,
+      "sha256": "08dfe74e82b1207e79473463a406da237654f8928362faa9216643b2fe016e2f"
+    },
+    {
+      "path": "prospective-protocol.json",
+      "bytes": 2635,
+      "sha256": "52f3942f59292e7450cdaaac686a4427c072cfe0722783a46b2850dcd0edca49"
+    },
+    {
+      "path": "receipt.json",
+      "bytes": 90726,
+      "sha256": "a3768b00b963c7ea7166a2e34efbb07e72277ddb5fc02750fb55886e267de626"
+    },
+    {
+      "path": "stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "stdout.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}
