@@ -4,6 +4,24 @@ Status: Active evidence
 
 Last updated: 2026-11-02
 
+The [minimal facade package cut](U15A_PROGRESS_2026-11-02_APP_DEPENDENCY.md) removes only
+the old application package from the standalone73-to72 selected normal/build graph. Cargo's
+source-only lock prune changes no surviving version/source/checksum; the original locked
+rejection remains. Public4/minimal88/workspace90/desktop-workspace131/default124 and all four
+all-target strict lint configurations pass, as does the existing downstream compiler harness
+with its resolved-package exclusion. Every original workspace test body remains; all five native
+handler cases execute with desktop, and both generic menu cases also execute without desktop.
+Original/delta source review finds no P1/P2. [Exact evidence](evidence/u15a-app-dependency-2026-11-02/README.md)
+keeps source, locks, actual clean-base cfg failure and the later24-error test build distinct.
+Default desktop remains transitively old-policy-bearing; no final facade/package/OS claim follows.
+
+```text
+cargo nextest run --locked --offline -p fret --no-default-features --features workspace --test-threads 2
+cargo nextest run --locked --offline -p fret --features workspace --test-threads 2
+cargo nextest run --locked --offline -p fret --test-threads 2
+python3 tools/test_vnext_facade_authoring.py
+```
+
 The [focused command-owner correction](U15A_PROGRESS_2026-11-02_COMMAND_OWNER.md) passes
 four downstream public behavior cases, defaults-off facade88 and complete cookbook38, all with
 zero skips. The full existing negative harness and exact raw E0432 reject the old Application

@@ -9,9 +9,9 @@ use crate::advanced::{FretAppAdvancedExt as _, UiAppBuilderAdvancedExt as _, Vie
 use crate::app::prelude::FretApp as AppPreludeFretApp;
 use crate::view::View;
 use crate::{AppUi, Defaults, Error, Ui, WindowId};
-use fret_app::CreateWindowRequest;
 use fret_assets::{AssetBundleId, AssetRevision, FileAssetManifestResolver, StaticAssetEntry};
 use fret_core::{AppWindowId, DockOp, Event, KeyCode, Modifiers, UiServices, ViewportInputEvent};
+use fret_runtime::CreateWindowRequest;
 use fret_runtime::{
     Application, CommandId, CommandMeta, DefaultKeybinding, FrameId, InputContext, KeyChord,
     Platform, PlatformCapabilities, PlatformFilter, TickId,

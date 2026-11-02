@@ -21,6 +21,11 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 ## Next executable slices
 
+- [x] U15a prerequisite: remove the [minimal facade's old application dependency](U15A_PROGRESS_2026-11-02_APP_DEPENDENCY.md).
+  Independent graph73 to72 removes only the old application package; Cargo owns the exact lock
+  prune without upgrades. Public4/minimal88/headless-workspace90/desktop-workspace131/default124
+  and all four strict lint configurations pass. Original cfg/lock failures remain; kit/Model,
+  default desktop transitive policy and complete facade/native/package gates remain open.
 - [x] U15a prerequisite: correct the [focused command owner](U15A_PROGRESS_2026-11-02_COMMAND_OWNER.md).
   Public composition4, defaults-off facade88, complete cookbook38 and exact forbidden-import
   rejection pass; five affected old examples compile with strict lint. Initial cookbook/own-base

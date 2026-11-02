@@ -6,7 +6,9 @@
 
 use std::sync::Arc;
 
-use crate::{Defaults, FretApp, Result, UiAppBuilder, UiAppDriver};
+use crate::{Defaults, FretApp};
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
+use crate::{Result, UiAppBuilder, UiAppDriver};
 
 pub use fret_workspace::{
     WorkspaceCommandScope, WorkspaceFrame, WorkspacePaneContentFocusTarget, WorkspaceTab,
@@ -471,6 +473,7 @@ mod tests {
     };
     use fret_runtime::{CommandId, InputContext, KeyChord, Platform};
 
+    #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
     struct WorkbenchTestState {
         workbench: WorkspaceWorkbench,
         save_succeeds: bool,
@@ -478,10 +481,12 @@ mod tests {
         custom_command_count: usize,
     }
 
+    #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
     impl crate::app::UiAppFrameStageSink for WorkbenchTestState {
         fn record_frame_stage(&mut self, _observation: crate::app::UiAppFrameObservation) {}
     }
 
+    #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
     impl WorkspaceWindowState for WorkbenchTestState {
         fn workspace_workbench(&self) -> &WorkspaceWorkbench {
             &self.workbench
@@ -588,6 +593,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
     fn workbench_command_bridge_records_typed_target_and_dirty_close_outcome() {
         let mut app = fret_runtime::Application::new();
         let window = crate::WindowId::default();
@@ -633,6 +639,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
     fn save_and_close_requires_app_persistence_success() {
         let mut app = fret_runtime::Application::new();
         let window = crate::WindowId::default();
@@ -709,6 +716,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
     fn modal_snapshot_defers_external_workspace_commands_but_allows_active_ui_actions() {
         let mut app = fret_runtime::Application::new();
         let window = crate::WindowId::default();
@@ -834,6 +842,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
     fn pending_dirty_close_resolution_requires_active_modal_provenance() {
         let mut app = fret_runtime::Application::new();
         let window = crate::WindowId::default();
@@ -932,6 +941,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
     fn app_window_close_override_prevents_default_dirty_close_prompt() {
         let mut app = fret_runtime::Application::new();
         let window = crate::WindowId::default();

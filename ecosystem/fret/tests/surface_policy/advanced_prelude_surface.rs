@@ -71,7 +71,7 @@ fn advanced_prelude_keeps_manual_assembly_seams_explicit() {
     assert!(ADVANCED_RAW_RS.contains("LocalStateRawModelExt"));
     assert!(ADVANCED_RAW_RS.contains("LocalStateModelStoreExt"));
     assert!(ADVANCED_RAW_RS.contains("LocalStateElementContextExt"));
-    assert!(advanced_prelude.contains("pub use fret_app::Effect;"));
+    assert!(advanced_prelude.contains("pub use fret_runtime::Effect;"));
     assert!(advanced_prelude.contains("pub use fret_core::{AppWindowId, Event, UiServices};"));
     assert!(advanced_prelude.contains("pub use fret_runtime::{ActionId, TypedAction};"));
     assert!(advanced_prelude.contains("pub use fret_ui::{ElementContext, ThemeSnapshot};"));

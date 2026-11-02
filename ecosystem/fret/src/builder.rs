@@ -150,7 +150,7 @@ impl<S> UiAppDriver<S> {
             fret_core::AppWindowId,
             &mut fret_ui::UiTree,
             &mut S,
-            &[fret_app::ModelId],
+            &[fret_runtime::ModelId],
         ),
     ) -> Self {
         self.inner = self.inner.on_model_changes(f);
@@ -183,7 +183,7 @@ impl<S> UiAppDriver<S> {
         mut self,
         f: fn(
             &mut Application,
-            &fret_app::CreateWindowRequest,
+            &fret_runtime::CreateWindowRequest,
         ) -> Option<fret_launch::WindowCreateSpec>,
     ) -> Self {
         self.inner = self.inner.window_create_spec(f);
@@ -192,7 +192,7 @@ impl<S> UiAppDriver<S> {
 
     pub fn window_created(
         mut self,
-        f: fn(&mut Application, &fret_app::CreateWindowRequest, fret_core::AppWindowId),
+        f: fn(&mut Application, &fret_runtime::CreateWindowRequest, fret_core::AppWindowId),
     ) -> Self {
         self.inner = self.inner.window_created(f);
         self

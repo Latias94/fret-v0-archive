@@ -45,9 +45,9 @@ pub mod editor {
 
 /// Request that the runner close a window.
 pub fn close_window(app: &mut fret_runtime::Application, window: crate::WindowId) {
-    app.push_effect(fret_app::Effect::Window(fret_app::WindowRequest::Close(
-        window,
-    )));
+    app.push_effect(fret_runtime::Effect::Window(
+        fret_runtime::WindowRequest::Close(window),
+    ));
 }
 
 /// Build an activation handler that closes the active window.

@@ -36,6 +36,9 @@ The focused `fret::commands` module obtains existing command metadata and keymap
 specification; it does not expose the old raw-Application default-keybinding installer. The
 [bounded owner correction](workstreams/fret-vnext-architecture-refactor-v1/U15A_PROGRESS_2026-11-02_COMMAND_OWNER.md)
 does not complete the remaining facade/package cut or introduce a supported starter.
+The [minimal dependency follow-up](workstreams/fret-vnext-architecture-refactor-v1/U15A_PROGRESS_2026-11-02_APP_DEPENDENCY.md)
+now excludes the migration application package from the standalone defaults-off consumer graph;
+default desktop and workspace retain their separate migration policies.
 
 ## Stable Vocabulary
 

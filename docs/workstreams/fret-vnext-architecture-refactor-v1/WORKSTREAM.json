@@ -104,6 +104,8 @@
     }
   ],
   "evidence": [
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/U15A_PROGRESS_2026-11-02_APP_DEPENDENCY.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u15a-app-dependency-2026-11-02/README.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/U15A_PROGRESS_2026-11-02_COMMAND_OWNER.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u15a-command-owner-2026-11-02/README.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u26-occluded-owner-2026-11-02/README.md",

@@ -108,7 +108,7 @@ material3 = []
 # Discoverability alias only. Intentionally does not proxy `fret-ui-ai` into the `fret`
 # release/publish closure until a stable root AI UI story exists.
 ui-ai = []
-workspace = ["dep:fret-workspace"]
+workspace = ["dep:fret-workspace", "dep:fret-app"]
 ui-assets = [
     "dep:fret-bootstrap",
     "dep:fret-ui-assets",
@@ -162,7 +162,7 @@ fret-workspace = { version = "0.1.0", path = "../fret-workspace", optional = tru
 time.workspace = true
 
 # Used by the public signatures and error types.
-fret-app = { version = "0.1.0", path = "../../crates/fret-app" }
+fret-app = { version = "0.1.0", path = "../../crates/fret-app", optional = true }
 fret-core = { version = "0.1.0", path = "../../crates/fret-core" }
 fret-launch = { version = "0.1.0", path = "../../crates/fret-launch", optional = true }
 fret-runtime = { version = "0.1.0", path = "../../crates/fret-runtime", features = ["legacy-model"] }

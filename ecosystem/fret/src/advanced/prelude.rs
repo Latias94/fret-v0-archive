@@ -23,10 +23,10 @@ pub use crate::view::MutationHandleReadLayoutExt as _;
 pub use crate::view::QueryHandleReadLayoutExt as _;
 pub use crate::view::{LocalState, TrackedStateExt, View};
 pub use crate::{AppUi, Ui};
-pub use fret_app::Effect;
 pub use fret_core::{AppWindowId, Event, UiServices};
 #[cfg(feature = "icons")]
 pub use fret_icons::IconId;
+pub use fret_runtime::Effect;
 pub use fret_runtime::{ActionId, TypedAction};
 pub use fret_ui::element::{HoverRegionProps, Length, SemanticsProps, TextProps};
 pub use fret_ui::{ElementContext, ThemeSnapshot};

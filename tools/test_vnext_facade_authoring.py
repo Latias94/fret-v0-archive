@@ -131,6 +131,13 @@ def main() -> None:
         fail("facade fixture metadata failed", metadata)
 
     payload = json.loads(metadata.stdout)
+    resolved = {node["id"] for node in payload["resolve"]["nodes"]}
+    if any(
+        package["name"] == "fret-app" and package["id"] in resolved
+        for package in payload["packages"]
+    ):
+        fail("minimal facade fixture still selects the legacy application package")
+
     fixture = next(
         (
             package

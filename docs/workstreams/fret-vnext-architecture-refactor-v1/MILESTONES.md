@@ -286,6 +286,13 @@ Compact full-frame assembly/upload remains valid under ADR 0345 and the cost bud
 
 Units: U15a/U15b, U24a, U29.
 
+The [minimal application dependency cut](U15A_PROGRESS_2026-11-02_APP_DEPENDENCY.md) removes
+one actual package from the independent defaults-off consumer. Exact lock pruning, public4,
+minimal88, workspace90, desktop-workspace131, default124 and four strict lint profiles pass.
+The two generic menu/command and five native-handler cases remain executed in their real feature
+profiles; original cfg failures and separate clean-base replay remain. Default desktop transitive
+policy, kit/Model and complete M3 admission stay open.
+
 The [command-owner correction](U15A_PROGRESS_2026-11-02_COMMAND_OWNER.md) removes the old-app
 route for existing runtime data and the raw installer from the focused public module. Public4,
 facade88, cookbook38, forbidden import and five actual old-example compilation/lint gates pass.
