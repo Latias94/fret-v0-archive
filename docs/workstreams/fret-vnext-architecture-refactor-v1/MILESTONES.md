@@ -286,6 +286,12 @@ Compact full-frame assembly/upload remains valid under ADR 0345 and the cost bud
 
 Units: U15a/U15b, U24a, U29.
 
+The [docking descriptor profile](U15A_PROGRESS_2026-11-02_DOCKING_CONTRACT.md) now separates
+code-free official metadata and synchronous public observation from the explicit old runtime.
+Independent compiled source/negative import, owner/public/legacy tests and strict lint pass.
+The real offline package attempt fails on inactive optional `fret-authoring`; runtime Model
+also remains compiled. These are unresolved owner/package gates, not M3 acceptance.
+
 The [locked archive transport foundation](U24A_PROGRESS_2026-11-02_REGISTRY_TRANSPORT.md) now
 consumes one unmodified Cargo-verified support archive through an isolated local registry. Its
 five real Cargo rejection cases, receipt/replay/configuration controls and bounded source review

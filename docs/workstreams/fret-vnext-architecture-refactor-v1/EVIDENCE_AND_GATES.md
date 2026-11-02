@@ -4,6 +4,15 @@ Status: Active evidence
 
 Last updated: 2026-11-02
 
+The [docking descriptor/profile prerequisite](U15A_PROGRESS_2026-11-02_DOCKING_CONTRACT.md)
+uses `python3 tools/test_vnext_docking_contract.py`, also wired into the existing portable
+consumption gate after locked fixture fetch. Independent graph/positive execution/negative import,
+four corrected owners, two public observations, retained docking175, defaults-off facade88 and
+affected strict lint pass. The schema-review false positive remains historical. The real offline
+package command fails101 on optional `fret-authoring`; runtime's unconditional Model and optional
+archive metadata still block complete U15a/U24a acceptance. Neither checkers nor frozen surface
+baselines are changed for this prerequisite.
+
 The [U24a locked archive transport foundation](U24A_PROGRESS_2026-11-02_REGISTRY_TRANSPORT.md)
 uses the bounded [preparation and consumer commands](../../../tools/vnext/external_preflight/README.md).
 One original Cargo-verified support archive, 26 checksum-verified third-party entries, independent

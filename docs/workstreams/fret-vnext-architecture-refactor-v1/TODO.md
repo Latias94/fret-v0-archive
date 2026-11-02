@@ -21,6 +21,11 @@ U11a has supervisor implementation and dedicated tests in `ce3f5b9989` plus fixt
 
 ## Next executable slices
 
+- [x] U15a prerequisite: separate the [permanent docking descriptor profile](U15A_PROGRESS_2026-11-02_DOCKING_CONTRACT.md)
+  from its explicit temporary legacy runtime. Contract owners, original docking/IMUI behavior,
+  public TestApp observation and an independent compiled graph/negative import pass. Preserve the
+  schema-test review correction and actual offline package FAIL on optional `fret-authoring`.
+  Runtime Model still compiles, optional archive resolution and complete U15a/U24a remain open.
 - [x] U24a prerequisite: implement the bounded [locked archive transport](U24A_PROGRESS_2026-11-02_REGISTRY_TRANSPORT.md)
   using one Cargo-verified support package, a checksum-verified third-party mirror and independent
   consumer locks. Actual consumption and five Cargo rejection cases pass under checkout/cache/network

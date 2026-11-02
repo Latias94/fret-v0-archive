@@ -47,8 +47,11 @@ We choose the **B route**:
 - Docking surface composition (tabs/splits/tear-off interactions).
 - Dock-specific drag preview visuals and policy.
 - Depends on `fret-core` dock contracts + `fret-ui` mechanism substrate.
-- Current ordinary app entry point is `DockSurface`; low-level manager/workspace access is explicit
-  under `fret_docking::advanced`.
+- The retained pre-vNext entry point is `DockSurface`, with low-level access under
+  `fret_docking::advanced`; both require the explicit temporary `legacy-runtime` feature.
+  U21 replaces that implementation and deletes the feature. The permanent `extension-contract`
+  profile exposes only the code-free panel declaration from ADR 0335 without UI/host dependencies.
+  Default features select neither profile; the unused no-op `ui` feature is removed.
 
 **`apps/fret-editor` / app layer (Editor-specific viewport policy)**
 

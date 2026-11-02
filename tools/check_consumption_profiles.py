@@ -179,6 +179,15 @@ def _run_portable_profiles(config: dict[str, Any]) -> None:
     # Current packages that already own portable vNext responsibilities.
     _run_checked("contracts: fret-core", ["cargo", "check", "-p", "fret-core", "--locked"])
     _run_checked("contracts: fret-runtime", ["cargo", "check", "-p", "fret-runtime", "--locked"])
+    _run_checked(
+        "contracts: standalone docking locked dependencies",
+        ["cargo", "fetch", "--locked", "--manifest-path",
+         str(WORKSPACE_ROOT / "tools/fixtures/vnext-docking-contract/Cargo.toml")],
+    )
+    _run_checked(
+        "contracts: standalone docking Extension profile",
+        [sys.executable, str(WORKSPACE_ROOT / "tools/test_vnext_docking_contract.py")],
+    )
     _run_checked("contracts: fret-platform (contracts)", ["cargo", "check", "-p", "fret-platform", "--locked"])
     render_contract_migration = _migration_package_for_boundary_role(config, "render-contract")
     if _migration_profile_enabled(config, render_contract_migration):

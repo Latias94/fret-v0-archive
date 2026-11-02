@@ -5,6 +5,10 @@ Status: Accepted
 Scope: headless docking layout construction in `crates/fret-core` plus app-facing reset semantics in
 `ecosystem/fret-docking`.
 
+The current DockSurface reset implementation requires docking's temporary `legacy-runtime`
+profile. The permanent `extension-contract` profile owns attributed panel metadata under ADR 0335;
+it does not implement this runtime or change the core placement, fallback and persistence rules.
+
 Related:
 
 - ADR 0013: `docs/adr/0013-docking-ops-and-persistence.md`

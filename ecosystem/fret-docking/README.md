@@ -1,6 +1,19 @@
 # `fret-docking`
 
-Docking UI and interaction policy for editor-grade apps built on top of the `fret-ui` substrate.
+Docking Extension metadata and the temporary pre-vNext docking runtime.
+
+Use `default-features = false, features = ["extension-contract"]` for
+`fret_docking::extension::{PanelDescriptor, PANELS}`. The host declares the point once through its
+existing Extension builder; providers contribute owned titles using provider-local keys. A View
+observes the point through its normal synchronous ExtensionPoint lowering. This profile compiles
+without docking UI, host or renderer dependencies. It does not provide panel content or a docking
+surface. The runtime dependency still contains its unconditional Model module, and optional legacy
+dependencies remain in archive metadata; U15a/U24a package and no-Model gates remain open.
+
+Retained old consumers explicitly select `legacy-runtime` (and `imui` where needed). U21 replaces
+that implementation and deletes the feature. Default features select neither profile; the unused
+`ui` feature is removed. The isolated source gate is `python3 tools/test_vnext_docking_contract.py`
+from the repository root, also run by the existing portable consumption-profile gate.
 
 This crate follows ADR 0075 (“Docking Layering, B route”):
 

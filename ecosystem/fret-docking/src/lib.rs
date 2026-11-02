@@ -1,13 +1,18 @@
-//! Docking UI and interaction policy built on top of `fret-ui` substrate.
+//! Docking Extension contracts and the temporary pre-vNext docking runtime.
 //!
-//! This crate follows ADR 0075 (Docking Layering, B route):
-//! - dock graph/ops/persistence remain in `fret-core`
-//! - `fret-ui` stays mechanism-only
-//! - docking UI and policy live here
+//! `extension-contract` exposes code-free panel descriptors without UI or host dependencies.
+//! U21 replaces the explicit `legacy-runtime` implementation; default features select neither.
 
+#[cfg(feature = "extension-contract")]
+pub mod extension;
+
+#[cfg(feature = "legacy-runtime")]
 mod dock;
+#[cfg(feature = "legacy-runtime")]
 mod facade;
+#[cfg(feature = "legacy-runtime")]
 mod invalidation;
+#[cfg(feature = "legacy-runtime")]
 mod runtime;
 
 #[cfg(feature = "imui")]
@@ -15,10 +20,12 @@ pub mod imui;
 
 #[cfg(feature = "imui")]
 pub use dock::imui_dock_space_element;
+#[cfg(feature = "legacy-runtime")]
 pub use dock::{
     DockPanel, DockPanelElementRegistry, DockViewportLayout, DockViewportOverlayHooks,
     DockingPolicy, ViewportPanel,
 };
+#[cfg(feature = "legacy-runtime")]
 pub use facade::{
     DockHostOptions, DockSurface, DockSurfaceChange, DockSurfaceHostSession, DockSurfacePanelError,
     DockSurfacePanelLocation, DockSurfacePanelOutcome, DockSurfacePanelPlacement,
@@ -28,6 +35,7 @@ pub use facade::{
     DockSurfaceViewportReadinessStatus, DockSurfaceViewportSession,
     DockSurfaceViewportUnsupportedReason,
 };
+#[cfg(feature = "legacy-runtime")]
 pub use fret_core::{DockPanelPlacement, DockPanelPlacementTarget};
 
 /// Explicit low-level docking access for framework tests and advanced first-party integrations.
@@ -35,6 +43,7 @@ pub use fret_core::{DockPanelPlacement, DockPanelPlacementTarget};
 /// Ordinary apps should use [`DockSurface`]. This module is intentionally narrower than the old
 /// crate root: service globals, free runtime handlers, and direct host constructors are not part of
 /// the common public surface.
+#[cfg(feature = "legacy-runtime")]
 pub mod advanced {
     pub use crate::dock::{
         ActivatePanelOptions, DockManager, DockPanelCatalog, DockPanelCatalogError, DockWorkspace,

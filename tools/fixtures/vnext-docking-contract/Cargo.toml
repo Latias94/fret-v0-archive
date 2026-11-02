@@ -1,0 +1,19 @@
+[package]
+name = "vnext-docking-contract-consumer"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+fret-docking = { version = "0.1.0", path = "../../../ecosystem/fret-docking", default-features = false, features = ["extension-contract"] }
+fret-runtime = { version = "0.1.0", path = "../../../crates/fret-runtime" }
+
+[[bin]]
+name = "contract"
+path = "src/main.rs"
+
+[[bin]]
+name = "legacy_import"
+path = "cases/legacy_import.rs"

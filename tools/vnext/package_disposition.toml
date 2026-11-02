@@ -561,6 +561,9 @@ migration_state = "present"
 publishable = true
 
 [packages."fret-docking"]
+# U15a: extension-contract is permanent; only the three retained legacy consumers explicitly
+# select legacy-runtime. U21 must replace that runtime and remove the temporary feature.
+# Compiled contract proof: tools/test_vnext_docking_contract.py; archive/root admission is U24a.
 path = "ecosystem/fret-docking"
 disposition = "retain"
 targets = ["fret-docking"]

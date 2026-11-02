@@ -27,7 +27,7 @@ fret-icons = { path = "../../ecosystem/fret-icons" }
 fret-icons-lucide = { path = "../../ecosystem/fret-icons-lucide" }
 fret-bootstrap = { path = "../../ecosystem/fret-bootstrap", features = ["preload-icon-svgs", "icons-lucide", "icons-ui-semantic-lucide", "ui-app-driver", "ui-app-command-palette", "ui-assets", "diagnostics", "diagnostics-canvas"] }
 fret-ui-assets = { path = "../../ecosystem/fret-ui-assets", features = ["ui"] }
-fret-docking = { path = "../../ecosystem/fret-docking", features = ["imui"] }
+fret-docking = { path = "../../ecosystem/fret-docking", default-features = false, features = ["legacy-runtime", "imui"] }
 fret-ui-shadcn = { path = "../../ecosystem/fret-ui-shadcn", features = ["state-query"] }
 fret-ui-kit = { path = "../../ecosystem/fret-ui-kit", features = ["imui"] }
 fret-ui-editor = { path = "../../ecosystem/fret-ui-editor", features = ["imui"] }

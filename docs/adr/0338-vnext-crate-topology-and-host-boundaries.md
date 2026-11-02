@@ -59,7 +59,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-11-01
+Last amended: 2026-11-02
 
 Decision owner: vNext package responsibilities, the shared Application lifecycle, backend-neutral
 rendering, native/web host isolation, surface-target lifetime, presentation, accessibility ingress,
@@ -84,6 +84,15 @@ ownership, and old/new bridge packages are removed.
 ## Decision
 
 ### One owner per hard responsibility
+
+The permanent `fret-docking/extension-contract` profile contains only stable runtime/core support
+and serializable panel metadata; its current UI modules and extra dependencies require explicit
+temporary `legacy-runtime`, deleted by U21. Defaults select neither, and the unused `ui` alias is
+removed. The standalone compiled normal/build graph and ordinary View observation are separate
+from archive-index resolution: disabled optional legacy dependencies still appear in package
+metadata. The runtime's remaining unconditional Model module is also a separate unresolved U15a
+no-Model boundary; a clean package dependency tree does not certify its absence. U24a must prove
+the actual archives and independent journey before this profile becomes an admitted release root.
 
 | Responsibility | vNext owner |
 | --- | --- |

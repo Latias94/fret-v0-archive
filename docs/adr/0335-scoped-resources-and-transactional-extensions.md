@@ -36,7 +36,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-08-19
+Last amended: 2026-11-02
 
 Decision owner: scoped ambient/shared state, Resource observation and migration, Extension manifests,
 ExtensionPoints, contribution ownership, and install/replace/uninstall visibility.
@@ -205,6 +205,22 @@ and owner rules:
 
 Insertion order, map iteration, discovery order, and thread scheduling never determine visibility.
 Live contribution snapshots contain only code-free descriptors and generational registry IDs.
+
+### Official docking panel descriptors
+
+`fret-docking` owns the permanent `extension-contract` profile and its `extension::PANELS`
+declaration: stable ID `667265742e646f636b696e670000000001`, diagnostic name
+`fret.docking.panels`, schema 1, App scope, Multiple cardinality and the ordering defined above.
+The host declares the point once through its existing Extension builder; providers contribute
+`PanelDescriptor { title: String }` using their own local keys and a dependency on that host.
+Panel identity is the exact `(ExtensionId, LocalContributionKey)` supplied by the runtime.
+Titles may repeat and create no global panel-ID coordination requirement.
+
+The schema rejects unknown fields and carries no UI element, callback, factory, decoder or lease.
+Views synchronously lower observations through the same placement-scoped operation described
+below; the owner crate adds no raw decoded-value accessor or parallel registry. U21 owns content,
+placement and final docking runtime. Neither this metadata contract nor the temporary legacy
+runtime certifies package-root admission or the U24a Extension journey.
 
 ### Third-party authoring boundary and managed sessions
 

@@ -2271,6 +2271,8 @@ dependencies = [
  "fret-ui",
  "fret-ui-headless",
  "fret-window-style-profiles",
+ "serde",
+ "serde_json",
  "slotmap",
  "tracing",
 ]
